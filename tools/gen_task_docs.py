@@ -178,6 +178,7 @@ TASKS = [
     {
         "id": "T-006",
         "title": "Synthetic Option Chain",
+        "status": "DOING",
         "phase": "M1",
         "deps": "T-002, T-005",
         "goal": "在缺少实时期权行情的日期/场景，基于期货回放生成模拟期权链（平值 IV + 简单 skew），并支持后续切换到真实期权 replay。",

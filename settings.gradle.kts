@@ -23,5 +23,6 @@ include(
     ":backend:runtime",
     ":backend:ors-core",
     ":backend:sim-exchange",
+    ":backend:synthetic-chain",
     ":backend:replay-gateway",
 )
