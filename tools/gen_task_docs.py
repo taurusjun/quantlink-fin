@@ -458,7 +458,7 @@ TASKS = [
     {
         "id": "T-016",
         "title": "手工交易与审计",
-        "status": "DOING",
+        "status": "DONE",
         "phase": "M3",
         "deps": "T-013, T-012",
         "goal": "实现手工下单/撤单/全撤/平仓，经 Runtime 风控并完整审计。",

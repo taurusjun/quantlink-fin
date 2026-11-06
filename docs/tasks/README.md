@@ -22,7 +22,7 @@
 | T-013 | Control Plane 基础 | M3 | DONE | [T-013](T-013-Control-Plane-基础.md) |
 | T-014 | 指标/策略配置与一键部署 | M3 | DONE | [T-014](T-014-指标-策略配置与一键部署.md) |
 | T-015 | Telemetry 与监控 | M3 | DONE | [T-015](T-015-Telemetry-与监控.md) |
-| T-016 | 手工交易与审计 | M3 | DOING | [T-016](T-016-手工交易与审计.md) |
+| T-016 | 手工交易与审计 | M3 | DONE | [T-016](T-016-手工交易与审计.md) |
 | T-017 | Web UI 基础（React/MUI） | M3 | DONE | [T-017](T-017-Web-UI-基础（React-MUI）.md) |
 | T-018 | Web 交易驾驶舱/期权链/Greeks | M3 | DONE | [T-018](T-018-Web-交易驾驶舱-期权链-Greeks.md) |
 | T-019 | Web 管理页（配置/部署/监控） | M3 | DONE | [T-019](T-019-Web-管理页（配置-部署-监控）.md) |
