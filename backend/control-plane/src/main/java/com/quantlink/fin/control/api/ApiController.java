@@ -79,7 +79,7 @@ public class ApiController {
 
         Map<String, Object> counts = jdbc.queryForMap("""
             SELECT count(*) AS total,
-                   count(*) FILTER (WHERE status IN ('OPEN', 'NEW', 'PARTIAL')) AS open,
+                   count(*) FILTER (WHERE status IN ('OPEN', 'NEW', 'PARTIAL', 'CANCEL_REQUESTED', 'CANCEL_FAILED')) AS open,
                    count(*) FILTER (WHERE status = 'FILLED') AS filled,
                    count(*) FILTER (WHERE status = 'CANCELED') AS canceled
             FROM orders
@@ -150,8 +150,16 @@ public class ApiController {
     @GetMapping("/strategies")
     public List<Map<String, Object>> strategies() {
         return jdbc.queryForList("""
-            SELECT id, name, strategy_type, status, version, config_json, created_at
-            FROM strategies ORDER BY id
+            SELECT s.id, s.name, s.strategy_type, s.status, s.version,
+                   s.config_json::text AS config_json,
+                   s.config_json->>'underlying' AS target,
+                   d.mode AS last_mode,
+                   s.created_at
+            FROM strategies s
+            LEFT JOIN LATERAL (
+                SELECT mode FROM deployments WHERE strategy_id = s.id ORDER BY id DESC LIMIT 1
+            ) d ON TRUE
+            ORDER BY s.id
             """);
     }
 

@@ -3,7 +3,7 @@ import { useOnline } from '../hooks/useOnline'
 import MarketTicker from './MarketTicker'
 import { useVenues } from '../hooks/useVenues'
 import { apiGet, apiPost } from '../api/client'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   AppBar,
   Box,
@@ -70,11 +70,24 @@ const NAV_GROUPS = [
 export default function AppShell() {
   const online = useOnline()
   const { venues, venue, setVenue } = useVenues()
-  const [connected] = useState(true)
+  const [connected, setConnected] = useState(false)
+  const navigate = useNavigate()
   const [reduceOnly, setReduceOnly] = useState(false)
   const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const ping = () => {
+      fetch('/api/v1/health')
+        .then((response) => { if (!cancelled) setConnected(response.ok) })
+        .catch(() => { if (!cancelled) setConnected(false) })
+    }
+    void ping()
+    const timer = window.setInterval(ping, 10000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [])
 
   useEffect(() => {
     apiGet<Record<string, string>>('/api/v1/emergency/state')
@@ -250,6 +263,17 @@ export default function AppShell() {
           <Typography variant="caption" color="text.secondary">
             版本 0.1.0 · M0
           </Typography>
+          <Button
+            size="small"
+            sx={{ mt: 1 }}
+            onClick={() => {
+              localStorage.removeItem('qf_basic_auth')
+              localStorage.removeItem('qf_offline')
+              navigate('/login')
+            }}
+          >
+            退出登录
+          </Button>
         </Box>
       </Drawer>
 

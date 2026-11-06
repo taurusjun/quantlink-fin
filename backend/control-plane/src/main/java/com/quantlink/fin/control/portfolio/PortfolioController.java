@@ -119,8 +119,16 @@ public class PortfolioController {
                 String.valueOf(row.get("account_id")), instrumentId, type, net, avg, last,
                 multiplier, pnl, delta, gamma, vega, theta));
         }
-        double balance = 1_000_000 + totalPnl;
-        return new PortfolioView(balance, balance - totalMargin, totalMargin, totalPnl,
+        Map<String, Object> accounts = jdbc.queryForMap("""
+            SELECT COALESCE(SUM(balance), 1000000) AS balance,
+                   COALESCE(SUM(available), 1000000) AS available
+            FROM accounts WHERE active = TRUE
+            """);
+        double cash = ((Number) accounts.get("balance")).doubleValue();
+        double accountAvailable = ((Number) accounts.get("available")).doubleValue();
+        double balance = cash + totalPnl;
+        double available = Math.max(0, accountAvailable - totalMargin);
+        return new PortfolioView(balance, available, totalMargin, totalPnl,
             totalDelta, totalGamma, totalVega, totalTheta,
             marketData.snapshot().isEmpty() ? "STATIC" : "LIVE", positions);
     }

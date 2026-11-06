@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { apiPost } from '../api/client'
+import { useEffect, useMemo, useState } from 'react'
+import { apiGet, apiPost } from '../api/client'
 import {
   Alert,
   Box,
@@ -21,6 +21,7 @@ import {
 } from '@mui/material'
 import VolSmileChart from '../components/VolSmileChart'
 import { useMarketData } from '../hooks/useMarketData'
+import { useVenues } from '../hooks/useVenues'
 
 type Row = {
   strike: number
@@ -93,6 +94,13 @@ type Selected = {
   strike: number
   instrument: string
   price: number
+  action: 'B' | 'S'
+}
+
+type InstrumentOption = {
+  id: string
+  instrument_type: string
+  active: boolean
 }
 
 export default function OptionChain() {
@@ -106,17 +114,32 @@ export default function OptionChain() {
   const [error, setError] = useState('')
   const [confirmText, setConfirmText] = useState('')
 
-  const { ticks, connected } = useMarketData()
+  const { ticks, connected, indicators } = useMarketData()
+  const { venue, venues } = useVenues()
+  const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const liveSpot = ticks['au2612']?.lastPrice ?? SPOT
   const allRows = useMemo(() => buildRows(liveSpot), [liveSpot])
   const atm = useMemo(() => allRows.reduce((best, row) =>
     Math.abs(row.strike - liveSpot) < Math.abs(best.strike - liveSpot) ? row : best, allRows[0]), [allRows, liveSpot])
   const rows = onlyTwoSided ? allRows.filter((row) => row.callBid > 0 && row.putBid > 0) : allRows
-  const ivRank = 63.5
-  const rr25 = 1.8
+  const ivRank = indicators['iv_rank_au']?.value ?? 0
+  const rr25 = indicators['rr25_au']?.value ?? 0
+  const delta = indicators['delta_pf']?.value ?? 0
+  const vega = indicators['vega_pf']?.value ?? 0
+  const tradeable = useMemo(() => new Set(instruments.filter((item) => item.active && item.instrument_type === 'OPTION').map((item) => item.id)), [instruments])
+  const tradeableRows = tradeable.size === 0 ? rows : rows.filter((row) => tradeable.has(`au2612C${row.strike}`) || tradeable.has(`au2612P${row.strike}`))
 
-  const openOrder = (side: 'C' | 'P', row: Row, priceValue: number) => {
-    setSelected({ side, strike: row.strike, instrument: `au2612${side}${row.strike}`, price: priceValue })
+  useEffect(() => {
+    void apiGet<InstrumentOption[]>('/api/v1/instruments').then(setInstruments).catch(() => setInstruments([]))
+  }, [])
+
+  const openOrder = (side: 'C' | 'P', row: Row, priceValue: number, action: 'B' | 'S') => {
+    const instrument = `au2612${side}${row.strike}`
+    if (tradeable.size > 0 && !tradeable.has(instrument)) {
+      setError(`${instrument} 未在品种配置中启用，不能下单`)
+      return
+    }
+    setSelected({ side, strike: row.strike, instrument, price: priceValue, action })
     setPrice(priceValue.toFixed(2))
     setQty('1')
     setPreview(null)
@@ -132,7 +155,9 @@ export default function OptionChain() {
       const response = await apiPost<Preview>('/api/v1/manual/orders/preview', {
         accountId: 'TEST-001',
         instrumentId: selected.instrument,
-        side: selected.side === 'C' ? 'B' : 'S',
+        side: selected.action,
+        offset: 'OPEN',
+        exchange: venue,
         price: Number(price),
         qty: Number(qty),
       })
@@ -150,7 +175,9 @@ export default function OptionChain() {
       const response = await apiPost<{ clientOrderId: number; status: string }>('/api/v1/manual/orders', {
         accountId: 'TEST-001',
         instrumentId: selected.instrument,
-        side: selected.side === 'C' ? 'B' : 'S',
+        side: selected.action,
+        offset: 'OPEN',
+        exchange: venue,
         price: Number(price),
         qty: Number(qty),
         confirm: Boolean(preview?.requiresConfirmation) && confirmText === selected.instrument,
@@ -190,9 +217,14 @@ export default function OptionChain() {
         <Chip size="small" variant="outlined" label={`ATM ${atm.strike}`} />
         <Chip size="small" variant="outlined" label={`IV Rank ${ivRank}`} />
         <Chip size="small" variant="outlined" label={`25Δ RR ${rr25}`} />
-        <Chip size="small" variant="outlined" label="组合 Delta +128.4" />
-        <Chip size="small" variant="outlined" label="组合 Vega -3,240" />
+        <Chip size="small" variant="outlined" label={`组合 Delta ${delta.toFixed(1)}`} />
+        <Chip size="small" variant="outlined" label={`组合 Vega ${vega.toFixed(0)}`} />
+        <Chip size="small" variant="outlined" label={`场所 ${venues.find((item) => item.id === venue)?.name ?? venue}`} />
       </Stack>
+
+      <Alert severity="info">
+        期权链价格 / IV / Greeks 为合成理论值，仅用于展示；只有品种配置中已启用的期权合约可以下单。
+      </Alert>
 
       <Card variant="outlined">
         <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
@@ -219,14 +251,14 @@ export default function OptionChain() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {rows.map((row) => {
+                {tradeableRows.map((row) => {
                   const isAtm = row.strike === atm.strike
                   return (
                     <TableRow key={row.strike} hover sx={isAtm ? { bgcolor: 'action.selected' } : undefined}>
                       <TableCell align="right" sx={{ cursor: 'pointer', color: 'success.main' }}
-                        onClick={() => openOrder('C', row, row.callAsk)}>{fmt(row.callBid)}</TableCell>
+                        onClick={() => openOrder('C', row, row.callBid, 'S')}>{fmt(row.callBid)}</TableCell>
                       <TableCell align="right" sx={{ cursor: 'pointer', color: 'success.main' }}
-                        onClick={() => openOrder('C', row, row.callAsk)}>{fmt(row.callAsk)}</TableCell>
+                        onClick={() => openOrder('C', row, row.callAsk, 'B')}>{fmt(row.callAsk)}</TableCell>
                       <TableCell align="right">{pct(row.callIV)}</TableCell>
                       <TableCell align="right">{row.callDelta.toFixed(2)}</TableCell>
                       <TableCell align="right">{row.callGamma.toFixed(3)}</TableCell>
@@ -238,9 +270,9 @@ export default function OptionChain() {
                         {isAtm && <Chip size="small" color="primary" label="ATM" sx={{ ml: 0.5, height: 16, fontSize: 9 }} />}
                       </TableCell>
                       <TableCell align="right" sx={{ cursor: 'pointer', color: 'error.main' }}
-                        onClick={() => openOrder('P', row, row.putBid)}>{fmt(row.putBid)}</TableCell>
+                        onClick={() => openOrder('P', row, row.putBid, 'S')}>{fmt(row.putBid)}</TableCell>
                       <TableCell align="right" sx={{ cursor: 'pointer', color: 'error.main' }}
-                        onClick={() => openOrder('P', row, row.putBid)}>{fmt(row.putAsk)}</TableCell>
+                        onClick={() => openOrder('P', row, row.putAsk, 'B')}>{fmt(row.putAsk)}</TableCell>
                       <TableCell align="right">{pct(row.putIV)}</TableCell>
                       <TableCell align="right">{row.putDelta.toFixed(2)}</TableCell>
                       <TableCell align="right">{row.putGamma.toFixed(3)}</TableCell>
@@ -291,9 +323,14 @@ export default function OptionChain() {
         <Box sx={{ width: 380, p: 3 }} data-testid="quick-order-drawer">
           <Typography variant="h6">快捷下单</Typography>
           <Typography variant="caption" color="text.secondary">
-            {selected?.instrument} · {selected?.side === 'C' ? 'Call' : 'Put'} · K {selected?.strike}
+            {selected?.instrument} · {selected?.side === 'C' ? 'Call' : 'Put'} · K {selected?.strike} · {selected?.action === 'B' ? '买入' : '卖出'} · {venues.find((item) => item.id === venue)?.name ?? venue}
           </Typography>
           <Stack spacing={2} sx={{ mt: 2 }}>
+            <TextField size="small" select label="方向" value={selected?.action ?? 'B'}
+              onChange={(e) => setSelected((current) => current ? { ...current, action: e.target.value as 'B' | 'S' } : current)}>
+              <MenuItem value="B">买入</MenuItem>
+              <MenuItem value="S">卖出</MenuItem>
+            </TextField>
             <TextField size="small" label="价格" value={price} onChange={(e) => setPrice(e.target.value)} />
             <TextField size="small" label="数量" value={qty} onChange={(e) => setQty(e.target.value)} />
             <Button variant="outlined" onClick={() => void runPreview()}>风控预检</Button>

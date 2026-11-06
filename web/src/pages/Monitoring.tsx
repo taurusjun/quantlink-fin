@@ -1,37 +1,35 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
+import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
 import { Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typography } from '@mui/material'
-
-const services = [
-  { name: 'Aeron Media Driver', status: 'UP', detail: 'aeron:ipc · /dev/shm/aeron' },
-  { name: 'Replay Gateway', status: 'UP', detail: 'u50_20260318.csv · 10x' },
-  { name: 'Sim Exchange', status: 'UP', detail: '期货+期权 · queue 3' },
-  { name: 'Runtime', status: 'UP', detail: 'shard au2612 · p99 42µs' },
-  { name: 'Control Plane', status: 'UP', detail: 'Spring Boot · :8080' },
-  { name: 'ClickHouse', status: 'UP', detail: 'shadow · TTL 366d' },
-]
-
-const alerts = [
-  { level: 'WARN', text: '组合 Delta 接近限额：128.4 / 200', time: '09:29:55' },
-  { level: 'INFO', text: 'Replay 进度 62% · 1,284,302 ticks', time: '09:29:50' },
-  { level: 'INFO', text: 'SimExchange 成交 QF000001 au2612C920 2 手', time: '09:29:58' },
-]
 
 type TelemetryStatus = {
   sessions: number
   states: Record<string, string>
 }
 
+type Health = {
+  status: string
+  service?: string
+  time?: string
+}
+
 export default function Monitoring() {
   const [telemetry, setTelemetry] = useState<TelemetryStatus | null>(null)
+  const [health, setHealth] = useState<Health | null>(null)
   const [loading, setLoading] = useState(true)
+  const { venues } = useVenues()
 
   useEffect(() => {
     let cancelled = false
     apiGet<TelemetryStatus>('/api/v1/telemetry/status')
       .then((status) => { if (!cancelled) setTelemetry(status) })
       .catch(() => { if (!cancelled) setTelemetry(null) })
+    fetch('/api/v1/health')
+      .then((response) => response.ok ? response.json() : null)
+      .then((status) => { if (!cancelled) setHealth(status as Health | null) })
+      .catch(() => { if (!cancelled) setHealth(null) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [])
@@ -39,6 +37,15 @@ export default function Monitoring() {
   if (loading) return <PageSkeleton cards={6} />
 
   const firing = telemetry ? Object.entries(telemetry.states).filter(([, state]) => state === 'FIRING') : []
+  const services = [
+    { name: 'Control Plane', status: health?.status === 'UP' ? 'UP' : 'DOWN',
+      detail: health?.time ? `健康检查 ${new Date(health.time).toLocaleTimeString('zh-CN')}` : '健康检查不可达' },
+    ...venues.map((item) => ({
+      name: item.name,
+      status: item.enabled ? 'UP' : 'DOWN',
+      detail: item.detail,
+    })),
+  ]
   return (
     <Stack spacing={2} data-testid="monitoring-page">
       <Box>
@@ -79,23 +86,23 @@ export default function Monitoring() {
               <Box>
                 <Stack direction="row" justifyContent="space-between">
                   <Typography variant="caption">Runtime p99 延迟</Typography>
-                  <Typography variant="caption">42µs</Typography>
+                  <Typography variant="caption">未接入</Typography>
                 </Stack>
-                <LinearProgress variant="determinate" value={42} />
+                <LinearProgress variant="determinate" value={0} />
               </Box>
               <Box>
                 <Stack direction="row" justifyContent="space-between">
                   <Typography variant="caption">Aeron 队列使用率</Typography>
-                  <Typography variant="caption">12%</Typography>
+                  <Typography variant="caption">未接入</Typography>
                 </Stack>
-                <LinearProgress variant="determinate" value={12} color="success" />
+                <LinearProgress variant="determinate" value={0} color="success" />
               </Box>
               <Box>
                 <Stack direction="row" justifyContent="space-between">
                   <Typography variant="caption">ClickHouse 磁盘</Typography>
-                  <Typography variant="caption">38%</Typography>
+                  <Typography variant="caption">未接入</Typography>
                 </Stack>
-                <LinearProgress variant="determinate" value={38} color="warning" />
+                <LinearProgress variant="determinate" value={0} color="warning" />
               </Box>
             </Stack>
           </CardContent>
@@ -116,21 +123,9 @@ export default function Monitoring() {
                   </Typography>
                 </Stack>
               ))}
-              {alerts.map((a) => (
-                <Stack key={a.text} direction="row" spacing={1} alignItems="center">
-                  <Chip
-                    size="small"
-                    label={a.level}
-                    color={a.level === 'WARN' ? 'warning' : 'default'}
-                  />
-                  <Typography variant="body2" sx={{ flex: 1 }}>
-                    {a.text}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {a.time}
-                  </Typography>
-                </Stack>
-              ))}
+              {firing.length === 0 && (
+                <Typography variant="body2" color="text.secondary">暂无告警</Typography>
+              )}
             </Stack>
           </CardContent>
         </Card>

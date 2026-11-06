@@ -35,6 +35,8 @@ const mockTrades: TradeRow[] = [
 const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> = {
   FILLED: 'success',
   OPEN: 'warning',
+  CANCEL_REQUESTED: 'warning',
+  CANCEL_FAILED: 'error',
   NEW: 'warning',
   PARTIAL: 'warning',
   CANCELED: 'default',
@@ -196,7 +198,7 @@ export default function Orders() {
       <Box>
         <Typography variant="h5">订单 / 成交</Typography>
         <Typography variant="caption" color="text.secondary">
-          今日订单与成交 · 按时间倒序
+          全部订单与成交 · 按时间倒序 · 可按状态/时间筛选
         </Typography>
       </Box>
       <Card variant="outlined">
@@ -277,7 +279,7 @@ export default function Orders() {
               size="small"
               color={orderFilter === 'OPEN' ? 'warning' : 'default'}
               variant={orderFilter === 'OPEN' ? 'filled' : 'outlined'}
-              label={`OPEN ${orderCounts.open}`}
+              label={`未完成 ${orderCounts.open}`}
               onClick={() => { setOrderFilter('OPEN'); setOrderPage(0) }}
             />
             <Chip

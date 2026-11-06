@@ -20,7 +20,7 @@ import {
 const metrics = [
   { label: '组合 Delta', value: '+128.4', hint: '限额 ±200', tone: 'success' as const },
   { label: '组合 Vega', value: '-3,240', hint: '限额 ±5,000', tone: 'success' as const },
-  { label: '当日 PNL', value: '+12,840.00', hint: '已实现 +4,120 / 浮盈 +8,720', tone: 'success' as const },
+  { label: '组合浮动 PNL', value: '+12,840.00', hint: '已实现 +4,120 / 浮盈 +8,720', tone: 'success' as const },
   { label: '保证金占用', value: '38.2%', hint: '可用 1,236,400', tone: 'warning' as const },
 ]
 
@@ -30,6 +30,21 @@ const mockPositions: PositionRow[] = [
   { symbol: 'au2612P900', type: '期权', net: 4, avg: 5.36, pnl: 680.0, delta: -1600, gamma: 8, vega: 480, theta: -12 },
   { symbol: 'ag2612', type: '期货', net: -1, avg: 7821.0, pnl: -310.0, delta: -15, gamma: 0, vega: 0, theta: 0 },
 ]
+
+type StrategyRow = {
+  id: string
+  name?: string
+  strategy_type: string
+  status: string
+  target?: string | null
+}
+
+type AuditRow = {
+  actor: string
+  action: string
+  target: string
+  created_at: string
+}
 
 type PositionRow = {
   symbol: string
@@ -108,6 +123,8 @@ export default function Dashboard() {
   const [portfolioLoaded, setPortfolioLoaded] = useState(false)
   const { indicators: liveIndicators } = useMarketData()
   const [portfolio, setPortfolio] = useState<ApiPortfolio | null>(null)
+  const [strategies, setStrategies] = useState<StrategyRow[]>([])
+  const [events, setEvents] = useState<AuditRow[]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -171,6 +188,17 @@ export default function Dashboard() {
   }, [])
 
   useEffect(() => {
+    let cancelled = false
+    void apiGetOrCache<StrategyRow[]>('/api/v1/strategies', 'strategies')
+      .then((result) => { if (!cancelled) setStrategies(result.data) })
+      .catch(() => { if (!cancelled) setStrategies([]) })
+    void apiGetOrCache<AuditRow[]>('/api/v1/audit', 'audit')
+      .then((result) => { if (!cancelled) setEvents(result.data) })
+      .catch(() => { if (!cancelled) setEvents([]) })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
     setIndicators((current) => current.map((row) => {
       const live = liveIndicators[row.id]
       if (!live) return row
@@ -198,7 +226,7 @@ export default function Dashboard() {
         {(portfolio ? [
           { label: '组合 Delta', value: portfolio.delta.toFixed(1), hint: `Gamma ${portfolio.gamma.toFixed(2)}`, tone: Math.abs(portfolio.delta) < 200 ? 'success' as const : 'warning' as const },
           { label: '组合 Vega', value: portfolio.vega.toFixed(1), hint: `Theta ${portfolio.theta.toFixed(1)}`, tone: Math.abs(portfolio.vega) < 5000 ? 'success' as const : 'warning' as const },
-          { label: '当日 PNL', value: portfolio.pnl.toLocaleString('zh-CN', { maximumFractionDigits: 2 }), hint: `余额 ${portfolio.balance.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: portfolio.pnl >= 0 ? 'success' as const : 'error' as const },
+          { label: '组合浮动 PNL', value: portfolio.pnl.toLocaleString('zh-CN', { maximumFractionDigits: 2 }), hint: `权益 ${portfolio.balance.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: portfolio.pnl >= 0 ? 'success' as const : 'error' as const },
           { label: '保证金占用', value: `${(portfolio.margin / portfolio.balance * 100).toFixed(1)}%`, hint: `可用 ${portfolio.available.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: 'warning' as const },
         ] : metrics).map((m) => (
           <Card key={m.label} variant="outlined">
@@ -300,25 +328,35 @@ export default function Dashboard() {
             </Typography>
             <Divider sx={{ mb: 1 }} />
             <Stack spacing={1.5}>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">option_quoting / au2612</Typography>
-                <Chip size="small" color="success" label="ACTIVE" />
-              </Stack>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">simple_hedging / au2612</Typography>
-                <Chip size="small" color="success" label="ACTIVE" />
-              </Stack>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">futures_pair / ag2612</Typography>
-                <Chip size="small" color="default" label="SHADOW" />
-              </Stack>
+              {strategies.slice(0, 4).map((strategy) => (
+                <Stack key={strategy.id} direction="row" justifyContent="space-between">
+                  <Typography variant="body2">
+                    {strategy.strategy_type} / {strategy.target ?? '-'}
+                  </Typography>
+                  <Chip
+                    size="small"
+                    color={strategy.status === 'ACTIVE' ? 'success'
+                      : strategy.status === 'SHADOW' ? 'warning' : 'default'}
+                    label={strategy.status}
+                  />
+                </Stack>
+              ))}
+              {strategies.length === 0 && (
+                <Typography variant="body2" color="text.secondary">暂无策略</Typography>
+              )}
               <Divider />
               <Typography variant="caption" color="text.secondary">
                 最近事件
               </Typography>
-              <Typography variant="body2">09:29:58 期权报价更新 au2612C920 8.10/8.18</Typography>
-              <Typography variant="body2">09:29:57 期货对冲成交 au2612 SELL 1 @ 918.4</Typography>
-              <Typography variant="body2">09:29:55 组合 Delta 超过阈值，触发对冲</Typography>
+              {events.slice(0, 3).map((event, index) => (
+                <Typography key={`${event.created_at}-${index}`} variant="body2">
+                  {new Date(event.created_at).toLocaleTimeString('zh-CN', { hour12: false })}{' '}
+                  {event.action} {event.target}
+                </Typography>
+              ))}
+              {events.length === 0 && (
+                <Typography variant="body2" color="text.secondary">暂无事件</Typography>
+              )}
             </Stack>
           </CardContent>
         </Card>

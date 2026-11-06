@@ -328,7 +328,7 @@ export default function StrategyView() {
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 1.5 }}>
                 {[
                   ['关联指标', String(data.stats.indicatorCount)],
-                  ['订单', `${data.stats.filledOrderCount}/${data.stats.orderCount}`],
+                  ['已成交/订单', `${data.stats.filledOrderCount}/${data.stats.orderCount}`],
                   ['成交', String(data.stats.tradeCount)],
                   ['影子信号', String(data.stats.shadowCount)],
                   ['已实现盈亏', num(data.stats.realizedPnl)],
@@ -394,7 +394,7 @@ export default function StrategyView() {
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
             <Card variant="outlined">
               <CardContent>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近订单</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近订单（最多 50 条）</Typography>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
@@ -427,7 +427,7 @@ export default function StrategyView() {
 
             <Card variant="outlined">
               <CardContent>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近成交</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近成交（最多 50 条）</Typography>
                 <Table size="small">
                   <TableHead>
                     <TableRow>

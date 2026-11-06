@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { apiGetOrCache, apiPost } from '../api/client'
+import { apiGet, apiGetOrCache, apiPost } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
 import {
@@ -44,6 +44,18 @@ type ApiStrategy = {
   status: string
   version: string
   config_json: string
+  target?: string | null
+  last_mode?: string | null
+}
+
+type DeploymentRow = {
+  id: number
+  strategy_id: string
+  version: string
+  target: string
+  mode: string
+  status: string
+  created_at: string
 }
 
 type InstrumentOption = {
@@ -98,6 +110,7 @@ export default function Strategies() {
   const [error, setError] = useState('')
   const [statusTarget, setStatusTarget] = useState<{ row: StrategyRow; status: string } | null>(null)
   const [statusBusy, setStatusBusy] = useState(false)
+  const [deployments, setDeployments] = useState<DeploymentRow[]>([])
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const { signals } = useMarketData()
 
@@ -106,12 +119,14 @@ export default function Strategies() {
       const result = await apiGetOrCache<ApiStrategy[]>('/api/v1/strategies', 'strategies')
       const rows = result.data
       setStrategies(rows.map((row) => {
-        let target = '-'
-        try {
-          const parsed = JSON.parse(row.config_json) as { underlying?: string }
-          target = parsed.underlying ?? '-'
-        } catch {
-          target = '-'
+        let target = row.target ?? '-'
+        if (target === '-') {
+          try {
+            const parsed = JSON.parse(row.config_json) as { underlying?: string }
+            target = parsed.underlying ?? '-'
+          } catch {
+            target = '-'
+          }
         }
         return {
           id: row.id,
@@ -119,7 +134,7 @@ export default function Strategies() {
           target,
           version: row.version,
           status: row.status,
-          mode: row.status === 'ACTIVE' ? 'SIM' : 'REPLAY',
+          mode: row.last_mode ?? (row.status === 'ACTIVE' ? 'ACTIVE' : row.status),
         }
       }))
       setSource(result.source)
@@ -133,6 +148,7 @@ export default function Strategies() {
 
   useEffect(() => {
     void reload()
+    void apiGet<DeploymentRow[]>('/api/v1/deployments').then(setDeployments).catch(() => setDeployments([]))
     void apiGetOrCache<InstrumentOption[]>('/api/v1/instruments', 'instruments')
       .then((result) => setInstruments(result.data))
       .catch(() => setInstruments([]))
@@ -330,18 +346,17 @@ export default function Strategies() {
         <CardContent>
           <Typography variant="subtitle2" sx={{ mb: 1 }}>最近部署</Typography>
           <Stack spacing={1.2}>
-            <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2">TEST-STRAT-OPT-01 · v0.1.0</Typography>
-              <Chip size="small" color="success" label="部署成功" />
-            </Stack>
-            <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2">TEST-STRAT-HEDGE-01 · v0.1.0</Typography>
-              <Chip size="small" color="success" label="部署成功" />
-            </Stack>
-            <Stack direction="row" justifyContent="space-between">
-              <Typography variant="body2">TEST-STRAT-PAIR-01 · v0.1.0</Typography>
-              <Chip size="small" color="warning" label="影子模式" />
-            </Stack>
+            {deployments.length === 0 && (
+              <Typography variant="body2" color="text.secondary">暂无部署记录</Typography>
+            )}
+            {deployments.slice(0, 5).map((deployment) => (
+              <Stack key={deployment.id} direction="row" justifyContent="space-between">
+                <Typography variant="body2">
+                  {deployment.strategy_id} · {deployment.version} · {deployment.mode}
+                </Typography>
+                <Chip size="small" color={deployment.status === 'ACTIVE' ? 'success' : 'warning'} label={deployment.status} />
+              </Stack>
+            ))}
           </Stack>
         </CardContent>
       </Card>

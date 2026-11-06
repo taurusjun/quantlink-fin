@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import { useVenues } from '../hooks/useVenues'
-import { apiPost } from '../api/client'
+import { apiGet, apiPost } from '../api/client'
 import {
   Alert,
   Box,
@@ -25,6 +25,17 @@ type ManualOrderResult = {
   status: string
   source: string
   aeronPublished: boolean
+}
+
+type InstrumentOption = {
+  id: string
+  instrument_type: string
+  active: boolean
+}
+
+type TickOption = {
+  instrumentId: string
+  lastPrice: number
 }
 
 type Preview = {
@@ -59,6 +70,8 @@ export default function ManualOrder() {
   const [offset, setOffset] = useState('OPEN')
   const [price, setPrice] = useState('918.42')
   const [qty, setQty] = useState('1')
+  const [instruments, setInstruments] = useState<InstrumentOption[]>([])
+  const [ticks, setTicks] = useState<Record<string, number>>({})
   const [result, setResult] = useState<ManualOrderResult | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -68,6 +81,16 @@ export default function ManualOrder() {
   const online = useOnline()
   const { venue, venues } = useVenues()
   const venueInfo = venues.find((item) => item.id === venue)
+  const lastPrice = ticks[instrumentId]
+
+  useEffect(() => {
+    void apiGet<InstrumentOption[]>('/api/v1/instruments')
+      .then((rows) => setInstruments(rows.filter((row) => row.active)))
+      .catch(() => setInstruments([]))
+    void apiGet<TickOption[]>('/api/v1/market/ticks')
+      .then((rows) => setTicks(Object.fromEntries(rows.map((row) => [row.instrumentId, row.lastPrice]))))
+      .catch(() => setTicks({}))
+  }, [])
 
   const body = {
     accountId,
@@ -139,9 +162,18 @@ export default function ManualOrder() {
             <Stack spacing={2}>
               <TextField size="small" label="账户" value={accountId}
                 onChange={(e) => setAccountId(e.target.value)} />
-              <TextField size="small" label="合约" value={instrumentId}
+              <TextField size="small" select label="合约" value={instrumentId}
                 onChange={(e) => setInstrumentId(e.target.value)}
-                inputProps={{ 'data-testid': 'manual-instrument' }} />
+                inputProps={{ 'data-testid': 'manual-instrument' }}>
+                {instruments.map((instrument) => (
+                  <MenuItem key={instrument.id} value={instrument.id}>
+                    {instrument.id} · {instrument.instrument_type}
+                  </MenuItem>
+                ))}
+                {!instruments.some((instrument) => instrument.id === instrumentId) && (
+                  <MenuItem value={instrumentId}>{instrumentId}</MenuItem>
+                )}
+              </TextField>
               <Stack direction="row" spacing={1}>
                 <TextField size="small" select label="方向" value={side} fullWidth
                   onChange={(e) => setSide(e.target.value)}>
@@ -155,9 +187,15 @@ export default function ManualOrder() {
                   ))}
                 </TextField>
               </Stack>
-              <TextField size="small" label="价格" value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                inputProps={{ 'data-testid': 'manual-price' }} />
+              <Stack direction="row" spacing={1} alignItems="center">
+                <TextField size="small" label="价格" value={price} fullWidth
+                  onChange={(e) => setPrice(e.target.value)}
+                  inputProps={{ 'data-testid': 'manual-price' }} />
+                <Button size="small" variant="outlined" disabled={lastPrice == null}
+                  onClick={() => lastPrice != null && setPrice(String(lastPrice))}>
+                  最新价 {lastPrice ?? '—'}
+                </Button>
+              </Stack>
               <TextField size="small" label="数量" value={qty}
                 onChange={(e) => setQty(e.target.value)}
                 inputProps={{ 'data-testid': 'manual-qty' }} />
@@ -234,6 +272,8 @@ export default function ManualOrder() {
             </Alert>
             <Typography variant="body2">
               {side === 'B' ? '买入' : '卖出'} · {offsetLabel(offset)} {instrumentId} · {qty} 手 @ {price}
+              <br />
+              执行场所：{venueInfo?.name ?? venue}
             </Typography>
             <TextField size="small" label={`输入合约 ${instrumentId} 以确认`}
               value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />

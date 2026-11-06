@@ -31,6 +31,17 @@ export function isAuthenticated() {
   return hasBasicCredentials() || isOfflineDemo()
 }
 
+async function responseError(response: Response, path: string) {
+  try {
+    const body = await response.json() as { message?: string; error?: string; detail?: string }
+    const detail = body.message || body.detail || body.error
+    if (detail) return `${detail} (${response.status} ${path})`
+  } catch {
+    // non-JSON error body
+  }
+  return `API ${response.status} ${path}`
+}
+
 function headers(): HeadersInit {
   const token = localStorage.getItem(BASIC_KEY)
   return token ? { Authorization: `Basic ${token}` } : {}
@@ -42,7 +53,7 @@ export async function apiGet<T>(path: string): Promise<T> {
   }
   const response = await fetch(path, { headers: headers() })
   if (!response.ok) {
-    throw new Error(`API ${response.status} ${path}`)
+    throw new Error(await responseError(response, path))
   }
   return (await response.json()) as T
 }
@@ -54,7 +65,7 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   })
   if (!response.ok) {
-    throw new Error(`API ${response.status} ${path}`)
+    throw new Error(await responseError(response, path))
   }
   return (await response.json()) as T
 }
@@ -82,7 +93,7 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   })
   if (!response.ok) {
-    throw new Error(`API ${response.status} ${path}`)
+    throw new Error(await responseError(response, path))
   }
   return (await response.json()) as T
 }
