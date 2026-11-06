@@ -29,6 +29,11 @@ bash tools/update-server/publish.sh 0.1.0 /tmp/quantlink-fin-0.1.0.txt
 {"version":"0.1.0","file":"releases/quantlink-fin-0.1.0.txt",...}
 ```
 
+## 客户端
+
+- Electron `update.ts` 读取 `latest.json`，比较版本并弹窗
+- `QF_UPDATE_URL` 可覆盖默认地址
+
 ## 脚本
 
 - `tools/update-server/install.sh`

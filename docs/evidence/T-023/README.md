@@ -8,6 +8,7 @@
 - 全局快捷键 Ctrl/Cmd+Shift+Q（显示/隐藏）、Ctrl/Cmd+Shift+M（监控）
 - 系统通知 + beep
 - contextIsolation + sandbox + preload 白名单
+- 更新检查：`QF_UPDATE_URL`，默认 190:8443/latest.json
 
 ```bash
 cd desktop && pnpm typecheck
