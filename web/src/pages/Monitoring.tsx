@@ -15,9 +15,16 @@ type Health = {
   time?: string
 }
 
+type Consistency = {
+  passed: boolean
+  issueCount: number
+  issues: Array<{ type: string; instrumentId: string; detail: string; severity: string }>
+}
+
 export default function Monitoring() {
   const [telemetry, setTelemetry] = useState<TelemetryStatus | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
+  const [consistency, setConsistency] = useState<Consistency | null>(null)
   const [loading, setLoading] = useState(true)
   const { venues } = useVenues()
 
@@ -26,6 +33,9 @@ export default function Monitoring() {
     apiGet<TelemetryStatus>('/api/v1/telemetry/status')
       .then((status) => { if (!cancelled) setTelemetry(status) })
       .catch(() => { if (!cancelled) setTelemetry(null) })
+    apiGet<Consistency>('/api/v1/reconciliation/consistency')
+      .then((result) => { if (!cancelled) setConsistency(result) })
+      .catch(() => { if (!cancelled) setConsistency(null) })
     fetch('/api/v1/health')
       .then((response) => response.ok ? response.json() : null)
       .then((status) => { if (!cancelled) setHealth(status as Health | null) })
@@ -130,6 +140,30 @@ export default function Monitoring() {
           </CardContent>
         </Card>
       </Box>
+
+      <Card variant="outlined">
+        <CardContent>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+            <Typography variant="subtitle2">持仓/成交一致性对账</Typography>
+            <Chip
+              size="small"
+              color={consistency?.passed ? 'success' : consistency ? 'warning' : 'default'}
+              label={consistency ? (consistency.passed ? '一致' : `${consistency.issueCount} 个差异`) : '未接入'}
+            />
+          </Stack>
+          <Divider sx={{ mb: 1 }} />
+          {!consistency && <Typography variant="body2" color="text.secondary">对账接口不可用</Typography>}
+          {consistency?.passed && <Typography variant="body2" color="text.secondary">持仓与成交推算一致</Typography>}
+          {consistency?.issues.map((issue, index) => (
+            <Stack key={`${issue.type}-${index}`} direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+              <Chip size="small" color={issue.severity === 'P0' ? 'error' : 'warning'} label={issue.severity} />
+              <Typography variant="body2" sx={{ flex: 1 }}>
+                {issue.instrumentId} · {issue.detail}
+              </Typography>
+            </Stack>
+          ))}
+        </CardContent>
+      </Card>
     </Stack>
   )
 }

@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.sql.Timestamp;
+import java.security.Principal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,22 @@ public class ApiController {
             "service", "quantlink-fin-control-plane",
             "time", Instant.now().toString()
         );
+    }
+
+    @GetMapping("/me")
+    public Map<String, Object> me(Principal principal) {
+        if (principal == null) {
+            return Map.of("username", "anonymous", "role", "VIEWER", "canTrade", false);
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT username, role FROM users WHERE username = ? AND active = TRUE
+            """, principal.getName());
+        if (rows.isEmpty()) {
+            return Map.of("username", principal.getName(), "role", "VIEWER", "canTrade", false);
+        }
+        String role = String.valueOf(rows.get(0).get("role")).replace("ROLE_", "").toUpperCase();
+        boolean canTrade = "ADMIN".equals(role) || "TRADER".equals(role);
+        return Map.of("username", principal.getName(), "role", role, "canTrade", canTrade);
     }
 
     @GetMapping("/instruments")
@@ -79,7 +96,7 @@ public class ApiController {
 
         Map<String, Object> counts = jdbc.queryForMap("""
             SELECT count(*) AS total,
-                   count(*) FILTER (WHERE status IN ('OPEN', 'NEW', 'PARTIAL', 'CANCEL_REQUESTED', 'CANCEL_FAILED')) AS open,
+                   count(*) FILTER (WHERE status IN ('OPEN', 'NEW', 'PARTIAL', 'ACK_TIMEOUT', 'CANCEL_REQUESTED', 'CANCEL_FAILED')) AS open,
                    count(*) FILTER (WHERE status = 'FILLED') AS filled,
                    count(*) FILTER (WHERE status = 'CANCELED') AS canceled
             FROM orders

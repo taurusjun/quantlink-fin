@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import MarketTicker from './MarketTicker'
 import { useVenues } from '../hooks/useVenues'
+import { useRole } from '../hooks/useRole'
 import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -70,6 +71,7 @@ const NAV_GROUPS = [
 export default function AppShell() {
   const online = useOnline()
   const { venues, venue, setVenue } = useVenues()
+  const { canTrade } = useRole()
   const [connected, setConnected] = useState(false)
   const navigate = useNavigate()
   const [reduceOnly, setReduceOnly] = useState(false)
@@ -176,7 +178,7 @@ export default function AppShell() {
           >
             SimLocal / SimNow / SimShengli
           </Typography>
-          <Box sx={{ display: { xs: 'none', md: 'flex' }, gap: 1, flexShrink: 0 }}>
+          <Box sx={{ display: { xs: 'none', md: canTrade ? 'flex' : 'none' }, gap: 1, flexShrink: 0 }}>
             <Button size="small" variant="outlined" color="warning"
               onClick={() => setEmergency('cancel')} data-testid="kill-cancel-all">
               全撤

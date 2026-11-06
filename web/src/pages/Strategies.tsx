@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiGet, apiGetOrCache, apiPost } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
+import { useRole } from '../hooks/useRole'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -113,6 +114,7 @@ export default function Strategies() {
   const [deployments, setDeployments] = useState<DeploymentRow[]>([])
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const { signals } = useMarketData()
+  const { canTrade } = useRole()
 
   const reload = useCallback(async () => {
     try {
@@ -269,7 +271,7 @@ export default function Strategies() {
             模板 → 标的/期权链 → 报价 → 风险 → 部署；JSON 只作为只读导出
           </Typography>
         </Box>
-        <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard}>
+        <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard} disabled={!canTrade}>
           新建策略
         </Button>
       </Stack>
@@ -322,15 +324,15 @@ export default function Strategies() {
                     <Button size="small" component={Link} to={`/strategy-view?strategy=${s.id}`}>
                       详情
                     </Button>
-                    <Button size="small" onClick={() => void deploy(s)}>部署</Button>
+                    <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade}>部署</Button>
                     {s.status === 'ACTIVE' ? (
                       <Button size="small" color="error"
-                        onClick={() => setStatusTarget({ row: s, status: 'STOPPED' })}>
+                        onClick={() => setStatusTarget({ row: s, status: 'STOPPED' })} disabled={!canTrade}>
                         停止
                       </Button>
                     ) : (
                       <Button size="small" color="success"
-                        onClick={() => setStatusTarget({ row: s, status: 'ACTIVE' })}>
+                        onClick={() => setStatusTarget({ row: s, status: 'ACTIVE' })} disabled={!canTrade}>
                         激活
                       </Button>
                     )}

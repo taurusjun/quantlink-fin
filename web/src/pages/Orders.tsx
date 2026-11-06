@@ -38,6 +38,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> =
   OPEN: 'warning',
   CANCEL_REQUESTED: 'warning',
   CANCEL_FAILED: 'error',
+  ACK_TIMEOUT: 'error',
   NEW: 'warning',
   PARTIAL: 'warning',
   CANCELED: 'default',

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import { useVenues } from '../hooks/useVenues'
+import { useRole } from '../hooks/useRole'
 import { apiGet, apiPost } from '../api/client'
 import {
   Alert,
@@ -80,6 +81,7 @@ export default function ManualOrder() {
   const [busy, setBusy] = useState(false)
   const online = useOnline()
   const { venue, venues } = useVenues()
+  const { canTrade, role } = useRole()
   const venueInfo = venues.find((item) => item.id === venue)
   const lastPrice = ticks[instrumentId]
 
@@ -200,10 +202,11 @@ export default function ManualOrder() {
                 onChange={(e) => setQty(e.target.value)}
                 inputProps={{ 'data-testid': 'manual-qty' }} />
               <Button variant="contained" onClick={() => void check()}
-                disabled={busy || !online} data-testid="manual-submit">
+                disabled={busy || !online || !canTrade} data-testid="manual-submit">
                 {busy ? '校验中…' : '预检并提交'}
               </Button>
               {!online && <Alert severity="error">离线只读：恢复网络后才能下单。</Alert>}
+              {!canTrade && <Alert severity="warning">当前角色 {role} 无交易权限，仅可查看。</Alert>}
               <Alert severity="warning">
                 服务端会校验合约、tick、lot、可用资金、名义金额和只减仓状态；前端校验只是提示。
               </Alert>
