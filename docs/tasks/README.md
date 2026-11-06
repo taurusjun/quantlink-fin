@@ -13,7 +13,7 @@
 | T-004 | 配置、密钥与环境管理 | M0 | TODO | [T-004](T-004-配置、密钥与环境管理.md) |
 | T-005 | Replay Gateway（期货+期权） | M1 | DOING | [T-005](T-005-Replay-Gateway（期货+期权）.md) |
 | T-006 | Synthetic Option Chain | M1 | DOING | [T-006](T-006-Synthetic-Option-Chain.md) |
-| T-007 | Sim Exchange（期货+期权） | M1 | TODO | [T-007](T-007-Sim-Exchange（期货+期权）.md) |
+| T-007 | Sim Exchange（期货+期权） | M1 | DOING | [T-007](T-007-Sim-Exchange（期货+期权）.md) |
 | T-008 | Runtime 核心管线 | M1/P2 | TODO | [T-008](T-008-Runtime-核心管线.md) |
 | T-009 | 期权定价与组合 Greeks | P2 | TODO | [T-009](T-009-期权定价与组合-Greeks.md) |
 | T-010 | OptionQuoting 策略 | P2 | TODO | [T-010](T-010-OptionQuoting-策略.md) |

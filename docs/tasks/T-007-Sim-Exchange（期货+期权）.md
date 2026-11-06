@@ -1,6 +1,6 @@
 # T-007 Sim Exchange（期货+期权）
 
-- 状态：TODO
+- 状态：DOING
 - 阶段：M1
 - 依赖：T-002, T-003
 - 负责人：AI

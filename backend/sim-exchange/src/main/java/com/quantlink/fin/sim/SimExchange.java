@@ -1,0 +1,201 @@
+package com.quantlink.fin.sim;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class SimExchange {
+    public record SimPosition(String instrumentId, int netQty, double avgPrice) {
+    }
+
+    public record SimAccount(double cash, double fees, double realisedPnl) {
+    }
+
+    private static final class Book {
+        double[] bidPrices = new double[0];
+        int[] bidQtys = new int[0];
+        double[] askPrices = new double[0];
+        int[] askQtys = new int[0];
+
+        void update(SimMarketData data) {
+            bidPrices = data.bidPrices().clone();
+            bidQtys = data.bidQtys().clone();
+            askPrices = data.askPrices().clone();
+            askQtys = data.askQtys().clone();
+        }
+    }
+
+    private static final class PositionState {
+        int netQty;
+        double avgPrice;
+        double realisedPnl;
+    }
+
+    private static final class RestingOrder {
+        final SimOrderRequest request;
+        final int remaining;
+
+        RestingOrder(SimOrderRequest request, int remaining) {
+            this.request = request;
+            this.remaining = remaining;
+        }
+    }
+
+    private final Map<String, Book> books = new HashMap<>();
+    private final Map<String, PositionState> positions = new HashMap<>();
+    private final Map<Long, RestingOrder> resting = new HashMap<>();
+    private final double feeRate;
+    private double cash;
+    private double fees;
+
+    public SimExchange(double initialCash, double feeRate) {
+        this.cash = initialCash;
+        this.feeRate = feeRate;
+    }
+
+    public void updateMarketData(SimMarketData data) {
+        books.computeIfAbsent(data.instrumentId(), ignored -> new Book()).update(data);
+    }
+
+    public SimOrderUpdate submit(SimOrderRequest request, long timestampNanos) {
+        Book book = books.getOrDefault(request.instrumentId(), new Book());
+        if (request.timeInForce() == SimTimeInForce.FOK
+            && availableQty(book, request) < request.qty()) {
+            return new SimOrderUpdate(request.clientOrderId(), request.instrumentId(), request.side(),
+                SimOrderStatus.CANCELED, 0, request.qty(), 0.0, "FOK not fully fillable");
+        }
+
+        List<SimFill> fills = new ArrayList<>();
+        int remaining = request.qty();
+
+        if (request.side() == SimSide.BUY) {
+            for (int i = 0; i < book.askPrices.length && remaining > 0; i++) {
+                double price = book.askPrices[i];
+                if (book.askQtys[i] <= 0) {
+                    continue;
+                }
+                if (!request.market() && request.price() < price) {
+                    break;
+                }
+                int qty = Math.min(remaining, book.askQtys[i]);
+                book.askQtys[i] -= qty;
+                remaining -= qty;
+                fills.add(new SimFill(request.clientOrderId(), request.instrumentId(),
+                    request.side(), price, qty, timestampNanos));
+            }
+        } else {
+            for (int i = 0; i < book.bidPrices.length && remaining > 0; i++) {
+                double price = book.bidPrices[i];
+                if (book.bidQtys[i] <= 0) {
+                    continue;
+                }
+                if (!request.market() && request.price() > price) {
+                    break;
+                }
+                int qty = Math.min(remaining, book.bidQtys[i]);
+                book.bidQtys[i] -= qty;
+                remaining -= qty;
+                fills.add(new SimFill(request.clientOrderId(), request.instrumentId(),
+                    request.side(), price, qty, timestampNanos));
+            }
+        }
+
+        int filled = request.qty() - remaining;
+        double avgPrice = fills.stream().mapToDouble(f -> f.price() * f.qty()).sum()
+            / Math.max(filled, 1);
+        for (SimFill fill : fills) {
+            applyFill(request.instrumentId(), fill);
+        }
+
+        SimOrderStatus status;
+        String reason = "";
+        if (remaining == 0) {
+            status = SimOrderStatus.FILLED;
+        } else if (request.timeInForce() == SimTimeInForce.FOK) {
+            status = SimOrderStatus.CANCELED;
+            reason = "FOK not fully filled";
+        } else if (request.timeInForce() == SimTimeInForce.DAY) {
+            status = filled > 0 ? SimOrderStatus.PARTIAL : SimOrderStatus.OPEN;
+            resting.put(request.clientOrderId(), new RestingOrder(request, remaining));
+        } else {
+            status = filled > 0 ? SimOrderStatus.PARTIAL : SimOrderStatus.CANCELED;
+            reason = request.timeInForce() + " remainder canceled";
+        }
+        return new SimOrderUpdate(request.clientOrderId(), request.instrumentId(), request.side(),
+            status, filled, remaining, avgPrice, reason);
+    }
+
+    private static int availableQty(Book book, SimOrderRequest request) {
+        int available = 0;
+        if (request.side() == SimSide.BUY) {
+            for (int i = 0; i < book.askPrices.length; i++) {
+                if (book.askQtys[i] > 0 && (request.market() || request.price() >= book.askPrices[i])) {
+                    available += book.askQtys[i];
+                }
+            }
+        } else {
+            for (int i = 0; i < book.bidPrices.length; i++) {
+                if (book.bidQtys[i] > 0 && (request.market() || request.price() <= book.bidPrices[i])) {
+                    available += book.bidQtys[i];
+                }
+            }
+        }
+        return available;
+    }
+
+    public SimOrderUpdate cancel(long clientOrderId) {
+        RestingOrder order = resting.remove(clientOrderId);
+        if (order == null) {
+            return new SimOrderUpdate(clientOrderId, "", SimSide.BUY,
+                SimOrderStatus.REJECTED, 0, 0, 0.0, "unknown order");
+        }
+        return new SimOrderUpdate(clientOrderId, order.request.instrumentId(), order.request.side(),
+            SimOrderStatus.CANCELED, 0, order.remaining, 0.0, "canceled");
+    }
+
+    public SimPosition position(String instrumentId) {
+        PositionState p = positions.get(instrumentId);
+        if (p == null) {
+            return new SimPosition(instrumentId, 0, 0.0);
+        }
+        return new SimPosition(instrumentId, p.netQty, p.avgPrice);
+    }
+
+    public SimAccount account() {
+        double realised = positions.values().stream().mapToDouble(p -> p.realisedPnl).sum();
+        return new SimAccount(cash, fees, realised);
+    }
+
+    private void applyFill(String instrumentId, SimFill fill) {
+        PositionState p = positions.computeIfAbsent(instrumentId, ignored -> new PositionState());
+        double notional = fill.price() * fill.qty();
+        double fee = Math.abs(notional) * feeRate;
+        fees += fee;
+        if (fill.side() == SimSide.BUY) {
+            cash -= notional + fee;
+            if (p.netQty >= 0) {
+                p.avgPrice = (p.avgPrice * p.netQty + notional) / (p.netQty + fill.qty());
+            } else {
+                int closed = Math.min(fill.qty(), -p.netQty);
+                p.realisedPnl += (p.avgPrice - fill.price()) * closed;
+                if (fill.qty() > closed) {
+                    p.avgPrice = fill.price();
+                }
+            }
+            p.netQty += fill.qty();
+        } else {
+            cash += notional - fee;
+            if (p.netQty <= 0) {
+                p.avgPrice = (p.avgPrice * -p.netQty + notional) / (-p.netQty + fill.qty());
+            } else {
+                int closed = Math.min(fill.qty(), p.netQty);
+                p.realisedPnl += (fill.price() - p.avgPrice) * closed;
+                if (fill.qty() > closed) {
+                    p.avgPrice = fill.price();
+                }
+            }
+            p.netQty -= fill.qty();
+        }
+    }
+}

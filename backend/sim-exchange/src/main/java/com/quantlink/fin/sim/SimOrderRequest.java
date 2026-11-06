@@ -1,0 +1,26 @@
+package com.quantlink.fin.sim;
+
+public record SimOrderRequest(
+    long clientOrderId,
+    String instrumentId,
+    SimSide side,
+    double price,
+    int qty,
+    boolean market,
+    SimTimeInForce timeInForce
+) {
+    public SimOrderRequest {
+        if (instrumentId == null || instrumentId.isBlank()) {
+            throw new IllegalArgumentException("instrumentId is required");
+        }
+        if (qty <= 0) {
+            throw new IllegalArgumentException("qty must be positive");
+        }
+        if (!market && price <= 0) {
+            throw new IllegalArgumentException("limit price must be positive");
+        }
+        if (timeInForce == null) {
+            timeInForce = SimTimeInForce.DAY;
+        }
+    }
+}

@@ -1,0 +1,86 @@
+package com.quantlink.fin.sim;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SimExchangeTest {
+    private SimExchange exchange;
+
+    @BeforeEach
+    void setUp() {
+        exchange = new SimExchange(1_000_000, 0.0);
+        exchange.updateMarketData(new SimMarketData(
+            "au2612",
+            new double[]{100.0, 99.0, 98.0, 97.0, 96.0},
+            new int[]{5, 10, 10, 10, 10},
+            new double[]{101.0, 102.0, 103.0, 104.0, 105.0},
+            new int[]{5, 10, 10, 10, 10}
+        ));
+    }
+
+    @Test
+    void limitBuyFillsAtBestAsk() {
+        SimOrderUpdate update = exchange.submit(order(1L, SimSide.BUY, 101.0, 3, false, SimTimeInForce.DAY), 1L);
+        assertEquals(SimOrderStatus.FILLED, update.status());
+        assertEquals(3, update.filledQty());
+        assertEquals(101.0, update.avgPrice(), 1e-9);
+        assertEquals(3, exchange.position("au2612").netQty());
+        assertEquals(1_000_000 - 303.0, exchange.account().cash(), 1e-9);
+    }
+
+    @Test
+    void marketBuyWalksBook() {
+        SimOrderUpdate update = exchange.submit(order(2L, SimSide.BUY, 0.0, 50, true, SimTimeInForce.FAK), 2L);
+        assertEquals(SimOrderStatus.PARTIAL, update.status());
+        assertEquals(45, update.filledQty());
+        assertEquals(45, exchange.position("au2612").netQty());
+        assertTrue(update.avgPrice() > 101.0);
+        assertEquals(5, update.remainingQty());
+    }
+
+    @Test
+    void fakCancelsUnfilledRemainder() {
+        // consume first two ask levels, leaving 1 that cannot be filled
+        exchange.updateMarketData(new SimMarketData(
+            "au2612", new double[]{100}, new int[]{1}, new double[]{101, 102}, new int[]{1, 1}
+        ));
+        SimOrderUpdate update = exchange.submit(order(3L, SimSide.BUY, 102.0, 3, false, SimTimeInForce.FAK), 3L);
+        assertEquals(SimOrderStatus.PARTIAL, update.status());
+        assertEquals(2, update.filledQty());
+        assertEquals(1, update.remainingQty());
+    }
+
+    @Test
+    void dayOrderRestsAndCanBeCanceled() {
+        SimOrderUpdate update = exchange.submit(order(4L, SimSide.BUY, 90.0, 2, false, SimTimeInForce.DAY), 4L);
+        assertEquals(SimOrderStatus.OPEN, update.status());
+        assertEquals(0, exchange.position("au2612").netQty());
+        SimOrderUpdate cancel = exchange.cancel(4L);
+        assertEquals(SimOrderStatus.CANCELED, cancel.status());
+        assertEquals(2, cancel.remainingQty());
+    }
+
+    @Test
+    void sellFillsAtBestBid() {
+        SimOrderUpdate update = exchange.submit(order(5L, SimSide.SELL, 100.0, 4, false, SimTimeInForce.DAY), 5L);
+        assertEquals(SimOrderStatus.FILLED, update.status());
+        assertEquals(-4, exchange.position("au2612").netQty());
+        assertEquals(1_000_000 + 400.0, exchange.account().cash(), 1e-9);
+    }
+
+    @Test
+    void fokRejectsWhenNotFullyFillable() {
+        SimOrderUpdate update = exchange.submit(order(6L, SimSide.BUY, 101.0, 6, false, SimTimeInForce.FOK), 6L);
+        assertEquals(SimOrderStatus.CANCELED, update.status());
+        assertEquals(0, exchange.position("au2612").netQty());
+    }
+
+    private static SimOrderRequest order(
+        long id, SimSide side, double price, int qty, boolean market, SimTimeInForce tif
+    ) {
+        return new SimOrderRequest(id, "au2612", side, price, qty, market, tif);
+    }
+}

@@ -211,6 +211,7 @@ TASKS = [
     {
         "id": "T-007",
         "title": "Sim Exchange（期货+期权）",
+        "status": "DOING",
         "phase": "M1",
         "deps": "T-002, T-003",
         "goal": "实现内部模拟交易所，支持期货/期权订单撮合、成交、拒单、持仓与资金。",
