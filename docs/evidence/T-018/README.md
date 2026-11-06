@@ -9,3 +9,12 @@
 - 未完成：真实行情 WebSocket 订阅、组合 Greeks 实时刷新
 
 API 不可用时自动回退 mock，保证视觉基线可离线跑。
+
+
+## 期权链交易员版
+
+- Call/Put 双边：Bid/Ask/IV/Delta/Gamma/Vega/OI/Vol
+- ATM 高亮、仅双边过滤、到期切换
+- 点击 Bid/Ask 打开快捷下单 Drawer
+- 快捷下单复用 `/manual/orders/preview` 风控预检
+- 波动率微笑图保留

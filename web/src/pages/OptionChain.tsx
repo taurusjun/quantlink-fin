@@ -1,131 +1,275 @@
-import VolSmileChart from '../components/VolSmileChart'
+import { useMemo, useState } from 'react'
+import { apiPost } from '../api/client'
 import {
+  Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
   Divider,
+  Drawer,
+  MenuItem,
   Stack,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material'
+import VolSmileChart from '../components/VolSmileChart'
 
 type Row = {
   strike: number
   callBid: number
   callAsk: number
   callIV: number
+  callDelta: number
+  callGamma: number
+  callVega: number
+  callOI: number
+  callVol: number
   putBid: number
   putAsk: number
   putIV: number
+  putDelta: number
+  putGamma: number
+  putVega: number
+  putOI: number
+  putVol: number
 }
 
-const rows: Row[] = [
-  { strike: 880, callBid: 40.2, callAsk: 41.0, callIV: 0.221, putBid: 2.1, putAsk: 2.5, putIV: 0.245 },
-  { strike: 900, callBid: 26.4, callAsk: 27.2, callIV: 0.205, putBid: 6.4, putAsk: 6.9, putIV: 0.228 },
-  { strike: 920, callBid: 15.8, callAsk: 16.5, callIV: 0.192, putBid: 14.2, putAsk: 14.9, putIV: 0.213 },
-  { strike: 940, callBid: 8.4, callAsk: 9.0, callIV: 0.187, putBid: 26.1, putAsk: 27.0, putIV: 0.205 },
-  { strike: 960, callBid: 4.1, callAsk: 4.6, callIV: 0.191, putBid: 41.8, putAsk: 42.7, putIV: 0.219 },
-]
+type Preview = {
+  allowed: boolean
+  reasons: string[]
+  warnings: string[]
+  requiresConfirmation: boolean
+  notional: number
+  margin: number
+  available: number
+}
+
+const SPOT = 918.42
+const ROWS: Row[] = [860, 880, 900, 910, 920, 930, 940, 960, 980, 1000].map((strike) => {
+  const moneyness = (strike - SPOT) / SPOT
+  const callMid = Math.max(SPOT - strike, 0) + 18 * Math.exp(-Math.abs(moneyness) * 18)
+  const putMid = Math.max(strike - SPOT, 0) + 18 * Math.exp(-Math.abs(moneyness) * 18)
+  const callIV = 0.185 + Math.max(moneyness, 0) * 0.20 + Math.max(-moneyness, 0) * 0.08
+  const putIV = 0.185 + Math.max(-moneyness, 0) * 0.24 + Math.max(moneyness, 0) * 0.05
+  const callDelta = Math.min(0.98, Math.max(0.02, 0.5 - moneyness * 5))
+  const putDelta = callDelta - 1
+  return {
+    strike,
+    callBid: callMid - 0.2,
+    callAsk: callMid + 0.2,
+    callIV,
+    callDelta,
+    callGamma: 0.08 * Math.exp(-Math.abs(moneyness) * 30),
+    callVega: 7.5 * Math.exp(-Math.abs(moneyness) * 14),
+    callOI: Math.round(1200 * Math.exp(-Math.abs(moneyness) * 12)),
+    callVol: Math.round(240 * Math.exp(-Math.abs(moneyness) * 15)),
+    putBid: putMid - 0.2,
+    putAsk: putMid + 0.2,
+    putIV,
+    putDelta,
+    putGamma: 0.08 * Math.exp(-Math.abs(moneyness) * 30),
+    putVega: 7.5 * Math.exp(-Math.abs(moneyness) * 14),
+    putOI: Math.round(1400 * Math.exp(-Math.abs(moneyness) * 11)),
+    putVol: Math.round(260 * Math.exp(-Math.abs(moneyness) * 13)),
+  }
+})
 
 const fmt = (v: number) => v.toFixed(2)
+const pct = (v: number) => `${(v * 100).toFixed(1)}%`
+
+type Selected = {
+  side: 'C' | 'P'
+  strike: number
+  instrument: string
+  price: number
+}
 
 export default function OptionChain() {
+  const [expiry, setExpiry] = useState('202612')
+  const [onlyTwoSided, setOnlyTwoSided] = useState(true)
+  const [selected, setSelected] = useState<Selected | null>(null)
+  const [qty, setQty] = useState('1')
+  const [price, setPrice] = useState('')
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [result, setResult] = useState('')
+  const [error, setError] = useState('')
+  const [confirmText, setConfirmText] = useState('')
+
+  const atm = useMemo(() => ROWS.reduce((best, row) =>
+    Math.abs(row.strike - SPOT) < Math.abs(best.strike - SPOT) ? row : best, ROWS[0]), [])
+  const rows = onlyTwoSided ? ROWS.filter((row) => row.callBid > 0 && row.putBid > 0) : ROWS
+  const ivRank = 63.5
+  const rr25 = 1.8
+
+  const openOrder = (side: 'C' | 'P', row: Row, priceValue: number) => {
+    setSelected({ side, strike: row.strike, instrument: `au2612${side}${row.strike}`, price: priceValue })
+    setPrice(priceValue.toFixed(2))
+    setQty('1')
+    setPreview(null)
+    setResult('')
+    setError('')
+    setConfirmText('')
+  }
+
+  const runPreview = async () => {
+    if (!selected) return
+    setError('')
+    try {
+      const response = await apiPost<Preview>('/api/v1/manual/orders/preview', {
+        accountId: 'TEST-001',
+        instrumentId: selected.instrument,
+        side: selected.side === 'C' ? 'B' : 'S',
+        price: Number(price),
+        qty: Number(qty),
+      })
+      setPreview(response)
+      if (!response.allowed) setError(response.reasons.join('；'))
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '预检失败')
+    }
+  }
+
+  const submit = async () => {
+    if (!selected) return
+    setError('')
+    try {
+      const response = await apiPost<{ clientOrderId: number; status: string }>('/api/v1/manual/orders', {
+        accountId: 'TEST-001',
+        instrumentId: selected.instrument,
+        side: selected.side === 'C' ? 'B' : 'S',
+        price: Number(price),
+        qty: Number(qty),
+        confirm: Boolean(preview?.requiresConfirmation) && confirmText === selected.instrument,
+      })
+      setResult(`订单 ${response.clientOrderId} · ${response.status}`)
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '下单失败')
+    }
+  }
+
   return (
     <Stack spacing={2} data-testid="option-chain-page">
-      <Box>
-        <Typography variant="h5">期权链</Typography>
-        <Typography variant="caption" color="text.secondary">
-          au2612 · 2026-12 · synthetic=true · 平值 IV 18% + 简单 skew
-        </Typography>
-      </Box>
+      <Stack direction="row" justifyContent="space-between" alignItems="flex-end">
+        <Box>
+          <Typography variant="h5">期权链</Typography>
+          <Typography variant="caption" color="text.secondary">
+            au2612 · 标的 {SPOT} · ATM {atm.strike} · 理论价/IV/Greeks/OI/成交量
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <TextField size="small" select label="到期" value={expiry}
+            onChange={(e) => setExpiry(e.target.value)} sx={{ width: 120 }}>
+            <MenuItem value="202612">2026-12</MenuItem>
+            <MenuItem value="202703">2027-03</MenuItem>
+          </TextField>
+          <Chip
+            label={onlyTwoSided ? '仅双边报价' : '全部档位'}
+            color={onlyTwoSided ? 'success' : 'default'}
+            onClick={() => setOnlyTwoSided((v) => !v)}
+          />
+          <Chip size="small" color="success" label="行情正常" />
+        </Stack>
+      </Stack>
 
       <Stack direction="row" spacing={1}>
-        <Chip size="small" color="success" label="行情正常" />
-        <Chip size="small" variant="outlined" label="标的 au2612 918.42" />
+        <Chip size="small" variant="outlined" label={`标的 ${SPOT}`} />
+        <Chip size="small" variant="outlined" label={`ATM ${atm.strike}`} />
+        <Chip size="small" variant="outlined" label={`IV Rank ${ivRank}`} />
+        <Chip size="small" variant="outlined" label={`25Δ RR ${rr25}`} />
         <Chip size="small" variant="outlined" label="组合 Delta +128.4" />
         <Chip size="small" variant="outlined" label="组合 Vega -3,240" />
       </Stack>
 
       <Card variant="outlined">
-        <CardContent>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-            <Typography variant="subtitle1">au2612 期权链</Typography>
-            <Typography variant="caption" color="text.secondary">
-              Call / Put · bid/ask · IV
-            </Typography>
-          </Stack>
-          <Divider sx={{ mb: 1 }} />
-          <Table size="small" data-testid="option-chain-table">
-            <TableHead>
-              <TableRow>
-                <TableCell colSpan={3} align="center">
-                  Call
-                </TableCell>
-                <TableCell align="center">Strike</TableCell>
-                <TableCell colSpan={3} align="center">
-                  Put
-                </TableCell>
-              </TableRow>
-              <TableRow>
-                <TableCell align="right">Bid</TableCell>
-                <TableCell align="right">Ask</TableCell>
-                <TableCell align="right">IV</TableCell>
-                <TableCell align="center">K</TableCell>
-                <TableCell align="right">Bid</TableCell>
-                <TableCell align="right">Ask</TableCell>
-                <TableCell align="right">IV</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.strike} hover>
-                  <TableCell align="right">{fmt(r.callBid)}</TableCell>
-                  <TableCell align="right">{fmt(r.callAsk)}</TableCell>
-                  <TableCell align="right">{(r.callIV * 100).toFixed(1)}%</TableCell>
-                  <TableCell align="center" sx={{ fontWeight: 600 }}>
-                    {r.strike}
+        <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
+          <Box sx={{ overflowX: 'auto' }}>
+            <Table size="small" data-testid="option-chain-table" sx={{ minWidth: 1500 }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell colSpan={8} align="center" sx={{ borderRight: 1, borderColor: 'divider' }}>
+                    Call
                   </TableCell>
-                  <TableCell align="right">{fmt(r.putBid)}</TableCell>
-                  <TableCell align="right">{fmt(r.putAsk)}</TableCell>
-                  <TableCell align="right">{(r.putIV * 100).toFixed(1)}%</TableCell>
+                  <TableCell align="center" sx={{ fontWeight: 700 }}>Strike</TableCell>
+                  <TableCell colSpan={8} align="center" sx={{ borderLeft: 1, borderColor: 'divider' }}>
+                    Put
+                  </TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                <TableRow>
+                  {['Bid', 'Ask', 'IV', 'Delta', 'Gamma', 'Vega', 'OI', 'Vol'].map((label) => (
+                    <TableCell key={`c-${label}`} align="right">{label}</TableCell>
+                  ))}
+                  <TableCell align="center">K</TableCell>
+                  {['Bid', 'Ask', 'IV', 'Delta', 'Gamma', 'Vega', 'OI', 'Vol'].map((label) => (
+                    <TableCell key={`p-${label}`} align="right">{label}</TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {rows.map((row) => {
+                  const isAtm = row.strike === atm.strike
+                  return (
+                    <TableRow key={row.strike} hover sx={isAtm ? { bgcolor: 'action.selected' } : undefined}>
+                      <TableCell align="right" sx={{ cursor: 'pointer', color: 'success.main' }}
+                        onClick={() => openOrder('C', row, row.callAsk)}>{fmt(row.callBid)}</TableCell>
+                      <TableCell align="right" sx={{ cursor: 'pointer', color: 'success.main' }}
+                        onClick={() => openOrder('C', row, row.callAsk)}>{fmt(row.callAsk)}</TableCell>
+                      <TableCell align="right">{pct(row.callIV)}</TableCell>
+                      <TableCell align="right">{row.callDelta.toFixed(2)}</TableCell>
+                      <TableCell align="right">{row.callGamma.toFixed(3)}</TableCell>
+                      <TableCell align="right">{row.callVega.toFixed(1)}</TableCell>
+                      <TableCell align="right">{row.callOI}</TableCell>
+                      <TableCell align="right">{row.callVol}</TableCell>
+                      <TableCell align="center" sx={{ fontWeight: 700, borderLeft: 1, borderRight: 1, borderColor: 'divider' }}>
+                        {row.strike}
+                        {isAtm && <Chip size="small" color="primary" label="ATM" sx={{ ml: 0.5, height: 16, fontSize: 9 }} />}
+                      </TableCell>
+                      <TableCell align="right" sx={{ cursor: 'pointer', color: 'error.main' }}
+                        onClick={() => openOrder('P', row, row.putBid)}>{fmt(row.putBid)}</TableCell>
+                      <TableCell align="right" sx={{ cursor: 'pointer', color: 'error.main' }}
+                        onClick={() => openOrder('P', row, row.putBid)}>{fmt(row.putAsk)}</TableCell>
+                      <TableCell align="right">{pct(row.putIV)}</TableCell>
+                      <TableCell align="right">{row.putDelta.toFixed(2)}</TableCell>
+                      <TableCell align="right">{row.putGamma.toFixed(3)}</TableCell>
+                      <TableCell align="right">{row.putVega.toFixed(1)}</TableCell>
+                      <TableCell align="right">{row.putOI}</TableCell>
+                      <TableCell align="right">{row.putVol}</TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </Box>
+          <Typography variant="caption" color="text.secondary" sx={{ p: 1.2, display: 'block' }}>
+            点击 Bid/Ask 打开快捷下单 · 默认 ATM 高亮 · 红涨绿跌，买卖颜色与涨跌颜色分离
+          </Typography>
         </CardContent>
       </Card>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
         <Card variant="outlined">
           <CardContent>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              波动率微笑
-            </Typography>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>波动率微笑</Typography>
             <VolSmileChart data={rows} />
           </CardContent>
         </Card>
         <Card variant="outlined">
           <CardContent>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              报价 Ladder
-            </Typography>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>偏斜与期限</Typography>
             <Stack spacing={1}>
               <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">我们的 Call 920</Typography>
-                <Typography variant="body2">15.80 / 16.50</Typography>
+                <Typography variant="body2">ATM IV</Typography>
+                <Typography variant="body2">{pct(atm.callIV)}</Typography>
               </Stack>
               <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">市场 Call 920</Typography>
-                <Typography variant="body2">15.70 / 16.60</Typography>
-              </Stack>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">我们的 Put 900</Typography>
-                <Typography variant="body2">6.40 / 6.90</Typography>
+                <Typography variant="body2">25Δ Risk Reversal</Typography>
+                <Typography variant="body2">{rr25} vol pt</Typography>
               </Stack>
               <Divider />
               <Typography variant="caption" color="text.secondary">
@@ -135,6 +279,37 @@ export default function OptionChain() {
           </CardContent>
         </Card>
       </Box>
+
+      <Drawer anchor="right" open={Boolean(selected)} onClose={() => setSelected(null)}>
+        <Box sx={{ width: 380, p: 3 }} data-testid="quick-order-drawer">
+          <Typography variant="h6">快捷下单</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {selected?.instrument} · {selected?.side === 'C' ? 'Call' : 'Put'} · K {selected?.strike}
+          </Typography>
+          <Stack spacing={2} sx={{ mt: 2 }}>
+            <TextField size="small" label="价格" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <TextField size="small" label="数量" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <Button variant="outlined" onClick={() => void runPreview()}>风控预检</Button>
+            {preview && (
+              <Stack spacing={0.5}>
+                <Typography variant="body2">名义金额 {preview.notional.toLocaleString('zh-CN')}</Typography>
+                <Typography variant="body2">预计保证金 {preview.margin.toLocaleString('zh-CN')}</Typography>
+                <Typography variant="body2">可用 {preview.available.toLocaleString('zh-CN')}</Typography>
+                <Chip size="small" color={preview.allowed ? 'success' : 'error'}
+                  label={preview.allowed ? '风控通过' : '风控拒绝'} />
+              </Stack>
+            )}
+            {preview?.requiresConfirmation && (
+              <TextField size="small" label={`输入 ${selected?.instrument} 确认`}
+                value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
+            )}
+            {error && <Alert severity="error">{error}</Alert>}
+            {result && <Alert severity="success">{result}</Alert>}
+            <Button variant="contained" onClick={() => void submit()}
+              disabled={Boolean(preview && !preview.allowed)}>提交</Button>
+          </Stack>
+        </Box>
+      </Drawer>
     </Stack>
   )
 }
