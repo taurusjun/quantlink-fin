@@ -1,6 +1,7 @@
 export type ApiSource = 'api' | 'mock' | 'offline'
 
 const BASIC_KEY = 'qf_basic_auth'
+const OFFLINE_KEY = 'qf_offline'
 
 export function setBasicCredentials(username: string, password: string) {
   localStorage.setItem(BASIC_KEY, btoa(`${username}:${password}`))
@@ -14,14 +15,30 @@ export function hasBasicCredentials() {
   return Boolean(localStorage.getItem(BASIC_KEY))
 }
 
+export function setOfflineDemo() {
+  localStorage.setItem(OFFLINE_KEY, '1')
+}
+
+export function clearOfflineDemo() {
+  localStorage.removeItem(OFFLINE_KEY)
+}
+
+export function isOfflineDemo() {
+  return localStorage.getItem(OFFLINE_KEY) === '1'
+}
+
+export function isAuthenticated() {
+  return hasBasicCredentials() || isOfflineDemo()
+}
+
 function headers(): HeadersInit {
   const token = localStorage.getItem(BASIC_KEY)
   return token ? { Authorization: `Basic ${token}` } : {}
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  if (navigator.webdriver && !localStorage.getItem(BASIC_KEY)) {
-    throw new Error('visual-test offline')
+  if (isOfflineDemo()) {
+    throw new Error('offline demo')
   }
   const response = await fetch(path, { headers: headers() })
   if (!response.ok) {

@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { isAuthenticated } from './api/client'
 import AppShell from './components/AppShell'
 import Audit from './pages/Audit'
 import Dashboard from './pages/Dashboard'
@@ -10,11 +11,15 @@ import OptionChain from './pages/OptionChain'
 import Orders from './pages/Orders'
 import Strategies from './pages/Strategies'
 
+function ProtectedShell() {
+  return isAuthenticated() ? <AppShell /> : <Navigate to="/login" replace />
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route element={<AppShell />}>
+      <Route element={<ProtectedShell />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/options" element={<OptionChain />} />
         <Route path="/orders" element={<Orders />} />

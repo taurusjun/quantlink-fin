@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { apiGet, clearBasicCredentials, setBasicCredentials } from '../api/client'
+import { apiGet, clearBasicCredentials, setBasicCredentials, setOfflineDemo, clearOfflineDemo } from '../api/client'
 import {
   Alert,
   Box,
@@ -42,6 +42,7 @@ export default function Login() {
     }
     setError('')
     setBusy(true)
+    clearOfflineDemo()
     setBasicCredentials(username.trim(), password)
     try {
       await apiGet('/api/v1/instruments')
@@ -321,7 +322,7 @@ export default function Login() {
             <Button
               variant="outlined"
               size="small"
-              onClick={() => navigate('/')}
+              onClick={() => { clearBasicCredentials(); setOfflineDemo(); navigate('/') }}
               data-testid="login-offline"
               sx={{
                 color: 'rgba(230,233,239,0.75)',

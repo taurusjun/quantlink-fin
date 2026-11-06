@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isOfflineDemo } from '../api/client'
 
 export type MarketTick = {
   instrumentId: string
@@ -38,7 +39,7 @@ export function useMarketData() {
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
-    if (navigator.webdriver) {
+    if (isOfflineDemo() || !localStorage.getItem('qf_basic_auth')) {
       setConnected(false)
       return
     }

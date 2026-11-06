@@ -41,3 +41,14 @@ curl -sk https://101.43.54.190:8443/latest.json
 - 本机不再作为部署环境；本机仅用于构建/测试。
 - 8443 同时承载 Web、API、WebSocket 和更新文件。
 - `/api` 与 `/ws` 只反代到 18081，不暴露控制面端口。
+
+## CTP venue
+
+- `quantlink-fin-ors-gateway.service`
+  - embedded Aeron dir `/var/lib/quantlink-fin/aeron`
+  - SimExchangeAdapter, au2612/ag2612
+- 控制面 `QF_AERON_ENABLED=true`
+- `/api/v1/exchanges` CTP=enabled
+- CTP 手工单实测：`900000052 FILLED venue=CTP`
+- trade：`TR-900000052-414900768 au2612 B 873.88`
+- position：`au2612 long=1 avg=873.88`

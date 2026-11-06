@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('qf_basic_auth', btoa('test_admin:test'))
+  })
+})
+
 async function settle(page: import('@playwright/test').Page) {
   await page.waitForLoadState('networkidle')
   await page.evaluate(async () => {

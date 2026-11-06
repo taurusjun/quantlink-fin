@@ -1,0 +1,143 @@
+package com.quantlink.fin.control.aeron;
+
+import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.sbe.MessageHeaderDecoder;
+import com.quantlink.fin.sbe.OrderUpdateDecoder;
+import com.quantlink.fin.sbe.TradeDecoder;
+import io.aeron.Aeron;
+import io.aeron.Subscription;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * Consumes ORS/CTP adapter order updates and trades and writes them back to
+ * the control-plane database. This keeps the CTP venue visible in the UI.
+ */
+@Component
+public class AeronOrderUpdateConsumer {
+    private final JdbcTemplate jdbc;
+    private final boolean enabled;
+    private final String aeronDir;
+    private Aeron aeron;
+    private Subscription updates;
+    private Subscription trades;
+    private Thread worker;
+    private volatile boolean running;
+
+    public AeronOrderUpdateConsumer(JdbcTemplate jdbc,
+                                    @Value("${qf.aeron.enabled:false}") boolean enabled,
+                                    @Value("${qf.aeron.dir:}") String aeronDir) {
+        this.jdbc = jdbc;
+        this.enabled = enabled;
+        this.aeronDir = aeronDir;
+    }
+
+    @PostConstruct
+    public void start() {
+        if (!enabled) {
+            return;
+        }
+        try {
+            Aeron.Context context = new Aeron.Context();
+            if (aeronDir != null && !aeronDir.isBlank()) {
+                context.aeronDirectoryName(aeronDir);
+            }
+            aeron = Aeron.connect(context);
+            updates = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ORDER_UPDATE);
+            trades = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.TRADE);
+            running = true;
+            worker = new Thread(this::run, "qf-order-updates");
+            worker.setDaemon(true);
+            worker.start();
+        } catch (Exception ex) {
+            running = false;
+        }
+    }
+
+    private void run() {
+        while (running && !Thread.currentThread().isInterrupted()) {
+            updates.poll((buffer, offset, length, header) -> {
+                OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+                    .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                jdbc.update("UPDATE orders SET status = ?, filled_qty = ? WHERE client_order_id = ?",
+                    decoder.status().name(), decoder.filledQty(), decoder.clientOrderId());
+            }, 10);
+            trades.poll((buffer, offset, length, header) -> {
+                TradeDecoder decoder = new TradeDecoder()
+                    .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                applyTrade(decoder);
+            }, 10);
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private void applyTrade(TradeDecoder trade) {
+        long clientOrderId = trade.clientOrderId();
+        var orderRows = jdbc.queryForList(
+            "SELECT account_id, instrument_id, side FROM orders WHERE client_order_id = ?", clientOrderId);
+        if (orderRows.isEmpty()) {
+            return;
+        }
+        String accountId = String.valueOf(orderRows.get(0).get("account_id"));
+        String instrumentId = String.valueOf(orderRows.get(0).get("instrument_id"));
+        String side = String.valueOf(orderRows.get(0).get("side"));
+        int qty = trade.qty();
+        jdbc.update("""
+            INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
+            VALUES (?, ?, ?, ?, ?, ?, 0)
+            ON CONFLICT (trade_id) DO NOTHING
+            """, trade.tradeId(), clientOrderId, instrumentId, side, trade.price(), qty);
+        var positionRows = jdbc.queryForList("""
+            SELECT long_qty, short_qty, avg_price FROM positions
+            WHERE account_id = ? AND instrument_id = ?
+            """, accountId, instrumentId);
+        int longQty = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("long_qty")).intValue();
+        int shortQty = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("short_qty")).intValue();
+        double avg = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("avg_price")).doubleValue();
+        if ("B".equals(side)) {
+            int closed = Math.min(qty, shortQty);
+            shortQty -= closed;
+            int opened = qty - closed;
+            if (opened > 0) {
+                avg = longQty == 0 ? trade.price()
+                    : (avg * longQty + trade.price() * opened) / (longQty + opened);
+                longQty += opened;
+            }
+        } else {
+            int closed = Math.min(qty, longQty);
+            longQty -= closed;
+            int opened = qty - closed;
+            if (opened > 0) {
+                avg = shortQty == 0 ? trade.price()
+                    : (avg * shortQty + trade.price() * opened) / (shortQty + opened);
+                shortQty += opened;
+            }
+        }
+        jdbc.update("""
+            INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price, updated_at)
+            VALUES (?, ?, ?, ?, ?, now())
+            ON CONFLICT (account_id, instrument_id) DO UPDATE SET
+                long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
+                avg_price = EXCLUDED.avg_price, updated_at = now()
+            """, accountId, instrumentId, longQty, shortQty, avg);
+    }
+
+    @PreDestroy
+    public void stop() {
+        running = false;
+        if (worker != null) {
+            worker.interrupt();
+        }
+        if (updates != null) updates.close();
+        if (trades != null) trades.close();
+        if (aeron != null) aeron.close();
+    }
+}

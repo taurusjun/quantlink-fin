@@ -82,7 +82,7 @@ public final class SimOrderCodec {
     public static int encodeTrade(SimFill fill, MutableDirectBuffer buffer, int offset) {
         TradeEncoder encoder = new TradeEncoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
-            .tradeId("SIM-TR-" + fill.clientOrderId() + "-" + fill.timestampNanos())
+            .tradeId("TR-" + fill.clientOrderId() + "-" + (fill.timestampNanos() % 1_000_000_000L))
             .clientOrderId(fill.clientOrderId())
             .instrumentId(fill.instrumentId())
             .side(fill.side() == SimSide.BUY ? Side.BUY : Side.SELL)

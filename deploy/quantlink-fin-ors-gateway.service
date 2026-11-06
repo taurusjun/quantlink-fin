@@ -1,0 +1,17 @@
+[Unit]
+Description=quantlink-fin ORS simulated gateway
+After=network.target
+
+[Service]
+Type=simple
+User=quantlink
+Group=quantlink
+WorkingDirectory=/opt/quantlink-fin/ors-gateway
+Environment=QF_AERON_DIR=/var/lib/quantlink-fin/aeron
+ExecStart=/usr/lib/jvm/java-25-openjdk/bin/java --add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED -cp "/opt/quantlink-fin/ors-gateway/lib/*" com.quantlink.fin.ors.OrsGatewayApp
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
