@@ -71,6 +71,7 @@ quantlink-fin/
 | `docs/testing/02-测试策略.md` | 测试分层、影子库、造数、截图比对 |
 | `docs/ui/03-视觉验收规范.md` | 前端截图基线规范 |
 | `docs/workflow/04-Git工作流.md` | 任务完成 commit & push 规则 |
+| `docs/workflow/05-国内镜像与网络.md` | pnpm/Playwright/Electron 国内镜像 |
 | `docs/tasks/README.md` | 任务索引与状态 |
 | `docs/tasks/T-*.md` | 单任务文档（含测试用例） |
 
