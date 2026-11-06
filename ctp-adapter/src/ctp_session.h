@@ -22,14 +22,20 @@ enum class Side {
 };
 
 struct Tick {
+    static constexpr int DEPTH = 5;
     std::string instrumentId;
     double bidPrice{};
     int bidQty{};
     double askPrice{};
     int askQty{};
     double lastPrice{};
+    double openInterest{};
     int volume{};
     std::uint64_t timestampNanos{};
+    double bidPrices[DEPTH]{};
+    int bidQtys[DEPTH]{};
+    double askPrices[DEPTH]{};
+    int askQtys[DEPTH]{};
 };
 
 struct OrderRequest {

@@ -16,8 +16,19 @@
 - DAY 剩余挂单，FAK/IOC 剩余撤，FOK 全成否则撤
 - 撤单
 - 资金/持仓/手续费
+- 5 档盘口扫单
+- u50 CSV Replay（`--replay`）
 - 固定 seed 可复现
 - `--simulate` 主程序已接入，先投喂 tick 再下单
+
+## Replay
+
+```bash
+./.tools/bin/qf-ctp-adapter --config ~/.quantlink-fin/ors_server.cfg \
+  --simulate --instrument ad2605 --replay tests/fixtures/u50_sample.csv
+# replay rows=100 emitted=1 malformed=0
+# async report 1 FILLED filled=1
+```
 
 ## 测试结果
 

@@ -1,6 +1,7 @@
 #include "ctp_config.h"
 #include "ctp_session.h"
 #include "sim_exchange.h"
+#include "u50_replay.h"
 #ifdef QF_WITH_CTP
 #include "ctp_trader_session.h"
 #endif
@@ -24,6 +25,7 @@ void usage() {
 int main(int argc, char** argv) {
     std::string configPath;
     bool simulate = false;
+    std::string replayPath;
     std::vector<std::string> instruments;
 
     for (int i = 1; i < argc; ++i) {
@@ -34,6 +36,8 @@ int main(int argc, char** argv) {
             simulate = true;
         } else if (arg == "--instrument" && i + 1 < argc) {
             instruments.push_back(argv[++i]);
+        } else if (arg == "--replay" && i + 1 < argc) {
+            replayPath = argv[++i];
         } else if (arg == "--help" || arg == "-h") {
             usage();
             return 0;
@@ -94,7 +98,16 @@ int main(int argc, char** argv) {
             return 5;
         }
         std::cout << "[ctp] subscribed " << instruments.size() << " instruments\n";
-        if (simulate) {
+        std::vector<qf::Tick> replayTicks;
+        if (simulate && !replayPath.empty()) {
+            qf::U50CsvReplay::Stats stats;
+            replayTicks = qf::U50CsvReplay::load(replayPath, instruments, 1000, &stats);
+            std::cout << "[ctp] replay rows=" << stats.rows << " emitted=" << stats.emitted
+                      << " malformed=" << stats.malformed << "\n";
+            for (const auto& tick : replayTicks) {
+                session->feedTick(tick);
+            }
+        } else if (simulate) {
             for (const auto& instrument : instruments) {
                 qf::Tick tick;
                 tick.instrumentId = instrument;
@@ -113,7 +126,7 @@ int main(int argc, char** argv) {
         order.clientOrderId = 1;
         order.instrumentId = instruments.front();
         order.side = qf::Side::BUY;
-        order.price = 920.00;
+        order.price = replayTicks.empty() ? 920.00 : replayTicks.front().askPrice + 100.0;
         order.qty = 1;
         const auto report = session->placeOrder(order);
         std::cout << "[ctp] order " << report.clientOrderId << " " << report.instrumentId

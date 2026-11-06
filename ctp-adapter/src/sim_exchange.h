@@ -65,16 +65,29 @@ public:
         }
         Book& book = books_[tick.instrumentId];
         const double jitter = jitterTicks() * config_.tickSize;
-        book.bid = tick.bidPrice + jitter;
-        book.ask = tick.askPrice + jitter;
-        if (book.bid >= book.ask) {
+        for (int i = 0; i < Book::DEPTH; i++) {
+            double bid = tick.bidPrices[i] > 0 ? tick.bidPrices[i] : (i == 0 ? tick.bidPrice : 0);
+            double ask = tick.askPrices[i] > 0 ? tick.askPrices[i] : (i == 0 ? tick.askPrice : 0);
+            int bidQty = tick.bidQtys[i] > 0 ? tick.bidQtys[i] : (i == 0 ? tick.bidQty : 0);
+            int askQty = tick.askQtys[i] > 0 ? tick.askQtys[i] : (i == 0 ? tick.askQty : 0);
+            book.bidPrices[i] = bid > 0 ? bid + jitter : 0;
+            book.askPrices[i] = ask > 0 ? ask + jitter : 0;
+            book.bidQtys[i] = std::max(0, bidQty);
+            book.askQtys[i] = std::max(0, askQty);
+        }
+        book.bid = book.bidPrices[0];
+        book.bidQty = book.bidQtys[0];
+        book.ask = book.askPrices[0];
+        book.askQty = book.askQtys[0];
+        if (book.bid > 0 && book.ask > 0 && book.bid >= book.ask) {
             const double mid = (book.bid + book.ask) / 2.0;
             book.bid = mid - config_.tickSize / 2.0;
             book.ask = mid + config_.tickSize / 2.0;
+            book.bidPrices[0] = book.bid;
+            book.askPrices[0] = book.ask;
         }
-        book.bidQty = std::max(0, tick.bidQty);
-        book.askQty = std::max(0, tick.askQty);
-        book.last = tick.lastPrice > 0 ? tick.lastPrice + jitter : (book.bid + book.ask) / 2.0;
+        book.last = tick.lastPrice > 0 ? tick.lastPrice + jitter
+            : (book.bid > 0 && book.ask > 0 ? (book.bid + book.ask) / 2.0 : 0);
         book.timestampNanos = tick.timestampNanos;
         processResting(tick.instrumentId);
     }
@@ -167,12 +180,17 @@ public:
     }
 
     struct Book {
+        static constexpr int DEPTH = 5;
         double bid{};
         int bidQty{};
         double ask{};
         int askQty{};
         double last{};
         std::uint64_t timestampNanos{};
+        double bidPrices[DEPTH]{};
+        int bidQtys[DEPTH]{};
+        double askPrices[DEPTH]{};
+        int askQtys[DEPTH]{};
     };
 
     struct Working {
@@ -253,9 +271,21 @@ private:
         }
         const Book& book = it->second;
         if (working.request.side == Side::BUY) {
-            return book.askQty > 0 && working.request.price >= book.ask;
+            for (int i = 0; i < Book::DEPTH; i++) {
+                if (book.askQtys[i] > 0 && book.askPrices[i] > 0
+                    && working.request.price >= book.askPrices[i]) {
+                    return true;
+                }
+            }
+            return false;
         }
-        return book.bidQty > 0 && working.request.price <= book.bid;
+        for (int i = 0; i < Book::DEPTH; i++) {
+            if (book.bidQtys[i] > 0 && book.bidPrices[i] > 0
+                && working.request.price <= book.bidPrices[i]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void match(std::uint64_t clientOrderId) {
@@ -271,13 +301,20 @@ private:
         }
         Book& book = bookIt->second;
         const bool buy = working.request.side == Side::BUY;
-        const double price = buy ? book.ask : book.bid;
-        int available = buy ? book.askQty : book.bidQty;
-        const bool crossing = working.request.market
-            || (buy ? working.request.price >= price : working.request.price <= price);
-        if (!crossing || available <= 0) {
-            if (!working.request.market
-                && (working.request.timeInForce == "DAY")) {
+        int available = 0;
+        for (int i = 0; i < Book::DEPTH; i++) {
+            const double price = buy ? book.askPrices[i] : book.bidPrices[i];
+            const int qty = buy ? book.askQtys[i] : book.bidQtys[i];
+            if (qty <= 0 || price <= 0) {
+                continue;
+            }
+            if (working.request.market
+                || (buy ? working.request.price >= price : working.request.price <= price)) {
+                available += qty;
+            }
+        }
+        if (available <= 0) {
+            if (!working.request.market && working.request.timeInForce == "DAY") {
                 working.active = true;
             } else {
                 finish(working, "CANCELED", "no liquidity");
@@ -288,31 +325,40 @@ private:
             finish(working, "CANCELED", "FOK not fully fillable");
             return;
         }
-        int fillQty = std::min(working.remaining, available);
-        if (!config_.partialFill) {
-            fillQty = working.remaining <= available ? working.remaining : 0;
-        }
-        if (fillQty <= 0) {
-            finish(working, "CANCELED", "insufficient liquidity");
+        if (!config_.partialFill && available < working.remaining) {
+            finish(working, "CANCELED", "insufficient liquidity (no partial fill)");
             return;
         }
-        if (buy) {
-            book.askQty -= fillQty;
-        } else {
-            book.bidQty -= fillQty;
+
+        int remaining = working.remaining;
+        for (int i = 0; i < Book::DEPTH && remaining > 0; i++) {
+            double& price = buy ? book.askPrices[i] : book.bidPrices[i];
+            int& qty = buy ? book.askQtys[i] : book.bidQtys[i];
+            if (qty <= 0 || price <= 0) {
+                continue;
+            }
+            if (!working.request.market
+                && (buy ? working.request.price < price : working.request.price > price)) {
+                break;
+            }
+            const int fill = std::min(remaining, qty);
+            qty -= fill;
+            remaining -= fill;
+            working.filled += fill;
+            working.filledAmount += price * fill;
+            applyFill(working.request.instrumentId, buy ? Side::BUY : Side::SELL, price, fill);
         }
-        applyFill(working.request.instrumentId, buy ? Side::BUY : Side::SELL, price, fillQty);
-        working.filled += fillQty;
-        working.remaining -= fillQty;
-        working.filledAmount += price * fillQty;
+        working.remaining = remaining;
+        book.bid = book.bidPrices[0];
+        book.bidQty = book.bidQtys[0];
+        book.ask = book.askPrices[0];
+        book.askQty = book.askQtys[0];
+
         if (working.remaining == 0) {
             finish(working, "FILLED", "");
-        } else if (working.request.timeInForce == "FAK" || working.request.timeInForce == "IOC") {
+        } else if (working.request.timeInForce == "FAK"
+            || working.request.timeInForce == "IOC") {
             finish(working, "CANCELED", "remainder canceled");
-        } else if (working.request.timeInForce == "FOK") {
-            // FOK must be all-or-nothing; rollback is not modeled after partial fill,
-            // so reject before any fill in the current best-effort implementation.
-            finish(working, "CANCELED", "FOK not fully fillable");
         } else {
             OrderReport partial;
             partial.clientOrderId = working.request.clientOrderId;

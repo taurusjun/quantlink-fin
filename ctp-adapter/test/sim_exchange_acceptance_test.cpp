@@ -1,4 +1,5 @@
 #include "sim_exchange.h"
+#include "u50_replay.h"
 
 #include <cassert>
 #include <chrono>
@@ -26,14 +27,15 @@ struct Harness {
     SimulatedExchangeSession session;
     std::vector<OrderReport> reports;
 
-    explicit Harness(SimExchangeConfig config) : session(config) {
+    explicit Harness(SimExchangeConfig config, std::vector<std::string> instruments = {"au2612"})
+        : session(config) {
         session.setReportHandler([this](const OrderReport& report) {
             reports.push_back(report);
         });
         if (!session.login()) {
             check(false, "login");
         }
-        if (!session.subscribe({"au2612"})) {
+        if (!session.subscribe(instruments)) {
             check(false, "subscribe");
         }
     }
@@ -270,6 +272,54 @@ void tc10_deterministic() {
     std::cout << "[PASS] TC-T027-10 固定 seed 可复现\n";
 }
 
+void tc11_fiveLevelSweep() {
+    Harness h(fastConfig());
+    Tick tick;
+    tick.instrumentId = "au2612";
+    tick.bidPrices[0] = 99.98; tick.bidQtys[0] = 10;
+    tick.askPrices[0] = 100.00; tick.askQtys[0] = 10;
+    tick.askPrices[1] = 100.02; tick.askQtys[1] = 20;
+    tick.lastPrice = 100.00;
+    h.session.feedTick(tick);
+    OrderRequest order;
+    order.clientOrderId = 11;
+    order.instrumentId = "au2612";
+    order.side = Side::BUY;
+    order.price = 100.02;
+    order.qty = 25;
+    order.timeInForce = "DAY";
+    h.session.placeOrder(order);
+    check(h.waitFor(1, 50), "5-level fill report");
+    check(h.reports[0].status == "FILLED", "5-level FILLED");
+    check(h.reports[0].filledQty == 25, "5-level filled 25");
+    check(std::abs(h.reports[0].avgPrice - 100.012) < 1e-6, "5-level avg price");
+    std::cout << "[PASS] TC-T027-11 5 档盘口扫单\n";
+}
+
+void tc12_u50Replay() {
+    U50CsvReplay::Stats stats;
+    auto ticks = U50CsvReplay::load("tests/fixtures/u50_sample.csv", {"ad2605"}, 1, &stats);
+    check(ticks.size() == 1, "u50 one future tick");
+    check(stats.malformed == 0, "u50 no malformed");
+    check(ticks[0].instrumentId == "ad2605", "u50 instrument");
+    check(ticks[0].askPrices[0] > 0, "u50 ask1");
+    check(ticks[0].bidPrices[0] > 0, "u50 bid1");
+
+    Harness h(fastConfig(), {"ad2605"});
+    h.session.feedTick(ticks[0]);
+    OrderRequest order;
+    order.clientOrderId = 12;
+    order.instrumentId = "ad2605";
+    order.side = Side::BUY;
+    order.price = ticks[0].askPrices[0];
+    order.qty = 1;
+    order.timeInForce = "FAK";
+    h.session.placeOrder(order);
+    check(h.waitFor(1, 50), "u50 order report");
+    check(h.reports[0].status == "FILLED", "u50 FILLED");
+    std::cout << "[PASS] TC-T027-12 u50 CSV 回放\n";
+}
+
 }  // namespace
 
 int main() {
@@ -283,10 +333,12 @@ int main() {
     tc08_reconnect();
     tc09_query();
     tc10_deterministic();
+    tc11_fiveLevelSweep();
+    tc12_u50Replay();
     if (failures != 0) {
         std::cerr << "ACCEPTANCE FAILED: " << failures << " check(s)\n";
         return 1;
     }
-    std::cout << "ACCEPTANCE PASSED: 10/10\n";
+    std::cout << "ACCEPTANCE PASSED: 12/12\n";
     return 0;
 }

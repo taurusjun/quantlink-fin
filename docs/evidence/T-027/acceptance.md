@@ -1,7 +1,7 @@
 # T-027 模拟交易所验收测试
 
 - 命令：`bash tools/run_sim_exchange_acceptance.sh`
-- 结果：**10/10 PASS**
+- 结果：**12/12 PASS**
 
 | 用例 | 场景 | 验证点 | 结果 |
 |---|---|---|---|
@@ -15,6 +15,8 @@
 | TC-T027-08 | 断线重连 | DOWN → login → READY → 重新订阅 | PASS |
 | TC-T027-09 | 资金/持仓查询 | 成交后余额下降、持仓 long=2 | PASS |
 | TC-T027-10 | 固定 seed | 同 seed 两次成交/回报一致 | PASS |
+| TC-T027-11 | 5 档盘口 | 扫 10@100.00 + 15@100.02，均价 100.012 | PASS |
+| TC-T027-12 | u50 CSV | 读取 ad2605，5 档盘口，FAK 成交 | PASS |
 
 实测输出：
 
@@ -29,5 +31,7 @@
 [PASS] TC-T027-08 断线重连
 [PASS] TC-T027-09 资金/持仓查询
 [PASS] TC-T027-10 固定 seed 可复现
-ACCEPTANCE PASSED: 10/10
+[PASS] TC-T027-11 5 档盘口扫单
+[PASS] TC-T027-12 u50 CSV 回放
+ACCEPTANCE PASSED: 12/12
 ```
