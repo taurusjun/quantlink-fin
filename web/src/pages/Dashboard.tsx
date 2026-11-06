@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGetOrCache } from '../api/client'
+import { useMarketData } from '../hooks/useMarketData'
 import {
   Box,
   Card,
@@ -67,6 +68,7 @@ export default function Dashboard() {
   const [positions, setPositions] = useState<PositionRow[]>(mockPositions)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
   const [indicators, setIndicators] = useState<IndicatorRow[]>(mockIndicators)
+  const { indicators: liveIndicators } = useMarketData()
 
   useEffect(() => {
     let cancelled = false
@@ -94,6 +96,14 @@ export default function Dashboard() {
       .catch(() => { if (!cancelled) setIndicators(mockIndicators) })
     return () => { cancelled = true }
   }, [])
+
+  useEffect(() => {
+    setIndicators((current) => current.map((row) => {
+      const live = liveIndicators[row.id]
+      if (!live) return row
+      return { ...row, value: live.value, status: live.status, value_ts: new Date(live.timestampMs).toISOString() }
+    }))
+  }, [liveIndicators])
 
   return (
     <Stack spacing={2} data-testid="dashboard-page">

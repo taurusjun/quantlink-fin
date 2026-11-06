@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGetOrCache, apiPost } from '../api/client'
+import { useMarketData } from '../hooks/useMarketData'
 import {
   Alert,
   Box,
@@ -85,6 +86,7 @@ export default function Strategies() {
   const [form, setForm] = useState({ ...EMPTY_FORM })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const { signals } = useMarketData()
 
   const reload = useCallback(async () => {
     try {
@@ -236,6 +238,7 @@ export default function Strategies() {
                 <TableCell>标的</TableCell>
                 <TableCell>版本</TableCell>
                 <TableCell>状态</TableCell>
+                <TableCell>实时信号</TableCell>
                 <TableCell>模式</TableCell>
                 <TableCell align="right">操作</TableCell>
               </TableRow>
@@ -249,6 +252,14 @@ export default function Strategies() {
                   <TableCell>{s.version}</TableCell>
                   <TableCell>
                     <Chip size="small" color={s.status === 'ACTIVE' ? 'success' : 'default'} label={s.status} />
+                  </TableCell>
+                  <TableCell>
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      color={signals[s.id] ? 'success' : 'default'}
+                      label={signals[s.id]?.signal ?? '—'}
+                    />
                   </TableCell>
                   <TableCell>{s.mode}</TableCell>
                   <TableCell align="right">

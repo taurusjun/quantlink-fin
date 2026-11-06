@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
+import MarketTicker from './MarketTicker'
 import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
@@ -99,6 +100,7 @@ export default function AppShell() {
             期权/期货交易平台
           </Typography>
           <Box sx={{ flex: 1 }} />
+          <MarketTicker />
           <Chip
             size="small"
             color={!online ? 'warning' : connected ? 'success' : 'error'}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost, apiPut } from '../api/client'
+import { useMarketData } from '../hooks/useMarketData'
 import {
   Alert,
   Box,
@@ -99,6 +100,7 @@ export default function Indicators() {
   const [form, setForm] = useState({ ...EMPTY })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const { indicators: liveIndicators } = useMarketData()
 
   const reload = useCallback(async () => {
     try {
@@ -113,6 +115,19 @@ export default function Indicators() {
   useEffect(() => {
     void reload()
   }, [reload])
+
+  useEffect(() => {
+    setRows((current) => current.map((row) => {
+      const live = liveIndicators[row.id]
+      if (!live) return row
+      return {
+        ...row,
+        value: live.value,
+        status: live.status,
+        value_ts: new Date(live.timestampMs).toISOString(),
+      }
+    }))
+  }, [liveIndicators])
 
   const openCreate = () => {
     setEditing(null)

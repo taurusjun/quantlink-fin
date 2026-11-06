@@ -120,7 +120,15 @@ public:
         orderMeta_[request.clientOrderId] = {request.instrumentId, request.exchangeId};
         field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
         field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
-        field.CombOffsetFlag[0] = request.offsetFlag == "CLOSE" ? THOST_FTDC_OF_Close : THOST_FTDC_OF_Open;
+        if (request.offsetFlag == "CLOSE") {
+            field.CombOffsetFlag[0] = THOST_FTDC_OF_Close;
+        } else if (request.offsetFlag == "CLOSE_TODAY") {
+            field.CombOffsetFlag[0] = THOST_FTDC_OF_CloseToday;
+        } else if (request.offsetFlag == "CLOSE_YESTERDAY") {
+            field.CombOffsetFlag[0] = THOST_FTDC_OF_CloseYesterday;
+        } else {
+            field.CombOffsetFlag[0] = THOST_FTDC_OF_Open;
+        }
         field.CombHedgeFlag[0] = THOST_FTDC_HF_Speculation;
         field.LimitPrice = request.market ? 0 : request.price;
         field.VolumeTotalOriginal = request.qty;
@@ -438,7 +446,9 @@ private:
                       << " last=" << tick->LastPrice
                       << " bid=" << tick->BidPrice1
                       << " ask=" << tick->AskPrice1
-                      << " volume=" << tick->Volume << "\n";
+                      << " bidQty=" << tick->BidVolume1
+                      << " askQty=" << tick->AskVolume1
+                      << " volume=" << tick->Volume << std::endl;
         }
 
     private:

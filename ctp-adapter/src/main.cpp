@@ -30,6 +30,9 @@ int main(int argc, char** argv) {
     bool localCtpFeed = false;
     double orderPrice = 920.0;
     std::uint64_t cancelOrderId = 0;
+    int streamSeconds = 0;
+    std::string orderSide = "B";
+    std::string offsetFlag = "OPEN";
     std::string replayPath;
     std::vector<std::string> instruments;
 
@@ -49,6 +52,12 @@ int main(int argc, char** argv) {
             orderPrice = std::stod(argv[++i]);
         } else if (arg == "--cancel" && i + 1 < argc) {
             cancelOrderId = std::stoull(argv[++i]);
+        } else if (arg == "--side" && i + 1 < argc) {
+            orderSide = argv[++i];
+        } else if (arg == "--offset" && i + 1 < argc) {
+            offsetFlag = argv[++i];
+        } else if (arg == "--stream" && i + 1 < argc) {
+            streamSeconds = std::atoi(argv[++i]);
         } else if (arg == "--instrument" && i + 1 < argc) {
             instruments.push_back(argv[++i]);
         } else if (arg == "--replay" && i + 1 < argc) {
@@ -155,7 +164,8 @@ int main(int argc, char** argv) {
             qf::OrderRequest order;
             order.clientOrderId = 1;
             order.instrumentId = instruments.front();
-            order.side = qf::Side::BUY;
+            order.side = (orderSide == "S" || orderSide == "SELL") ? qf::Side::SELL : qf::Side::BUY;
+            order.offsetFlag = offsetFlag;
             order.price = replayTicks.empty() ? orderPrice : replayTicks.front().askPrice + 100.0;
             order.qty = 1;
             if (order.instrumentId.rfind("sc", 0) == 0) {
@@ -186,6 +196,14 @@ int main(int argc, char** argv) {
             }
         } else {
             std::cout << "[ctp] read-only: no order sent (add --order to send)\n";
+        }
+
+        if (streamSeconds > 0) {
+            std::cout << "[ctp] streaming MD for " << streamSeconds << "s\n";
+            for (int i = 0; i < streamSeconds * 10; i++) {
+                session->poll();
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
         }
 
         const auto account = session->queryAccount();

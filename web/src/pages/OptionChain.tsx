@@ -20,6 +20,7 @@ import {
   Typography,
 } from '@mui/material'
 import VolSmileChart from '../components/VolSmileChart'
+import { useMarketData } from '../hooks/useMarketData'
 
 type Row = {
   strike: number
@@ -52,34 +53,37 @@ type Preview = {
 }
 
 const SPOT = 918.42
-const ROWS: Row[] = [860, 880, 900, 910, 920, 930, 940, 960, 980, 1000].map((strike) => {
-  const moneyness = (strike - SPOT) / SPOT
-  const callMid = Math.max(SPOT - strike, 0) + 18 * Math.exp(-Math.abs(moneyness) * 18)
-  const putMid = Math.max(strike - SPOT, 0) + 18 * Math.exp(-Math.abs(moneyness) * 18)
-  const callIV = 0.185 + Math.max(moneyness, 0) * 0.20 + Math.max(-moneyness, 0) * 0.08
-  const putIV = 0.185 + Math.max(-moneyness, 0) * 0.24 + Math.max(moneyness, 0) * 0.05
-  const callDelta = Math.min(0.98, Math.max(0.02, 0.5 - moneyness * 5))
-  const putDelta = callDelta - 1
-  return {
-    strike,
-    callBid: callMid - 0.2,
-    callAsk: callMid + 0.2,
-    callIV,
-    callDelta,
-    callGamma: 0.08 * Math.exp(-Math.abs(moneyness) * 30),
-    callVega: 7.5 * Math.exp(-Math.abs(moneyness) * 14),
-    callOI: Math.round(1200 * Math.exp(-Math.abs(moneyness) * 12)),
-    callVol: Math.round(240 * Math.exp(-Math.abs(moneyness) * 15)),
-    putBid: putMid - 0.2,
-    putAsk: putMid + 0.2,
-    putIV,
-    putDelta,
-    putGamma: 0.08 * Math.exp(-Math.abs(moneyness) * 30),
-    putVega: 7.5 * Math.exp(-Math.abs(moneyness) * 14),
-    putOI: Math.round(1400 * Math.exp(-Math.abs(moneyness) * 11)),
-    putVol: Math.round(260 * Math.exp(-Math.abs(moneyness) * 13)),
-  }
-})
+
+function buildRows(spot: number): Row[] {
+  return [860, 880, 900, 910, 920, 930, 940, 960, 980, 1000].map((strike) => {
+    const moneyness = (strike - spot) / spot
+    const callMid = Math.max(spot - strike, 0) + 18 * Math.exp(-Math.abs(moneyness) * 18)
+    const putMid = Math.max(strike - spot, 0) + 18 * Math.exp(-Math.abs(moneyness) * 18)
+    const callIV = 0.185 + Math.max(moneyness, 0) * 0.20 + Math.max(-moneyness, 0) * 0.08
+    const putIV = 0.185 + Math.max(-moneyness, 0) * 0.24 + Math.max(moneyness, 0) * 0.05
+    const callDelta = Math.min(0.98, Math.max(0.02, 0.5 - moneyness * 5))
+    const putDelta = callDelta - 1
+    return {
+      strike,
+      callBid: callMid - 0.2,
+      callAsk: callMid + 0.2,
+      callIV,
+      callDelta,
+      callGamma: 0.08 * Math.exp(-Math.abs(moneyness) * 30),
+      callVega: 7.5 * Math.exp(-Math.abs(moneyness) * 14),
+      callOI: Math.round(1200 * Math.exp(-Math.abs(moneyness) * 12)),
+      callVol: Math.round(240 * Math.exp(-Math.abs(moneyness) * 15)),
+      putBid: putMid - 0.2,
+      putAsk: putMid + 0.2,
+      putIV,
+      putDelta,
+      putGamma: 0.08 * Math.exp(-Math.abs(moneyness) * 30),
+      putVega: 7.5 * Math.exp(-Math.abs(moneyness) * 14),
+      putOI: Math.round(1400 * Math.exp(-Math.abs(moneyness) * 11)),
+      putVol: Math.round(260 * Math.exp(-Math.abs(moneyness) * 13)),
+    }
+  })
+}
 
 const fmt = (v: number) => v.toFixed(2)
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`
@@ -102,9 +106,12 @@ export default function OptionChain() {
   const [error, setError] = useState('')
   const [confirmText, setConfirmText] = useState('')
 
-  const atm = useMemo(() => ROWS.reduce((best, row) =>
-    Math.abs(row.strike - SPOT) < Math.abs(best.strike - SPOT) ? row : best, ROWS[0]), [])
-  const rows = onlyTwoSided ? ROWS.filter((row) => row.callBid > 0 && row.putBid > 0) : ROWS
+  const { ticks, connected } = useMarketData()
+  const liveSpot = ticks['au2612']?.lastPrice ?? SPOT
+  const allRows = useMemo(() => buildRows(liveSpot), [liveSpot])
+  const atm = useMemo(() => allRows.reduce((best, row) =>
+    Math.abs(row.strike - liveSpot) < Math.abs(best.strike - liveSpot) ? row : best, allRows[0]), [allRows, liveSpot])
+  const rows = onlyTwoSided ? allRows.filter((row) => row.callBid > 0 && row.putBid > 0) : allRows
   const ivRank = 63.5
   const rr25 = 1.8
 
@@ -160,7 +167,7 @@ export default function OptionChain() {
         <Box>
           <Typography variant="h5">期权链</Typography>
           <Typography variant="caption" color="text.secondary">
-            au2612 · 标的 {SPOT} · ATM {atm.strike} · 理论价/IV/Greeks/OI/成交量
+            au2612 · 标的 {liveSpot.toFixed(2)} · ATM {atm.strike} · 理论价/IV/Greeks/OI/成交量
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
@@ -174,12 +181,12 @@ export default function OptionChain() {
             color={onlyTwoSided ? 'success' : 'default'}
             onClick={() => setOnlyTwoSided((v) => !v)}
           />
-          <Chip size="small" color="success" label="行情正常" />
+          <Chip size="small" color={connected ? 'success' : 'default'} label={connected ? '行情实时' : '行情未连接'} />
         </Stack>
       </Stack>
 
       <Stack direction="row" spacing={1}>
-        <Chip size="small" variant="outlined" label={`标的 ${SPOT}`} />
+        <Chip size="small" variant="outlined" label={`标的 ${liveSpot.toFixed(2)}`} />
         <Chip size="small" variant="outlined" label={`ATM ${atm.strike}`} />
         <Chip size="small" variant="outlined" label={`IV Rank ${ivRank}`} />
         <Chip size="small" variant="outlined" label={`25Δ RR ${rr25}`} />

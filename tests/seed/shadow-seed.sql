@@ -82,7 +82,8 @@ VALUES
     ('rr25_au', 'AU 25Δ RR', 'OPT_25D_RR', 'au2612', '1m', '{"delta":0.25,"expiry":"202612"}', 'vol pt', '#ab47bc', 3, 5),
     ('spread_au', 'AU 盘口价差', 'SPREAD_TICKS', 'au2612', '1s', '{"levels":1}', 'tick', '#26a69a', 2, 4),
     ('delta_pf', '组合 Delta', 'PORTFOLIO_GREEK', 'PORTFOLIO', '1s', '{"greek":"delta","multiplier":"cash"}', '元', '#ffb74d', 150, 200),
-    ('vega_pf', '组合 Vega', 'PORTFOLIO_GREEK', 'PORTFOLIO', '1s', '{"greek":"vega","unit":"per_vol_point"}', '元/vol', '#ef5350', 3000, 5000)
+    ('vega_pf', '组合 Vega', 'PORTFOLIO_GREEK', 'PORTFOLIO', '1s', '{"greek":"vega","unit":"per_vol_point"}', '元/vol', '#ef5350', 3000, 5000),
+    ('fut_ema_au', 'AU EMA 快慢差', 'FUT_EMA', 'au2612', '1m', '{"fast":12,"slow":48}', '元', '#4fc3f7', 1, 2)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO indicator_values (indicator_id, ts, value, status, message)
@@ -103,3 +104,9 @@ ON CONFLICT DO NOTHING;
 INSERT INTO system_state (key, value)
 VALUES ('reduce_only', 'false'), ('trading_enabled', 'true')
 ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
+VALUES
+    ('TR0001', 900000001, 'au2612C920', 'B', 15.82, 2, 0.02),
+    ('TR0002', 900000003, 'au2612', 'S', 918.40, 1, 0.09)
+ON CONFLICT (trade_id) DO NOTHING;
