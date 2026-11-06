@@ -40,6 +40,13 @@ test.describe('M0 web skeleton', () => {
     await expect(page).toHaveScreenshot('orders.png', { fullPage: true })
   })
 
+  test('manual order', async ({ page }) => {
+    await page.goto('/manual')
+    await expect(page.getByTestId('manual-order-page')).toBeVisible()
+    await settle(page)
+    await expect(page).toHaveScreenshot('manual-order.png', { fullPage: true })
+  })
+
   test('strategies', async ({ page }) => {
     await page.goto('/strategies')
     await expect(page.getByTestId('strategies-page')).toBeVisible()

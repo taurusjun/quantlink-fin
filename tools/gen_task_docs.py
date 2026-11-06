@@ -512,7 +512,7 @@ TASKS = [
         "title": "Web 交易驾驶舱/期权链/Greeks",
         "phase": "M3",
         "deps": "T-017, T-009",
-        "status": "DOING",
+        "status": "DONE",
         "goal": "实现交易驾驶舱：行情、期权链、波动率曲面、Greeks、订单/成交、PNL。",
         "scope": ["驾驶舱布局", "期权链表格", "IV 曲面/微笑", "Greeks 仪表盘", "订单/成交", "实时更新"],
         "out": ["不做管理配置页"],

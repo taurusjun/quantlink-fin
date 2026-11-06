@@ -24,7 +24,7 @@
 | T-015 | Telemetry 与监控 | M3 | DOING | [T-015](T-015-Telemetry-与监控.md) |
 | T-016 | 手工交易与审计 | M3 | DOING | [T-016](T-016-手工交易与审计.md) |
 | T-017 | Web UI 基础（React/MUI） | M3 | DONE | [T-017](T-017-Web-UI-基础（React-MUI）.md) |
-| T-018 | Web 交易驾驶舱/期权链/Greeks | M3 | DOING | [T-018](T-018-Web-交易驾驶舱-期权链-Greeks.md) |
+| T-018 | Web 交易驾驶舱/期权链/Greeks | M3 | DONE | [T-018](T-018-Web-交易驾驶舱-期权链-Greeks.md) |
 | T-019 | Web 管理页（配置/部署/监控） | M3 | DOING | [T-019](T-019-Web-管理页（配置-部署-监控）.md) |
 | T-020 | CTP Adapter（盛立 CTP） | M4 | DOING | [T-020](T-020-CTP-Adapter（盛立-CTP）.md) |
 | T-021 | New ORS Core（期货+期权） | M4 | DONE | [T-021](T-021-New-ORS-Core（期货+期权）.md) |

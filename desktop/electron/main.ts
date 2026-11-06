@@ -11,6 +11,7 @@ import {
 } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { checkForUpdates } from './update'
 
 const isDev = !app.isPackaged
 const WEB_URL = process.env.QF_WEB_URL ?? 'http://127.0.0.1:5173'
@@ -128,6 +129,8 @@ function createTray() {
     { label: '期权链', click: () => openRoute('/options') },
     { label: '订单/成交', click: () => openRoute('/orders') },
     { type: 'separator' },
+    { label: '检查更新', click: () => { void checkForUpdates(true) } },
+    { type: 'separator' },
     { label: '退出', click: () => app.quit() },
   ]))
   tray.on('double-click', () => ensureMainWindow().show())
@@ -150,6 +153,7 @@ function openRoute(route: string) {
 
 function registerIpc() {
   ipcMain.handle('app:version', () => app.getVersion())
+  ipcMain.handle('update:check', () => checkForUpdates(true))
   ipcMain.handle('window:open-route', (_event, route: string) => openRoute(route))
   ipcMain.handle('alert:notify', (_event, title: string, body: string) => {
     if (Notification.isSupported()) {

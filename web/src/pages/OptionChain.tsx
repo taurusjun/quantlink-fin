@@ -1,3 +1,4 @@
+import VolSmileChart from '../components/VolSmileChart'
 import {
   Box,
   Card,
@@ -105,21 +106,7 @@ export default function OptionChain() {
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
               波动率微笑
             </Typography>
-            <Box
-              data-testid="vol-smile-placeholder"
-              sx={{
-                height: 180,
-                border: 1,
-                borderColor: 'divider',
-                borderRadius: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'text.secondary',
-              }}
-            >
-              ECharts 波动率曲面（T-018 接入）
-            </Box>
+            <VolSmileChart data={rows} />
           </CardContent>
         </Card>
         <Card variant="outlined">

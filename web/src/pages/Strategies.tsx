@@ -1,47 +1,27 @@
-import { useEffect, useState } from 'react'
-import { apiGet } from '../api/client'
+import { useCallback, useEffect, useState } from 'react'
+import { apiGet, apiPost } from '../api/client'
 import {
+  Alert,
   Box,
   Button,
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
+  MenuItem,
   Stack,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material'
-
-const mockStrategies = [
-  {
-    id: 'TEST-STRAT-OPT-01',
-    type: 'option_quoting',
-    target: 'au2612',
-    version: 'v0.1.0',
-    status: 'ACTIVE',
-    mode: 'SIM',
-  },
-  {
-    id: 'TEST-STRAT-HEDGE-01',
-    type: 'simple_hedging',
-    target: 'au2612',
-    version: 'v0.1.0',
-    status: 'ACTIVE',
-    mode: 'SIM',
-  },
-  {
-    id: 'TEST-STRAT-PAIR-01',
-    type: 'futures_pair',
-    target: 'ag2612/ag2702',
-    version: 'v0.1.0',
-    status: 'SHADOW',
-    mode: 'REPLAY',
-  },
-]
 
 type StrategyRow = {
   id: string
@@ -60,37 +40,84 @@ type ApiStrategy = {
   config_json: string
 }
 
+const mockStrategies: StrategyRow[] = [
+  { id: 'TEST-STRAT-OPT-01', type: 'option_quoting', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', mode: 'SIM' },
+  { id: 'TEST-STRAT-HEDGE-01', type: 'simple_hedging', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', mode: 'SIM' },
+  { id: 'TEST-STRAT-PAIR-01', type: 'futures_pair', target: 'ag2612/ag2702', version: 'v0.1.0', status: 'SHADOW', mode: 'REPLAY' },
+]
+
 export default function Strategies() {
   const [strategies, setStrategies] = useState<StrategyRow[]>(mockStrategies)
   const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('STRAT-NEW-01')
+  const [strategyType, setStrategyType] = useState('OPTION_QUOTING')
+  const [config, setConfig] = useState('{"underlying":"au2612"}')
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+
+  const reload = useCallback(async () => {
+    try {
+      const rows = await apiGet<ApiStrategy[]>('/api/v1/strategies')
+      setStrategies(rows.map((row) => {
+        let target = '-'
+        try {
+          const parsed = JSON.parse(row.config_json) as { underlying?: string }
+          target = parsed.underlying ?? '-'
+        } catch {
+          target = '-'
+        }
+        return {
+          id: row.id,
+          type: row.strategy_type,
+          target,
+          version: row.version,
+          status: row.status,
+          mode: row.status === 'ACTIVE' ? 'SIM' : 'REPLAY',
+        }
+      }))
+      setSource('API')
+    } catch {
+      setSource('MOCK')
+    }
+  }, [])
 
   useEffect(() => {
-    let cancelled = false
-    apiGet<ApiStrategy[]>('/api/v1/strategies')
-      .then((rows) => {
-        if (cancelled) return
-        setStrategies(rows.map((row) => {
-          let target = '-'
-          try {
-            const config = JSON.parse(row.config_json) as { underlying?: string }
-            target = config.underlying ?? '-'
-          } catch {
-            target = '-'
-          }
-          return {
-            id: row.id,
-            type: row.strategy_type,
-            target,
-            version: row.version,
-            status: row.status,
-            mode: row.status === 'ACTIVE' ? 'SIM' : 'REPLAY',
-          }
-        }))
-        setSource('API')
+    void reload()
+  }, [reload])
+
+  const createStrategy = async () => {
+    setError('')
+    try {
+      await apiPost('/api/v1/strategies', {
+        name,
+        strategyType,
+        status: 'DRAFT',
+        version: 'v0.1.0',
+        configJson: config,
       })
-      .catch(() => setSource('MOCK'))
-    return () => { cancelled = true }
-  }, [])
+      setOpen(false)
+      setNotice(`已创建 ${name}`)
+      await reload()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '创建失败')
+    }
+  }
+
+  const deploy = async (row: StrategyRow) => {
+    setError('')
+    try {
+      await apiPost('/api/v1/deployments', {
+        strategyId: row.id,
+        version: row.version,
+        target: 'sim-1',
+        mode: 'SHADOW',
+      })
+      setNotice(`已提交部署：${row.id} → SHADOW`)
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '部署失败')
+    }
+  }
 
   return (
     <Stack spacing={2} data-testid="strategies-page">
@@ -101,10 +128,13 @@ export default function Strategies() {
             配置 → 校验 → 部署 → 影子 → 激活 → 回滚
           </Typography>
         </Box>
-        <Button variant="contained" size="small" data-testid="create-strategy">
+        <Button variant="contained" size="small" data-testid="create-strategy" onClick={() => setOpen(true)}>
           新建策略
         </Button>
       </Stack>
+
+      {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
+      {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
 
       <Card variant="outlined">
         <CardContent>
@@ -135,15 +165,11 @@ export default function Strategies() {
                   <TableCell>{s.target}</TableCell>
                   <TableCell>{s.version}</TableCell>
                   <TableCell>
-                    <Chip
-                      size="small"
-                      color={s.status === 'ACTIVE' ? 'success' : 'default'}
-                      label={s.status}
-                    />
+                    <Chip size="small" color={s.status === 'ACTIVE' ? 'success' : 'default'} label={s.status} />
                   </TableCell>
                   <TableCell>{s.mode}</TableCell>
                   <TableCell align="right">
-                    <Button size="small">详情</Button>
+                    <Button size="small" onClick={() => void deploy(s)}>部署</Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -173,6 +199,28 @@ export default function Strategies() {
           </Stack>
         </CardContent>
       </Card>
+
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>新建策略</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField size="small" label="策略 ID" value={name}
+              onChange={(e) => setName(e.target.value)} />
+            <TextField size="small" select label="类型" value={strategyType}
+              onChange={(e) => setStrategyType(e.target.value)}>
+              <MenuItem value="OPTION_QUOTING">OPTION_QUOTING</MenuItem>
+              <MenuItem value="SIMPLE_HEDGING">SIMPLE_HEDGING</MenuItem>
+              <MenuItem value="FUTURES_PAIR">FUTURES_PAIR</MenuItem>
+            </TextField>
+            <TextField size="small" label="配置 JSON" value={config}
+              onChange={(e) => setConfig(e.target.value)} multiline minRows={3} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setOpen(false)}>取消</Button>
+          <Button variant="contained" onClick={() => void createStrategy()}>创建</Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   )
 }

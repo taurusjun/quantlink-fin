@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('quantlink', {
   openWindow: (route: string) => ipcRenderer.invoke('window:open-route', route) as Promise<boolean>,
   notify: (title: string, body: string) =>
     ipcRenderer.invoke('alert:notify', title, body) as Promise<boolean>,
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
   setAlwaysOnTop: (value: boolean) =>
     ipcRenderer.invoke('window:set-always-on-top', value) as Promise<boolean>,
 })

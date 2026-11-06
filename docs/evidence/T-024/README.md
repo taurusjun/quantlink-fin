@@ -17,6 +17,18 @@
 - 22 端口正常
 - 判断：云厂商安全组未放行 8443，需要在控制台加规则
 
+## 发布验证
+
+```bash
+bash tools/update-server/publish.sh 0.1.0 /tmp/quantlink-fin-0.1.0.txt
+```
+
+190 `latest.json` 与 `https://127.0.0.1:8443/latest.json` 均返回：
+
+```json
+{"version":"0.1.0","file":"releases/quantlink-fin-0.1.0.txt",...}
+```
+
 ## 脚本
 
 - `tools/update-server/install.sh`

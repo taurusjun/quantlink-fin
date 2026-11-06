@@ -16,6 +16,7 @@ import {
 import DashboardIcon from '@mui/icons-material/Dashboard'
 import CandlestickChartIcon from '@mui/icons-material/CandlestickChart'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
 import TuneIcon from '@mui/icons-material/Tune'
 import MonitorHeartIcon from '@mui/icons-material/MonitorHeart'
 
@@ -25,6 +26,7 @@ const NAV = [
   { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
   { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
   { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
+  { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
   { to: '/strategies', label: '策略配置', icon: <TuneIcon fontSize="small" /> },
   { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
 ]

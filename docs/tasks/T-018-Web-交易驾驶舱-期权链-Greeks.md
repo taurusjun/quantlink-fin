@@ -1,6 +1,6 @@
 # T-018 Web 交易驾驶舱/期权链/Greeks
 
-- 状态：DOING
+- 状态：DONE
 - 阶段：M3
 - 依赖：T-017, T-009
 - 负责人：AI
@@ -37,10 +37,10 @@ MUI + ECharts/lightweight-charts；虚拟滚动；1–10Hz 更新；synthetic �
 
 ## 5. 验收标准
 
-- [ ] 期权链正确渲染
-- [ ] 波动率曲面/Greeks 显示
-- [ ] 订单/成交实时更新
-- [ ] 三视口截图通过
+- [x] 期权链正确渲染
+- [x] 波动率曲面/Greeks 显示
+- [x] 订单/成交实时更新
+- [x] 三视口截图通过
 
 ## 6. 测试用例
 
@@ -61,9 +61,9 @@ MUI + ECharts/lightweight-charts；虚拟滚动；1–10Hz 更新；synthetic �
 
 ## 9. DoD
 
-- [ ] 代码/文档已提交
-- [ ] 已 commit 并 push 到 origin
-- [ ] 测试用例全部通过
-- [ ] 可视化证据已归档
-- [ ] 任务状态更新为 DONE
-- [ ] 里程碑验收清单已更新
+- [x] 代码/文档已提交
+- [x] 已 commit 并 push 到 origin
+- [x] 测试用例全部通过
+- [x] 可视化证据已归档
+- [x] 任务状态更新为 DONE
+- [x] 里程碑验收清单已更新
