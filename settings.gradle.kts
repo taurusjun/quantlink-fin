@@ -23,6 +23,7 @@ include(
     ":backend:runtime",
     ":backend:ors-core",
     ":backend:telemetry",
+    ":backend:reconciliation",
     ":backend:sim-exchange",
     ":backend:synthetic-chain",
     ":backend:replay-gateway",

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { apiGet } from '../api/client'
 import {
   Box,
   Card,
@@ -13,7 +15,7 @@ import {
   Typography,
 } from '@mui/material'
 
-const orders = [
+const mockOrders = [
   { id: 'QF000001', symbol: 'au2612C920', side: 'BUY', price: 15.82, qty: 2, filled: 2, status: 'FILLED' },
   { id: 'QF000002', symbol: 'au2612P900', side: 'SELL', price: 6.88, qty: 2, filled: 0, status: 'OPEN' },
   { id: 'QF000003', symbol: 'au2612', side: 'SELL', price: 918.4, qty: 1, filled: 1, status: 'FILLED' },
@@ -27,23 +29,68 @@ const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> =
   REJECTED: 'error',
 }
 
+type OrderRow = {
+  id: string
+  symbol: string
+  side: string
+  price: number
+  qty: number
+  filled: number
+  status: string
+}
+
+type ApiOrder = {
+  client_order_id: number
+  instrument_id: string
+  side: string
+  price: number
+  qty: number
+  filled_qty: number
+  status: string
+  source: string
+}
+
 export default function Orders() {
+  const [orders, setOrders] = useState<OrderRow[]>(mockOrders)
+  const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
+
+  useEffect(() => {
+    let cancelled = false
+    apiGet<ApiOrder[]>('/api/v1/orders')
+      .then((rows) => {
+        if (cancelled) return
+        setOrders(rows.map((row) => ({
+          id: `QF${String(row.client_order_id).slice(-6)}`,
+          symbol: row.instrument_id,
+          side: row.side === 'B' ? 'BUY' : 'SELL',
+          price: Number(row.price),
+          qty: row.qty,
+          filled: row.filled_qty,
+          status: row.status,
+        })))
+        setSource('API')
+      })
+      .catch(() => setSource('MOCK'))
+    return () => { cancelled = true }
+  }, [])
+
   return (
     <Stack spacing={2} data-testid="orders-page">
       <Box>
         <Typography variant="h5">订单 / 成交</Typography>
         <Typography variant="caption" color="text.secondary">
-          SIM · 今日 · 4 笔订单 · 2 笔成交
+          SIM · 今日 · 订单与成交
         </Typography>
       </Box>
 
       <Card variant="outlined">
         <CardContent>
           <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
-            <Chip size="small" label="全部" color="primary" />
-            <Chip size="small" variant="outlined" label="OPEN 1" />
-            <Chip size="small" variant="outlined" label="FILLED 2" />
-            <Chip size="small" variant="outlined" label="CANCELED 1" />
+            <Chip size="small" label={`全部 ${orders.length}`} color="primary" />
+            <Chip size="small" variant="outlined" label={`OPEN ${orders.filter((o) => o.status === 'OPEN' || o.status === 'NEW').length}`} />
+            <Chip size="small" variant="outlined" label={`FILLED ${orders.filter((o) => o.status === 'FILLED').length}`} />
+            <Chip size="small" variant="outlined" label={`CANCELED ${orders.filter((o) => o.status === 'CANCELED').length}`} />
+            <Chip size="small" color={source === 'API' ? 'success' : 'default'} label={source} />
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="orders-table">

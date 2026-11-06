@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { apiGet } from '../api/client'
 import {
   Box,
   Button,
@@ -14,7 +16,7 @@ import {
   Typography,
 } from '@mui/material'
 
-const strategies = [
+const mockStrategies = [
   {
     id: 'TEST-STRAT-OPT-01',
     type: 'option_quoting',
@@ -41,7 +43,55 @@ const strategies = [
   },
 ]
 
+type StrategyRow = {
+  id: string
+  type: string
+  target: string
+  version: string
+  status: string
+  mode: string
+}
+
+type ApiStrategy = {
+  id: string
+  strategy_type: string
+  status: string
+  version: string
+  config_json: string
+}
+
 export default function Strategies() {
+  const [strategies, setStrategies] = useState<StrategyRow[]>(mockStrategies)
+  const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
+
+  useEffect(() => {
+    let cancelled = false
+    apiGet<ApiStrategy[]>('/api/v1/strategies')
+      .then((rows) => {
+        if (cancelled) return
+        setStrategies(rows.map((row) => {
+          let target = '-'
+          try {
+            const config = JSON.parse(row.config_json) as { underlying?: string }
+            target = config.underlying ?? '-'
+          } catch {
+            target = '-'
+          }
+          return {
+            id: row.id,
+            type: row.strategy_type,
+            target,
+            version: row.version,
+            status: row.status,
+            mode: row.status === 'ACTIVE' ? 'SIM' : 'REPLAY',
+          }
+        }))
+        setSource('API')
+      })
+      .catch(() => setSource('MOCK'))
+    return () => { cancelled = true }
+  }, [])
+
   return (
     <Stack spacing={2} data-testid="strategies-page">
       <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -59,9 +109,10 @@ export default function Strategies() {
       <Card variant="outlined">
         <CardContent>
           <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
-            <Chip size="small" label="全部 3" color="primary" />
-            <Chip size="small" variant="outlined" label="ACTIVE 2" />
-            <Chip size="small" variant="outlined" label="SHADOW 1" />
+            <Chip size="small" label={`全部 ${strategies.length}`} color="primary" />
+            <Chip size="small" variant="outlined" label={`ACTIVE ${strategies.filter((s) => s.status === 'ACTIVE').length}`} />
+            <Chip size="small" variant="outlined" label={`SHADOW ${strategies.filter((s) => s.status === 'SHADOW').length}`} />
+            <Chip size="small" color={source === 'API' ? 'success' : 'default'} label={source} />
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="strategy-table">

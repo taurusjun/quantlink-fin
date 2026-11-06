@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { apiGet } from '../api/client'
 import {
   Box,
   Card,
@@ -20,21 +22,60 @@ const metrics = [
   { label: '保证金占用', value: '38.2%', hint: '可用 1,236,400', tone: 'warning' as const },
 ]
 
-const positions = [
+const mockPositions = [
   { symbol: 'au2612', type: '期货', net: 2, avg: 918.42, pnl: 1820.0 },
   { symbol: 'au2612C920', type: '期权', net: -6, avg: 8.12, pnl: -420.0 },
   { symbol: 'au2612P900', type: '期权', net: 4, avg: 5.36, pnl: 680.0 },
   { symbol: 'ag2612', type: '期货', net: -1, avg: 7821.0, pnl: -310.0 },
 ]
 
+type PositionRow = {
+  symbol: string
+  type: string
+  net: number
+  avg: number
+  pnl: number
+}
+
+type ApiPosition = {
+  instrument_id: string
+  long_qty: number
+  short_qty: number
+  avg_price: number
+}
+
 export default function Dashboard() {
+  const [positions, setPositions] = useState<PositionRow[]>(mockPositions)
+  const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
+
+  useEffect(() => {
+    let cancelled = false
+    apiGet<ApiPosition[]>('/api/v1/positions')
+      .then((rows) => {
+        if (cancelled || rows.length === 0) return
+        setPositions(rows.map((row) => ({
+          symbol: row.instrument_id,
+          type: /[CP]\d+$/.test(row.instrument_id) ? '期权' : '期货',
+          net: row.long_qty - row.short_qty,
+          avg: Number(row.avg_price),
+          pnl: 0,
+        })))
+        setSource('API')
+      })
+      .catch(() => setSource('MOCK'))
+    return () => { cancelled = true }
+  }, [])
+
   return (
     <Stack spacing={2} data-testid="dashboard-page">
       <Box>
         <Typography variant="h5">交易驾驶舱</Typography>
-        <Typography variant="caption" color="text.secondary">
-          SIM · 2026-11-06 09:30:00 · 数据源：Replay + SyntheticOptionChain
-        </Typography>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Typography variant="caption" color="text.secondary">
+            SIM · 数据源：Replay + SyntheticOptionChain
+          </Typography>
+          <Chip size="small" color={source === 'API' ? 'success' : 'default'} label={source} />
+        </Stack>
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 2 }}>
@@ -58,7 +99,7 @@ export default function Dashboard() {
           <CardContent>
             <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
               <Typography variant="subtitle1">当前持仓</Typography>
-              <Chip size="small" label="4 个合约" />
+              <Chip size="small" label={`${positions.length} 个合约`} />
             </Stack>
             <Divider sx={{ mb: 1 }} />
             <Table size="small" data-testid="position-table">

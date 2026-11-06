@@ -23,7 +23,8 @@
     "productName": "quantlink-fin",
     "files": [
       "dist-electron/**/*",
-      "web/dist/**/*"
+      "web/dist/**/*",
+      "desktop/assets/**/*"
     ],
     "directories": {
       "output": "release"
@@ -33,6 +34,9 @@
     },
     "mac": {
       "target": "dmg"
+    },
+    "extraMetadata": {
+      "main": "dist-electron/main.js"
     }
   }
 }

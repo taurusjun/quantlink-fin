@@ -1,6 +1,6 @@
 # T-023 Electron Desktop Shell
 
-- 状态：TODO
+- 状态：DOING
 - 阶段：M5
 - 依赖：T-017
 - 负责人：AI

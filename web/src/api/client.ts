@@ -1,0 +1,40 @@
+export type ApiSource = 'api' | 'mock'
+
+const BASIC_KEY = 'qf_basic_auth'
+
+export function setBasicCredentials(username: string, password: string) {
+  localStorage.setItem(BASIC_KEY, btoa(`${username}:${password}`))
+}
+
+export function clearBasicCredentials() {
+  localStorage.removeItem(BASIC_KEY)
+}
+
+export function hasBasicCredentials() {
+  return Boolean(localStorage.getItem(BASIC_KEY))
+}
+
+function headers(): HeadersInit {
+  const token = localStorage.getItem(BASIC_KEY)
+  return token ? { Authorization: `Basic ${token}` } : {}
+}
+
+export async function apiGet<T>(path: string): Promise<T> {
+  const response = await fetch(path, { headers: headers() })
+  if (!response.ok) {
+    throw new Error(`API ${response.status} ${path}`)
+  }
+  return (await response.json()) as T
+}
+
+export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { ...headers(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw new Error(`API ${response.status} ${path}`)
+  }
+  return (await response.json()) as T
+}

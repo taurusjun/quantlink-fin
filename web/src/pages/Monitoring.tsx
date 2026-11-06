@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { apiGet } from '../api/client'
 import { Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typography } from '@mui/material'
 
 const services = [
@@ -15,14 +17,35 @@ const alerts = [
   { level: 'INFO', text: 'SimExchange 成交 QF000001 au2612C920 2 手', time: '09:29:58' },
 ]
 
+type TelemetryStatus = {
+  sessions: number
+  states: Record<string, string>
+}
+
 export default function Monitoring() {
+  const [telemetry, setTelemetry] = useState<TelemetryStatus | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apiGet<TelemetryStatus>('/api/v1/telemetry/status')
+      .then((status) => { if (!cancelled) setTelemetry(status) })
+      .catch(() => { if (!cancelled) setTelemetry(null) })
+    return () => { cancelled = true }
+  }, [])
+
+  const firing = telemetry ? Object.entries(telemetry.states).filter(([, state]) => state === 'FIRING') : []
   return (
     <Stack spacing={2} data-testid="monitoring-page">
       <Box>
         <Typography variant="h5">系统监控</Typography>
-        <Typography variant="caption" color="text.secondary">
-          M0 骨架 · 影子环境 · 数据为模拟
-        </Typography>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Typography variant="caption" color="text.secondary">
+            M1 · 影子环境 · 数据为模拟
+          </Typography>
+          <Chip size="small" color={telemetry ? 'success' : 'default'} label={telemetry ? 'API' : 'MOCK'} />
+          {telemetry && <Chip size="small" variant="outlined" label={`WS ${telemetry.sessions}`} />}
+          {firing.length > 0 && <Chip size="small" color="error" label={`告警 ${firing.length}`} />}
+        </Stack>
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 2 }}>
@@ -80,6 +103,14 @@ export default function Monitoring() {
             </Typography>
             <Divider sx={{ mb: 1 }} />
             <Stack spacing={1.2}>
+              {firing.map(([name]) => (
+                <Stack key={name} direction="row" spacing={1} alignItems="center">
+                  <Chip size="small" label="ALERT" color="error" />
+                  <Typography variant="body2" sx={{ flex: 1 }}>
+                    {name} 触发阈值
+                  </Typography>
+                </Stack>
+              ))}
               {alerts.map((a) => (
                 <Stack key={a.text} direction="row" spacing={1} alignItems="center">
                   <Chip
