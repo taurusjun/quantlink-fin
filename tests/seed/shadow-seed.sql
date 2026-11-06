@@ -1,0 +1,61 @@
+-- Shadow DB seed for UI/API/integration tests.
+-- All data is TEST_ONLY. Never load into non-shadow databases.
+
+INSERT INTO users (username, password_hash, role)
+VALUES
+    ('test_admin', 'TEST_ONLY', 'admin'),
+    ('test_trader', 'TEST_ONLY', 'trader'),
+    ('test_risk', 'TEST_ONLY', 'risk')
+ON CONFLICT (username) DO NOTHING;
+
+INSERT INTO accounts (id, name, broker, balance, available, margin)
+VALUES
+    ('TEST-001', '测试账户-1', 'SIM', 1000000, 800000, 200000),
+    ('TEST-002', '测试账户-2', 'SIM', 500000, 450000, 50000)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO instruments
+    (id, exchange, product, instrument_type, underlying_id, expiry, strike, call_put,
+     multiplier, tick_size, lot_size)
+VALUES
+    ('au2612', 'SHFE', 'au', 'FUTURE', NULL, 202612, NULL, NULL, 1000, 0.02, 1),
+    ('au2612C900', 'SHFE', 'au', 'OPTION', 'au2612', 202612, 900, 'C', 1000, 0.02, 1),
+    ('au2612P900', 'SHFE', 'au', 'OPTION', 'au2612', 202612, 900, 'P', 1000, 0.02, 1),
+    ('au2612C920', 'SHFE', 'au', 'OPTION', 'au2612', 202612, 920, 'C', 1000, 0.02, 1),
+    ('au2612P920', 'SHFE', 'au', 'OPTION', 'au2612', 202612, 920, 'P', 1000, 0.02, 1),
+    ('ad2604C26200', 'DCE', 'ad', 'OPTION', 'ad2604', 202604, 26200, 'C', 5, 1, 1),
+    ('ad2605', 'DCE', 'ad', 'FUTURE', NULL, 202605, NULL, NULL, 5, 1, 1)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO strategies (id, name, strategy_type, status, version, config_json)
+VALUES
+    ('TEST-STRAT-OPT-01', 'au 期权做市', 'option_quoting', 'ACTIVE', 'v0.1.0', '{"underlying":"au2612"}'),
+    ('TEST-STRAT-HEDGE-01', 'au 期货对冲', 'simple_hedging', 'ACTIVE', 'v0.1.0', '{"underlying":"au2612"}'),
+    ('TEST-STRAT-PAIR-01', 'ag 跨期', 'futures_pair', 'SHADOW', 'v0.1.0', '{"leg1":"ag2612","leg2":"ag2702"}')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO orders
+    (client_order_id, account_id, instrument_id, side, offset_flag, price, qty, filled_qty,
+     status, source)
+VALUES
+    (900000001, 'TEST-001', 'au2612C920', 'B', 'OPEN', 15.82, 2, 2, 'FILLED', 'test'),
+    (900000002, 'TEST-001', 'au2612P900', 'S', 'OPEN', 6.88, 2, 0, 'OPEN', 'test'),
+    (900000003, 'TEST-001', 'au2612', 'S', 'OPEN', 918.40, 1, 1, 'FILLED', 'test'),
+    (900000004, 'TEST-001', 'ad2605', 'B', 'OPEN', 7819.00, 1, 0, 'CANCELED', 'test')
+ON CONFLICT (client_order_id) DO NOTHING;
+
+INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price)
+VALUES
+    ('TEST-001', 'au2612', 2, 0, 918.42),
+    ('TEST-001', 'au2612C920', 0, 6, 8.12),
+    ('TEST-001', 'au2612P900', 4, 0, 5.36),
+    ('TEST-001', 'ad2605', 0, 1, 7821.00)
+ON CONFLICT (account_id, instrument_id) DO UPDATE
+SET long_qty = EXCLUDED.long_qty,
+    short_qty = EXCLUDED.short_qty,
+    avg_price = EXCLUDED.avg_price,
+    updated_at = now();
+
+INSERT INTO audit_log (actor, action, target, payload_json)
+VALUES
+    ('test_admin', 'SEED', 'shadow', '{"source":"tests/seed/shadow-seed.sql"}');
