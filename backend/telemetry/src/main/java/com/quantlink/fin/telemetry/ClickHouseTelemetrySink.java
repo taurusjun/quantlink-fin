@@ -7,8 +7,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ClickHouse HTTP interface writer. No JDBC driver dependency; the insert uses
@@ -70,14 +72,20 @@ public final class ClickHouseTelemetrySink implements TelemetrySink {
         if (events.isEmpty()) {
             return;
         }
-        String table = events.get(0).table();
-        StringBuilder body = new StringBuilder();
+        java.util.Map<String, List<TelemetryEvent>> byTable = new java.util.LinkedHashMap<>();
         for (TelemetryEvent event : events) {
-            if (!table.equals(event.table())) {
-                throw new IllegalArgumentException("writeAll requires a single table");
-            }
-            body.append(event.toJson()).append('\n');
+            byTable.computeIfAbsent(event.table(), ignored -> new ArrayList<>()).add(event);
         }
+        for (Map.Entry<String, List<TelemetryEvent>> entry : byTable.entrySet()) {
+            StringBuilder body = new StringBuilder();
+            for (TelemetryEvent event : entry.getValue()) {
+                body.append(event.toJson()).append('\n');
+            }
+            insert(entry.getKey(), body.toString());
+        }
+    }
+
+    private void insert(String table, String body) {
         String sql = "INSERT INTO " + table + " FORMAT JSONEachRow";
         String url = "http://" + config.host() + ":" + config.port()
             + "/?database=" + encode(config.database())
@@ -86,7 +94,7 @@ public final class ClickHouseTelemetrySink implements TelemetrySink {
             .uri(URI.create(url))
             .timeout(config.timeout())
             .header("Content-Type", "application/x-ndjson")
-            .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8));
+            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         if (!config.password().isEmpty()) {
             String auth = config.user() + ":" + config.password();
             request.header("Authorization", "Basic "

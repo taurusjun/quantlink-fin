@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useOnline } from '../hooks/useOnline'
 import {
   Alert,
   Box,
@@ -28,8 +29,13 @@ export default function ManualOrder() {
   const [result, setResult] = useState<ManualOrderResult | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const online = useOnline()
 
   const submit = async () => {
+    if (!online) {
+      setError('离线只读，禁止下单')
+      return
+    }
     setError('')
     setResult(null)
     setBusy(true)
@@ -82,9 +88,10 @@ export default function ManualOrder() {
                 onChange={(e) => setQty(e.target.value)}
                 inputProps={{ 'data-testid': 'manual-qty' }} />
               <Button variant="contained" onClick={() => void submit()}
-                disabled={busy} data-testid="manual-submit">
+                disabled={busy || !online} data-testid="manual-submit">
                 {busy ? '提交中…' : '提交手工单'}
               </Button>
+              {!online && <Alert severity="error">离线只读：恢复网络后才能下单。</Alert>}
               <Alert severity="warning">
                 手工单绕过策略，但仍写入审计；生产环境需二次确认与额度控制。
               </Alert>

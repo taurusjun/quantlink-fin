@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { apiGet } from '../api/client'
+import { apiGetOrCache } from '../api/client'
 import {
   Box,
   Card,
@@ -46,12 +46,13 @@ type ApiPosition = {
 
 export default function Dashboard() {
   const [positions, setPositions] = useState<PositionRow[]>(mockPositions)
-  const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
+  const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
 
   useEffect(() => {
     let cancelled = false
-    apiGet<ApiPosition[]>('/api/v1/positions')
-      .then((rows) => {
+    apiGetOrCache<ApiPosition[]>('/api/v1/positions', 'positions')
+      .then((result) => {
+        const rows = result.data
         if (cancelled || rows.length === 0) return
         setPositions(rows.map((row) => ({
           symbol: row.instrument_id,
@@ -60,7 +61,7 @@ export default function Dashboard() {
           avg: Number(row.avg_price),
           pnl: 0,
         })))
-        setSource('API')
+        setSource(result.source)
       })
       .catch(() => setSource('MOCK'))
     return () => { cancelled = true }
@@ -74,7 +75,7 @@ export default function Dashboard() {
           <Typography variant="caption" color="text.secondary">
             SIM · 数据源：Replay + SyntheticOptionChain
           </Typography>
-          <Chip size="small" color={source === 'API' ? 'success' : 'default'} label={source} />
+          <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
         </Stack>
       </Box>
 

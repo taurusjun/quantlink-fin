@@ -6,7 +6,11 @@ import com.quantlink.fin.runtime.portfolio.Portfolio;
 import com.quantlink.fin.runtime.strategy.OrderSink;
 import com.quantlink.fin.runtime.strategy.Strategy;
 import com.quantlink.fin.runtime.strategy.StrategyContext;
+import com.quantlink.fin.telemetry.NoopTelemetrySink;
+import com.quantlink.fin.telemetry.TelemetryEvent;
+import com.quantlink.fin.telemetry.TelemetrySink;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,11 +21,18 @@ public final class RuntimeEngine {
     private final Map<String, MarketDataMessage> marketData = new LinkedHashMap<>();
     private final List<Strategy> strategies;
     private final OrderSink orderSink;
+    private final TelemetrySink telemetry;
     private final StrategyContext context;
     private long tickCount;
 
     public RuntimeEngine(Portfolio portfolio, List<Indicator> indicators, List<Strategy> strategies, OrderSink orderSink) {
+        this(portfolio, indicators, strategies, orderSink, NoopTelemetrySink.INSTANCE);
+    }
+
+    public RuntimeEngine(Portfolio portfolio, List<Indicator> indicators, List<Strategy> strategies,
+                         OrderSink orderSink, TelemetrySink telemetry) {
         this.portfolio = portfolio;
+        this.telemetry = telemetry;
         for (Indicator indicator : indicators) {
             this.indicators.put(indicator.id(), indicator);
         }
@@ -37,6 +48,11 @@ public final class RuntimeEngine {
     public void onMarketData(MarketDataMessage message) {
         tickCount++;
         marketData.put(message.instrumentId(), message);
+        telemetry.write(new TelemetryEvent.MarketDataTick(
+            Instant.now(), message.instrumentId(), message.lastPrice(), message.volume(),
+            message.openInterest(), message.synthetic(),
+            first(message.bidPrices()), firstQty(message.bidQtys()),
+            first(message.askPrices()), firstQty(message.askQtys()), "runtime"));
         for (Indicator indicator : indicators.values()) {
             indicator.onMarketData(message);
         }
@@ -69,5 +85,13 @@ public final class RuntimeEngine {
 
     public OrderSink orderSink() {
         return orderSink;
+    }
+
+    private static double first(double[] values) {
+        return values.length == 0 ? 0 : values[0];
+    }
+
+    private static int firstQty(int[] values) {
+        return values.length == 0 ? 0 : values[0];
     }
 }

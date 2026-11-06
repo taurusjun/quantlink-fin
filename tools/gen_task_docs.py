@@ -697,7 +697,7 @@ TASKS = [
         "title": "影子库与测试数据",
         "phase": "M1",
         "deps": "T-001",
-        "status": "DONE",
+        "status": "DOING",
         "goal": "建立独立影子库、schema、种子数据与一键重置/校验脚本，保证测试不污染开发/生产库。",
         "scope": [
             "Shadow PostgreSQL schema",

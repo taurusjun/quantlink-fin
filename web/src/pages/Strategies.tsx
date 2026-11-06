@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { apiGet, apiPost } from '../api/client'
+import { apiGetOrCache, apiPost } from '../api/client'
 import {
   Alert,
   Box,
@@ -48,7 +48,7 @@ const mockStrategies: StrategyRow[] = [
 
 export default function Strategies() {
   const [strategies, setStrategies] = useState<StrategyRow[]>(mockStrategies)
-  const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
+  const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('STRAT-NEW-01')
   const [strategyType, setStrategyType] = useState('OPTION_QUOTING')
@@ -58,7 +58,8 @@ export default function Strategies() {
 
   const reload = useCallback(async () => {
     try {
-      const rows = await apiGet<ApiStrategy[]>('/api/v1/strategies')
+      const result = await apiGetOrCache<ApiStrategy[]>('/api/v1/strategies', 'strategies')
+      const rows = result.data
       setStrategies(rows.map((row) => {
         let target = '-'
         try {
@@ -76,7 +77,7 @@ export default function Strategies() {
           mode: row.status === 'ACTIVE' ? 'SIM' : 'REPLAY',
         }
       }))
-      setSource('API')
+      setSource(result.source)
     } catch {
       setSource('MOCK')
     }
@@ -142,7 +143,7 @@ export default function Strategies() {
             <Chip size="small" label={`全部 ${strategies.length}`} color="primary" />
             <Chip size="small" variant="outlined" label={`ACTIVE ${strategies.filter((s) => s.status === 'ACTIVE').length}`} />
             <Chip size="small" variant="outlined" label={`SHADOW ${strategies.filter((s) => s.status === 'SHADOW').length}`} />
-            <Chip size="small" color={source === 'API' ? 'success' : 'default'} label={source} />
+            <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="strategy-table">

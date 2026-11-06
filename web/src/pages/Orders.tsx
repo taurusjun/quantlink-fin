@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { apiGet } from '../api/client'
+import { apiGetOrCache } from '../api/client'
 import {
   Box,
   Card,
@@ -52,12 +52,13 @@ type ApiOrder = {
 
 export default function Orders() {
   const [orders, setOrders] = useState<OrderRow[]>(mockOrders)
-  const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
+  const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
 
   useEffect(() => {
     let cancelled = false
-    apiGet<ApiOrder[]>('/api/v1/orders')
-      .then((rows) => {
+    apiGetOrCache<ApiOrder[]>('/api/v1/orders', 'orders')
+      .then((result) => {
+        const rows = result.data
         if (cancelled) return
         setOrders(rows.map((row) => ({
           id: `QF${String(row.client_order_id).slice(-6)}`,
@@ -68,7 +69,7 @@ export default function Orders() {
           filled: row.filled_qty,
           status: row.status,
         })))
-        setSource('API')
+        setSource(result.source)
       })
       .catch(() => setSource('MOCK'))
     return () => { cancelled = true }
@@ -90,7 +91,7 @@ export default function Orders() {
             <Chip size="small" variant="outlined" label={`OPEN ${orders.filter((o) => o.status === 'OPEN' || o.status === 'NEW').length}`} />
             <Chip size="small" variant="outlined" label={`FILLED ${orders.filter((o) => o.status === 'FILLED').length}`} />
             <Chip size="small" variant="outlined" label={`CANCELED ${orders.filter((o) => o.status === 'CANCELED').length}`} />
-            <Chip size="small" color={source === 'API' ? 'success' : 'default'} label={source} />
+            <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="orders-table">

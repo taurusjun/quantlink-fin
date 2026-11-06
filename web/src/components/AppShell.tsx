@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useOnline } from '../hooks/useOnline'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   AppBar,
@@ -32,6 +33,7 @@ const NAV = [
 ]
 
 export default function AppShell() {
+  const online = useOnline()
   const [connected] = useState(true)
   const location = useLocation()
 
@@ -53,8 +55,8 @@ export default function AppShell() {
           <Box sx={{ flex: 1 }} />
           <Chip
             size="small"
-            color={connected ? 'success' : 'error'}
-            label={connected ? '交易通道已连接' : '交易通道断开'}
+            color={!online ? 'warning' : connected ? 'success' : 'error'}
+            label={!online ? '离线只读' : connected ? '交易通道已连接' : '交易通道断开'}
           />
           <Typography variant="caption" color="text.secondary">
             CTP-盛立 / SIM

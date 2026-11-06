@@ -1,4 +1,4 @@
-export type ApiSource = 'api' | 'mock'
+export type ApiSource = 'api' | 'mock' | 'offline'
 
 const BASIC_KEY = 'qf_basic_auth'
 
@@ -37,4 +37,20 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     throw new Error(`API ${response.status} ${path}`)
   }
   return (await response.json()) as T
+}
+
+export type CacheSource = 'API' | 'OFFLINE'
+
+export async function apiGetOrCache<T>(path: string, kind: string): Promise<{ data: T; source: CacheSource }> {
+  try {
+    const data = await apiGet<T>(path)
+    void window.quantlink?.offlineSave(kind, Array.isArray(data) ? data : [data])
+    return { data, source: 'API' }
+  } catch (error) {
+    const cached = await window.quantlink?.offlineLoad(kind)
+    if (cached) {
+      return { data: cached as T, source: 'OFFLINE' }
+    }
+    throw error
+  }
 }

@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld('quantlink', {
   notify: (title: string, body: string) =>
     ipcRenderer.invoke('alert:notify', title, body) as Promise<boolean>,
   checkUpdate: () => ipcRenderer.invoke('update:check'),
+  offlineSave: (kind: string, rows: unknown[]) =>
+    ipcRenderer.invoke('offline:save', kind, rows) as Promise<boolean>,
+  offlineLoad: (kind: string) =>
+    ipcRenderer.invoke('offline:load', kind) as Promise<unknown[] | null>,
+  offlineStatus: () =>
+    ipcRenderer.invoke('offline:status') as Promise<{ available: boolean; rows: number }>,
   setAlwaysOnTop: (value: boolean) =>
     ipcRenderer.invoke('window:set-always-on-top', value) as Promise<boolean>,
 })

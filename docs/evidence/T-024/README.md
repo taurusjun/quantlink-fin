@@ -1,7 +1,7 @@
 # T-024 更新服务器 — 阶段证据
 
 - 日期：2026-11-06
-- 状态：DOING（8443 服务已起，云安全组未放行）
+- 状态：DOING（离线缓存/更新服务/迁移脚本 PASS；自动下载安装待做）
 
 ## 190 上已完成
 
@@ -13,9 +13,9 @@
 
 ## 外部访问
 
-- 101.43.54.190:8443 从本机 `nc` 超时
-- 22 端口正常
-- 判断：云厂商安全组未放行 8443，需要在控制台加规则
+- 2026-11-06 云安全组已放行 8443
+- `curl -k https://101.43.54.190:8443/health` -> UP
+- `curl -k https://101.43.54.190:8443/latest.json` -> 0.1.0
 
 ## 发布验证
 
@@ -34,7 +34,14 @@ bash tools/update-server/publish.sh 0.1.0 /tmp/quantlink-fin-0.1.0.txt
 - Electron `update.ts` 读取 `latest.json`，比较版本并弹窗
 - `QF_UPDATE_URL` 可覆盖默认地址
 
+## 离线缓存
+
+- Electron `offline.ts` 使用 `node:sqlite`
+- 页面通过 `apiGetOrCache` 在 API 失败时读缓存
+- `navigator.onLine === false` 时手工下单禁用
+
 ## 脚本
 
 - `tools/update-server/install.sh`
 - `tools/update-server/publish.sh`
+- `tools/update-server/migrate.sh`

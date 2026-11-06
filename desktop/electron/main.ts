@@ -12,6 +12,7 @@ import {
 import fs from 'node:fs'
 import path from 'node:path'
 import { checkForUpdates } from './update'
+import { OfflineCache } from './offline'
 
 const isDev = !app.isPackaged
 const WEB_URL = process.env.QF_WEB_URL ?? 'http://127.0.0.1:5173'
@@ -22,6 +23,7 @@ let mainWindow: BrowserWindow | null = null
 let monitorWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 const extraWindows = new Set<BrowserWindow>()
+let offlineCache: OfflineCache | null = null
 
 function stateFile() {
   return path.join(app.getPath('userData'), 'window-state.json')
@@ -154,6 +156,12 @@ function openRoute(route: string) {
 function registerIpc() {
   ipcMain.handle('app:version', () => app.getVersion())
   ipcMain.handle('update:check', () => checkForUpdates(true))
+  ipcMain.handle('offline:save', (_event, kind: string, rows: unknown[]) =>
+    offlineCache?.save(kind, rows) ?? false)
+  ipcMain.handle('offline:load', (_event, kind: string) =>
+    offlineCache?.load(kind) ?? null)
+  ipcMain.handle('offline:status', () =>
+    offlineCache?.status() ?? { available: false, rows: 0 })
   ipcMain.handle('window:open-route', (_event, route: string) => openRoute(route))
   ipcMain.handle('alert:notify', (_event, title: string, body: string) => {
     if (Notification.isSupported()) {
@@ -184,6 +192,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     app.setAppUserModelId('com.quantlink.fin')
+    offlineCache = new OfflineCache()
     registerIpc()
     mainWindow = createWindow('/')
     createTray()
@@ -195,7 +204,10 @@ if (!gotLock) {
   })
 }
 
-app.on('will-quit', () => globalShortcut.unregisterAll())
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
+  offlineCache?.close()
+})
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
