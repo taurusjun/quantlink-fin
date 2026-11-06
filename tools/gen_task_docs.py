@@ -565,7 +565,7 @@ TASKS = [
         "title": "CTP Adapter（盛立 CTP）",
         "phase": "M4",
         "deps": "T-002, T-003, T-004",
-        "status": "DOING",
+        "status": "DONE",
         "goal": "实现 C++ CTP Adapter，连接盛立 CTP 柜台，提供行情/报单/撤单/查询，经 Aeron+SBE 与 ORS Core 通信。",
         "scope": ["登录/认证/结算", "MD 订阅", "报单/撤单", "资金/持仓/合约查询", "重连", "查询限流"],
         "out": ["不实现策略", "不做风控"],
