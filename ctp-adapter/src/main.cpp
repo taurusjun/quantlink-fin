@@ -26,6 +26,7 @@ int main(int argc, char** argv) {
     std::string configPath;
     bool simulate = false;
     bool placeOrderEnabled = false;
+    bool skipMd = false;
     std::string replayPath;
     std::vector<std::string> instruments;
 
@@ -37,6 +38,8 @@ int main(int argc, char** argv) {
             simulate = true;
         } else if (arg == "--order") {
             placeOrderEnabled = true;
+        } else if (arg == "--no-md") {
+            skipMd = true;
         } else if (arg == "--instrument" && i + 1 < argc) {
             instruments.push_back(argv[++i]);
         } else if (arg == "--replay" && i + 1 < argc) {
@@ -96,13 +99,17 @@ int main(int argc, char** argv) {
         if (instruments.empty()) {
             instruments = {"au2612", "ag2612"};
         }
-        if (!session->subscribe(instruments)) {
-            std::cerr << "[ctp] subscribe failed\n";
-            return 5;
+        if (!skipMd) {
+            if (!session->subscribe(instruments)) {
+                std::cerr << "[ctp] subscribe failed\n";
+                return 5;
+            }
+            std::cout << "[ctp] subscribed " << instruments.size() << " instruments\n";
+        } else {
+            std::cout << "[ctp] MD disabled (--no-md)\n";
         }
-        std::cout << "[ctp] subscribed " << instruments.size() << " instruments\n";
         std::vector<qf::Tick> replayTicks;
-        if (simulate && !replayPath.empty()) {
+        if (!skipMd && simulate && !replayPath.empty()) {
             qf::U50CsvReplay::Stats stats;
             replayTicks = qf::U50CsvReplay::load(replayPath, instruments, 1000, &stats);
             std::cout << "[ctp] replay rows=" << stats.rows << " emitted=" << stats.emitted
@@ -110,7 +117,7 @@ int main(int argc, char** argv) {
             for (const auto& tick : replayTicks) {
                 session->feedTick(tick);
             }
-        } else if (simulate) {
+        } else if (!skipMd && simulate) {
             for (const auto& instrument : instruments) {
                 qf::Tick tick;
                 tick.instrumentId = instrument;

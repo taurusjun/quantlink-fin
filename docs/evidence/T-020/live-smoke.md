@@ -35,3 +35,27 @@ QF_CTP_ORDER=1 bash tools/ctp_live_smoke.sh
 
 `~/.quantlink-fin/ors_server.cfg`，前置 `222.71.253.5:34205/34213`，
 BrokerID 88888，InvestorID 99000943，PRODUCTION_MODE=0。
+
+## 2026-11-06 实测
+
+- `222.71.253.5:34205/34213` 在 20:35 连接被拒绝（非交易时段/前置未开）
+- 使用 `/opt/finrobot/data_cpp/bin/config/ors_server.cfg`（SimNow `182.254.243.31:30001/30011`）只读测试成功：
+
+```text
+[ctp] login ready frontId=1 sessionId=-915798770
+[ctp] login ok, state=3
+[ctp] subscribed au2612
+[ctp] subscribed ag2612
+[ctp] account balance=2.27913e+07 available=1.96332e+07
+[ctp] position ag2706 long=0 short=88
+```
+
+- 20:35 发单手 au2612 被柜台拒绝：
+
+```text
+[ctp] order insert rejected: 21 CTP:该交易所席位未连接到交易所
+```
+
+- 已安排 21:00 夜盘再跑：
+  - `222.71.253.5` 配置：`/tmp/qf-ctp-order-222-2100.log`
+  - SimNow 配置：`/tmp/qf-ctp-order-2100.log`

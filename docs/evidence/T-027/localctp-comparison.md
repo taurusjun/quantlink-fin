@@ -29,3 +29,14 @@
 2. 用同一组 16 条验收用例跑 LocalCTP。
 3. 对比：成交价、部分成交、FAK/FOK、拒单、资金/持仓、手续费。
 4. 差异写入本文件，决定哪些行为向 LocalCTP 靠齐。
+
+## LocalCTP 本地构建结果
+
+- 在 190 上 clone + `buildLinux.sh` 成功生成：
+  - `/tmp/LocalCTP/bin/linux/libthosttraderapi_se_v6.5.1.so`
+  - `/tmp/LocalCTP/bin/linux/TestLocalCTP.out`
+- 用 LocalCTP 交易库 + 我们 CTP Adapter `--no-md` 测试：
+  - 登录成功：`frontId=1793968934 sessionId=0`
+  - 账户查询：balance=2e7, available=0
+  - 下单被拒：`order insert rejected: -1 CTP:...`（本次 instrument.csv 只有 sc2506，账户初始化/结算状态需再调）
+- 结论：LocalCTP 接口兼容性可验证；要做完整成交对照，需要准备 instrument.csv、账户初始化、行情投喂。

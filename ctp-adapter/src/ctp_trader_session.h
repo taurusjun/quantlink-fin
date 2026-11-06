@@ -40,7 +40,11 @@ public:
 
     bool login() override {
         state_ = SessionState::CONNECTING;
+#ifdef QF_CTP_LEGACY_API
+        trader_ = CThostFtdcTraderApi::CreateFtdcTraderApi("./ctp_flow/");
+#else
         trader_ = CThostFtdcTraderApi::CreateFtdcTraderApi("./ctp_flow/", config_.productionMode);
+#endif
         if (trader_ == nullptr) {
             return false;
         }
@@ -74,7 +78,11 @@ public:
         if (state_ != SessionState::READY) {
             return false;
         }
+#ifdef QF_CTP_LEGACY_API
+        md_ = CThostFtdcMdApi::CreateFtdcMdApi("./ctp_md_flow/", false, false);
+#else
         md_ = CThostFtdcMdApi::CreateFtdcMdApi("./ctp_md_flow/", false, false, config_.productionMode);
+#endif
         if (md_ == nullptr) {
             return false;
         }
