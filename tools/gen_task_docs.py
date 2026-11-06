@@ -13,6 +13,7 @@ TASKS = [
     {
         "id": "T-001",
         "title": "仓库与工程骨架",
+        "status": "DONE",
         "phase": "M0",
         "deps": "—",
         "goal": "建立 quantlink-fin 全新工程骨架，后端 Gradle 多模块、前端 React/MUI、Electron、文档与 CI 可运行。",
@@ -710,7 +711,7 @@ def render_index():
              "| ID | 任务 | 阶段 | 状态 | 文档 |",
              "|---|---|---|---|---|"]
     for task in TASKS:
-        lines.append(f"| {task['id']} | {task['title']} | {task['phase']} | TODO | [{task['id']}]({safe_filename(task)}) |")
+        lines.append(f"| {task['id']} | {task['title']} | {task['phase']} | {task.get('status', 'TODO')} | [{task['id']}]({safe_filename(task)}) |")
     lines.append("")
     lines.append("---\n")
     lines.append("## 任务文档模板\n")
@@ -739,9 +740,11 @@ def render_index():
 
 
 def render(task):
+    done = task.get("status", "TODO") == "DONE"
+    mark = "x" if done else " "
     lines = []
     lines.append(f"# {task['id']} {task['title']}\n")
-    lines.append(f"- 状态：TODO")
+    lines.append(f"- 状态：{task.get('status', 'TODO')}")
     lines.append(f"- 阶段：{task['phase']}")
     lines.append(f"- 依赖：{task['deps']}")
     lines.append(f"- 负责人：AI\n")
@@ -761,7 +764,7 @@ def render(task):
     lines.append(task["design"] + "\n")
     lines.append("## 5. 验收标准\n")
     for item in task["acceptance"]:
-        lines.append(f"- [ ] {item}")
+        lines.append(f"- [{mark}] {item}")
     lines.append("\n## 6. 测试用例\n")
     lines.append("| 用例 ID | 类型 | 场景 | 步骤 | 期望结果 | 测试数据 |")
     lines.append("|---|---|---|---|---|---|")
@@ -772,12 +775,12 @@ def render(task):
     lines.append("## 8. 风险\n")
     lines.append(task["risks"] + "\n")
     lines.append("## 9. DoD\n")
-    lines.append("- [ ] 代码/文档已提交")
-    lines.append("- [ ] 已 commit 并 push 到 origin")
-    lines.append("- [ ] 测试用例全部通过")
-    lines.append("- [ ] 可视化证据已归档")
-    lines.append("- [ ] 任务状态更新为 DONE")
-    lines.append("- [ ] 里程碑验收清单已更新")
+    lines.append(f"- [{mark}] 代码/文档已提交")
+    lines.append(f"- [{mark}] 已 commit 并 push 到 origin")
+    lines.append(f"- [{mark}] 测试用例全部通过")
+    lines.append(f"- [{mark}] 可视化证据已归档")
+    lines.append(f"- [{mark}] 任务状态更新为 DONE")
+    lines.append(f"- [{mark}] 里程碑验收清单已更新")
     lines.append("")
     return "\n".join(lines)
 

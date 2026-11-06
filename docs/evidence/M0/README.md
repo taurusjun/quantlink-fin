@@ -53,8 +53,18 @@ pnpm visual:test     # 回归
 - 视觉基线用于后续 T-017/T-018/T-019 的回归
 - 数据、时间戳固定为 2026-11-06 09:30:00 / SIM
 
-## 5. 未完成
+## 5. 后端构建
 
-- JDK 25 / Gradle 尚未安装成功（Homebrew ghcr.io 下载失败）
-- 因此 `./gradlew build` 未验证
-- 下一步：使用 `tools/install_toolchain.sh` 或手动安装 JDK 25 + Gradle
+JDK 25 与 Gradle 通过 `tools/install_toolchain.sh` 安装到 `.tools/`：
+
+```bash
+source .tools/env.sh
+./gradlew build
+```
+
+结果：`BUILD SUCCESSFUL`。
+
+## 6. 未完成
+
+- P0 技术验证（T-002/T-003/T-005/T-006/T-007）尚未开始
+- 当前 Web 仍是 mock 数据骨架

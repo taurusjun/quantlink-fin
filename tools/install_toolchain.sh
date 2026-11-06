@@ -38,7 +38,7 @@ fi
 
 cat > "$TOOLS/env.sh" <<EOF
 export JAVA_HOME="$JDK_DIR/Contents/Home"
-export PATH="$JAVA_HOME/bin:$GRADLE_DIR/bin:\$PATH"
+export PATH="\$JAVA_HOME/bin:$GRADLE_DIR/bin:\$PATH"
 EOF
 
 echo "==> installed"
