@@ -168,6 +168,23 @@ public class TradingController {
         } else if ("SHENGLI".equals(venue)) {
             venue = "SIMSHENGLI";
         }
+        List<Map<String, Object>> venueRows = jdbc.queryForList("""
+            SELECT venue_type, enabled FROM venue_configs WHERE id = ?
+            """, venue);
+        if (venueRows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "unknown venue: " + venue);
+        }
+        String venueType = String.valueOf(venueRows.get(0).get("venue_type"));
+        boolean venueEnabled = Boolean.TRUE.equals(venueRows.get(0).get("enabled"));
+        if (!venueEnabled) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "venue is disabled: " + venue);
+        }
+        if ("CTP".equals(venueType) && !manualOrderPublisher.connected()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "C++ CTP Adapter Aeron bridge not connected");
+        }
         Long nextId = jdbc.queryForObject(
             "SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders", Long.class);
         jdbc.update("""
@@ -177,15 +194,8 @@ public class TradingController {
             """, nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty(), venue);
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
-        if ("SIMSHENGLI".equals(venue)) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "SimShengli front is closed at night; day session only");
-        }
-        if ("SIMNOW".equals(venue) && !manualOrderPublisher.connected()) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "SimNow CTP Adapter Aeron bridge not connected");
-        }
-        SimExchangeService.Result simResult = "SIMLOCAL".equals(venue) || "REPLAY".equals(venue)
+        boolean simVenue = "SIM".equals(venueType) || "REPLAY".equals(venue);
+        SimExchangeService.Result simResult = simVenue
             ? simExchange.submit(request.accountId(), request.instrumentId(), side, request.price(), request.qty())
             : new SimExchangeService.Result(false, "SENT", 0, request.qty(), 0, java.util.List.of());
         String status = "NEW";

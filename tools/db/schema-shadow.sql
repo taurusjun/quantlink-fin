@@ -161,3 +161,16 @@ CREATE TABLE IF NOT EXISTS shadow_orders (
     status          TEXT NOT NULL DEFAULT 'SHADOW_RECORDED',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS venue_configs (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    venue_type      TEXT NOT NULL CHECK (venue_type IN ('SIM', 'CTP')),
+    enabled         BOOLEAN NOT NULL DEFAULT TRUE,
+    front_address   TEXT NOT NULL DEFAULT '',
+    md_address      TEXT NOT NULL DEFAULT '',
+    broker_id       TEXT NOT NULL DEFAULT '',
+    investor_id     TEXT NOT NULL DEFAULT '',
+    sort_order      INTEGER NOT NULL DEFAULT 100,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);

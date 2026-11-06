@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
+import { useVenues } from '../hooks/useVenues'
 import { apiPost } from '../api/client'
 import {
   Alert,
@@ -54,7 +55,8 @@ export default function ManualOrder() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const online = useOnline()
-  const venue = localStorage.getItem('qf_venue') ?? 'SIMLOCAL' 
+  const { venue, venues } = useVenues()
+  const venueInfo = venues.find((item) => item.id === venue)
 
   const body = {
     accountId,
@@ -120,7 +122,7 @@ export default function ManualOrder() {
           <CardContent>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
             <Typography variant="subtitle1">订单要素</Typography>
-            <Chip size="small" color={venue === 'SIM' ? 'primary' : 'warning'} label={`执行场所 ${venue}`} />
+            <Chip size="small" color={venueInfo?.type === 'SIM' ? 'primary' : 'warning'} label={`执行场所 ${venueInfo?.name ?? venue}`} />
           </Stack>
             <Stack spacing={2}>
               <TextField size="small" label="账户" value={accountId}

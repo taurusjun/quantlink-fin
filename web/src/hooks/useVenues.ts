@@ -16,32 +16,53 @@ const FALLBACK: Venue[] = [
 
 export function useVenues() {
   const [venues, setVenues] = useState<Venue[]>(FALLBACK)
-  const [venue, setVenueState] = useState(() => localStorage.getItem('qf_venue') ?? 'SIM')
+  const [venue, setVenueState] = useState(() => localStorage.getItem('qf_venue') ?? 'SIMLOCAL')
 
   useEffect(() => {
     let cancelled = false
-    const token = localStorage.getItem('qf_basic_auth')
-    fetch('/api/v1/exchanges', {
-      headers: token ? { Authorization: `Basic ${token}` } : {},
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: Venue[] | null) => {
-        if (!cancelled && data && data.length > 0) {
+
+    const load = () => {
+      const token = localStorage.getItem('qf_basic_auth')
+      fetch('/api/v1/exchanges', {
+        headers: token ? { Authorization: `Basic ${token}` } : {},
+      })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data: Venue[] | null) => {
+          if (cancelled || !data || data.length === 0) return
           setVenues(data)
-          const selected = data.find((item) => item.id === venue)
+          const current = localStorage.getItem('qf_venue') ?? 'SIMLOCAL'
+          const selected = data.find((item) => item.id === current)
           if (!selected || !selected.enabled) {
             const fallback = data.find((item) => item.enabled)
-            if (fallback) setVenue(fallback.id)
+            if (fallback) {
+              localStorage.setItem('qf_venue', fallback.id)
+              setVenueState(fallback.id)
+            }
           }
-        }
-      })
-      .catch(() => { /* fallback */ })
-    return () => { cancelled = true }
+        })
+        .catch(() => { /* fallback */ })
+    }
+
+    const onVenueChanged = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      if (id) setVenueState(id)
+    }
+    const onVenuesChanged = () => load()
+
+    load()
+    window.addEventListener('qf-venue-changed', onVenueChanged)
+    window.addEventListener('qf-venues-changed', onVenuesChanged)
+    return () => {
+      cancelled = true
+      window.removeEventListener('qf-venue-changed', onVenueChanged)
+      window.removeEventListener('qf-venues-changed', onVenuesChanged)
+    }
   }, [])
 
   const setVenue = (id: string) => {
     localStorage.setItem('qf_venue', id)
     setVenueState(id)
+    window.dispatchEvent(new CustomEvent('qf-venue-changed', { detail: id }))
   }
 
   return { venues, venue, setVenue }
