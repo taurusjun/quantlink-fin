@@ -415,6 +415,28 @@ void tc16_optionFill() {
     std::cout << "[PASS] TC-T027-16 期权撮合\n";
 }
 
+void tc17_queueProbability() {
+    SimExchangeConfig config = fastConfig();
+    config.restingFillProbability = 0.0;
+    Harness h(config);
+    h.feed(99.98, 10, 100.02, 10);
+    OrderRequest order;
+    order.clientOrderId = 19;
+    order.instrumentId = "au2612";
+    order.side = Side::BUY;
+    order.price = 99.00;
+    order.qty = 1;
+    order.timeInForce = "DAY";
+    h.session.placeOrder(order);
+    // Resting order; then market drops through the limit.
+    h.feed(98.00, 10, 98.02, 10);
+    h.session.poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    h.session.poll();
+    check(h.reports.empty(), "probability 0 does not fill resting order");
+    std::cout << "[PASS] TC-T027-17 队列成交概率\n";
+}
+
 }  // namespace
 
 int main() {
@@ -434,10 +456,11 @@ int main() {
     tc14_multiplierFee();
     tc15_disconnect();
     tc16_optionFill();
+    tc17_queueProbability();
     if (failures != 0) {
         std::cerr << "ACCEPTANCE FAILED: " << failures << " check(s)\n";
         return 1;
     }
-    std::cout << "ACCEPTANCE PASSED: 16/16\n";
+    std::cout << "ACCEPTANCE PASSED: 17/17\n";
     return 0;
 }

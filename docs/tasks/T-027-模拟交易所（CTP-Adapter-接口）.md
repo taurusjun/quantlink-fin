@@ -69,6 +69,7 @@
 | TC-T027-14 | unit | 乘数/手续费 | au 买入 1 手@100 | 余额 899,990，手续费 10 | 规则表 |
 | TC-T027-15 | chaos | 强制断线 | 下单后断线并重连 | DOWN→READY | 故障注入 |
 | TC-T027-16 | unit | 期权撮合 | au2612C920 买 2 手 | FILLED/持仓+2 | 模拟期权 |
+| TC-T027-17 | unit | 队列概率 | restingFillProbability=0 | 挂单不成交 | seed |
 
 ## 7. 可视化验证
 

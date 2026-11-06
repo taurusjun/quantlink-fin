@@ -32,6 +32,7 @@ struct SimExchangeConfig {
     int latencyP50Ms{2};
     int latencyP99Ms{15};
     double rejectRate{0.0};
+    double restingFillProbability{1.0};
     bool partialFill{true};
     double initialBalance{1'000'000.0};
     double feeRate{0.0001};
@@ -311,7 +312,10 @@ private:
                 continue;
             }
             if (working.request.market || crosses(working)) {
-                match(id);
+                if (config_.restingFillProbability >= 1.0
+                    || uniform01() <= config_.restingFillProbability) {
+                    match(id);
+                }
             }
         }
     }
