@@ -1,7 +1,7 @@
 # T-027 模拟交易所验收测试
 
 - 命令：`bash tools/run_sim_exchange_acceptance.sh`
-- 结果：**12/12 PASS**
+- 结果：**15/15 PASS**
 
 | 用例 | 场景 | 验证点 | 结果 |
 |---|---|---|---|
@@ -17,6 +17,9 @@
 | TC-T027-10 | 固定 seed | 同 seed 两次成交/回报一致 | PASS |
 | TC-T027-11 | 5 档盘口 | 扫 10@100.00 + 15@100.02，均价 100.012 | PASS |
 | TC-T027-12 | u50 CSV | 读取 ad2605，5 档盘口，FAK 成交 | PASS |
+| TC-T027-13 | SHFE 规则 | tick/lot/涨跌停不合规拒单 | PASS |
+| TC-T027-14 | 乘数/手续费 | 100×1000，手续费 10，余额 899,990 | PASS |
+| TC-T027-15 | 故障注入 | 下单后强制断线，重新登录 READY | PASS |
 
 实测输出：
 
@@ -33,5 +36,8 @@
 [PASS] TC-T027-10 固定 seed 可复现
 [PASS] TC-T027-11 5 档盘口扫单
 [PASS] TC-T027-12 u50 CSV 回放
-ACCEPTANCE PASSED: 12/12
+[PASS] TC-T027-13 SHFE 规则拒单
+[PASS] TC-T027-14 乘数/手续费
+[PASS] TC-T027-15 故障注入断线
+ACCEPTANCE PASSED: 15/15
 ```

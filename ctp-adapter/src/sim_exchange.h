@@ -15,6 +15,16 @@
 
 namespace qf {
 
+struct InstrumentRule {
+    double tickSize{0.02};
+    int lotSize{1};
+    int multiplier{1000};
+    double upperLimit{0.0};
+    double lowerLimit{0.0};
+    double marginRate{0.10};
+    double feeRate{0.0001};
+};
+
 struct SimExchangeConfig {
     std::uint64_t seed{42};
     double jitterTicks{0.0};
@@ -25,6 +35,8 @@ struct SimExchangeConfig {
     bool partialFill{true};
     double initialBalance{1'000'000.0};
     double feeRate{0.0001};
+    int disconnectAfterOrders{0};
+    std::map<std::string, InstrumentRule> rules;
 };
 
 /**
@@ -37,11 +49,17 @@ struct SimExchangeConfig {
 class SimulatedExchangeSession final : public CtpSession {
 public:
     explicit SimulatedExchangeSession(SimExchangeConfig config = {})
-        : config_(config), rng_(config.seed), balance_(config.initialBalance) {
+        : config_(std::move(config)), rng_(config_.seed), balance_(config_.initialBalance) {
+        if (config_.rules.empty()) {
+            config_.rules["au2612"] = InstrumentRule{0.02, 1, 1000, 0, 0, 0.10, 0.0001};
+            config_.rules["ag2612"] = InstrumentRule{1.0, 1, 15, 0, 0, 0.12, 0.0001};
+            config_.rules["ad2605"] = InstrumentRule{1.0, 1, 5, 0, 0, 0.10, 0.0001};
+        }
     }
 
     bool login() override {
         state_ = SessionState::READY;
+        ordersSinceLogin_ = 0;
         return true;
     }
 
@@ -107,6 +125,35 @@ public:
             ack.reason = "qty must be positive";
             return ack;
         }
+        const InstrumentRule& rule = ruleFor(request.instrumentId);
+        if (rule.lotSize > 1 && request.qty % rule.lotSize != 0) {
+            ack.status = "REJECTED";
+            ack.reason = "qty is not a multiple of lot size " + std::to_string(rule.lotSize);
+            schedule(ack, latencyMs());
+            return ack;
+        }
+        if (!request.market && rule.tickSize > 0) {
+            const double remainder = std::fabs(request.price
+                - std::round(request.price / rule.tickSize) * rule.tickSize);
+            if (remainder > rule.tickSize / 100.0) {
+                ack.status = "REJECTED";
+                ack.reason = "price is not aligned to tick " + std::to_string(rule.tickSize);
+                schedule(ack, latencyMs());
+                return ack;
+            }
+        }
+        if (!request.market && rule.upperLimit > 0 && request.price > rule.upperLimit) {
+            ack.status = "REJECTED";
+            ack.reason = "price above upper limit";
+            schedule(ack, latencyMs());
+            return ack;
+        }
+        if (!request.market && rule.lowerLimit > 0 && request.price < rule.lowerLimit) {
+            ack.status = "REJECTED";
+            ack.reason = "price below lower limit";
+            schedule(ack, latencyMs());
+            return ack;
+        }
         if (config_.rejectRate > 0 && uniform01() < config_.rejectRate) {
             ack.status = "REJECTED";
             ack.reason = "simulated random reject";
@@ -120,7 +167,12 @@ public:
         working.active = true;
         working_.emplace(request.clientOrderId, working);
         ack.status = "SENT";
+        ordersSinceLogin_++;
         scheduleWork(request.clientOrderId, latencyMs(), false);
+        if (config_.disconnectAfterOrders > 0
+            && ordersSinceLogin_ >= config_.disconnectAfterOrders) {
+            state_ = SessionState::DOWN;
+        }
         return ack;
     }
 
@@ -390,18 +442,32 @@ private:
     }
 
     void applyFill(const std::string& instrumentId, Side side, double price, int qty) {
+        const InstrumentRule& rule = ruleFor(instrumentId);
+        const double notional = price * qty * rule.multiplier;
         Position& position = positions_[instrumentId];
+        const double fee = std::abs(notional) * rule.feeRate;
         if (side == Side::BUY) {
             position.longQty += qty;
-            position.longCost += price * qty;
-            balance_ -= price * qty;
+            position.longCost += notional;
+            balance_ -= notional + fee;
         } else {
             position.shortQty += qty;
-            position.shortCost += price * qty;
-            balance_ += price * qty;
+            position.shortCost += notional;
+            balance_ += notional - fee;
         }
-        fees_ += std::abs(price * qty) * config_.feeRate;
+        fees_ += fee;
     }
+
+    const InstrumentRule& ruleFor(const std::string& instrumentId) const {
+        auto it = config_.rules.find(instrumentId);
+        if (it != config_.rules.end()) {
+            return it->second;
+        }
+        static const InstrumentRule fallback{};
+        return fallback;
+    }
+
+    int ordersSinceLogin_{};
 
     static double average(const Working& working) {
         return working.filled == 0 ? 0 : working.filledAmount / working.filled;

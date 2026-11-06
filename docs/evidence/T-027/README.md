@@ -17,6 +17,9 @@
 - 撤单
 - 资金/持仓/手续费
 - 5 档盘口扫单
+- SHFE 规则：tick/lot/涨跌停
+- 乘数/手续费
+- 故障注入断线
 - u50 CSV Replay（`--replay`）
 - 固定 seed 可复现
 - `--simulate` 主程序已接入，先投喂 tick 再下单

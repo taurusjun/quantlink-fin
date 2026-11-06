@@ -320,6 +320,78 @@ void tc12_u50Replay() {
     std::cout << "[PASS] TC-T027-12 u50 CSV 回放\n";
 }
 
+void tc13_exchangeRules() {
+    SimExchangeConfig config = fastConfig();
+    config.rules["au2612"] = InstrumentRule{0.02, 5, 1000, 110.0, 90.0, 0.10, 0.0001};
+    Harness h(config);
+    h.feed(100.00, 100, 100.02, 100);
+
+    OrderRequest badTick;
+    badTick.clientOrderId = 13;
+    badTick.instrumentId = "au2612";
+    badTick.side = Side::BUY;
+    badTick.price = 100.01;
+    badTick.qty = 5;
+    badTick.timeInForce = "DAY";
+    check(h.session.placeOrder(badTick).status == "REJECTED", "reject bad tick");
+
+    OrderRequest badLot;
+    badLot.clientOrderId = 14;
+    badLot.instrumentId = "au2612";
+    badLot.side = Side::BUY;
+    badLot.price = 100.02;
+    badLot.qty = 2;
+    badLot.timeInForce = "DAY";
+    check(h.session.placeOrder(badLot).status == "REJECTED", "reject bad lot");
+
+    OrderRequest badBand;
+    badBand.clientOrderId = 15;
+    badBand.instrumentId = "au2612";
+    badBand.side = Side::BUY;
+    badBand.price = 120.00;
+    badBand.qty = 5;
+    badBand.timeInForce = "DAY";
+    check(h.session.placeOrder(badBand).status == "REJECTED", "reject upper band");
+    std::cout << "[PASS] TC-T027-13 SHFE 规则拒单\n";
+}
+
+void tc14_multiplierFee() {
+    Harness h(fastConfig());
+    h.feed(99.98, 10, 100.00, 10);
+    OrderRequest order;
+    order.clientOrderId = 16;
+    order.instrumentId = "au2612";
+    order.side = Side::BUY;
+    order.price = 100.00;
+    order.qty = 1;
+    order.timeInForce = "DAY";
+    h.session.placeOrder(order);
+    check(h.waitFor(1, 50), "fill for fee");
+    auto account = h.session.queryAccount();
+    check(std::abs(account.balance - (1'000'000.0 - 100'000.0 - 10.0)) < 1e-6, "multiplier + fee");
+    check(std::abs(account.commission - 10.0) < 1e-6, "commission 10");
+    std::cout << "[PASS] TC-T027-14 乘数/手续费\n";
+}
+
+void tc15_disconnect() {
+    SimExchangeConfig config = fastConfig();
+    config.disconnectAfterOrders = 1;
+    Harness h(config);
+    h.feed(99.98, 10, 100.00, 10);
+    OrderRequest order;
+    order.clientOrderId = 17;
+    order.instrumentId = "au2612";
+    order.side = Side::BUY;
+    order.price = 100.00;
+    order.qty = 1;
+    order.timeInForce = "DAY";
+    h.session.placeOrder(order);
+    check(h.session.state() == SessionState::DOWN, "disconnect after N orders");
+    check(h.session.login(), "relogin after forced disconnect");
+    check(h.session.state() == SessionState::READY, "ready after relogin");
+    std::cout << "[PASS] TC-T027-15 故障注入断线\n";
+}
+
 }  // namespace
 
 int main() {
@@ -335,10 +407,13 @@ int main() {
     tc10_deterministic();
     tc11_fiveLevelSweep();
     tc12_u50Replay();
+    tc13_exchangeRules();
+    tc14_multiplierFee();
+    tc15_disconnect();
     if (failures != 0) {
         std::cerr << "ACCEPTANCE FAILED: " << failures << " check(s)\n";
         return 1;
     }
-    std::cout << "ACCEPTANCE PASSED: 12/12\n";
+    std::cout << "ACCEPTANCE PASSED: 15/15\n";
     return 0;
 }
