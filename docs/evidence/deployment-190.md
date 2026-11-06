@@ -61,8 +61,10 @@ curl -sk https://101.43.54.190:8443/latest.json
 - 管理面 `/api/v1/market/ticks` source=external
 - 服务重启后继续下一轮 1h
 
-## CTP venue
+## 执行场所（修正）
 
-- `quantlink-fin-ors-gateway.service` active
-- `/api/v1/exchanges` CTP enabled
-- 手工单 CTP 成交/回报已验证
+- `SIM`：进程内 SimExchange，开发测试可用
+- `CTP`：真实 CTP Adapter 尚未接入管理面，当前 disabled
+- `quantlink-fin-ors-gateway.service`：**临时测试 harness，不是设计中的交易场所**，已停止/禁用
+
+原设计只有：CTP Adapter（真实/模拟模式）→ ORS Core。管理面不应出现 `ORS-SIM` 这种额外场所。

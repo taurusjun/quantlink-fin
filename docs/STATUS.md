@@ -85,7 +85,7 @@
 | T-023 Electron | DOING | 多窗口/托盘/快捷键/通知/打包 | 启动截图、自动更新 |
 | T-024 更新服务器 | DOING | 8443 已开放、发布/迁移、离线缓存、自动下载+SHA256 | 静默安装/回滚演练 |
 | T-025 性能/稳定性 | DOING | 54 tests、ORS 100 万单吞吐、Aeron 延迟、20 轮稳定性 | 长稳、全天压力、CTP 评测 |
-| T-027 模拟交易所 | DOING | 20 条验收；管理面 SIM/CTP 切换；策略 CANARY；LocalCTP 对照 | 真实期权保证金、C++ sim 与管理面互连 |
+| T-027 模拟交易所 | DOING | 20 条验收；SIM 场所；策略 CANARY；LocalCTP 对照 | C++ sim 经 CTP Adapter 接管理面 |
 
 ---
 

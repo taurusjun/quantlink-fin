@@ -165,9 +165,9 @@ public class TradingController {
             """, nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty(), venue);
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
-        if ("CTP".equals(venue) && !manualOrderPublisher.connected()) {
+        if ("CTP".equals(venue)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "CTP bridge not connected");
+                "real CTP adapter is not wired to the management plane yet");
         }
         SimExchangeService.Result simResult = "SIM".equals(venue) || "REPLAY".equals(venue)
             ? simExchange.submit(request.accountId(), request.instrumentId(), side, request.price(), request.qty())

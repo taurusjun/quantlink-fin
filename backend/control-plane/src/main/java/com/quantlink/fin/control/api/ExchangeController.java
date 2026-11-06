@@ -22,9 +22,8 @@ public class ExchangeController {
         return List.of(
             Map.of("id", "SIM", "name", "模拟交易所", "type", "SIM",
                 "enabled", true, "detail", "进程内 SimExchange · 即时成交"),
-            Map.of("id", "CTP", "name", "CTP / SimNow", "type", "CTP",
-                "enabled", publisher.connected(), "detail",
-                publisher.connected() ? "Aeron 桥已连接" : "CTP bridge 未连接")
+            Map.of("id", "CTP", "name", "CTP 真实柜台", "type", "CTP",
+                "enabled", false, "detail", "C++ CTP Adapter 尚未接入管理面")
         );
     }
 }

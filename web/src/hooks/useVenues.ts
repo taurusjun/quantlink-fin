@@ -10,7 +10,7 @@ export type Venue = {
 
 const FALLBACK: Venue[] = [
   { id: 'SIM', name: '模拟交易所', type: 'SIM', enabled: true, detail: '进程内 SimExchange' },
-  { id: 'CTP', name: 'CTP / SimNow', type: 'CTP', enabled: false, detail: 'CTP bridge 未连接' },
+  { id: 'CTP', name: 'CTP 真实柜台', type: 'CTP', enabled: false, detail: 'C++ CTP Adapter 未接入' },
 ]
 
 export function useVenues() {
@@ -25,7 +25,14 @@ export function useVenues() {
     })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: Venue[] | null) => {
-        if (!cancelled && data && data.length > 0) setVenues(data)
+        if (!cancelled && data && data.length > 0) {
+          setVenues(data)
+          const selected = data.find((item) => item.id === venue)
+          if (!selected || !selected.enabled) {
+            const fallback = data.find((item) => item.enabled)
+            if (fallback) setVenue(fallback.id)
+          }
+        }
       })
       .catch(() => { /* fallback */ })
     return () => { cancelled = true }
