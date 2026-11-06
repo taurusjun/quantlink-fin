@@ -1,0 +1,658 @@
+/* Generated SBE (Simple Binary Encoding) message codec. */
+package com.quantlink.fin.sbe;
+
+import org.agrona.MutableDirectBuffer;
+
+
+/**
+ * Order status update
+ */
+@SuppressWarnings("all")
+public final class OrderUpdateEncoder
+{
+    public static final int BLOCK_LENGTH = 129;
+    public static final int TEMPLATE_ID = 4;
+    public static final int SCHEMA_ID = 1;
+    public static final int SCHEMA_VERSION = 0;
+    public static final String SEMANTIC_VERSION = "0.1.0";
+    public static final java.nio.ByteOrder BYTE_ORDER = java.nio.ByteOrder.LITTLE_ENDIAN;
+
+    private final OrderUpdateEncoder parentMessage = this;
+    private MutableDirectBuffer buffer;
+    private int offset;
+    private int limit;
+
+    public int sbeBlockLength()
+    {
+        return BLOCK_LENGTH;
+    }
+
+    public int sbeTemplateId()
+    {
+        return TEMPLATE_ID;
+    }
+
+    public int sbeSchemaId()
+    {
+        return SCHEMA_ID;
+    }
+
+    public int sbeSchemaVersion()
+    {
+        return SCHEMA_VERSION;
+    }
+
+    public String sbeSemanticType()
+    {
+        return "";
+    }
+
+    public MutableDirectBuffer buffer()
+    {
+        return buffer;
+    }
+
+    public int offset()
+    {
+        return offset;
+    }
+
+    public OrderUpdateEncoder wrap(final MutableDirectBuffer buffer, final int offset)
+    {
+        if (buffer != this.buffer)
+        {
+            this.buffer = buffer;
+        }
+        this.offset = offset;
+        limit(offset + BLOCK_LENGTH);
+
+        return this;
+    }
+
+    public OrderUpdateEncoder wrapAndApplyHeader(
+        final MutableDirectBuffer buffer, final int offset, final MessageHeaderEncoder headerEncoder)
+    {
+        headerEncoder
+            .wrap(buffer, offset)
+            .blockLength(BLOCK_LENGTH)
+            .templateId(TEMPLATE_ID)
+            .schemaId(SCHEMA_ID)
+            .version(SCHEMA_VERSION);
+
+        return wrap(buffer, offset + MessageHeaderEncoder.ENCODED_LENGTH);
+    }
+
+    public int encodedLength()
+    {
+        return limit - offset;
+    }
+
+    public int limit()
+    {
+        return limit;
+    }
+
+    public void limit(final int limit)
+    {
+        this.limit = limit;
+    }
+
+    public static int clientOrderIdId()
+    {
+        return 1;
+    }
+
+    public static int clientOrderIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int clientOrderIdEncodingOffset()
+    {
+        return 0;
+    }
+
+    public static int clientOrderIdEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String clientOrderIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long clientOrderIdNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long clientOrderIdMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long clientOrderIdMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public OrderUpdateEncoder clientOrderId(final long value)
+    {
+        buffer.putLong(offset + 0, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int exchangeOrderIdId()
+    {
+        return 2;
+    }
+
+    public static int exchangeOrderIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int exchangeOrderIdEncodingOffset()
+    {
+        return 8;
+    }
+
+    public static int exchangeOrderIdEncodingLength()
+    {
+        return 32;
+    }
+
+    public static String exchangeOrderIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte exchangeOrderIdNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte exchangeOrderIdMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte exchangeOrderIdMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int exchangeOrderIdLength()
+    {
+        return 32;
+    }
+
+
+    public OrderUpdateEncoder exchangeOrderId(final int index, final byte value)
+    {
+        if (index < 0 || index >= 32)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 8 + (index * 1);
+        buffer.putByte(pos, value);
+
+        return this;
+    }
+
+    public static String exchangeOrderIdCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public OrderUpdateEncoder putExchangeOrderId(final byte[] src, final int srcOffset)
+    {
+        final int length = 32;
+        if (srcOffset < 0 || srcOffset > (src.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + srcOffset);
+        }
+
+        buffer.putBytes(offset + 8, src, srcOffset, length);
+
+        return this;
+    }
+
+    public OrderUpdateEncoder exchangeOrderId(final String src)
+    {
+        final int length = 32;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("String too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 8, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 8 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public OrderUpdateEncoder exchangeOrderId(final CharSequence src)
+    {
+        final int length = 32;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("CharSequence too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 8, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 8 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public static int statusId()
+    {
+        return 3;
+    }
+
+    public static int statusSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int statusEncodingOffset()
+    {
+        return 40;
+    }
+
+    public static int statusEncodingLength()
+    {
+        return 1;
+    }
+
+    public static String statusMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public OrderUpdateEncoder status(final OrderStatus value)
+    {
+        buffer.putByte(offset + 40, (byte)value.value());
+        return this;
+    }
+
+    public static int filledQtyId()
+    {
+        return 4;
+    }
+
+    public static int filledQtySinceVersion()
+    {
+        return 0;
+    }
+
+    public static int filledQtyEncodingOffset()
+    {
+        return 41;
+    }
+
+    public static int filledQtyEncodingLength()
+    {
+        return 4;
+    }
+
+    public static String filledQtyMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static int filledQtyNullValue()
+    {
+        return -2147483648;
+    }
+
+    public static int filledQtyMinValue()
+    {
+        return -2147483647;
+    }
+
+    public static int filledQtyMaxValue()
+    {
+        return 2147483647;
+    }
+
+    public OrderUpdateEncoder filledQty(final int value)
+    {
+        buffer.putInt(offset + 41, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int remainingQtyId()
+    {
+        return 5;
+    }
+
+    public static int remainingQtySinceVersion()
+    {
+        return 0;
+    }
+
+    public static int remainingQtyEncodingOffset()
+    {
+        return 45;
+    }
+
+    public static int remainingQtyEncodingLength()
+    {
+        return 4;
+    }
+
+    public static String remainingQtyMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static int remainingQtyNullValue()
+    {
+        return -2147483648;
+    }
+
+    public static int remainingQtyMinValue()
+    {
+        return -2147483647;
+    }
+
+    public static int remainingQtyMaxValue()
+    {
+        return 2147483647;
+    }
+
+    public OrderUpdateEncoder remainingQty(final int value)
+    {
+        buffer.putInt(offset + 45, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int avgPriceId()
+    {
+        return 6;
+    }
+
+    public static int avgPriceSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int avgPriceEncodingOffset()
+    {
+        return 49;
+    }
+
+    public static int avgPriceEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String avgPriceMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static double avgPriceNullValue()
+    {
+        return Double.NaN;
+    }
+
+    public static double avgPriceMinValue()
+    {
+        return -1.7976931348623157E308d;
+    }
+
+    public static double avgPriceMaxValue()
+    {
+        return 1.7976931348623157E308d;
+    }
+
+    public OrderUpdateEncoder avgPrice(final double value)
+    {
+        buffer.putDouble(offset + 49, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int reasonId()
+    {
+        return 7;
+    }
+
+    public static int reasonSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int reasonEncodingOffset()
+    {
+        return 57;
+    }
+
+    public static int reasonEncodingLength()
+    {
+        return 64;
+    }
+
+    public static String reasonMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte reasonNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte reasonMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte reasonMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int reasonLength()
+    {
+        return 64;
+    }
+
+
+    public OrderUpdateEncoder reason(final int index, final byte value)
+    {
+        if (index < 0 || index >= 64)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 57 + (index * 1);
+        buffer.putByte(pos, value);
+
+        return this;
+    }
+
+    public static String reasonCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public OrderUpdateEncoder putReason(final byte[] src, final int srcOffset)
+    {
+        final int length = 64;
+        if (srcOffset < 0 || srcOffset > (src.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + srcOffset);
+        }
+
+        buffer.putBytes(offset + 57, src, srcOffset, length);
+
+        return this;
+    }
+
+    public OrderUpdateEncoder reason(final String src)
+    {
+        final int length = 64;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("String too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 57, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 57 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public OrderUpdateEncoder reason(final CharSequence src)
+    {
+        final int length = 64;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("CharSequence too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 57, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 57 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public static int timestampId()
+    {
+        return 8;
+    }
+
+    public static int timestampSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int timestampEncodingOffset()
+    {
+        return 121;
+    }
+
+    public static int timestampEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String timestampMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long timestampNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long timestampMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long timestampMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public OrderUpdateEncoder timestamp(final long value)
+    {
+        buffer.putLong(offset + 121, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public String toString()
+    {
+        if (null == buffer)
+        {
+            return "";
+        }
+
+        return appendTo(new StringBuilder()).toString();
+    }
+
+    public StringBuilder appendTo(final StringBuilder builder)
+    {
+        if (null == buffer)
+        {
+            return builder;
+        }
+
+        final OrderUpdateDecoder decoder = new OrderUpdateDecoder();
+        decoder.wrap(buffer, offset, BLOCK_LENGTH, SCHEMA_VERSION);
+
+        return decoder.appendTo(builder);
+    }
+}

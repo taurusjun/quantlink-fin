@@ -51,6 +51,7 @@ TASKS = [
     {
         "id": "T-002",
         "title": "SBE 协议与领域模型",
+        "status": "DONE",
         "phase": "M0",
         "deps": "T-001",
         "goal": "定义期货/期权统一 SBE schema、消息版本策略与 Java/C++ 生成代码。",

@@ -18,6 +18,15 @@
             <type name="blockLength" primitiveType="uint16"/>
             <type name="numInGroup" primitiveType="uint16"/>
         </composite>
+        <type name="InstrumentId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
+        <type name="Exchange" primitiveType="char" length="8" characterEncoding="US-ASCII"/>
+        <type name="Product" primitiveType="char" length="16" characterEncoding="US-ASCII"/>
+        <type name="AccountId" primitiveType="char" length="16" characterEncoding="US-ASCII"/>
+        <type name="OrderId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
+        <type name="TradeId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
+        <type name="Reason" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
+        <type name="GatewayId" primitiveType="char" length="16" characterEncoding="US-ASCII"/>
+        <type name="HealthMessage" primitiveType="char" length="128" characterEncoding="US-ASCII"/>
 
         <enum name="InstrumentType" encodingType="uint8">
             <validValue name="FUTURE">1</validValue>
@@ -71,11 +80,11 @@
     </types>
 
     <sbe:message name="Instrument" id="1" description="Futures or options instrument">
-        <field name="instrumentId" id="1" type="char" length="32"/>
-        <field name="exchange" id="2" type="char" length="8"/>
-        <field name="type" id="3" type="InstrumentType"/>
-        <field name="product" id="4" type="char" length="16"/>
-        <field name="underlyingId" id="5" type="char" length="32"/>
+        <field name="instrumentId" id="1" type="InstrumentId"/>
+        <field name="exchange" id="2" type="Exchange"/>
+        <field name="instrumentType" id="3" type="InstrumentType"/>
+        <field name="product" id="4" type="Product"/>
+        <field name="underlyingId" id="5" type="InstrumentId"/>
         <field name="expiry" id="6" type="uint32" description="yyyymmdd"/>
         <field name="strike" id="7" type="double"/>
         <field name="callPut" id="8" type="CallPut"/>
@@ -85,7 +94,7 @@
     </sbe:message>
 
     <sbe:message name="MarketData" id="2" description="Top-of-book plus up to 5 levels">
-        <field name="instrumentId" id="1" type="char" length="32"/>
+        <field name="instrumentId" id="1" type="InstrumentId"/>
         <field name="timestamp" id="2" type="uint64" description="nanoseconds since epoch"/>
         <field name="lastPrice" id="3" type="double"/>
         <field name="volume" id="4" type="int64"/>
@@ -103,33 +112,33 @@
 
     <sbe:message name="OrderRequest" id="3" description="New order request">
         <field name="clientOrderId" id="1" type="uint64"/>
-        <field name="instrumentId" id="2" type="char" length="32"/>
+        <field name="instrumentId" id="2" type="InstrumentId"/>
         <field name="side" id="3" type="Side"/>
-        <field name="offset" id="4" type="Offset"/>
+        <field name="offsetFlag" id="4" type="Offset"/>
         <field name="orderType" id="5" type="OrderType"/>
         <field name="timeInForce" id="6" type="TimeInForce"/>
         <field name="price" id="7" type="double"/>
         <field name="qty" id="8" type="int32"/>
-        <field name="accountId" id="9" type="char" length="16"/>
+        <field name="accountId" id="9" type="AccountId"/>
         <field name="strategyId" id="10" type="int32"/>
         <field name="timestamp" id="11" type="uint64"/>
     </sbe:message>
 
     <sbe:message name="OrderUpdate" id="4" description="Order status update">
         <field name="clientOrderId" id="1" type="uint64"/>
-        <field name="exchangeOrderId" id="2" type="char" length="32"/>
+        <field name="exchangeOrderId" id="2" type="OrderId"/>
         <field name="status" id="3" type="OrderStatus"/>
         <field name="filledQty" id="4" type="int32"/>
         <field name="remainingQty" id="5" type="int32"/>
         <field name="avgPrice" id="6" type="double"/>
-        <field name="reason" id="7" type="char" length="64"/>
+        <field name="reason" id="7" type="Reason"/>
         <field name="timestamp" id="8" type="uint64"/>
     </sbe:message>
 
     <sbe:message name="Trade" id="5" description="Trade/fill event">
-        <field name="tradeId" id="1" type="char" length="32"/>
+        <field name="tradeId" id="1" type="TradeId"/>
         <field name="clientOrderId" id="2" type="uint64"/>
-        <field name="instrumentId" id="3" type="char" length="32"/>
+        <field name="instrumentId" id="3" type="InstrumentId"/>
         <field name="side" id="4" type="Side"/>
         <field name="price" id="5" type="double"/>
         <field name="qty" id="6" type="int32"/>
@@ -137,7 +146,7 @@
     </sbe:message>
 
     <sbe:message name="AccountSnapshot" id="6" description="Account funds snapshot">
-        <field name="accountId" id="1" type="char" length="16"/>
+        <field name="accountId" id="1" type="AccountId"/>
         <field name="balance" id="2" type="double"/>
         <field name="available" id="3" type="double"/>
         <field name="margin" id="4" type="double"/>
@@ -149,8 +158,8 @@
     </sbe:message>
 
     <sbe:message name="PositionSnapshot" id="7" description="Position snapshot per instrument">
-        <field name="accountId" id="1" type="char" length="16"/>
-        <field name="instrumentId" id="2" type="char" length="32"/>
+        <field name="accountId" id="1" type="AccountId"/>
+        <field name="instrumentId" id="2" type="InstrumentId"/>
         <field name="longQty" id="3" type="int32"/>
         <field name="shortQty" id="4" type="int32"/>
         <field name="todayLong" id="5" type="int32"/>
@@ -162,11 +171,11 @@
     </sbe:message>
 
     <sbe:message name="GatewayHealth" id="8" description="Gateway health and liveness">
-        <field name="gatewayId" id="1" type="char" length="16"/>
+        <field name="gatewayId" id="1" type="GatewayId"/>
         <field name="state" id="2" type="GatewayState"/>
         <field name="lastTickAgeMs" id="3" type="uint32"/>
         <field name="queueDepth" id="4" type="uint32"/>
-        <field name="message" id="5" type="char" length="128"/>
+        <field name="message" id="5" type="HealthMessage"/>
         <field name="timestamp" id="6" type="uint64"/>
     </sbe:message>
 </sbe:messageSchema>
