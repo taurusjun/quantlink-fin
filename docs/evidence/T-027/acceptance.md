@@ -1,0 +1,33 @@
+# T-027 模拟交易所验收测试
+
+- 命令：`bash tools/run_sim_exchange_acceptance.sh`
+- 结果：**10/10 PASS**
+
+| 用例 | 场景 | 验证点 | 结果 |
+|---|---|---|---|
+| TC-T027-01 | 登录/订阅 | READY、tick 进入盘口 | PASS |
+| TC-T027-02 | 限价成交 | BUY 穿价 → FILLED 1 手 | PASS |
+| TC-T027-03 | 部分成交 | 2 手成交、3 手剩余；补量后 5 手全成 | PASS |
+| TC-T027-04 | FAK/FOK | FAK 部分成交剩余撤；FOK 不足全撤 | PASS |
+| TC-T027-05 | 撤单 | DAY 挂单撤单 → CANCELED | PASS |
+| TC-T027-06 | 异步延迟 | 延迟在配置区间内 | PASS |
+| TC-T027-07 | 拒单 | rejectRate=1.0 → REJECTED | PASS |
+| TC-T027-08 | 断线重连 | DOWN → login → READY → 重新订阅 | PASS |
+| TC-T027-09 | 资金/持仓查询 | 成交后余额下降、持仓 long=2 | PASS |
+| TC-T027-10 | 固定 seed | 同 seed 两次成交/回报一致 | PASS |
+
+实测输出：
+
+```text
+[PASS] TC-T027-01 登录/订阅
+[PASS] TC-T027-02 限价成交
+[PASS] TC-T027-03 部分成交
+[PASS] TC-T027-04 FAK/FOK
+[PASS] TC-T027-05 撤单
+[PASS] TC-T027-06 异步延迟 (26ms)
+[PASS] TC-T027-07 拒单
+[PASS] TC-T027-08 断线重连
+[PASS] TC-T027-09 资金/持仓查询
+[PASS] TC-T027-10 固定 seed 可复现
+ACCEPTANCE PASSED: 10/10
+```
