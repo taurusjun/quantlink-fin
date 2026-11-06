@@ -84,7 +84,8 @@
 | T-022 对账 | DOING | 订单/持仓对账、3 tests、控制面 compare API | 成交/资金/PNL、报表、门禁 |
 | T-023 Electron | DOING | 多窗口/托盘/快捷键/通知/打包 | 启动截图、自动更新 |
 | T-024 更新服务器 | DOING | 8443 已开放、发布/迁移、离线缓存、自动下载+SHA256 | 静默安装/回滚演练 |
-| T-025 性能/稳定性 | DOING | 49 tests、ORS 100 万单吞吐、Aeron 延迟 | 长稳、全天压力、CTP 评测 |
+| T-025 性能/稳定性 | DOING | 53 tests、ORS 100 万单吞吐、Aeron 延迟 | 长稳、全天压力、CTP 评测 |
+| T-027 模拟交易所 | TODO | 任务与设计已加入 | 实现 SimulatedCtpSession、撮合、延迟、抖动 |
 
 ---
 
@@ -109,3 +110,4 @@
 4. T-023 Electron 打包 + 桌面截图
 5. T-024 云安全组放行 + electron-updater
 6. T-025 长稳/全天回放/试点
+7. T-027 模拟交易所（见 `docs/architecture/12-模拟交易所.md`）
