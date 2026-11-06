@@ -3,10 +3,12 @@
 
 INSERT INTO users (username, password_hash, role)
 VALUES
-    ('test_admin', 'TEST_ONLY', 'admin'),
-    ('test_trader', 'TEST_ONLY', 'trader'),
-    ('test_risk', 'TEST_ONLY', 'risk')
-ON CONFLICT (username) DO NOTHING;
+    ('test_admin',  '$2y$10$0Jd8t1BHzHr3LkLc/lmS0uB4zlzFANb3axbodRQ8DtyA.QpW9iH1S', 'admin'),
+    ('test_trader', '$2y$10$WJ6PzLhQ7NiyvogM7wOXzegnvpyy3CrjFZAFbbvprq9dw42M5fvk2', 'trader'),
+    ('test_risk',   '$2y$10$yBe1RIkg8UuXszHqTI8RQeDy2vnfAgSeizMV.G7vU8fzGkTDXOVr.', 'risk'),
+    ('test_viewer', '$2y$10$8fLOHqE9zd84sEYdT84yFuXjBi./LZM4Rva97NXUqaRCfIluvTUJW', 'viewer')
+ON CONFLICT (username) DO UPDATE
+SET password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, active = TRUE;
 
 INSERT INTO accounts (id, name, broker, balance, available, margin)
 VALUES

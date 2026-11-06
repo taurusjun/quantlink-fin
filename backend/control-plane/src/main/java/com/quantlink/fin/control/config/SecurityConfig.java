@@ -3,11 +3,15 @@ package com.quantlink.fin.control.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -32,12 +36,30 @@ public class SecurityConfig {
     }
 
     @Bean
-    InMemoryUserDetailsManager users() {
-        UserDetails admin = User.withUsername("test_admin").password("{noop}test").roles("ADMIN").build();
-        UserDetails trader = User.withUsername("test_trader").password("{noop}test").roles("TRADER").build();
-        UserDetails risk = User.withUsername("test_risk").password("{noop}test").roles("RISK").build();
-        UserDetails viewer = User.withUsername("test_viewer").password("{noop}test").roles("VIEWER").build();
-        return new InMemoryUserDetailsManager(admin, trader, risk, viewer);
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    UserDetailsService userDetailsService(JdbcTemplate jdbc) {
+        return username -> {
+            List<UserDetails> users = jdbc.query("""
+                SELECT username, password_hash, role
+                FROM users
+                WHERE username = ? AND active = TRUE
+                """, (rs, rowNum) -> {
+                String role = rs.getString("role");
+                String normalized = role.startsWith("ROLE_") ? role.substring(5) : role;
+                return User.withUsername(rs.getString("username"))
+                    .password(rs.getString("password_hash"))
+                    .roles(normalized.toUpperCase())
+                    .build();
+            }, username);
+            if (users.isEmpty()) {
+                throw new UsernameNotFoundException("unknown user: " + username);
+            }
+            return users.get(0);
+        };
     }
 
     @Bean

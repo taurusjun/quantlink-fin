@@ -31,7 +31,8 @@ bash tools/update-server/publish.sh 0.1.0 /tmp/quantlink-fin-0.1.0.txt
 
 ## 客户端
 
-- Electron `update.ts` 读取 `latest.json`，比较版本并弹窗
+- Electron `update.ts` 读取 `latest.json`，比较版本
+- 发现新版本后自动下载、SHA256 校验、弹窗打开安装包
 - `QF_UPDATE_URL` 可覆盖默认地址
 
 ## 离线缓存
@@ -45,3 +46,4 @@ bash tools/update-server/publish.sh 0.1.0 /tmp/quantlink-fin-0.1.0.txt
 - `tools/update-server/install.sh`
 - `tools/update-server/publish.sh`
 - `tools/update-server/migrate.sh`
+- `tools/update-server/publish-electron.sh`

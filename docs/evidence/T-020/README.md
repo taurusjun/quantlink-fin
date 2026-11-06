@@ -31,6 +31,8 @@ ctp config/sim test OK
 CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux bash tools/build_ctp_live.sh
 ```
 
+正式配置：`~/.quantlink-fin/ors_server.cfg`（来自 `/root/quantlink-trading`，前置 `222.71.253.5:34205/34213`，BrokerID 88888，InvestorID 99000943，PRODUCTION_MODE=0）
+
 已在 190 用 g++ 11.5 + CTP SDK 编译通过：
 
 ```text

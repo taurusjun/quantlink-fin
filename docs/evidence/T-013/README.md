@@ -31,3 +31,11 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/api/v1/instrumen
 - PostgreSQL 影子库查询：instruments/accounts/positions/orders/strategies/audit
 - CORS 允许 5173/4173
 - `/api/v1/health` 公开，其余需认证
+
+
+## 2026-11-06 更新：数据库用户 + BCrypt
+
+- 去掉内存账号
+- `UserDetailsService` 查 `users` 表
+- `BCryptPasswordEncoder` 校验
+- `test_admin/test` 200，`test_viewer/test` GET 200 / POST 403，错误密码 401
