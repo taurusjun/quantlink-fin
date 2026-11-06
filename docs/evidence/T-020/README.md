@@ -25,9 +25,22 @@ ctp config/sim test OK
 [ctp] position au2612 long=1 short=0
 ```
 
+## 实盘编译（Linux 190）
+
+```bash
+CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux bash tools/build_ctp_live.sh
+```
+
+已在 190 用 g++ 11.5 + CTP SDK 编译通过：
+
+```text
+/tmp/qf-ctp-live (ELF 64-bit)
+```
+
+实现：认证→登录→结算确认、MD 登录/订阅、报单/撤单、资金/持仓查询、断线状态。
+
 ## 待完成
 
-- 实盘 CTP SPI 实现（Linux）
+- 交易时段实盘登录/报单联调
 - Aeron + SBE 发布/订阅
-- 断线重连/双登录保护
-- 交易时段联调
+- 断线自动重连/双登录保护

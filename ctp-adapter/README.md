@@ -25,6 +25,15 @@ PRODUCTION_MODE = 1
 - `--simulate`：非交易时间/CI 用，加载配置并完成登录/订阅/下单/查询模拟。
 - 实盘 CTP：需要 Linux + CTP SDK，后续接入 `CtpSession` 实现。
 
+## 实盘编译（Linux）
+
+```bash
+CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux bash tools/build_ctp_live.sh
+.tools/bin/qf-ctp-live --config ~/.quantlink-fin/ors_server.cfg
+```
+
+非交易时间请加 `--simulate`。
+
 ## 运行
 
 ```bash

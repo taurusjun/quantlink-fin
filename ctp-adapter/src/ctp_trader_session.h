@@ -1,0 +1,444 @@
+#pragma once
+
+#ifdef QF_WITH_CTP
+
+#include "ctp_config.h"
+#include "ctp_session.h"
+
+#include <ThostFtdcMdApi.h>
+#include <ThostFtdcTraderApi.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace qf {
+
+/**
+ * Minimal CTP trader + market-data session.
+ *
+ * Scope: login/authentication/settlement, MD subscription, 1 order/cancel,
+ * account and position query. Callbacks only update local state or print;
+ * the Aeron/SBE layer will enqueue them in a later step.
+ */
+class CtpLiveSession final : public qf::CtpSession {
+public:
+    explicit CtpLiveSession(qf::CtpConfig config)
+        : config_(std::move(config)) {
+    }
+
+    ~CtpLiveSession() override {
+        logout();
+    }
+
+    bool login() override {
+        state_ = SessionState::CONNECTING;
+        trader_ = CThostFtdcTraderApi::CreateFtdcTraderApi("./ctp_flow/", config_.productionMode);
+        if (trader_ == nullptr) {
+            return false;
+        }
+        traderSpi_ = new TraderSpi(*this);
+        trader_->RegisterSpi(traderSpi_);
+        trader_->SubscribePrivateTopic(THOST_TERT_QUICK);
+        trader_->SubscribePublicTopic(THOST_TERT_QUICK);
+        trader_->RegisterFront(const_cast<char*>(config_.frontAddrTrader.c_str()));
+        trader_->Init();
+
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cv_.wait_for(lock, std::chrono::seconds(20),
+            [this] { return state_ == SessionState::READY || state_ == SessionState::DOWN; })
+            && state_ == SessionState::READY;
+    }
+
+    void logout() override {
+        if (md_ != nullptr) {
+            md_->Release();
+            md_ = nullptr;
+        }
+        if (trader_ != nullptr) {
+            trader_->Release();
+            trader_ = nullptr;
+        }
+        state_ = SessionState::DOWN;
+    }
+
+    bool subscribe(const std::vector<std::string>& instruments) override {
+        instruments_ = instruments;
+        if (state_ != SessionState::READY) {
+            return false;
+        }
+        md_ = CThostFtdcMdApi::CreateFtdcMdApi("./ctp_md_flow/", false, false, config_.productionMode);
+        if (md_ == nullptr) {
+            return false;
+        }
+        mdSpi_ = new MdSpi(*this);
+        md_->RegisterSpi(mdSpi_);
+        md_->RegisterFront(const_cast<char*>(config_.frontAddrMd.c_str()));
+        md_->Init();
+
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cv_.wait_for(lock, std::chrono::seconds(20),
+            [this] { return mdReady_ || state_ == SessionState::DOWN; }) && mdReady_;
+    }
+
+    OrderReport placeOrder(const OrderRequest& request) override {
+        OrderReport report;
+        report.clientOrderId = request.clientOrderId;
+        report.instrumentId = request.instrumentId;
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            report.status = "REJECTED";
+            report.reason = "session not ready";
+            report.remainingQty = request.qty;
+            return report;
+        }
+        CThostFtdcInputOrderField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        copy(field.UserID, config_.investorId);
+        copy(field.InstrumentID, request.instrumentId);
+        copy(field.OrderRef, orderRef(request.clientOrderId));
+        field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
+        field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
+        field.CombOffsetFlag[0] = request.offsetFlag == "CLOSE" ? THOST_FTDC_OF_Close : THOST_FTDC_OF_Open;
+        field.CombHedgeFlag[0] = THOST_FTDC_HF_Speculation;
+        field.LimitPrice = request.market ? 0 : request.price;
+        field.VolumeTotalOriginal = request.qty;
+        field.TimeCondition = THOST_FTDC_TC_GFD;
+        field.VolumeCondition = THOST_FTDC_VC_AV;
+        field.MinVolume = 1;
+        field.ContingentCondition = THOST_FTDC_CC_Immediately;
+        field.ForceCloseReason = THOST_FTDC_FCC_NotForceClose;
+        field.IsAutoSuspend = 0;
+        field.UserForceClose = 0;
+        field.RequestID = nextRequestId();
+
+        const int rc = trader_->ReqOrderInsert(&field, field.RequestID);
+        report.status = rc == 0 ? "SENT" : "REJECTED";
+        report.reason = rc == 0 ? "" : ("ReqOrderInsert rc=" + std::to_string(rc));
+        report.remainingQty = request.qty;
+        return report;
+    }
+
+    OrderReport cancelOrder(std::uint64_t clientOrderId) override {
+        OrderReport report;
+        report.clientOrderId = clientOrderId;
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            report.status = "REJECTED";
+            report.reason = "session not ready";
+            return report;
+        }
+        CThostFtdcInputOrderActionField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        copy(field.UserID, config_.investorId);
+        copy(field.OrderRef, orderRef(clientOrderId));
+        field.FrontID = frontId_;
+        field.SessionID = sessionId_;
+        field.ActionFlag = THOST_FTDC_AF_Delete;
+        field.RequestID = nextRequestId();
+        const int rc = trader_->ReqOrderAction(&field, field.RequestID);
+        report.status = rc == 0 ? "SENT" : "REJECTED";
+        report.reason = rc == 0 ? "" : ("ReqOrderAction rc=" + std::to_string(rc));
+        return report;
+    }
+
+    AccountSnapshot queryAccount() override {
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            return account_;
+        }
+        CThostFtdcQryTradingAccountField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        accountReady_ = false;
+        trader_->ReqQryTradingAccount(&field, nextRequestId());
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait_for(lock, std::chrono::seconds(3), [this] { return accountReady_; });
+        return account_;
+    }
+
+    std::vector<PositionSnapshot> queryPositions() override {
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            return positions_;
+        }
+        CThostFtdcQryInvestorPositionField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            positions_.clear();
+            positionsReady_ = false;
+        }
+        trader_->ReqQryInvestorPosition(&field, nextRequestId());
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait_for(lock, std::chrono::seconds(5), [this] { return positionsReady_; });
+        return positions_;
+    }
+
+    SessionState state() const override {
+        return state_.load();
+    }
+
+private:
+    class TraderSpi final : public CThostFtdcTraderSpi {
+    public:
+        explicit TraderSpi(CtpLiveSession& owner) : owner_(owner) {
+        }
+
+        void OnFrontConnected() override {
+            CThostFtdcReqAuthenticateField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.BrokerID, owner_.config_.brokerId);
+            copy(field.UserID, owner_.config_.investorId);
+            copy(field.AppID, owner_.config_.appId);
+            copy(field.AuthCode, owner_.config_.authCode);
+            owner_.trader_->ReqAuthenticate(&field, owner_.nextRequestId());
+        }
+
+        void OnFrontDisconnected(int reason) override {
+            std::cerr << "[ctp] front disconnected reason=" << reason << "\n";
+            owner_.state_ = SessionState::DOWN;
+            owner_.cv_.notify_all();
+        }
+
+        void OnRspAuthenticate(CThostFtdcRspAuthenticateField*, CThostFtdcRspInfoField* info,
+                               int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] authenticate failed: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                owner_.state_ = SessionState::DOWN;
+                owner_.cv_.notify_all();
+                return;
+            }
+            CThostFtdcReqUserLoginField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.BrokerID, owner_.config_.brokerId);
+            copy(field.UserID, owner_.config_.investorId);
+            copy(field.Password, owner_.config_.password);
+            copy(field.UserProductInfo, "quantlink-fin");
+            owner_.trader_->ReqUserLogin(&field, owner_.nextRequestId());
+        }
+
+        void OnRspUserLogin(CThostFtdcRspUserLoginField* login, CThostFtdcRspInfoField* info,
+                            int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] login failed: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                owner_.state_ = SessionState::DOWN;
+                owner_.cv_.notify_all();
+                return;
+            }
+            owner_.frontId_ = login == nullptr ? 0 : login->FrontID;
+            owner_.sessionId_ = login == nullptr ? 0 : login->SessionID;
+            owner_.state_ = SessionState::AUTHENTICATED;
+
+            CThostFtdcSettlementInfoConfirmField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.BrokerID, owner_.config_.brokerId);
+            copy(field.InvestorID, owner_.config_.investorId);
+            owner_.trader_->ReqSettlementInfoConfirm(&field, owner_.nextRequestId());
+        }
+
+        void OnRspSettlementInfoConfirm(CThostFtdcSettlementInfoConfirmField*,
+                                        CThostFtdcRspInfoField* info, int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] settlement confirm failed: " << info->ErrorID << "\n";
+                owner_.state_ = SessionState::DOWN;
+            } else {
+                std::cout << "[ctp] login ready frontId=" << owner_.frontId_
+                          << " sessionId=" << owner_.sessionId_ << "\n";
+                owner_.state_ = SessionState::READY;
+            }
+            owner_.cv_.notify_all();
+        }
+
+        void OnRspError(CThostFtdcRspInfoField* info, int requestId, bool) override {
+            if (info != nullptr) {
+                std::cerr << "[ctp] rsp error request=" << requestId
+                          << " id=" << info->ErrorID << " " << info->ErrorMsg << "\n";
+            }
+        }
+
+        void OnRspOrderInsert(CThostFtdcInputOrderField*, CThostFtdcRspInfoField* info,
+                              int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] order insert rejected: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+            }
+        }
+
+        void OnRspOrderAction(CThostFtdcInputOrderActionField*, CThostFtdcRspInfoField* info,
+                              int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] cancel rejected: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+            }
+        }
+
+        void OnRtnOrder(CThostFtdcOrderField* order) override {
+            if (order == nullptr) {
+                return;
+            }
+            std::cout << "[ctp] order update ref=" << order->OrderRef
+                      << " status=" << order->OrderStatus
+                      << " traded=" << order->VolumeTraded
+                      << "/" << order->VolumeTotal
+                      << " sys=" << order->OrderSysID << "\n";
+        }
+
+        void OnRtnTrade(CThostFtdcTradeField* trade) override {
+            if (trade == nullptr) {
+                return;
+            }
+            std::cout << "[ctp] trade id=" << trade->TradeID
+                      << " ref=" << trade->OrderRef
+                      << " price=" << trade->Price
+                      << " volume=" << trade->Volume << "\n";
+        }
+
+        void OnRspQryTradingAccount(CThostFtdcTradingAccountField* account,
+                                    CThostFtdcRspInfoField* info, int, bool isLast) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] account query failed: " << info->ErrorID << "\n";
+            } else if (account != nullptr) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.account_ = AccountSnapshot{
+                    owner_.config_.investorId,
+                    account->Balance,
+                    account->Available,
+                    account->CurrMargin,
+                    account->Commission
+                };
+                owner_.accountReady_ = true;
+            }
+            if (isLast) {
+                owner_.cv_.notify_all();
+            }
+        }
+
+        void OnRspQryInvestorPosition(CThostFtdcInvestorPositionField* position,
+                                      CThostFtdcRspInfoField* info, int, bool isLast) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] position query failed: " << info->ErrorID << "\n";
+            } else if (position != nullptr && position->Position > 0) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.positions_.push_back(PositionSnapshot{
+                    position->InstrumentID,
+                    position->PosiDirection == THOST_FTDC_PD_Long ? position->Position : 0,
+                    position->PosiDirection == THOST_FTDC_PD_Short ? position->Position : 0,
+                    position->PositionCost / std::max(position->Position, 1)
+                });
+            }
+            if (isLast) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.positionsReady_ = true;
+                owner_.cv_.notify_all();
+            }
+        }
+
+    private:
+        CtpLiveSession& owner_;
+    };
+
+    class MdSpi final : public CThostFtdcMdSpi {
+    public:
+        explicit MdSpi(CtpLiveSession& owner) : owner_(owner) {
+        }
+
+        void OnFrontConnected() override {
+            CThostFtdcReqUserLoginField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.BrokerID, owner_.config_.brokerId);
+            copy(field.UserID, owner_.config_.investorId);
+            copy(field.Password, owner_.config_.password);
+            owner_.md_->ReqUserLogin(&field, owner_.nextRequestId());
+        }
+
+        void OnRspUserLogin(CThostFtdcRspUserLoginField*, CThostFtdcRspInfoField* info,
+                            int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] md login failed: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                owner_.cv_.notify_all();
+                return;
+            }
+            std::vector<char*> names;
+            names.reserve(owner_.instruments_.size());
+            for (auto& instrument : owner_.instruments_) {
+                names.push_back(const_cast<char*>(instrument.c_str()));
+            }
+            if (!names.empty()) {
+                owner_.md_->SubscribeMarketData(names.data(), static_cast<int>(names.size()));
+            }
+            owner_.mdReady_ = true;
+            owner_.cv_.notify_all();
+        }
+
+        void OnRspSubMarketData(CThostFtdcSpecificInstrumentField* instrument,
+                                CThostFtdcRspInfoField* info, int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] subscribe failed: " << info->ErrorID << "\n";
+            } else if (instrument != nullptr) {
+                std::cout << "[ctp] subscribed " << instrument->InstrumentID << "\n";
+            }
+        }
+
+        void OnRtnDepthMarketData(CThostFtdcDepthMarketDataField* tick) override {
+            if (tick == nullptr) {
+                return;
+            }
+            std::cout << "[ctp] tick " << tick->InstrumentID
+                      << " last=" << tick->LastPrice
+                      << " bid=" << tick->BidPrice1
+                      << " ask=" << tick->AskPrice1
+                      << " volume=" << tick->Volume << "\n";
+        }
+
+    private:
+        CtpLiveSession& owner_;
+    };
+
+    static void copy(char* destination, std::size_t size, const std::string& value) {
+        std::snprintf(destination, size, "%s", value.c_str());
+    }
+
+    template <std::size_t N>
+    static void copy(char (&destination)[N], const std::string& value) {
+        copy(destination, N, value);
+    }
+
+    static std::string orderRef(std::uint64_t clientOrderId) {
+        return std::to_string(clientOrderId % 1000000000000ULL);
+    }
+
+    int nextRequestId() {
+        return ++requestId_;
+    }
+
+    qf::CtpConfig config_;
+    std::atomic<SessionState> state_{SessionState::DOWN};
+    CThostFtdcTraderApi* trader_{nullptr};
+    CThostFtdcMdApi* md_{nullptr};
+    TraderSpi* traderSpi_{nullptr};
+    MdSpi* mdSpi_{nullptr};
+    std::vector<std::string> instruments_;
+    std::atomic<int> requestId_{0};
+    int frontId_{0};
+    int sessionId_{0};
+    bool mdReady_{false};
+    bool accountReady_{false};
+    bool positionsReady_{false};
+    AccountSnapshot account_;
+    std::vector<PositionSnapshot> positions_;
+    mutable std::mutex mutex_;
+    std::condition_variable cv_;
+};
+
+}  // namespace qf
+
+#endif  // QF_WITH_CTP

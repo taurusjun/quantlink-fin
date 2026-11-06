@@ -1,5 +1,8 @@
 #include "ctp_config.h"
 #include "ctp_session.h"
+#ifdef QF_WITH_CTP
+#include "ctp_trader_session.h"
+#endif
 
 #include <iostream>
 #include <memory>
@@ -53,9 +56,14 @@ int main(int argc, char** argv) {
             session = std::make_unique<qf::SimCtpSession>();
             std::cout << "[ctp] mode=simulation (non-trading hours)\n";
         } else {
+#ifdef QF_WITH_CTP
+            session = std::make_unique<qf::CtpLiveSession>(config);
+            std::cout << "[ctp] mode=live CTP\n";
+#else
             std::cerr << "[ctp] live CTP is not built in this binary. "
                          "Build on Linux with the CTP SDK, or pass --simulate.\n";
             return 3;
+#endif
         }
 
         if (!session->login()) {
