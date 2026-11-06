@@ -214,30 +214,51 @@ public:
     }
 
     AccountSnapshot queryAccount() override {
+        double unrealized = 0;
         double margin = 0;
         for (const auto& [instrument, position] : positions_) {
-            if (position.longQty + position.shortQty == 0) {
-                continue;
-            }
             const InstrumentRule& rule = ruleFor(instrument);
             auto bookIt = books_.find(instrument);
             const double mark = bookIt != books_.end() && bookIt->second.last > 0
-                ? bookIt->second.last : position.longCost / std::max(1, position.longQty);
+                ? bookIt->second.last : averageMark(position, rule.multiplier);
+            unrealized += mark * position.longQty * rule.multiplier - position.longCost;
+            unrealized += position.shortCost - mark * position.shortQty * rule.multiplier;
             margin += (position.longQty + position.shortQty) * mark
                 * rule.multiplier * rule.marginRate;
         }
-        return AccountSnapshot{"SIM-CTP", balance_, balance_ - margin, margin, fees_};
+        const double balance = config_.initialBalance + realizedPnl_ + unrealized - fees_;
+        return AccountSnapshot{"SIM-CTP", balance, balance - margin, margin, fees_};
     }
 
     std::vector<PositionSnapshot> queryPositions() override {
         std::vector<PositionSnapshot> out;
         for (const auto& [instrument, position] : positions_) {
+            const InstrumentRule& rule = ruleFor(instrument);
+            const double longAvg = position.longQty == 0 ? 0
+                : position.longCost / (position.longQty * rule.multiplier);
+            const double shortAvg = position.shortQty == 0 ? 0
+                : position.shortCost / (position.shortQty * rule.multiplier);
             out.push_back(PositionSnapshot{instrument, position.longQty, position.shortQty,
-                position.longQty + position.shortQty == 0 ? 0
-                    : (position.longCost + position.shortCost)
-                        / std::max(1, position.longQty + position.shortQty)});
+                position.longQty > 0 ? longAvg : shortAvg});
         }
         return out;
+    }
+
+    double settle() {
+        double unrealized = 0;
+        for (auto& [instrument, position] : positions_) {
+            const InstrumentRule& rule = ruleFor(instrument);
+            auto bookIt = books_.find(instrument);
+            const double mark = bookIt != books_.end() && bookIt->second.last > 0
+                ? bookIt->second.last : averageMark(position, rule.multiplier);
+            unrealized += mark * position.longQty * rule.multiplier - position.longCost;
+            unrealized += position.shortCost - mark * position.shortQty * rule.multiplier;
+            position.longCost = mark * position.longQty * rule.multiplier;
+            position.shortCost = mark * position.shortQty * rule.multiplier;
+        }
+        realizedPnl_ += unrealized;
+        settlementCount_++;
+        return unrealized;
     }
 
     SessionState state() const override {
@@ -513,17 +534,36 @@ private:
 
     void applyFill(const std::string& instrumentId, Side side, double price, int qty) {
         const InstrumentRule& rule = ruleFor(instrumentId);
-        const double notional = price * qty * rule.multiplier;
+        const double multiplier = rule.multiplier;
+        const double fee = std::abs(price * qty * multiplier) * rule.feeRate;
         Position& position = positions_[instrumentId];
-        const double fee = std::abs(notional) * rule.feeRate;
+        int remaining = qty;
         if (side == Side::BUY) {
-            position.longQty += qty;
-            position.longCost += notional;
-            balance_ -= notional + fee;
+            const int closed = std::min(remaining, position.shortQty);
+            if (closed > 0) {
+                const double shortAvg = position.shortCost / (position.shortQty * multiplier);
+                realizedPnl_ += (shortAvg - price) * closed * multiplier;
+                position.shortCost -= shortAvg * closed * multiplier;
+                position.shortQty -= closed;
+                remaining -= closed;
+            }
+            if (remaining > 0) {
+                position.longQty += remaining;
+                position.longCost += price * remaining * multiplier;
+            }
         } else {
-            position.shortQty += qty;
-            position.shortCost += notional;
-            balance_ += notional - fee;
+            const int closed = std::min(remaining, position.longQty);
+            if (closed > 0) {
+                const double longAvg = position.longCost / (position.longQty * multiplier);
+                realizedPnl_ += (price - longAvg) * closed * multiplier;
+                position.longCost -= longAvg * closed * multiplier;
+                position.longQty -= closed;
+                remaining -= closed;
+            }
+            if (remaining > 0) {
+                position.shortQty += remaining;
+                position.shortCost += price * remaining * multiplier;
+            }
         }
         fees_ += fee;
     }
@@ -581,6 +621,14 @@ private:
     std::map<std::string, Position> positions_;
     double balance_{};
     double fees_{};
+    double realizedPnl_{};
+    int settlementCount_{};
+
+    static double averageMark(const Position& position, int multiplier) {
+        const int qty = position.longQty + position.shortQty;
+        if (qty == 0) return 0;
+        return (position.longCost + position.shortCost) / (qty * multiplier);
+    }
 };
 
 }  // namespace qf

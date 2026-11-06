@@ -72,6 +72,7 @@
 | TC-T027-17 | unit | 队列概率 | restingFillProbability=0 | 挂单不成交 | seed |
 | TC-T027-18 | unit | 条件单 | LAST_GE 触发 | 触发后成交 | 模拟盘口 |
 | TC-T027-19 | unit | 保证金 | au 买 1 手@100 | 保证金 9,999 | 规则表 |
+| TC-T027-20 | unit | 结算 | settle() 盯市 | 已实现 PNL/余额正确 | 模拟盘口 |
 
 ## 7. 可视化验证
 

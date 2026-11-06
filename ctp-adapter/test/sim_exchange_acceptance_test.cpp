@@ -368,7 +368,7 @@ void tc14_multiplierFee() {
     h.session.placeOrder(order);
     check(h.waitFor(1, 50), "fill for fee");
     auto account = h.session.queryAccount();
-    check(std::abs(account.balance - (1'000'000.0 - 100'000.0 - 10.0)) < 1e-6, "multiplier + fee");
+    check(std::abs(account.balance - 999'980.0) < 1e-6, "mark-to-market balance");
     check(std::abs(account.commission - 10.0) < 1e-6, "commission 10");
     std::cout << "[PASS] TC-T027-14 乘数/手续费\n";
 }
@@ -474,8 +474,28 @@ void tc19_margin() {
     check(h.waitFor(1, 50), "margin fill");
     auto account = h.session.queryAccount();
     check(std::abs(account.margin - 9'999.0) < 1e-6, "margin 9,999");
-    check(std::abs(account.available - 889'991.0) < 1e-6, "available 889,991");
+    check(std::abs(account.available - 989'981.0) < 1e-6, "available 989,981");
     std::cout << "[PASS] TC-T027-19 保证金计算\n";
+}
+
+void tc20_settlement() {
+    Harness h(fastConfig());
+    h.feed(99.98, 10, 100.00, 10);
+    OrderRequest order;
+    order.clientOrderId = 22;
+    order.instrumentId = "au2612";
+    order.side = Side::BUY;
+    order.price = 100.00;
+    order.qty = 1;
+    order.timeInForce = "DAY";
+    h.session.placeOrder(order);
+    check(h.waitFor(1, 50), "settlement fill");
+    const double settled = h.session.settle();
+    check(std::abs(settled - (-10.0)) < 1e-6, "settlement marks -10");
+    auto account = h.session.queryAccount();
+    check(std::abs(account.balance - 999'980.0) < 1e-6, "balance after settlement");
+    check(std::abs(account.margin - 9'999.0) < 1e-6, "margin after settlement");
+    std::cout << "[PASS] TC-T027-20 结算\n";
 }
 
 }  // namespace
@@ -500,10 +520,11 @@ int main() {
     tc17_queueProbability();
     tc18_conditionalOrder();
     tc19_margin();
+    tc20_settlement();
     if (failures != 0) {
         std::cerr << "ACCEPTANCE FAILED: " << failures << " check(s)\n";
         return 1;
     }
-    std::cout << "ACCEPTANCE PASSED: 19/19\n";
+    std::cout << "ACCEPTANCE PASSED: 20/20\n";
     return 0;
 }
