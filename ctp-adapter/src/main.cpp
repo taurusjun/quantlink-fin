@@ -27,6 +27,8 @@ int main(int argc, char** argv) {
     bool simulate = false;
     bool placeOrderEnabled = false;
     bool skipMd = false;
+    bool localCtpFeed = false;
+    double orderPrice = 920.0;
     std::string replayPath;
     std::vector<std::string> instruments;
 
@@ -40,6 +42,10 @@ int main(int argc, char** argv) {
             placeOrderEnabled = true;
         } else if (arg == "--no-md") {
             skipMd = true;
+        } else if (arg == "--localctp-feed") {
+            localCtpFeed = true;
+        } else if (arg == "--price" && i + 1 < argc) {
+            orderPrice = std::stod(argv[++i]);
         } else if (arg == "--instrument" && i + 1 < argc) {
             instruments.push_back(argv[++i]);
         } else if (arg == "--replay" && i + 1 < argc) {
@@ -108,6 +114,16 @@ int main(int argc, char** argv) {
         } else {
             std::cout << "[ctp] MD disabled (--no-md)\n";
         }
+        if (localCtpFeed) {
+#ifdef QF_WITH_CTP
+            auto* live = dynamic_cast<qf::CtpLiveSession*>(session.get());
+            if (live != nullptr) {
+                live->feedSnapshot(instruments.front(), orderPrice - 0.02, orderPrice,
+                    orderPrice - 0.01, 100, 100);
+                std::cout << "[ctp] LocalCTP snapshot fed: " << instruments.front() << "\n";
+            }
+#endif
+        }
         std::vector<qf::Tick> replayTicks;
         if (!skipMd && simulate && !replayPath.empty()) {
             qf::U50CsvReplay::Stats stats;
@@ -137,8 +153,16 @@ int main(int argc, char** argv) {
             order.clientOrderId = 1;
             order.instrumentId = instruments.front();
             order.side = qf::Side::BUY;
-            order.price = replayTicks.empty() ? 920.00 : replayTicks.front().askPrice + 100.0;
+            order.price = replayTicks.empty() ? orderPrice : replayTicks.front().askPrice + 100.0;
             order.qty = 1;
+            if (order.instrumentId.rfind("sc", 0) == 0) {
+                order.exchangeId = "INE";
+            } else if (order.instrumentId.rfind("au", 0) == 0
+                || order.instrumentId.rfind("ag", 0) == 0) {
+                order.exchangeId = "SHFE";
+            } else if (order.instrumentId.rfind("ad", 0) == 0) {
+                order.exchangeId = "DCE";
+            }
             const auto report = session->placeOrder(order);
             std::cout << "[ctp] order " << report.clientOrderId << " " << report.instrumentId
                       << " status=" << report.status << " filled=" << report.filledQty

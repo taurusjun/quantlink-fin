@@ -49,6 +49,7 @@ struct OrderRequest {
     std::string timeInForce{"DAY"};
     double stopPrice{0.0};
     std::string contingentCondition{"IMMEDIATE"};
+    std::string exchangeId;
 };
 
 struct OrderReport {

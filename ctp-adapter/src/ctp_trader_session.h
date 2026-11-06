@@ -112,6 +112,9 @@ public:
         copy(field.InvestorID, config_.investorId);
         copy(field.UserID, config_.investorId);
         copy(field.InstrumentID, request.instrumentId);
+        if (!request.exchangeId.empty()) {
+            copy(field.ExchangeID, request.exchangeId);
+        }
         copy(field.OrderRef, orderRef(request.clientOrderId));
         field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
         field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
@@ -195,6 +198,30 @@ public:
 
     SessionState state() const override {
         return state_.load();
+    }
+
+    /** LocalCTP extension: feed a market snapshot through RegisterFensUserInfo. */
+    void feedSnapshot(const std::string& instrument, double bid, double ask, double last,
+                      int bidQty, int askQty) {
+        if (trader_ == nullptr) {
+            return;
+        }
+        CThostFtdcDepthMarketDataField md;
+        std::memset(&md, 0, sizeof(md));
+        copy(md.InstrumentID, instrument);
+        copy(md.ExchangeID, "INE");
+        md.BidPrice1 = bid;
+        md.AskPrice1 = ask;
+        md.BidVolume1 = bidQty;
+        md.AskVolume1 = askQty;
+        md.LastPrice = last;
+        md.Volume = 10;
+        md.UpperLimitPrice = 1e9;
+        md.LowerLimitPrice = 0.0;
+        md.PreSettlementPrice = last;
+        md.SettlementPrice = last;
+        md.OpenInterest = 1000;
+        trader_->RegisterFensUserInfo(reinterpret_cast<CThostFtdcFensUserInfoField*>(&md));
     }
 
 private:

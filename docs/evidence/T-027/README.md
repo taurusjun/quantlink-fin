@@ -53,3 +53,7 @@ sim exchange test OK
 - 故障注入（断线/重连/重复登录）
 - LocalCTP 行为对照
 - 期权保证金/行权
+
+## LocalCTP 成交对照
+
+已成功用 LocalCTP v6.5.1 跑通 1 手 sc2506 成交，详见 `localctp-comparison.md`。
