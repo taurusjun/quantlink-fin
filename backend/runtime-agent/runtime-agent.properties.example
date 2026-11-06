@@ -1,0 +1,15 @@
+host=127.0.0.1
+port=19100
+token=change-me
+controlPlaneUrl=http://127.0.0.1:8080
+controlPlaneUser=test_admin
+controlPlanePassword=test
+heartbeatSeconds=5
+
+instances=sim-1-au-opt
+
+instance.sim-1-au-opt.strategyId=TEST-STRAT-OPT-01
+instance.sim-1-au-opt.version=v0.1.0
+instance.sim-1-au-opt.command=java -jar /opt/quantlink-fin/runtime/runtime.jar --config /etc/quantlink-fin/sim-1-au-opt.properties
+instance.sim-1-au-opt.workDir=/opt/quantlink-fin
+instance.sim-1-au-opt.autostart=true
