@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGetOrCache, apiPost } from '../api/client'
+import PageSkeleton from '../components/PageSkeleton'
 import {
   Box,
   Button,
@@ -52,7 +53,8 @@ type ApiOrder = {
 }
 
 export default function Orders() {
-  const [orders, setOrders] = useState<OrderRow[]>(mockOrders)
+  const [orders, setOrders] = useState<OrderRow[]>([])
+  const [loading, setLoading] = useState(true)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
   const [reloadKey, setReloadKey] = useState(0)
 
@@ -72,10 +74,13 @@ export default function Orders() {
           status: row.status,
         })))
         setSource(result.source)
+        setLoading(false)
       })
-      .catch(() => setSource('MOCK'))
+      .catch(() => { setOrders(mockOrders); setSource('MOCK'); setLoading(false) })
     return () => { cancelled = true }
   }, [reloadKey])
+
+  if (loading) return <PageSkeleton cards={4} />
 
   return (
     <Stack spacing={2} data-testid="orders-page">

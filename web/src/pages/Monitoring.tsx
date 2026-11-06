@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
+import PageSkeleton from '../components/PageSkeleton'
 import { Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typography } from '@mui/material'
 
 const services = [
@@ -24,14 +25,18 @@ type TelemetryStatus = {
 
 export default function Monitoring() {
   const [telemetry, setTelemetry] = useState<TelemetryStatus | null>(null)
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
     apiGet<TelemetryStatus>('/api/v1/telemetry/status')
       .then((status) => { if (!cancelled) setTelemetry(status) })
       .catch(() => { if (!cancelled) setTelemetry(null) })
+      .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [])
+
+  if (loading) return <PageSkeleton cards={6} />
 
   const firing = telemetry ? Object.entries(telemetry.states).filter(([, state]) => state === 'FIRING') : []
   return (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost, apiPut } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
+import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
   Box,
@@ -93,7 +94,8 @@ const EMPTY = {
 }
 
 export default function Indicators() {
-  const [rows, setRows] = useState<Indicator[]>(MOCK)
+  const [rows, setRows] = useState<Indicator[]>([])
+  const [loading, setLoading] = useState(true)
   const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
@@ -107,8 +109,11 @@ export default function Indicators() {
       const data = await apiGet<Indicator[]>('/api/v1/indicators')
       setRows(data)
       setSource('API')
+      setLoading(false)
     } catch {
+      setRows(MOCK)
       setSource('MOCK')
+      setLoading(false)
     }
   }, [])
 
@@ -128,6 +133,8 @@ export default function Indicators() {
       }
     }))
   }, [liveIndicators])
+
+  if (loading) return <PageSkeleton cards={6} />
 
   const openCreate = () => {
     setEditing(null)

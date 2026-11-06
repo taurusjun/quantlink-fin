@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
+import PageSkeleton from '../components/PageSkeleton'
 import {
   Box,
   Card,
@@ -30,7 +31,8 @@ const mockAudit: AuditRow[] = [
 ]
 
 export default function Audit() {
-  const [rows, setRows] = useState<AuditRow[]>(mockAudit)
+  const [rows, setRows] = useState<AuditRow[]>([])
+  const [loading, setLoading] = useState(true)
   const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
 
   useEffect(() => {
@@ -40,10 +42,13 @@ export default function Audit() {
         if (cancelled) return
         setRows(data)
         setSource('API')
+        setLoading(false)
       })
-      .catch(() => setSource('MOCK'))
+      .catch(() => { setRows(mockAudit); setSource('MOCK'); setLoading(false) })
     return () => { cancelled = true }
   }, [])
+
+  if (loading) return <PageSkeleton cards={3} />
 
   return (
     <Stack spacing={2} data-testid="audit-page">

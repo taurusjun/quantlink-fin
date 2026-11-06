@@ -53,6 +53,10 @@ public class MarketDataService {
         return List.copyOf(latest.values());
     }
 
+    public synchronized Tick tick(String instrumentId) {
+        return latest.get(instrumentId);
+    }
+
     public synchronized int sessions() {
         return broadcaster.sessions();
     }

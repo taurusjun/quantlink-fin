@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGetOrCache, apiPost } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
+import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
   Box,
@@ -79,7 +80,8 @@ const EMPTY_FORM = {
 }
 
 export default function Strategies() {
-  const [strategies, setStrategies] = useState<StrategyRow[]>(mockStrategies)
+  const [strategies, setStrategies] = useState<StrategyRow[]>([])
+  const [loading, setLoading] = useState(true)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(0)
@@ -110,8 +112,11 @@ export default function Strategies() {
         }
       }))
       setSource(result.source)
+      setLoading(false)
     } catch {
+      setStrategies(mockStrategies)
       setSource('MOCK')
+      setLoading(false)
     }
   }, [])
 
@@ -194,6 +199,8 @@ export default function Strategies() {
       setError(ex instanceof Error ? ex.message : '部署失败')
     }
   }
+
+  if (loading) return <PageSkeleton cards={4} />
 
   const toggleIndicator = (id: string) => {
     setForm((current) => ({

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiGetOrCache } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
+import PageSkeleton from '../components/PageSkeleton'
 import {
   Box,
   Card,
@@ -23,11 +24,11 @@ const metrics = [
   { label: '保证金占用', value: '38.2%', hint: '可用 1,236,400', tone: 'warning' as const },
 ]
 
-const mockPositions = [
-  { symbol: 'au2612', type: '期货', net: 2, avg: 918.42, pnl: 1820.0 },
-  { symbol: 'au2612C920', type: '期权', net: -6, avg: 8.12, pnl: -420.0 },
-  { symbol: 'au2612P900', type: '期权', net: 4, avg: 5.36, pnl: 680.0 },
-  { symbol: 'ag2612', type: '期货', net: -1, avg: 7821.0, pnl: -310.0 },
+const mockPositions: PositionRow[] = [
+  { symbol: 'au2612', type: '期货', net: 2, avg: 918.42, pnl: 1820.0, delta: 2000, gamma: 0, vega: 0, theta: 0 },
+  { symbol: 'au2612C920', type: '期权', net: -6, avg: 8.12, pnl: -420.0, delta: -2700, gamma: -10, vega: -720, theta: 20 },
+  { symbol: 'au2612P900', type: '期权', net: 4, avg: 5.36, pnl: 680.0, delta: -1600, gamma: 8, vega: 480, theta: -12 },
+  { symbol: 'ag2612', type: '期货', net: -1, avg: 7821.0, pnl: -310.0, delta: -15, gamma: 0, vega: 0, theta: 0 },
 ]
 
 type PositionRow = {
@@ -36,6 +37,34 @@ type PositionRow = {
   net: number
   avg: number
   pnl: number
+  delta: number
+  gamma: number
+  vega: number
+  theta: number
+}
+
+type ApiPortfolio = {
+  balance: number
+  available: number
+  margin: number
+  pnl: number
+  delta: number
+  gamma: number
+  vega: number
+  theta: number
+  source: string
+  positions: Array<{
+    instrumentId: string
+    type: string
+    netQty: number
+    avgPrice: number
+    lastPrice: number
+    pnl: number
+    delta: number
+    gamma: number
+    vega: number
+    theta: number
+  }>
 }
 
 type IndicatorRow = {
@@ -65,10 +94,42 @@ type ApiPosition = {
 }
 
 export default function Dashboard() {
-  const [positions, setPositions] = useState<PositionRow[]>(mockPositions)
+  const [positions, setPositions] = useState<PositionRow[]>([])
+  const [positionsLoaded, setPositionsLoaded] = useState(false)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
-  const [indicators, setIndicators] = useState<IndicatorRow[]>(mockIndicators)
+  const [indicators, setIndicators] = useState<IndicatorRow[]>([])
+  const [indicatorsLoaded, setIndicatorsLoaded] = useState(false)
+  const [portfolioLoaded, setPortfolioLoaded] = useState(false)
   const { indicators: liveIndicators } = useMarketData()
+  const [portfolio, setPortfolio] = useState<ApiPortfolio | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      apiGetOrCache<ApiPortfolio>('/api/v1/portfolio/live', 'portfolio')
+        .then((result) => {
+          if (cancelled) return
+          setPortfolio(result.data)
+          setPositions(result.data.positions.map((row) => ({
+            symbol: row.instrumentId,
+            type: row.type === 'OPTION' ? '期权' : '期货',
+            net: row.netQty,
+            avg: row.avgPrice,
+            pnl: row.pnl,
+            delta: row.delta,
+            gamma: row.gamma,
+            vega: row.vega,
+            theta: row.theta,
+          })))
+          setSource(result.source === 'OFFLINE' ? 'OFFLINE' : 'API')
+        })
+        .catch(() => { setPositions(mockPositions) })
+        .finally(() => setPortfolioLoaded(true))
+    }
+    void load()
+    const timer = window.setInterval(load, 2000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -82,10 +143,15 @@ export default function Dashboard() {
           net: row.long_qty - row.short_qty,
           avg: Number(row.avg_price),
           pnl: 0,
+          delta: 0,
+          gamma: 0,
+          vega: 0,
+          theta: 0,
         })))
         setSource(result.source)
       })
-      .catch(() => setSource('MOCK'))
+      .catch(() => { setPositions(mockPositions); setSource('MOCK') })
+      .finally(() => setPositionsLoaded(true))
     return () => { cancelled = true }
   }, [])
 
@@ -94,6 +160,7 @@ export default function Dashboard() {
     apiGetOrCache<IndicatorRow[]>('/api/v1/indicators', 'indicators')
       .then((result) => { if (!cancelled) setIndicators(result.data) })
       .catch(() => { if (!cancelled) setIndicators(mockIndicators) })
+      .finally(() => { if (!cancelled) setIndicatorsLoaded(true) })
     return () => { cancelled = true }
   }, [])
 
@@ -104,6 +171,10 @@ export default function Dashboard() {
       return { ...row, value: live.value, status: live.status, value_ts: new Date(live.timestampMs).toISOString() }
     }))
   }, [liveIndicators])
+
+  if (!positionsLoaded || !indicatorsLoaded || !portfolioLoaded) {
+    return <PageSkeleton cards={4} />
+  }
 
   return (
     <Stack spacing={2} data-testid="dashboard-page">
@@ -118,7 +189,12 @@ export default function Dashboard() {
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 2 }}>
-        {metrics.map((m) => (
+        {(portfolio ? [
+          { label: '组合 Delta', value: portfolio.delta.toFixed(1), hint: `Gamma ${portfolio.gamma.toFixed(2)}`, tone: Math.abs(portfolio.delta) < 200 ? 'success' as const : 'warning' as const },
+          { label: '组合 Vega', value: portfolio.vega.toFixed(1), hint: `Theta ${portfolio.theta.toFixed(1)}`, tone: Math.abs(portfolio.vega) < 5000 ? 'success' as const : 'warning' as const },
+          { label: '当日 PNL', value: portfolio.pnl.toLocaleString('zh-CN', { maximumFractionDigits: 2 }), hint: `余额 ${portfolio.balance.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: portfolio.pnl >= 0 ? 'success' as const : 'error' as const },
+          { label: '保证金占用', value: `${(portfolio.margin / portfolio.balance * 100).toFixed(1)}%`, hint: `可用 ${portfolio.available.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: 'warning' as const },
+        ] : metrics).map((m) => (
           <Card key={m.label} variant="outlined">
             <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
               <Typography variant="caption" color="text.secondary">
@@ -186,6 +262,8 @@ export default function Dashboard() {
                   <TableCell align="right">净持仓</TableCell>
                   <TableCell align="right">均价</TableCell>
                   <TableCell align="right">浮动 PNL</TableCell>
+                  <TableCell align="right">Delta</TableCell>
+                  <TableCell align="right">Vega</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -198,6 +276,8 @@ export default function Dashboard() {
                     <TableCell align="right" sx={{ color: p.pnl >= 0 ? 'success.main' : 'error.main' }}>
                       {p.pnl.toFixed(2)}
                     </TableCell>
+                    <TableCell align="right">{p.delta.toFixed(1)}</TableCell>
+                    <TableCell align="right">{p.vega.toFixed(1)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
