@@ -28,7 +28,8 @@ public class TradingController {
         double price,
         int qty,
         Boolean confirm,
-        String exchange
+        String exchange,
+        String offset
     ) {
     }
 
@@ -148,6 +149,7 @@ public class TradingController {
                 "confirmation required for notional " + preview.get("notional"));
         }
         String side = request.side() == null ? "" : request.side().toUpperCase();
+        String offset = normalizeOffset(request.offset());
         String venue = request.exchange() == null || request.exchange().isBlank()
             ? "SIMLOCAL" : request.exchange().toUpperCase();
         if ("CTP".equals(venue)) {
@@ -179,8 +181,9 @@ public class TradingController {
         jdbc.update("""
             INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                                 price, qty, filled_qty, status, source, venue)
-            VALUES (?, ?, ?, ?, 'OPEN', ?, ?, 0, 'NEW', 'manual', ?)
-            """, nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty(), venue);
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'NEW', 'manual', ?)
+            """, nextId, request.accountId(), request.instrumentId(), side, offset,
+            request.price(), request.qty(), venue);
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
         boolean simVenue = "SIM".equals(venueType) || "REPLAY".equals(venue);
@@ -216,7 +219,7 @@ public class TradingController {
         ManualOrderPublisher.Result published = simResult.enabled()
             ? new ManualOrderPublisher.Result(false, 0)
             : manualOrderPublisher.publish(nextId, request.accountId(), request.instrumentId(),
-                side, request.price(), request.qty());
+                side, offset, request.price(), request.qty());
         java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("clientOrderId", nextId);
         out.put("status", status);
@@ -230,6 +233,15 @@ public class TradingController {
         return out;
     }
 
+    private static String normalizeOffset(String value) {
+        if (value == null || value.isBlank()) return "OPEN";
+        String normalized = value.trim().toUpperCase();
+        if (!List.of("OPEN", "CLOSE", "CLOSE_TODAY", "CLOSE_YESTERDAY").contains(normalized)) {
+            return "INVALID";
+        }
+        return normalized;
+    }
+
     private Map<String, Object> validateOrder(ManualOrderRequest request) {
         List<String> reasons = new java.util.ArrayList<>();
         List<String> warnings = new java.util.ArrayList<>();
@@ -239,6 +251,10 @@ public class TradingController {
         String side = request.side() == null ? "" : request.side().toUpperCase();
         if (!side.equals("B") && !side.equals("S")) {
             reasons.add("方向必须是 B 或 S");
+        }
+        String offset = normalizeOffset(request.offset());
+        if ("INVALID".equals(offset)) {
+            reasons.add("开平必须是 OPEN/CLOSE/CLOSE_TODAY/CLOSE_YESTERDAY");
         }
         List<Map<String, Object>> instruments = jdbc.queryForList("""
             SELECT id, tick_size, lot_size, multiplier, instrument_type, active
@@ -287,8 +303,24 @@ public class TradingController {
         }
         String reduceOnly = jdbc.queryForObject(
             "SELECT value FROM system_state WHERE key = 'reduce_only'", String.class);
-        if ("true".equalsIgnoreCase(reduceOnly) && "B".equals(side)) {
-            reasons.add("系统处于只减仓模式，禁止买入开仓");
+        if ("true".equalsIgnoreCase(reduceOnly)) {
+            if ("OPEN".equals(offset)) {
+                reasons.add("系统处于只减仓模式，禁止开仓");
+            } else if (!"INVALID".equals(offset) && !instruments.isEmpty()) {
+                List<Map<String, Object>> posRows = jdbc.queryForList("""
+                    SELECT COALESCE(long_qty, 0) AS long_qty, COALESCE(short_qty, 0) AS short_qty
+                    FROM positions WHERE account_id = ? AND instrument_id = ?
+                    """, request.accountId(), request.instrumentId());
+                int closeable = 0;
+                if (!posRows.isEmpty()) {
+                    closeable = "B".equals(side)
+                        ? ((Number) posRows.get(0).get("short_qty")).intValue()
+                        : ((Number) posRows.get(0).get("long_qty")).intValue();
+                }
+                if (request.qty() > closeable) {
+                    reasons.add("可平仓位不足：需要 " + request.qty() + "，可平 " + closeable);
+                }
+            }
         }
         double notional = request.price() * request.qty() * multiplier;
         double margin = notional * 0.10;
@@ -315,6 +347,7 @@ public class TradingController {
         out.put("lotSize", lot);
         out.put("multiplier", multiplier);
         out.put("reduceOnly", "true".equalsIgnoreCase(reduceOnly));
+        out.put("offset", offset);
         return out;
     }
 

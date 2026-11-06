@@ -54,6 +54,11 @@ public:
             order.clientOrderId = request.clientOrderId();
             order.instrumentId = fixed(request.instrumentId(), 32);
             order.side = request.side() == quantlink_fin_sbe::Side::BUY ? Side::BUY : Side::SELL;
+            const auto offsetValue = request.offsetFlag();
+            order.offsetFlag = offsetValue == quantlink_fin_sbe::Offset::CLOSE ? "CLOSE"
+                : offsetValue == quantlink_fin_sbe::Offset::CLOSE_TODAY ? "CLOSE_TODAY"
+                : offsetValue == quantlink_fin_sbe::Offset::CLOSE_YESTERDAY ? "CLOSE_YESTERDAY"
+                : "OPEN";
             order.price = request.price();
             order.qty = request.qty();
             order.market = request.orderType() == quantlink_fin_sbe::OrderType::MARKET;

@@ -40,12 +40,23 @@ type Preview = {
   lotSize: number
   multiplier: number
   reduceOnly: boolean
+  offset?: string
 }
+
+const OFFSETS: Array<[string, string]> = [
+  ['OPEN', '开仓'],
+  ['CLOSE', '平仓'],
+  ['CLOSE_TODAY', '平今'],
+  ['CLOSE_YESTERDAY', '平昨'],
+]
+
+const offsetLabel = (value: string) => OFFSETS.find(([id]) => id === value)?.[1] ?? value
 
 export default function ManualOrder() {
   const [accountId, setAccountId] = useState('TEST-001')
   const [instrumentId, setInstrumentId] = useState('au2612')
   const [side, setSide] = useState('B')
+  const [offset, setOffset] = useState('OPEN')
   const [price, setPrice] = useState('918.42')
   const [qty, setQty] = useState('1')
   const [result, setResult] = useState<ManualOrderResult | null>(null)
@@ -62,6 +73,7 @@ export default function ManualOrder() {
     accountId,
     instrumentId,
     side,
+    offset,
     price: Number(price),
     qty: Number(qty),
     exchange: venue,
@@ -130,11 +142,19 @@ export default function ManualOrder() {
               <TextField size="small" label="合约" value={instrumentId}
                 onChange={(e) => setInstrumentId(e.target.value)}
                 inputProps={{ 'data-testid': 'manual-instrument' }} />
-              <TextField size="small" select label="方向" value={side}
-                onChange={(e) => setSide(e.target.value)}>
-                <MenuItem value="B">买入</MenuItem>
-                <MenuItem value="S">卖出</MenuItem>
-              </TextField>
+              <Stack direction="row" spacing={1}>
+                <TextField size="small" select label="方向" value={side} fullWidth
+                  onChange={(e) => setSide(e.target.value)}>
+                  <MenuItem value="B">买入</MenuItem>
+                  <MenuItem value="S">卖出</MenuItem>
+                </TextField>
+                <TextField size="small" select label="开平" value={offset} fullWidth
+                  onChange={(e) => setOffset(e.target.value)}>
+                  {OFFSETS.map(([value, label]) => (
+                    <MenuItem key={value} value={value}>{label}</MenuItem>
+                  ))}
+                </TextField>
+              </Stack>
               <TextField size="small" label="价格" value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 inputProps={{ 'data-testid': 'manual-price' }} />
@@ -184,6 +204,7 @@ export default function ManualOrder() {
                     label={preview.allowed ? '风控通过' : '风控拒绝'} />
                   {preview.requiresConfirmation && <Chip size="small" color="warning" label="需二次确认" />}
                   {preview.reduceOnly && <Chip size="small" color="warning" label="只减仓" />}
+                  <Chip size="small" variant="outlined" label={`开平 ${offsetLabel(preview.offset ?? offset)}`} />
                 </Stack>
                 {preview.reasons.map((reason) => <Alert key={reason} severity="error">{reason}</Alert>)}
                 {preview.warnings.map((warning) => <Alert key={warning} severity="warning">{warning}</Alert>)}
@@ -212,7 +233,7 @@ export default function ManualOrder() {
               预计保证金 {preview?.margin.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}。
             </Alert>
             <Typography variant="body2">
-              {side === 'B' ? '买入' : '卖出'} {instrumentId} · {qty} 手 @ {price}
+              {side === 'B' ? '买入' : '卖出'} · {offsetLabel(offset)} {instrumentId} · {qty} 手 @ {price}
             </Typography>
             <TextField size="small" label={`输入合约 ${instrumentId} 以确认`}
               value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />

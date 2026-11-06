@@ -73,7 +73,7 @@ public class ManualOrderPublisher {
     }
 
     public Result publish(long clientOrderId, String accountId, String instrumentId,
-                          String side, double price, int qty) {
+                          String side, String offset, double price, int qty) {
         if (!enabled()) {
             return new Result(false, 0);
         }
@@ -82,7 +82,7 @@ public class ManualOrderPublisher {
             .clientOrderId(clientOrderId)
             .instrumentId(instrumentId)
             .side("B".equalsIgnoreCase(side) ? Side.BUY : Side.SELL)
-            .offsetFlag(Offset.OPEN)
+            .offsetFlag(offset(offset))
             .orderType(OrderType.LIMIT)
             .timeInForce(TimeInForce.DAY)
             .price(price)
@@ -92,6 +92,13 @@ public class ManualOrderPublisher {
             .timestamp(System.nanoTime());
         long position = publication.offer(buffer, 0, encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         return new Result(position > 0, position);
+    }
+
+    private static Offset offset(String value) {
+        if ("CLOSE".equalsIgnoreCase(value)) return Offset.CLOSE;
+        if ("CLOSE_TODAY".equalsIgnoreCase(value)) return Offset.CLOSE_TODAY;
+        if ("CLOSE_YESTERDAY".equalsIgnoreCase(value)) return Offset.CLOSE_YESTERDAY;
+        return Offset.OPEN;
     }
 
     public Result publishCancel(long clientOrderId, String accountId, String instrumentId) {

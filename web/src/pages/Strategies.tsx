@@ -78,6 +78,7 @@ const EMPTY_FORM = {
   widthTicks: '4',
   qty: '1',
   maxPosition: '20',
+  maxOpenOrders: '20',
   inventorySkew: '0.2',
   deltaLimit: '150',
   vegaLimit: '3000',
@@ -157,6 +158,7 @@ export default function Strategies() {
       widthTicks: Number(form.widthTicks),
       orderQty: Number(form.qty),
       maxPosition: Number(form.maxPosition),
+      maxOpenOrders: Number(form.maxOpenOrders),
       inventorySkewTicks: Number(form.inventorySkew),
     },
     risk: {
@@ -417,6 +419,8 @@ export default function Strategies() {
               <Stack direction="row" spacing={2}>
                 <TextField size="small" fullWidth label="最大持仓" value={form.maxPosition}
                   onChange={(e) => setForm({ ...form, maxPosition: e.target.value })} />
+                <TextField size="small" fullWidth label="最大挂单数" value={form.maxOpenOrders}
+                  onChange={(e) => setForm({ ...form, maxOpenOrders: e.target.value })} />
                 <TextField size="small" fullWidth label="库存偏置 tick/手" value={form.inventorySkew}
                   onChange={(e) => setForm({ ...form, inventorySkew: e.target.value })} />
               </Stack>

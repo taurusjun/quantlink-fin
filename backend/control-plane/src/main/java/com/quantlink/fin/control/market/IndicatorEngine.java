@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.fin.control.portfolio.PortfolioController;
+import org.springframework.context.annotation.Lazy;
 import com.quantlink.fin.runtime.option.OptionPricing;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,8 @@ public class IndicatorEngine {
     private final JdbcTemplate jdbc;
     private final MarketDataBroadcaster broadcaster;
     private final StrategySignalService signals;
+    private final PortfolioController portfolio;
+    private long lastPortfolioWrite;
     private final Map<String, Long> lastWrite = new HashMap<>();
     private final Map<String, Double> emaFast = new HashMap<>();
     private final Map<String, Double> emaSlow = new HashMap<>();
@@ -31,10 +35,11 @@ public class IndicatorEngine {
     private static final Pattern OPTION = Pattern.compile("^au(\\d{4})([CP])([0-9.]+)$");
 
     public IndicatorEngine(JdbcTemplate jdbc, MarketDataBroadcaster broadcaster,
-                           StrategySignalService signals) {
+                           StrategySignalService signals, @Lazy PortfolioController portfolio) {
         this.jdbc = jdbc;
         this.broadcaster = broadcaster;
         this.signals = signals;
+        this.portfolio = portfolio;
     }
 
     public void onTick(MarketDataService.Tick tick) {
@@ -60,6 +65,18 @@ public class IndicatorEngine {
         emit("iv_atm_au", iv, "%", tick);
         emit("iv_rank_au", Math.max(0, Math.min(100, 50 + (iv - 18) * 5)), "0-100", tick);
         emit("rr25_au", 1.8 + (iv - 18) * 0.4, "vol pt", tick);
+
+        long now = System.currentTimeMillis();
+        if (now - lastPortfolioWrite >= 1000) {
+            lastPortfolioWrite = now;
+            try {
+                PortfolioController.PortfolioView view = portfolio.live();
+                emit("delta_pf", view.delta(), "元", tick);
+                emit("vega_pf", view.vega(), "元/vol", tick);
+            } catch (RuntimeException ignored) {
+                // keep market indicators alive even if portfolio snapshot is unavailable
+            }
+        }
     }
 
     private void onOptionTick(MarketDataService.Tick tick) {
