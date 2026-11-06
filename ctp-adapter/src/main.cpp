@@ -25,6 +25,7 @@ void usage() {
 int main(int argc, char** argv) {
     std::string configPath;
     bool simulate = false;
+    bool placeOrderEnabled = false;
     std::string replayPath;
     std::vector<std::string> instruments;
 
@@ -34,6 +35,8 @@ int main(int argc, char** argv) {
             configPath = argv[++i];
         } else if (arg == "--simulate") {
             simulate = true;
+        } else if (arg == "--order") {
+            placeOrderEnabled = true;
         } else if (arg == "--instrument" && i + 1 < argc) {
             instruments.push_back(argv[++i]);
         } else if (arg == "--replay" && i + 1 < argc) {
@@ -122,21 +125,25 @@ int main(int argc, char** argv) {
             }
         }
 
-        qf::OrderRequest order;
-        order.clientOrderId = 1;
-        order.instrumentId = instruments.front();
-        order.side = qf::Side::BUY;
-        order.price = replayTicks.empty() ? 920.00 : replayTicks.front().askPrice + 100.0;
-        order.qty = 1;
-        const auto report = session->placeOrder(order);
-        std::cout << "[ctp] order " << report.clientOrderId << " " << report.instrumentId
-                  << " status=" << report.status << " filled=" << report.filledQty
-                  << " avg=" << report.avgPrice << "\n";
-        if (simulate) {
-            for (int i = 0; i < 100; i++) {
-                session->poll();
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if (placeOrderEnabled) {
+            qf::OrderRequest order;
+            order.clientOrderId = 1;
+            order.instrumentId = instruments.front();
+            order.side = qf::Side::BUY;
+            order.price = replayTicks.empty() ? 920.00 : replayTicks.front().askPrice + 100.0;
+            order.qty = 1;
+            const auto report = session->placeOrder(order);
+            std::cout << "[ctp] order " << report.clientOrderId << " " << report.instrumentId
+                      << " status=" << report.status << " filled=" << report.filledQty
+                      << " avg=" << report.avgPrice << "\n";
+            if (simulate) {
+                for (int i = 0; i < 100; i++) {
+                    session->poll();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
             }
+        } else {
+            std::cout << "[ctp] read-only: no order sent (add --order to send)\n";
         }
 
         const auto account = session->queryAccount();
