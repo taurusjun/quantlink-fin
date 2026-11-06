@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -116,6 +117,7 @@ public:
             copy(field.ExchangeID, request.exchangeId);
         }
         copy(field.OrderRef, orderRef(request.clientOrderId));
+        orderMeta_[request.clientOrderId] = {request.instrumentId, request.exchangeId};
         field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
         field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
         field.CombOffsetFlag[0] = request.offsetFlag == "CLOSE" ? THOST_FTDC_OF_Close : THOST_FTDC_OF_Open;
@@ -152,6 +154,11 @@ public:
         copy(field.InvestorID, config_.investorId);
         copy(field.UserID, config_.investorId);
         copy(field.OrderRef, orderRef(clientOrderId));
+        auto meta = orderMeta_.find(clientOrderId);
+        if (meta != orderMeta_.end()) {
+            copy(field.InstrumentID, meta->second.first);
+            copy(field.ExchangeID, meta->second.second);
+        }
         field.FrontID = frontId_;
         field.SessionID = sessionId_;
         field.ActionFlag = THOST_FTDC_AF_Delete;
@@ -470,6 +477,7 @@ private:
     bool positionsReady_{false};
     AccountSnapshot account_;
     std::vector<PositionSnapshot> positions_;
+    std::map<std::uint64_t, std::pair<std::string, std::string>> orderMeta_;
     mutable std::mutex mutex_;
     std::condition_variable cv_;
 };

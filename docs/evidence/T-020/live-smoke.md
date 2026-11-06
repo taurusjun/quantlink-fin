@@ -93,3 +93,25 @@ BrokerID 88888，InvestorID 99000943，PRODUCTION_MODE=0。
 ```
 
 判断：`222.71.253.5:34205/34213` 当前前置不可用，暂用 SimNow 测试环境完成完整验证。
+
+## 21:0x 撤单实测（SimNow）
+
+下 1 手 au2612 低价挂单，再撤：
+
+```text
+[ctp] order 1 au2612 status=SENT
+[ctp] order update ref=1 status=a traded=0/1
+[ctp] order update ref=1 status=3 traded=0/1 sys=19107
+[ctp] cancel 1 status=SENT
+[ctp] order update ref=1 status=3 traded=0/1 sys=19107
+[ctp] order update ref=1 status=5 traded=0/1 sys=19107
+```
+
+`status=5` 为已撤。原有多头 `au2612 long=1` 保留，未平仓。
+
+命令：
+
+```bash
+/tmp/qf-ctp-live --config /opt/finrobot/data_cpp/bin/config/ors_server.cfg \
+  --instrument au2612 --no-md --order --price 800.0 --cancel 1
+```

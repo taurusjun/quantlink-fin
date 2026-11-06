@@ -29,6 +29,7 @@ int main(int argc, char** argv) {
     bool skipMd = false;
     bool localCtpFeed = false;
     double orderPrice = 920.0;
+    std::uint64_t cancelOrderId = 0;
     std::string replayPath;
     std::vector<std::string> instruments;
 
@@ -46,6 +47,8 @@ int main(int argc, char** argv) {
             localCtpFeed = true;
         } else if (arg == "--price" && i + 1 < argc) {
             orderPrice = std::stod(argv[++i]);
+        } else if (arg == "--cancel" && i + 1 < argc) {
+            cancelOrderId = std::stoull(argv[++i]);
         } else if (arg == "--instrument" && i + 1 < argc) {
             instruments.push_back(argv[++i]);
         } else if (arg == "--replay" && i + 1 < argc) {
@@ -172,6 +175,14 @@ int main(int argc, char** argv) {
                     session->poll();
                     std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 }
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            }
+            if (cancelOrderId != 0) {
+                const auto cancelReport = session->cancelOrder(cancelOrderId);
+                std::cout << "[ctp] cancel " << cancelOrderId << " status="
+                          << cancelReport.status << " remaining=" << cancelReport.remainingQty << "\n";
+                std::this_thread::sleep_for(std::chrono::seconds(2));
             }
         } else {
             std::cout << "[ctp] read-only: no order sent (add --order to send)\n";
