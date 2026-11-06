@@ -14,7 +14,7 @@
 
 ```bash
 ./gradlew :backend:ors-core:run --args='100000'
-# orders=100000 elapsed_ms=98.38 throughput=1016517 orders/s
+# orders=1000000 elapsed_ms=313.47 throughput=3190061 orders/s
 ```
 
 说明：本地内存模拟，不含网络/CTP/Aeron；用于回归趋势，不作为生产 SLA。

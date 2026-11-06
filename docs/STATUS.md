@@ -48,7 +48,7 @@
 - instruments/accounts/positions/orders/strategies/audit
 - 策略 CRUD、部署、手工单、可选 Aeron 桥
 - Telemetry WebSocket `/ws/telemetry` + 阈值告警
-- 45 个后端测试通过
+- 48 个后端测试通过（1 个 ClickHouse 集成测试默认跳过）
 - CTP 实盘代码已在 190 用 CTP SDK 编译通过（非交易时间未登录）
 
 ### 数据/监控
@@ -56,7 +56,10 @@
 - 190 ClickHouse 26.10.3.7
 - 7 张表，TTL 366 天
 - Java ClickHouse HTTP sink
-- 更新服务器 190:8443（本机可用，云安全组未放行）
+- ClickHouse 真实写入已验证（7 张表）
+- Runtime 异步遥测上报
+- 更新服务器 190:8443 已开放，外部可访问
+- SQLite 离线缓存 + 断线禁单
 
 ### Web / Electron
 
@@ -73,24 +76,23 @@
 | 任务 | 状态 | 已完成 | 未完成 |
 |---|---|---|---|
 | T-014 配置/部署 | DOING | 策略 CRUD、部署 API、审计 | Runtime 实际部署/回滚、Web 表单 |
-| T-015 Telemetry | DOING | CH 表、SDK、WS、告警 | Runtime 自动上报、监控页曲线 |
+| T-015 Telemetry | DONE | CH 表、SDK、WS、告警、Runtime 上报 | 监控页曲线可增强 |
 | T-016 手工交易 | DOING | API、审计、RBAC、Aeron 桥 | 经 Runtime 风控、Web 页面、全撤/平仓 |
 | T-018 驾驶舱 | DONE | 持仓/订单 API、ECharts 波动率图 | 实时行情可后续增强 |
-| T-019 管理页 | DOING | 策略/监控 API | 配置/部署/手工表单、审计页 |
+| T-019 管理页 | DONE | 策略/部署/监控/手工/审计 | 编辑/回滚可增强 |
 | T-020 CTP Adapter | DOING | 模拟模式、配置、实盘 SPI 已编译 | 交易时段登录/报单、Aeron/SBE |
 | T-022 对账 | DOING | 订单/持仓对账、3 tests | CTP 数据导入、报表、门禁 |
-| T-023 Electron | DOING | 多窗口/托盘/快捷键/通知 | 打包、桌面截图、自动更新 |
-| T-024 更新服务器 | DOING | 8443/nginx/自签证书/脚本/发布验证/客户端检查 | 云安全组放行、自动下载安装 |
+| T-023 Electron | DOING | 多窗口/托盘/快捷键/通知/打包 | 启动截图、自动更新 |
+| T-024 更新服务器 | DOING | 8443 已开放、发布/迁移、离线缓存 | 自动下载安装 |
 | T-025 性能/稳定性 | DOING | 45 tests、ORS 吞吐、Aeron 延迟 | 长稳、全天压力、CTP 评测 |
 
 ---
 
 ## 3. 阻塞/需要确认
 
-1. **云安全组 8443**：190 本机 nginx 已监听，外部 `nc` 超时；需在云控制台放行。
-2. **CTP 实盘联调**：非交易时间无法登录；需交易时段用现有 `ors_server.cfg` 验证。
-3. **CTP Adapter 正式实现**：需要 Linux CTP SDK 编译 + SPI 回调；模拟模式已可用。
-4. **打包/签名**：测试阶段手动放行；正式签名后续。
+1. **CTP 实盘联调**：非交易时间无法登录；需交易时段用现有 `ors_server.cfg` 验证。
+2. **CTP Adapter Aeron/SBE**：SPI 已编译，Aeron 桥接待接。
+3. **打包/签名**：测试阶段手动放行；正式签名后续。
 
 ---
 
