@@ -1,0 +1,403 @@
+#pragma once
+
+#include "ctp_session.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <memory>
+#include <random>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace qf {
+
+struct SimExchangeConfig {
+    std::uint64_t seed{42};
+    double jitterTicks{0.0};
+    double tickSize{0.02};
+    int latencyP50Ms{2};
+    int latencyP99Ms{15};
+    double rejectRate{0.0};
+    bool partialFill{true};
+    double initialBalance{1'000'000.0};
+    double feeRate{0.0001};
+};
+
+/**
+ * Local simulated exchange implementing the CTP Adapter's CtpSession.
+ *
+ * It is intentionally transport-neutral: feed ticks with feedTick(), submit
+ * orders with placeOrder(), and call poll() to deliver asynchronous reports.
+ * Matching is price-time priority on the best bid/ask supplied by the feed.
+ */
+class SimulatedExchangeSession final : public CtpSession {
+public:
+    explicit SimulatedExchangeSession(SimExchangeConfig config = {})
+        : config_(config), rng_(config.seed), balance_(config.initialBalance) {
+    }
+
+    bool login() override {
+        state_ = SessionState::READY;
+        return true;
+    }
+
+    void logout() override {
+        state_ = SessionState::DOWN;
+    }
+
+    bool subscribe(const std::vector<std::string>& instruments) override {
+        if (state_ != SessionState::READY) {
+            return false;
+        }
+        for (const auto& instrument : instruments) {
+            subscribed_[instrument] = true;
+        }
+        return true;
+    }
+
+    void feedTick(const Tick& tick) override {
+        if (state_ != SessionState::READY || !subscribed_.count(tick.instrumentId)) {
+            return;
+        }
+        Book& book = books_[tick.instrumentId];
+        const double jitter = jitterTicks() * config_.tickSize;
+        book.bid = tick.bidPrice + jitter;
+        book.ask = tick.askPrice + jitter;
+        if (book.bid >= book.ask) {
+            const double mid = (book.bid + book.ask) / 2.0;
+            book.bid = mid - config_.tickSize / 2.0;
+            book.ask = mid + config_.tickSize / 2.0;
+        }
+        book.bidQty = std::max(0, tick.bidQty);
+        book.askQty = std::max(0, tick.askQty);
+        book.last = tick.lastPrice > 0 ? tick.lastPrice + jitter : (book.bid + book.ask) / 2.0;
+        book.timestampNanos = tick.timestampNanos;
+        processResting(tick.instrumentId);
+    }
+
+    OrderReport placeOrder(const OrderRequest& request) override {
+        OrderReport ack;
+        ack.clientOrderId = request.clientOrderId;
+        ack.instrumentId = request.instrumentId;
+        ack.remainingQty = request.qty;
+        if (state_ != SessionState::READY) {
+            ack.status = "REJECTED";
+            ack.reason = "session not ready";
+            return ack;
+        }
+        if (request.qty <= 0) {
+            ack.status = "REJECTED";
+            ack.reason = "qty must be positive";
+            return ack;
+        }
+        if (config_.rejectRate > 0 && uniform01() < config_.rejectRate) {
+            ack.status = "REJECTED";
+            ack.reason = "simulated random reject";
+            schedule(ack, latencyMs());
+            return ack;
+        }
+
+        Working working;
+        working.request = request;
+        working.remaining = request.qty;
+        working.active = true;
+        working_.emplace(request.clientOrderId, working);
+        ack.status = "SENT";
+        scheduleWork(request.clientOrderId, latencyMs(), false);
+        return ack;
+    }
+
+    OrderReport cancelOrder(std::uint64_t clientOrderId) override {
+        OrderReport report;
+        report.clientOrderId = clientOrderId;
+        auto it = working_.find(clientOrderId);
+        if (it == working_.end() || !it->second.active) {
+            report.status = "REJECTED";
+            report.reason = "unknown or inactive order";
+            return report;
+        }
+        it->second.active = false;
+        report.instrumentId = it->second.request.instrumentId;
+        report.filledQty = it->second.filled;
+        report.remainingQty = it->second.remaining;
+        report.avgPrice = average(it->second);
+        report.status = "CANCELED";
+        report.reason = "canceled";
+        schedule(report, latencyMs());
+        return report;
+    }
+
+    AccountSnapshot queryAccount() override {
+        return AccountSnapshot{"SIM-CTP", balance_, balance_, 0, fees_};
+    }
+
+    std::vector<PositionSnapshot> queryPositions() override {
+        std::vector<PositionSnapshot> out;
+        for (const auto& [instrument, position] : positions_) {
+            out.push_back(PositionSnapshot{instrument, position.longQty, position.shortQty,
+                position.longQty + position.shortQty == 0 ? 0
+                    : (position.longCost + position.shortCost)
+                        / std::max(1, position.longQty + position.shortQty)});
+        }
+        return out;
+    }
+
+    SessionState state() const override {
+        return state_;
+    }
+
+    void setReportHandler(ReportHandler handler) override {
+        handler_ = std::move(handler);
+    }
+
+    void poll() override {
+        processPendingWork();
+        const auto now = std::chrono::steady_clock::now();
+        while (!events_.empty() && events_.front().due <= now) {
+            auto event = std::move(events_.front());
+            events_.pop_front();
+            if (handler_) {
+                handler_(event.report);
+            }
+        }
+    }
+
+    struct Book {
+        double bid{};
+        int bidQty{};
+        double ask{};
+        int askQty{};
+        double last{};
+        std::uint64_t timestampNanos{};
+    };
+
+    struct Working {
+        OrderRequest request;
+        int filled{};
+        int remaining{};
+        double filledAmount{};
+        bool active{};
+    };
+    const std::map<std::string, Book>& books() const {
+        return books_;
+    }
+
+    const std::map<std::uint64_t, Working>& working() const {
+        return working_;
+    }
+
+
+private:
+    struct Event {
+        std::chrono::steady_clock::time_point due;
+        OrderReport report;
+        bool operator<(const Event& other) const {
+            return due > other.due;
+        }
+    };
+
+    struct Position {
+        int longQty{};
+        int shortQty{};
+        double longCost{};
+        double shortCost{};
+    };
+
+    void schedule(const OrderReport& report, int delayMs) {
+        events_.push_back(Event{std::chrono::steady_clock::now()
+            + std::chrono::milliseconds(delayMs), report});
+        std::sort(events_.begin(), events_.end(),
+            [](const Event& a, const Event& b) { return a.due < b.due; });
+    }
+
+    void scheduleWork(std::uint64_t clientOrderId, int delayMs, bool fromTick) {
+        // The actual matching happens in pollWork, scheduled through events.
+        const auto due = std::chrono::steady_clock::now() + std::chrono::milliseconds(delayMs);
+        pendingWork_.push_back({due, clientOrderId, fromTick});
+        std::sort(pendingWork_.begin(), pendingWork_.end(),
+            [](const PendingWork& a, const PendingWork& b) { return a.due < b.due; });
+    }
+
+    void processPendingWork() {
+        const auto now = std::chrono::steady_clock::now();
+        while (!pendingWork_.empty() && pendingWork_.front().due <= now) {
+            auto item = pendingWork_.front();
+            pendingWork_.pop_front();
+            if (item.fromTick) {
+                continue;
+            }
+            match(item.clientOrderId);
+        }
+    }
+
+    void processResting(const std::string& instrumentId) {
+        for (auto& [id, working] : working_) {
+            if (!working.active || working.remaining <= 0
+                || working.request.instrumentId != instrumentId) {
+                continue;
+            }
+            if (working.request.market || crosses(working)) {
+                match(id);
+            }
+        }
+    }
+
+    bool crosses(const Working& working) const {
+        auto it = books_.find(working.request.instrumentId);
+        if (it == books_.end()) {
+            return false;
+        }
+        const Book& book = it->second;
+        if (working.request.side == Side::BUY) {
+            return book.askQty > 0 && working.request.price >= book.ask;
+        }
+        return book.bidQty > 0 && working.request.price <= book.bid;
+    }
+
+    void match(std::uint64_t clientOrderId) {
+        auto it = working_.find(clientOrderId);
+        if (it == working_.end() || !it->second.active) {
+            return;
+        }
+        Working& working = it->second;
+        auto bookIt = books_.find(working.request.instrumentId);
+        if (bookIt == books_.end()) {
+            reject(working, "no market data");
+            return;
+        }
+        Book& book = bookIt->second;
+        const bool buy = working.request.side == Side::BUY;
+        const double price = buy ? book.ask : book.bid;
+        int available = buy ? book.askQty : book.bidQty;
+        const bool crossing = working.request.market
+            || (buy ? working.request.price >= price : working.request.price <= price);
+        if (!crossing || available <= 0) {
+            if (!working.request.market
+                && (working.request.timeInForce == "DAY")) {
+                working.active = true;
+            } else {
+                finish(working, "CANCELED", "no liquidity");
+            }
+            return;
+        }
+        if (working.request.timeInForce == "FOK" && available < working.remaining) {
+            finish(working, "CANCELED", "FOK not fully fillable");
+            return;
+        }
+        int fillQty = std::min(working.remaining, available);
+        if (!config_.partialFill) {
+            fillQty = working.remaining <= available ? working.remaining : 0;
+        }
+        if (fillQty <= 0) {
+            finish(working, "CANCELED", "insufficient liquidity");
+            return;
+        }
+        if (buy) {
+            book.askQty -= fillQty;
+        } else {
+            book.bidQty -= fillQty;
+        }
+        applyFill(working.request.instrumentId, buy ? Side::BUY : Side::SELL, price, fillQty);
+        working.filled += fillQty;
+        working.remaining -= fillQty;
+        working.filledAmount += price * fillQty;
+        if (working.remaining == 0) {
+            finish(working, "FILLED", "");
+        } else if (working.request.timeInForce == "FAK" || working.request.timeInForce == "IOC") {
+            finish(working, "CANCELED", "remainder canceled");
+        } else if (working.request.timeInForce == "FOK") {
+            // FOK must be all-or-nothing; rollback is not modeled after partial fill,
+            // so reject before any fill in the current best-effort implementation.
+            finish(working, "CANCELED", "FOK not fully fillable");
+        } else {
+            OrderReport partial;
+            partial.clientOrderId = working.request.clientOrderId;
+            partial.instrumentId = working.request.instrumentId;
+            partial.status = "PARTIAL";
+            partial.filledQty = working.filled;
+            partial.remainingQty = working.remaining;
+            partial.avgPrice = average(working);
+            schedule(partial, latencyMs());
+            working.active = true;
+        }
+    }
+
+    void reject(Working& working, const std::string& reason) {
+        finish(working, "REJECTED", reason);
+    }
+
+    void finish(Working& working, const std::string& status, const std::string& reason) {
+        working.active = false;
+        OrderReport report;
+        report.clientOrderId = working.request.clientOrderId;
+        report.instrumentId = working.request.instrumentId;
+        report.status = status;
+        report.filledQty = working.filled;
+        report.remainingQty = working.remaining;
+        report.avgPrice = average(working);
+        report.reason = reason;
+        schedule(report, latencyMs());
+    }
+
+    void applyFill(const std::string& instrumentId, Side side, double price, int qty) {
+        Position& position = positions_[instrumentId];
+        if (side == Side::BUY) {
+            position.longQty += qty;
+            position.longCost += price * qty;
+            balance_ -= price * qty;
+        } else {
+            position.shortQty += qty;
+            position.shortCost += price * qty;
+            balance_ += price * qty;
+        }
+        fees_ += std::abs(price * qty) * config_.feeRate;
+    }
+
+    static double average(const Working& working) {
+        return working.filled == 0 ? 0 : working.filledAmount / working.filled;
+    }
+
+    int latencyMs() {
+        std::uniform_int_distribution<int> d(config_.latencyP50Ms,
+            std::max(config_.latencyP50Ms, config_.latencyP99Ms));
+        return d(rng_);
+    }
+
+    double jitterTicks() {
+        if (config_.jitterTicks <= 0) {
+            return 0;
+        }
+        std::uniform_real_distribution<double> d(-config_.jitterTicks, config_.jitterTicks);
+        return d(rng_);
+    }
+
+    double uniform01() {
+        std::uniform_real_distribution<double> d(0.0, 1.0);
+        return d(rng_);
+    }
+
+    struct PendingWork {
+        std::chrono::steady_clock::time_point due;
+        std::uint64_t clientOrderId;
+        bool fromTick;
+    };
+
+    SimExchangeConfig config_;
+    std::mt19937_64 rng_;
+    SessionState state_{SessionState::DOWN};
+    std::map<std::string, bool> subscribed_;
+    std::map<std::string, Book> books_;
+    std::map<std::uint64_t, Working> working_;
+    std::deque<Event> events_;
+    std::deque<PendingWork> pendingWork_;
+    ReportHandler handler_;
+    std::map<std::string, Position> positions_;
+    double balance_{};
+    double fees_{};
+};
+
+}  // namespace qf

@@ -1,12 +1,15 @@
 #include "ctp_config.h"
 #include "ctp_session.h"
+#include "sim_exchange.h"
 #ifdef QF_WITH_CTP
 #include "ctp_trader_session.h"
 #endif
 
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -53,7 +56,18 @@ int main(int argc, char** argv) {
 
         std::unique_ptr<qf::CtpSession> session;
         if (simulate) {
-            session = std::make_unique<qf::SimCtpSession>();
+            qf::SimExchangeConfig simConfig;
+            simConfig.seed = 42;
+            simConfig.jitterTicks = 0.5;
+            simConfig.latencyP50Ms = 2;
+            simConfig.latencyP99Ms = 15;
+            auto simulated = std::make_unique<qf::SimulatedExchangeSession>(simConfig);
+            simulated->setReportHandler([](const qf::OrderReport& report) {
+                std::cout << "[ctp] async report " << report.clientOrderId << " "
+                          << report.status << " filled=" << report.filledQty
+                          << " remaining=" << report.remainingQty << "\n";
+            });
+            session = std::move(simulated);
             std::cout << "[ctp] mode=simulation (non-trading hours)\n";
         } else {
 #ifdef QF_WITH_CTP
@@ -80,17 +94,37 @@ int main(int argc, char** argv) {
             return 5;
         }
         std::cout << "[ctp] subscribed " << instruments.size() << " instruments\n";
+        if (simulate) {
+            for (const auto& instrument : instruments) {
+                qf::Tick tick;
+                tick.instrumentId = instrument;
+                tick.bidPrice = 918.40;
+                tick.bidQty = 100;
+                tick.askPrice = 918.42;
+                tick.askQty = 100;
+                tick.lastPrice = 918.41;
+                tick.volume = 1000;
+                tick.timestampNanos = 1;
+                session->feedTick(tick);
+            }
+        }
 
         qf::OrderRequest order;
         order.clientOrderId = 1;
         order.instrumentId = instruments.front();
         order.side = qf::Side::BUY;
-        order.price = 918.42;
+        order.price = 920.00;
         order.qty = 1;
         const auto report = session->placeOrder(order);
         std::cout << "[ctp] order " << report.clientOrderId << " " << report.instrumentId
                   << " status=" << report.status << " filled=" << report.filledQty
                   << " avg=" << report.avgPrice << "\n";
+        if (simulate) {
+            for (int i = 0; i < 100; i++) {
+                session->poll();
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        }
 
         const auto account = session->queryAccount();
         std::cout << "[ctp] account balance=" << account.balance

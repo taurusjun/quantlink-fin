@@ -32,7 +32,7 @@
 | T-023 | Electron Desktop Shell | M5 | DOING | [T-023](T-023-Electron-Desktop-Shell.md) |
 | T-024 | 离线缓存与更新服务器 | M5 | DOING | [T-024](T-024-离线缓存与更新服务器.md) |
 | T-026 | 影子库与测试数据 | M1 | DOING | [T-026](T-026-影子库与测试数据.md) |
-| T-027 | 模拟交易所（CTP Adapter 接口） | M4 | TODO | [T-027](T-027-模拟交易所（CTP-Adapter-接口）.md) |
+| T-027 | 模拟交易所（CTP Adapter 接口） | M4 | DOING | [T-027](T-027-模拟交易所（CTP-Adapter-接口）.md) |
 | T-025 | 性能、稳定性与试点 | M6 | DOING | [T-025](T-025-性能、稳定性与试点.md) |
 
 ---

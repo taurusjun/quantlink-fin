@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -18,6 +19,17 @@ enum class SessionState {
 enum class Side {
     BUY,
     SELL
+};
+
+struct Tick {
+    std::string instrumentId;
+    double bidPrice{};
+    int bidQty{};
+    double askPrice{};
+    int askQty{};
+    double lastPrice{};
+    int volume{};
+    std::uint64_t timestampNanos{};
 };
 
 struct OrderRequest {
@@ -40,6 +52,8 @@ struct OrderReport {
     double avgPrice{};
     std::string reason;
 };
+
+using ReportHandler = std::function<void(const OrderReport&)>;
 
 struct AccountSnapshot {
     std::string accountId;
@@ -72,6 +86,16 @@ public:
     virtual AccountSnapshot queryAccount() = 0;
     virtual std::vector<PositionSnapshot> queryPositions() = 0;
     virtual SessionState state() const = 0;
+
+    // Optional simulation hooks. Live CTP ignores them.
+    virtual void feedTick(const Tick&) {
+    }
+
+    virtual void setReportHandler(ReportHandler) {
+    }
+
+    virtual void poll() {
+    }
 };
 
 class SimCtpSession final : public CtpSession {

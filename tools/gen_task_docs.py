@@ -734,7 +734,7 @@ TASKS = [
         "title": "模拟交易所（CTP Adapter 接口）",
         "phase": "M4",
         "deps": "T-020, T-005, T-007, T-026",
-        "status": "TODO",
+        "status": "DOING",
         "goal": "在 CTP Adapter 的 CtpSession 接口下实现可配置的模拟交易所：基于真实回放数据加随机抖动，异步返回行情/报单/撤单/查询，行为尽量贴近真实交易所。",
         "scope": [
             "SimulatedCtpSession 实现 CtpSession",
