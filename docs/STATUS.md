@@ -75,7 +75,7 @@
 
 | 任务 | 状态 | 已完成 | 未完成 |
 |---|---|---|---|
-| T-014 配置/部署 | DOING | 策略 CRUD、部署 API、审计 | Runtime 实际部署/回滚、Web 表单 |
+| T-014 配置/部署 | DONE | 策略 CRUD、部署 API、审计、runtime_instances 心跳 | 进程启停由后续 runtime-agent 做 |
 | T-015 Telemetry | DONE | CH 表、SDK、WS、告警、Runtime 上报 | 监控页曲线可增强 |
 | T-016 手工交易 | DOING | API、审计、RBAC、Aeron 桥 | 经 Runtime 风控、Web 页面、全撤/平仓 |
 | T-018 驾驶舱 | DONE | 持仓/订单 API、ECharts 波动率图 | 实时行情可后续增强 |
@@ -83,7 +83,7 @@
 | T-020 CTP Adapter | DOING | 模拟模式、配置、实盘 SPI 已编译 | 交易时段登录/报单、Aeron/SBE |
 | T-022 对账 | DOING | 订单/持仓对账、3 tests、控制面 compare API | 成交/资金/PNL、报表、门禁 |
 | T-023 Electron | DOING | 多窗口/托盘/快捷键/通知/打包 | 启动截图、自动更新 |
-| T-024 更新服务器 | DOING | 8443 已开放、发布/迁移、离线缓存 | 自动下载安装 |
+| T-024 更新服务器 | DOING | 8443 已开放、发布/迁移、离线缓存、自动下载+SHA256 | 静默安装/回滚演练 |
 | T-025 性能/稳定性 | DOING | 49 tests、ORS 100 万单吞吐、Aeron 延迟 | 长稳、全天压力、CTP 评测 |
 
 ---
@@ -93,10 +93,15 @@
 1. **CTP 实盘联调**：非交易时间无法登录；需交易时段用现有 `ors_server.cfg` 验证。
 2. **CTP Adapter Aeron/SBE**：SPI 已编译，Aeron 桥接待接。
 3. **打包/签名**：测试阶段手动放行；正式签名后续。
+4. **ClickHouse 不暴露**：保持 190 `127.0.0.1:8123`；本地用 SSH 隧道，见 `docs/runbooks/clickhouse-access.md`。
 
 ---
 
-## 4. 下一步
+## 4. Runtime 控制建议
+
+见 `docs/architecture/10-Runtime控制设计.md`：控制面只写期望状态，由本机 `runtime-agent` 收敛，不在 Spring Boot 里直接杀进程。
+
+## 5. 下一步
 
 1. 交易时段：CTP 登录/行情/1 手报撤/查询
 2. CTP Adapter 接入 Aeron+SBE

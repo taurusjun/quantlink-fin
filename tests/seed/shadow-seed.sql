@@ -67,3 +67,9 @@ VALUES
     ('TEST-STRAT-OPT-01', 'v0.1.0', 'sim-1', 'ACTIVE', 'ACTIVE'),
     ('TEST-STRAT-HEDGE-01', 'v0.1.0', 'sim-1', 'ACTIVE', 'ACTIVE'),
     ('TEST-STRAT-PAIR-01', 'v0.1.0', 'sim-1', 'SHADOW', 'SHADOW');
+
+INSERT INTO runtime_instances (instance_id, strategy_id, actual_version, status, pid)
+VALUES
+    ('sim-1-au-opt', 'TEST-STRAT-OPT-01', 'v0.1.0', 'UP', 41001),
+    ('sim-1-au-hedge', 'TEST-STRAT-HEDGE-01', 'v0.1.0', 'UP', 41002)
+ON CONFLICT (instance_id) DO NOTHING;

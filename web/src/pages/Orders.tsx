@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { apiGetOrCache } from '../api/client'
+import { apiGetOrCache, apiPost } from '../api/client'
 import {
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -53,6 +54,7 @@ type ApiOrder = {
 export default function Orders() {
   const [orders, setOrders] = useState<OrderRow[]>(mockOrders)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -73,7 +75,7 @@ export default function Orders() {
       })
       .catch(() => setSource('MOCK'))
     return () => { cancelled = true }
-  }, [])
+  }, [reloadKey])
 
   return (
     <Stack spacing={2} data-testid="orders-page">
@@ -83,6 +85,10 @@ export default function Orders() {
           SIM · 今日 · 订单与成交
         </Typography>
       </Box>
+      <Button variant="outlined" color="warning" size="small"
+        onClick={() => { void apiPost('/api/v1/manual/orders/cancel-all', {}).then(() => setReloadKey((v) => v + 1)) }}>
+        全撤
+      </Button>
 
       <Card variant="outlined">
         <CardContent>

@@ -20,7 +20,7 @@
 | T-011 | 期货/期权对冲策略 | P2 | DONE | [T-011](T-011-期货-期权对冲策略.md) |
 | T-012 | Risk 与 OMS | P2 | DONE | [T-012](T-012-Risk-与-OMS.md) |
 | T-013 | Control Plane 基础 | M3 | DONE | [T-013](T-013-Control-Plane-基础.md) |
-| T-014 | 指标/策略配置与一键部署 | M3 | DOING | [T-014](T-014-指标-策略配置与一键部署.md) |
+| T-014 | 指标/策略配置与一键部署 | M3 | DONE | [T-014](T-014-指标-策略配置与一键部署.md) |
 | T-015 | Telemetry 与监控 | M3 | DONE | [T-015](T-015-Telemetry-与监控.md) |
 | T-016 | 手工交易与审计 | M3 | DOING | [T-016](T-016-手工交易与审计.md) |
 | T-017 | Web UI 基础（React/MUI） | M3 | DONE | [T-017](T-017-Web-UI-基础（React-MUI）.md) |
