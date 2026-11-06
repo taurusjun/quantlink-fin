@@ -243,6 +243,7 @@ TASKS = [
     {
         "id": "T-008",
         "title": "Runtime 核心管线",
+        "status": "DONE",
         "phase": "M1/P2",
         "deps": "T-002, T-003, T-005",
         "goal": "实现行情→指标 DAG→策略→风控→OMS 的热路径框架。",
@@ -275,6 +276,7 @@ TASKS = [
     {
         "id": "T-009",
         "title": "期权定价与组合 Greeks",
+        "status": "DONE",
         "phase": "P2",
         "deps": "T-008",
         "goal": "实现 BS 定价、IV 反解、Parity、Basis EMA、Greeks、组合 Delta/Vega/PnL。",
@@ -300,6 +302,7 @@ TASKS = [
     {
         "id": "T-010",
         "title": "OptionQuoting 策略",
+        "status": "DONE",
         "phase": "P2",
         "deps": "T-009, T-007",
         "goal": "实现期权双边做市报价：理论价、价差、偏置、最大持仓、撤改。",
@@ -325,6 +328,7 @@ TASKS = [
     {
         "id": "T-011",
         "title": "期货/期权对冲策略",
+        "status": "DONE",
         "phase": "P2",
         "deps": "T-009, T-007",
         "goal": "实现 SimpleHedging（期货腿）与 PortfolioHedging（期权腿 IOC/被动）。",
@@ -350,6 +354,7 @@ TASKS = [
     {
         "id": "T-012",
         "title": "Risk 与 OMS",
+        "status": "DONE",
         "phase": "P2",
         "deps": "T-008, T-007",
         "goal": "实现前置风控与订单状态机，保证订单/持仓/资金账本一致。",

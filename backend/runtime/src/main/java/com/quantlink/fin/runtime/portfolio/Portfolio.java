@@ -1,0 +1,73 @@
+package com.quantlink.fin.runtime.portfolio;
+
+import com.quantlink.fin.runtime.order.Side;
+
+import java.util.HashMap;
+import java.util.Map;
+
+public final class Portfolio {
+    public record Position(String instrumentId, int netQty, double avgPrice) {
+    }
+
+    private static final class State {
+        int netQty;
+        double avgPrice;
+    }
+
+    private final Map<String, State> positions = new HashMap<>();
+    private double cash;
+
+    public Portfolio(double initialCash) {
+        this.cash = initialCash;
+    }
+
+    public void applyFill(String instrumentId, Side side, double price, int qty, double fee) {
+        State state = positions.computeIfAbsent(instrumentId, ignored -> new State());
+        double notional = price * qty;
+        if (side == Side.BUY) {
+            if (state.netQty >= 0) {
+                state.avgPrice = (state.avgPrice * state.netQty + notional) / (state.netQty + qty);
+            }
+            state.netQty += qty;
+            cash -= notional + fee;
+        } else {
+            if (state.netQty <= 0) {
+                state.avgPrice = (state.avgPrice * -state.netQty + notional) / (-state.netQty + qty);
+            }
+            state.netQty -= qty;
+            cash += notional - fee;
+        }
+    }
+
+    public Position position(String instrumentId) {
+        State state = positions.get(instrumentId);
+        return state == null ? new Position(instrumentId, 0, 0) : new Position(instrumentId, state.netQty, state.avgPrice);
+    }
+
+    public double cash() {
+        return cash;
+    }
+
+    public double netDelta(Map<String, Double> deltas) {
+        double total = 0;
+        for (Map.Entry<String, State> entry : positions.entrySet()) {
+            double delta = deltas.getOrDefault(entry.getKey(), 0.0);
+            total += entry.getValue().netQty * delta;
+        }
+        return total;
+    }
+
+    public double netVega(Map<String, Double> vegas) {
+        double total = 0;
+        for (Map.Entry<String, State> entry : positions.entrySet()) {
+            total += entry.getValue().netQty * vegas.getOrDefault(entry.getKey(), 0.0);
+        }
+        return total;
+    }
+
+    public Map<String, Position> snapshot() {
+        Map<String, Position> out = new HashMap<>();
+        positions.forEach((k, v) -> out.put(k, new Position(k, v.netQty, v.avgPrice)));
+        return out;
+    }
+}
