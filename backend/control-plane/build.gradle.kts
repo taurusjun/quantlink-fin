@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":backend:telemetry"))
     implementation(project(":backend:shared:aeron"))
     implementation(project(":backend:shared:sbe"))
+    implementation(project(":backend:reconciliation"))
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation(project(":backend:ors-core"))
