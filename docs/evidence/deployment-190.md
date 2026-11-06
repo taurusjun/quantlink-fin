@@ -1,0 +1,43 @@
+# 190 部署
+
+- 日期：2026-11-06
+- 状态：PASS
+
+## 地址
+
+- Web/API：`https://101.43.54.190:8443/`
+- 健康：`https://101.43.54.190:8443/api/v1/health`
+- 更新：`https://101.43.54.190:8443/latest.json`
+
+## 进程
+
+- systemd：`quantlink-fin-control.service`
+- Java：`/usr/lib/jvm/java-25-openjdk/bin/java`
+- 控制面：`127.0.0.1:18081`
+- 前端：`/opt/quantlink-fin/web`
+- 数据库：PostgreSQL 16 `quantlink_fin_shadow`（用户 `quantlink`）
+- nginx：8443 静态 + `/api` `/ws` 反代；`/latest.json` `/releases/` 保留更新服务
+
+## 配置
+
+- `/etc/quantlink-fin/control.env`
+- `/etc/systemd/system/quantlink-fin-control.service`
+- `/etc/nginx/conf.d/quantlink-fin-update.conf`
+
+## 验证
+
+```bash
+curl -sk https://101.43.54.190:8443/api/v1/health
+# {"service":"quantlink-fin-control-plane","status":"UP"}
+
+curl -sk https://101.43.54.190:8443/latest.json
+# {"version":"0.1.0",...}
+```
+
+前端已用 Playwright 对 190 截图验证，驾驶舱显示 API 数据。
+
+## 注意
+
+- 本机不再作为部署环境；本机仅用于构建/测试。
+- 8443 同时承载 Web、API、WebSocket 和更新文件。
+- `/api` 与 `/ws` 只反代到 18081，不暴露控制面端口。
