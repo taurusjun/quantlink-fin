@@ -1,23 +1,44 @@
 import { useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
+import { apiPost } from '../api/client'
 import {
   Alert,
   Box,
   Button,
   Card,
   CardContent,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
   MenuItem,
   Stack,
   TextField,
   Typography,
 } from '@mui/material'
-import { apiPost } from '../api/client'
 
 type ManualOrderResult = {
   clientOrderId: number
   status: string
   source: string
   aeronPublished: boolean
+}
+
+type Preview = {
+  allowed: boolean
+  reasons: string[]
+  warnings: string[]
+  requiresConfirmation: boolean
+  notional: number
+  margin: number
+  available: number
+  instrumentType: string
+  tickSize: number
+  lotSize: number
+  multiplier: number
+  reduceOnly: boolean
 }
 
 export default function ManualOrder() {
@@ -27,11 +48,22 @@ export default function ManualOrder() {
   const [price, setPrice] = useState('918.42')
   const [qty, setQty] = useState('1')
   const [result, setResult] = useState<ManualOrderResult | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmText, setConfirmText] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const online = useOnline()
 
-  const submit = async () => {
+  const body = {
+    accountId,
+    instrumentId,
+    side,
+    price: Number(price),
+    qty: Number(qty),
+  }
+
+  const check = async () => {
     if (!online) {
       setError('离线只读，禁止下单')
       return
@@ -40,14 +72,31 @@ export default function ManualOrder() {
     setResult(null)
     setBusy(true)
     try {
-      const response = await apiPost<ManualOrderResult>('/api/v1/manual/orders', {
-        accountId,
-        instrumentId,
-        side,
-        price: Number(price),
-        qty: Number(qty),
-      })
+      const response = await apiPost<Preview>('/api/v1/manual/orders/preview', body)
+      setPreview(response)
+      if (!response.allowed) {
+        setError(response.reasons.join('；'))
+      } else if (response.requiresConfirmation) {
+        setConfirmText('')
+        setConfirmOpen(true)
+      } else {
+        await submit(false)
+      }
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '预检失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submit = async (confirm: boolean) => {
+    setError('')
+    setBusy(true)
+    try {
+      const response = await apiPost<ManualOrderResult>('/api/v1/manual/orders', { ...body, confirm })
       setResult(response)
+      setConfirmOpen(false)
+      setPreview(null)
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '下单失败')
     } finally {
@@ -60,16 +109,14 @@ export default function ManualOrder() {
       <Box>
         <Typography variant="h5">手工交易</Typography>
         <Typography variant="caption" color="text.secondary">
-          人工应急单 · 写入审计 · 可选经 Aeron 发送到 Runtime
+          预检 → 二次确认 → 下单；服务端风控不可绕过 · 写入审计
         </Typography>
       </Box>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: '1.05fr 0.95fr', gap: 2 }}>
         <Card variant="outlined">
           <CardContent>
-            <Typography variant="subtitle1" sx={{ mb: 2 }}>
-              下单
-            </Typography>
+            <Typography variant="subtitle1" sx={{ mb: 2 }}>订单要素</Typography>
             <Stack spacing={2}>
               <TextField size="small" label="账户" value={accountId}
                 onChange={(e) => setAccountId(e.target.value)} />
@@ -87,13 +134,13 @@ export default function ManualOrder() {
               <TextField size="small" label="数量" value={qty}
                 onChange={(e) => setQty(e.target.value)}
                 inputProps={{ 'data-testid': 'manual-qty' }} />
-              <Button variant="contained" onClick={() => void submit()}
+              <Button variant="contained" onClick={() => void check()}
                 disabled={busy || !online} data-testid="manual-submit">
-                {busy ? '提交中…' : '提交手工单'}
+                {busy ? '校验中…' : '预检并提交'}
               </Button>
               {!online && <Alert severity="error">离线只读：恢复网络后才能下单。</Alert>}
               <Alert severity="warning">
-                手工单绕过策略，但仍写入审计；生产环境需二次确认与额度控制。
+                服务端会校验合约、tick、lot、可用资金、名义金额和只减仓状态；前端校验只是提示。
               </Alert>
             </Stack>
           </CardContent>
@@ -101,29 +148,77 @@ export default function ManualOrder() {
 
         <Card variant="outlined">
           <CardContent>
-            <Typography variant="subtitle1" sx={{ mb: 2 }}>
-              结果
-            </Typography>
-            {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-            {result ? (
-              <Stack spacing={1}>
-                <Alert severity={result.aeronPublished ? 'success' : 'info'}>
-                  {result.aeronPublished
-                    ? '已写入数据库并发送到 Aeron'
-                    : '已写入数据库（Aeron 桥未启用）'}
-                </Alert>
-                <Typography variant="body2">订单号：{result.clientOrderId}</Typography>
-                <Typography variant="body2">状态：{result.status}</Typography>
-                <Typography variant="body2">来源：{result.source}</Typography>
+            <Typography variant="subtitle1" sx={{ mb: 2 }}>风险预览</Typography>
+            {preview ? (
+              <Stack spacing={1.2}>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2">名义金额</Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {preview.notional.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}
+                  </Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2">预计保证金</Typography>
+                  <Typography variant="body2">{preview.margin.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}</Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2">可用资金</Typography>
+                  <Typography variant="body2">{preview.available.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}</Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2">合约参数</Typography>
+                  <Typography variant="body2">
+                    {preview.instrumentType} · tick {preview.tickSize} · lot {preview.lotSize} · ×{preview.multiplier}
+                  </Typography>
+                </Stack>
+                <Divider />
+                <Stack direction="row" spacing={1}>
+                  <Chip size="small" color={preview.allowed ? 'success' : 'error'}
+                    label={preview.allowed ? '风控通过' : '风控拒绝'} />
+                  {preview.requiresConfirmation && <Chip size="small" color="warning" label="需二次确认" />}
+                  {preview.reduceOnly && <Chip size="small" color="warning" label="只减仓" />}
+                </Stack>
+                {preview.reasons.map((reason) => <Alert key={reason} severity="error">{reason}</Alert>)}
+                {preview.warnings.map((warning) => <Alert key={warning} severity="warning">{warning}</Alert>)}
               </Stack>
             ) : (
               <Typography variant="body2" color="text.secondary">
-                提交后显示订单号与 Aeron 投递状态。
+                填写订单并点击「预检并提交」，这里会显示名义金额、保证金、可用资金和风控结果。
               </Typography>
+            )}
+            {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
+            {result && (
+              <Alert severity={result.aeronPublished ? 'success' : 'info'} sx={{ mt: 2 }}>
+                订单 {result.clientOrderId} · {result.status} · {result.aeronPublished ? '已发送 AerOn' : 'Aeron 桥未启用'}
+              </Alert>
             )}
           </CardContent>
         </Card>
       </Box>
+
+      <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>二次确认 · 手工单</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Alert severity="warning">
+              名义金额 {preview?.notional.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}，
+              预计保证金 {preview?.margin.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}。
+            </Alert>
+            <Typography variant="body2">
+              {side === 'B' ? '买入' : '卖出'} {instrumentId} · {qty} 手 @ {price}
+            </Typography>
+            <TextField size="small" label={`输入合约 ${instrumentId} 以确认`}
+              value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmOpen(false)}>取消</Button>
+          <Button variant="contained" color="warning" disabled={confirmText !== instrumentId}
+            onClick={() => void submit(true)}>
+            确认下单
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   )
 }

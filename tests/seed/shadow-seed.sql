@@ -99,3 +99,7 @@ VALUES
     ('delta_pf', now(), 128.4, 'OK', ''),
     ('vega_pf', now(), -3240, 'OK', '')
 ON CONFLICT DO NOTHING;
+
+INSERT INTO system_state (key, value)
+VALUES ('reduce_only', 'false'), ('trading_enabled', 'true')
+ON CONFLICT (key) DO NOTHING;

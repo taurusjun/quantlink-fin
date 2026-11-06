@@ -1,7 +1,9 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,7 +25,8 @@ public class TradingController {
         String instrumentId,
         String side,
         double price,
-        int qty
+        int qty,
+        Boolean confirm
     ) {
     }
 
@@ -128,15 +131,24 @@ public class TradingController {
         return Map.of("canceled", canceled, "status", "CANCELED");
     }
 
+    @PostMapping("/manual/orders/preview")
+    public Map<String, Object> previewOrder(@RequestBody ManualOrderRequest request) {
+        return validateOrder(request);
+    }
+
     @PostMapping("/manual/orders")
     public Map<String, Object> manualOrder(@RequestBody ManualOrderRequest request, Principal principal) {
-        if (request.qty() <= 0 || request.price() <= 0) {
-            throw new IllegalArgumentException("price/qty must be positive");
+        Map<String, Object> preview = validateOrder(request);
+        if (!Boolean.TRUE.equals(preview.get("allowed"))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "risk rejected: " + preview.get("reasons"));
+        }
+        if (Boolean.TRUE.equals(preview.get("requiresConfirmation"))
+            && !Boolean.TRUE.equals(request.confirm())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "confirmation required for notional " + preview.get("notional"));
         }
         String side = request.side() == null ? "" : request.side().toUpperCase();
-        if (!side.equals("B") && !side.equals("S")) {
-            throw new IllegalArgumentException("side must be B or S");
-        }
         Long nextId = jdbc.queryForObject(
             "SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders", Long.class);
         jdbc.update("""
@@ -154,6 +166,94 @@ public class TradingController {
         out.put("source", "manual");
         out.put("aeronPublished", published.published());
         out.put("aeronPosition", published.position());
+        return out;
+    }
+
+    private Map<String, Object> validateOrder(ManualOrderRequest request) {
+        List<String> reasons = new java.util.ArrayList<>();
+        List<String> warnings = new java.util.ArrayList<>();
+        if (request.qty() <= 0 || request.price() <= 0) {
+            reasons.add("价格和数量必须大于 0");
+        }
+        String side = request.side() == null ? "" : request.side().toUpperCase();
+        if (!side.equals("B") && !side.equals("S")) {
+            reasons.add("方向必须是 B 或 S");
+        }
+        List<Map<String, Object>> instruments = jdbc.queryForList("""
+            SELECT id, tick_size, lot_size, multiplier, instrument_type, active
+            FROM instruments WHERE id = ?
+            """, request.instrumentId());
+        if (instruments.isEmpty()) {
+            reasons.add("合约不存在: " + request.instrumentId());
+        }
+        double tick = 0.02;
+        int lot = 1;
+        int multiplier = 1;
+        String instrumentType = "FUTURE";
+        if (!instruments.isEmpty()) {
+            Map<String, Object> instrument = instruments.get(0);
+            if (!Boolean.TRUE.equals(instrument.get("active"))) {
+                reasons.add("合约已停用");
+            }
+            tick = ((Number) instrument.get("tick_size")).doubleValue();
+            lot = ((Number) instrument.get("lot_size")).intValue();
+            multiplier = ((Number) instrument.get("multiplier")).intValue();
+            instrumentType = String.valueOf(instrument.get("instrument_type"));
+        }
+        if (tick > 0 && request.price() > 0) {
+            double remainder = Math.abs(request.price() - Math.round(request.price() / tick) * tick);
+            if (remainder > tick / 100.0) {
+                reasons.add("价格不是最小变动价位 " + tick + " 的整数倍");
+            }
+        }
+        if (lot > 0 && request.qty() % lot != 0) {
+            reasons.add("数量必须是 " + lot + " 的整数倍");
+        }
+        if (request.qty() > 100) {
+            reasons.add("单笔数量超过 100 手上限");
+        }
+        List<Map<String, Object>> accounts = jdbc.queryForList(
+            "SELECT id, available, active FROM accounts WHERE id = ?", request.accountId());
+        double available = 0;
+        if (accounts.isEmpty()) {
+            reasons.add("账户不存在: " + request.accountId());
+        } else {
+            Map<String, Object> account = accounts.get(0);
+            if (!Boolean.TRUE.equals(account.get("active"))) {
+                reasons.add("账户已停用");
+            }
+            available = ((Number) account.get("available")).doubleValue();
+        }
+        String reduceOnly = jdbc.queryForObject(
+            "SELECT value FROM system_state WHERE key = 'reduce_only'", String.class);
+        if ("true".equalsIgnoreCase(reduceOnly) && "B".equals(side)) {
+            reasons.add("系统处于只减仓模式，禁止买入开仓");
+        }
+        double notional = request.price() * request.qty() * multiplier;
+        double margin = notional * 0.10;
+        if (margin > available) {
+            reasons.add("可用资金不足: 需要保证金 " + margin + "，可用 " + available);
+        }
+        boolean requiresConfirmation = notional >= 50_000;
+        if (requiresConfirmation) {
+            warnings.add("名义金额 " + notional + " 超过 5 万，需要二次确认");
+        }
+        if (notional >= 500_000) {
+            warnings.add("大额手工单：建议拆分或使用算法执行");
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("allowed", reasons.isEmpty());
+        out.put("reasons", reasons);
+        out.put("warnings", warnings);
+        out.put("requiresConfirmation", requiresConfirmation);
+        out.put("notional", notional);
+        out.put("margin", margin);
+        out.put("available", available);
+        out.put("instrumentType", instrumentType);
+        out.put("tickSize", tick);
+        out.put("lotSize", lot);
+        out.put("multiplier", multiplier);
+        out.put("reduceOnly", "true".equalsIgnoreCase(reduceOnly));
         return out;
     }
 

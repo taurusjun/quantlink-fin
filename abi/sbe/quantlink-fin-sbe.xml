@@ -170,6 +170,13 @@
         <field name="timestamp" id="10" type="uint64"/>
     </sbe:message>
 
+    <sbe:message name="CancelRequest" id="9" description="Cancel an existing order">
+        <field name="clientOrderId" id="1" type="uint64"/>
+        <field name="instrumentId" id="2" type="InstrumentId"/>
+        <field name="accountId" id="3" type="AccountId"/>
+        <field name="timestamp" id="4" type="uint64"/>
+    </sbe:message>
+
     <sbe:message name="GatewayHealth" id="8" description="Gateway health and liveness">
         <field name="gatewayId" id="1" type="GatewayId"/>
         <field name="state" id="2" type="GatewayState"/>

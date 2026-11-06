@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.sbe.CancelRequestEncoder;
 import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import com.quantlink.fin.sbe.Offset;
 import com.quantlink.fin.sbe.OrderRequestEncoder;
@@ -86,6 +87,20 @@ public class ManualOrderPublisher {
             .qty(qty)
             .accountId(accountId == null ? "TEST-001" : accountId)
             .strategyId(0)
+            .timestamp(System.nanoTime());
+        long position = publication.offer(buffer, 0, encoder.encodedLength());
+        return new Result(position > 0, position);
+    }
+
+    public Result publishCancel(long clientOrderId, String accountId, String instrumentId) {
+        if (!enabled()) {
+            return new Result(false, 0);
+        }
+        CancelRequestEncoder encoder = new CancelRequestEncoder()
+            .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
+            .clientOrderId(clientOrderId)
+            .instrumentId(instrumentId)
+            .accountId(accountId == null ? "TEST-001" : accountId)
             .timestamp(System.nanoTime());
         long position = publication.offer(buffer, 0, encoder.encodedLength());
         return new Result(position > 0, position);

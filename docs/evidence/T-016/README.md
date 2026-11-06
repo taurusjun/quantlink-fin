@@ -5,7 +5,10 @@
 - 已完成：`ManualOrderPublisher` 经 Aeron 发送到 ORS Gateway，测试成交并更新持仓
 - 已完成：Web 手工交易页、可选 Aeron 桥
 - 已完成：`POST /api/v1/manual/orders/cancel-all` + Web 全撤按钮
-- 未完成：经 Runtime 预先风控
+- 已完成：服务端预检 `/manual/orders/preview`（tick/lot/合约/账户/可用资金/名义金额/只减仓）
+- 已完成：名义金额 ≥5 万强制二次确认（输入合约代码）
+- 已完成：撤单指令 SBE `CancelRequest` + Aeron；Aeron 未连接时明确 `CANCEL_FAILED`，不假装已撤
+- 未完成：CTP 撤单回执回写
 
 验证：
 

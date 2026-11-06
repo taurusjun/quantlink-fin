@@ -6,7 +6,8 @@ public final class AeronStreams {
     public static final int ORDER_REQUEST = 2001;
     public static final int ORDER_UPDATE = 2002;
     public static final int TRADE = 2003;
-    public static final int GATEWAY_HEALTH = 2004;
+    public static final int CANCEL_REQUEST = 2004;
+    public static final int GATEWAY_HEALTH = 2005;
 
     private AeronStreams() {
     }

@@ -1,16 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
+import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   AppBar,
   Box,
+  Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   Drawer,
   List,
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Snackbar,
   Toolbar,
   Typography,
 } from '@mui/material'
@@ -39,6 +46,41 @@ const NAV = [
 export default function AppShell() {
   const online = useOnline()
   const [connected] = useState(true)
+  const [reduceOnly, setReduceOnly] = useState(false)
+  const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    apiGet<Record<string, string>>('/api/v1/emergency/state')
+      .then((state) => setReduceOnly(state.reduce_only === 'true'))
+      .catch(() => setReduceOnly(false))
+  }, [])
+
+  const runEmergency = async () => {
+    if (!emergency) return
+    setBusy(true)
+    try {
+      if (emergency === 'cancel') {
+        const result = await apiPost<{ total: number; published: number; failed: number }>(
+          '/api/v1/emergency/cancel-all', { scope: 'ALL' })
+        setMessage(`全撤：${result.total} 笔，已发 ${result.published}，失败 ${result.failed}`)
+      } else if (emergency === 'stop') {
+        await apiPost('/api/v1/emergency/stop-all', {})
+        setMessage('已请求停止全部策略，等待 runtime-agent 确认')
+      } else {
+        const next = !reduceOnly
+        await apiPost('/api/v1/emergency/reduce-only', { enabled: next })
+        setReduceOnly(next)
+        setMessage(next ? '已切换为只减仓' : '已恢复双边交易')
+      }
+      setEmergency(null)
+    } catch (ex) {
+      setMessage(ex instanceof Error ? ex.message : '应急操作失败')
+    } finally {
+      setBusy(false)
+    }
+  }
   const location = useLocation()
 
   return (
@@ -65,6 +107,18 @@ export default function AppShell() {
           <Typography variant="caption" color="text.secondary">
             CTP-盛立 / SIM
           </Typography>
+          <Button size="small" variant="outlined" color="warning"
+            onClick={() => setEmergency('cancel')} data-testid="kill-cancel-all">
+            全撤
+          </Button>
+          <Button size="small" variant="outlined" color="error"
+            onClick={() => setEmergency('stop')} data-testid="kill-stop-all">
+            停全部
+          </Button>
+          <Button size="small" variant={reduceOnly ? 'contained' : 'outlined'} color="warning"
+            onClick={() => setEmergency('reduce')} data-testid="kill-reduce-only">
+            {reduceOnly ? '只减仓中' : '只减仓'}
+          </Button>
           <Typography variant="caption" color="text.secondary">
             {location.pathname}
           </Typography>
@@ -118,6 +172,27 @@ export default function AppShell() {
       <Box component="main" sx={{ flex: 1, minWidth: 0, p: 2, mt: 6 }}>
         <Outlet />
       </Box>
+
+      <Dialog open={emergency !== null} onClose={() => !busy && setEmergency(null)} fullWidth maxWidth="xs">
+        <DialogTitle>
+          {emergency === 'cancel' ? '全撤确认' : emergency === 'stop' ? '停止全部策略' : reduceOnly ? '恢复双边交易' : '切换只减仓'}
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {emergency === 'cancel' && '将向所有未完成订单发送撤单请求，并显示逐单回执。不会假装已撤。'}
+            {emergency === 'stop' && '将暂停所有 ACTIVE 策略，并请求 runtime-agent 停止实例。此操作会进入审计。'}
+            {emergency === 'reduce' && (reduceOnly ? '恢复后允许买入开仓。' : '只减仓模式禁止买入开仓，只允许平仓/卖出。')}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEmergency(null)} disabled={busy}>取消</Button>
+          <Button variant="contained" color="error" onClick={() => void runEmergency()} disabled={busy}>
+            确认执行
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Snackbar open={Boolean(message)} autoHideDuration={5000} onClose={() => setMessage('')} message={message} />
     </Box>
   )
 }

@@ -129,3 +129,9 @@ CREATE TABLE IF NOT EXISTS indicator_values (
 
 CREATE INDEX IF NOT EXISTS idx_indicator_values_id_ts
     ON indicator_values (indicator_id, ts DESC);
+
+CREATE TABLE IF NOT EXISTS system_state (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

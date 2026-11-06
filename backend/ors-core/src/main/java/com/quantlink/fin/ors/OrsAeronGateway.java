@@ -6,6 +6,8 @@ import com.quantlink.fin.aeron.MarketDataSubscriber;
 import com.quantlink.fin.sim.SimExchange;
 import com.quantlink.fin.sim.SimFill;
 import com.quantlink.fin.sim.SimOrderCodec;
+import com.quantlink.fin.sbe.CancelRequestDecoder;
+import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sim.SimOrderRequest;
 import io.aeron.Aeron;
 import io.aeron.Publication;
@@ -17,6 +19,7 @@ public final class OrsAeronGateway implements AutoCloseable {
     private final OrsCore core;
     private final MarketDataSubscriber marketData;
     private final Subscription orderRequests;
+    private final Subscription cancelRequests;
     private final Publication orderUpdates;
     private final Publication trades;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
@@ -26,6 +29,7 @@ public final class OrsAeronGateway implements AutoCloseable {
         this.core = core;
         this.marketData = new MarketDataSubscriber(aeron);
         this.orderRequests = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST);
+        this.cancelRequests = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST);
         this.orderUpdates = aeron.addPublication(AeronStreams.CHANNEL, AeronStreams.ORDER_UPDATE);
         this.trades = aeron.addPublication(AeronStreams.CHANNEL, AeronStreams.TRADE);
     }
@@ -47,7 +51,14 @@ public final class OrsAeronGateway implements AutoCloseable {
             }
             orders[0]++;
         }, fragmentLimit);
-        return md + orders[0];
+        int[] cancels = {0};
+        cancelRequests.poll((b, offset, length, header) -> {
+            CancelRequestDecoder decoder = new CancelRequestDecoder()
+                .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
+            publish(orderUpdates, SimOrderCodec.encodeUpdate(core.cancel(decoder.clientOrderId()), buffer, 0));
+            cancels[0]++;
+        }, fragmentLimit);
+        return md + orders[0] + cancels[0];
     }
 
     private void publish(Publication publication, int length) {
@@ -64,6 +75,7 @@ public final class OrsAeronGateway implements AutoCloseable {
     public void close() {
         marketData.close();
         orderRequests.close();
+        cancelRequests.close();
         orderUpdates.close();
         trades.close();
     }
