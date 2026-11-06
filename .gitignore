@@ -25,6 +25,9 @@ docs/evidence/**/tmp/
 *.diff.png
 *.actual.png
 
+# Local toolchain (not committed)
+.tools/
+
 # Runtime data
 data/
 logs/
