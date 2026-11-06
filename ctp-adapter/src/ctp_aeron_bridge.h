@@ -48,8 +48,6 @@ public:
     void poll() {
         orderSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
                               aeron::index_t length, const aeron::Header&) {
-            std::cerr << "[ctp-aeron] order off=" << offset << " len=" << length
-                      << " cap=" << buffer.capacity() << std::endl;
             quantlink_fin_sbe::OrderRequest request;
             request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
             OrderRequest order;

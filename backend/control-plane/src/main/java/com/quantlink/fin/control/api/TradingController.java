@@ -174,7 +174,7 @@ public class TradingController {
             Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
         if ("SIMSHENGLI".equals(venue)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "SimShengli front is not configured");
+                "SimShengli front is closed at night; day session only");
         }
         if ("SIMNOW".equals(venue) && !manualOrderPublisher.connected()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,

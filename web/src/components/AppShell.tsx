@@ -96,11 +96,20 @@ export default function AppShell() {
         elevation={0}
         sx={{ zIndex: (theme) => theme.zIndex.drawer + 1, borderBottom: 1, borderColor: 'divider' }}
       >
-        <Toolbar variant="dense" sx={{ gap: 2 }}>
-          <Typography variant="h6" sx={{ letterSpacing: 0.5 }}>
+        <Toolbar variant="dense" sx={{ gap: { xs: 1, md: 2 }, flexWrap: 'nowrap', overflow: 'hidden' }}>
+          <Typography
+            variant="h6"
+            noWrap
+            sx={{ letterSpacing: 0.5, whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
             quantlink-fin
           </Typography>
-          <Typography variant="caption" color="text.secondary">
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ display: { xs: 'none', sm: 'block' }, whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
             期权/期货交易平台
           </Typography>
           <Box sx={{ flex: 1 }} />
@@ -117,28 +126,43 @@ export default function AppShell() {
               </MenuItem>
             ))}
           </Select>
-          <MarketTicker />
+          <Box sx={{ display: { xs: 'none', xl: 'flex' }, flexShrink: 0 }}>
+            <MarketTicker />
+          </Box>
           <Chip
             size="small"
             color={!online ? 'warning' : connected ? 'success' : 'error'}
             label={!online ? '离线只读' : connected ? '交易通道已连接' : '交易通道断开'}
+            sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
           />
-          <Typography variant="caption" color="text.secondary">
-            CTP-盛立 / SIM
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ display: { xs: 'none', xl: 'block' }, whiteSpace: 'nowrap' }}
+          >
+            SimLocal / SimNow / SimShengli
           </Typography>
-          <Button size="small" variant="outlined" color="warning"
-            onClick={() => setEmergency('cancel')} data-testid="kill-cancel-all">
-            全撤
-          </Button>
-          <Button size="small" variant="outlined" color="error"
-            onClick={() => setEmergency('stop')} data-testid="kill-stop-all">
-            停全部
-          </Button>
-          <Button size="small" variant={reduceOnly ? 'contained' : 'outlined'} color="warning"
-            onClick={() => setEmergency('reduce')} data-testid="kill-reduce-only">
-            {reduceOnly ? '只减仓中' : '只减仓'}
-          </Button>
-          <Typography variant="caption" color="text.secondary">
+          <Box sx={{ display: { xs: 'none', md: 'flex' }, gap: 1, flexShrink: 0 }}>
+            <Button size="small" variant="outlined" color="warning"
+              onClick={() => setEmergency('cancel')} data-testid="kill-cancel-all">
+              全撤
+            </Button>
+            <Button size="small" variant="outlined" color="error"
+              onClick={() => setEmergency('stop')} data-testid="kill-stop-all">
+              停全部
+            </Button>
+            <Button size="small" variant={reduceOnly ? 'contained' : 'outlined'} color="warning"
+              onClick={() => setEmergency('reduce')} data-testid="kill-reduce-only">
+              {reduceOnly ? '只减仓中' : '只减仓'}
+            </Button>
+          </Box>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ display: { xs: 'none', xl: 'block' }, whiteSpace: 'nowrap' }}
+          >
             {location.pathname}
           </Typography>
         </Toolbar>

@@ -60,15 +60,25 @@ public class AeronOrderUpdateConsumer {
     private void run() {
         while (running && !Thread.currentThread().isInterrupted()) {
             updates.poll((buffer, offset, length, header) -> {
-                OrderUpdateDecoder decoder = new OrderUpdateDecoder()
-                    .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                jdbc.update("UPDATE orders SET status = ?, filled_qty = ? WHERE client_order_id = ?",
-                    decoder.status().name(), decoder.filledQty(), decoder.clientOrderId());
+                try {
+                    OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+                        .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                    jdbc.update("UPDATE orders SET status = ?, filled_qty = ? WHERE client_order_id = ?",
+                        decoder.status().name(), decoder.filledQty(), decoder.clientOrderId());
+                } catch (RuntimeException ex) {
+                    System.err.println("[order-update] failed: " + ex.getMessage());
+                    ex.printStackTrace(System.err);
+                }
             }, 10);
             trades.poll((buffer, offset, length, header) -> {
-                TradeDecoder decoder = new TradeDecoder()
-                    .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                applyTrade(decoder);
+                try {
+                    TradeDecoder decoder = new TradeDecoder()
+                        .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                    applyTrade(decoder);
+                } catch (RuntimeException ex) {
+                    System.err.println("[trade] failed: " + ex.getMessage());
+                    ex.printStackTrace(System.err);
+                }
             }, 10);
             try {
                 Thread.sleep(5);
@@ -90,11 +100,16 @@ public class AeronOrderUpdateConsumer {
         String instrumentId = String.valueOf(orderRows.get(0).get("instrument_id"));
         String side = String.valueOf(orderRows.get(0).get("side"));
         int qty = trade.qty();
-        jdbc.update("""
+        int inserted = jdbc.update("""
             INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
             VALUES (?, ?, ?, ?, ?, ?, 0)
             ON CONFLICT (trade_id) DO NOTHING
             """, trade.tradeId(), clientOrderId, instrumentId, side, trade.price(), qty);
+        if (inserted == 0) {
+            // Replayed Aeron message: the trade is already in the ledger.
+            // Do not apply it to the position a second time.
+            return;
+        }
         var positionRows = jdbc.queryForList("""
             SELECT long_qty, short_qty, avg_price FROM positions
             WHERE account_id = ? AND instrument_id = ?

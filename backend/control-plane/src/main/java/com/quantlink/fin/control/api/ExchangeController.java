@@ -27,7 +27,7 @@ public class ExchangeController {
                 "detail", publisher.connected()
                     ? "C++ CTP Adapter → SimNow 测试柜台" : "C++ CTP Adapter 未连接"),
             Map.of("id", "SIMSHENGLI", "name", "SimShengli", "type", "SIMSHENGLI",
-                "enabled", false, "detail", "盛立模拟环境前置未配置/当前不可用")
+                "enabled", false, "detail", "盛立模拟环境 · 仅日盘可用（夜盘前置关闭）")
         );
     }
 }
