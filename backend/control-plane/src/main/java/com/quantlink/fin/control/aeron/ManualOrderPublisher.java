@@ -65,6 +65,10 @@ public class ManualOrderPublisher {
         return enabled && publication != null;
     }
 
+    public boolean connected() {
+        return enabled() && publication.isConnected();
+    }
+
     public Result publish(long clientOrderId, String accountId, String instrumentId,
                           String side, double price, int qty) {
         if (!enabled()) {

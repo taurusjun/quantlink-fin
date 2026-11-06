@@ -1,0 +1,82 @@
+package com.quantlink.fin.control.aeron;
+
+import com.quantlink.fin.aeron.AeronHarness;
+import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.aeron.MarketDataMessage;
+import com.quantlink.fin.aeron.MarketDataPublisher;
+import com.quantlink.fin.ors.AccountLedger;
+import com.quantlink.fin.ors.InstrumentRegistry;
+import com.quantlink.fin.ors.OrsAeronGateway;
+import com.quantlink.fin.ors.OrsCore;
+import com.quantlink.fin.ors.SimExchangeAdapter;
+import com.quantlink.fin.sim.SimExchange;
+import com.quantlink.fin.sim.SimOrderCodec;
+import com.quantlink.fin.sim.SimOrderStatus;
+import io.aeron.Aeron;
+import io.aeron.Subscription;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ManualOrderPublisherTest {
+    @Test
+    void manualOrderReachesOrsGatewayOverAeron() {
+        try (AeronHarness harness = new AeronHarness()) {
+            Aeron aeron = harness.aeron();
+            ManualOrderPublisher publisher = new ManualOrderPublisher(true, harness.aeronDirectoryName());
+            publisher.start();
+
+            InstrumentRegistry registry = new InstrumentRegistry();
+            registry.add(new InstrumentRegistry.Instrument(
+                "au2612", "SHFE", "au", InstrumentRegistry.Type.FUTURE,
+                null, 0, 0, null, 10, 0.02, 1));
+            AccountLedger ledger = new AccountLedger(1_000_000, 0.1);
+            OrsCore core = new OrsCore(registry, ledger, 0.0001);
+            core.registerExchange("SHFE", new SimExchangeAdapter("SHFE-SIM", new SimExchange(1_000_000, 0)));
+
+            try (MarketDataPublisher mdPublisher = new MarketDataPublisher(aeron);
+                 Subscription updateSub = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ORDER_UPDATE);
+                 Subscription tradeSub = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.TRADE);
+                 OrsAeronGateway gateway = new OrsAeronGateway(aeron, core)) {
+
+                long deadline = System.nanoTime() + 5_000_000_000L;
+                while (!(publisher.connected() && gateway.isConnected()
+                    && updateSub.isConnected() && tradeSub.isConnected())
+                    && System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                }
+                assertTrue(publisher.connected());
+                assertTrue(gateway.isConnected());
+
+                mdPublisher.publish(new MarketDataMessage(
+                    "au2612", 1L, 100, 0, 0,
+                    new double[]{99.98, 0, 0, 0, 0}, new int[]{10, 0, 0, 0, 0},
+                    new double[]{100.02, 0, 0, 0, 0}, new int[]{10, 0, 0, 0, 0}, false));
+                for (int i = 0; i < 50; i++) {
+                    gateway.poll(10);
+                }
+
+                ManualOrderPublisher.Result result = publisher.publish(
+                    9001L, "TEST-001", "au2612", "B", 100.02, 1);
+                assertTrue(result.published());
+
+                List<SimOrderStatus> statuses = new ArrayList<>();
+                deadline = System.nanoTime() + 5_000_000_000L;
+                while (statuses.isEmpty() && System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                    updateSub.poll((b, offset, length, header) ->
+                        statuses.add(SimOrderCodec.decodeUpdate(b, offset, length).status()), 10);
+                }
+
+                assertEquals(List.of(SimOrderStatus.FILLED), statuses);
+                assertEquals(1, ledger.position("TEST-001", "au2612").netQty());
+            } finally {
+                publisher.stop();
+            }
+        }
+    }
+}

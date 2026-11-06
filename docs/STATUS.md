@@ -48,7 +48,7 @@
 - instruments/accounts/positions/orders/strategies/audit
 - 策略 CRUD、部署、手工单、可选 Aeron 桥
 - Telemetry WebSocket `/ws/telemetry` + 阈值告警
-- 48 个后端测试通过（1 个 ClickHouse 集成测试默认跳过）
+- 49 个后端测试通过（1 个 ClickHouse 集成测试默认跳过）
 - CTP 实盘代码已在 190 用 CTP SDK 编译通过（非交易时间未登录）
 
 ### 数据/监控

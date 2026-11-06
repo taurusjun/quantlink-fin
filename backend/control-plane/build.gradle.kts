@@ -16,4 +16,6 @@ dependencies {
     implementation(project(":backend:shared:sbe"))
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation(project(":backend:ors-core"))
+    testImplementation(project(":backend:sim-exchange"))
 }
