@@ -6,7 +6,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -62,35 +64,87 @@ public class ApiController {
 
     @GetMapping("/orders/page")
     public Map<String, Object> ordersPage(@RequestParam(defaultValue = "1") int page,
-                                          @RequestParam(defaultValue = "20") int size) {
+                                          @RequestParam(defaultValue = "20") int size,
+                                          @RequestParam(defaultValue = "ALL") String status,
+                                          @RequestParam(required = false) Long startMs,
+                                          @RequestParam(required = false) Long endMs) {
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(1, page);
-        long total = jdbc.queryForObject("SELECT count(*) FROM orders", Long.class);
+        String normalized = status == null ? "ALL" : status.toUpperCase();
+
+        List<String> timeConditions = new ArrayList<>();
+        List<Object> timeArgs = new ArrayList<>();
+        addTimeRange(timeConditions, timeArgs, startMs, endMs);
+        String timeWhere = timeConditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", timeConditions);
+
+        Map<String, Object> counts = jdbc.queryForMap("""
+            SELECT count(*) AS total,
+                   count(*) FILTER (WHERE status IN ('OPEN', 'NEW', 'PARTIAL')) AS open,
+                   count(*) FILTER (WHERE status = 'FILLED') AS filled,
+                   count(*) FILTER (WHERE status = 'CANCELED') AS canceled
+            FROM orders
+            """ + timeWhere, timeArgs.toArray());
+
+        List<String> conditions = new ArrayList<>();
+        switch (normalized) {
+            case "OPEN" -> conditions.add("status IN ('OPEN', 'NEW', 'PARTIAL')");
+            case "FILLED" -> conditions.add("status = 'FILLED'");
+            case "CANCELED" -> conditions.add("status = 'CANCELED'");
+            case "REJECTED" -> conditions.add("status = 'REJECTED'");
+            default -> { }
+        }
+        conditions.addAll(timeConditions);
+        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+
+        List<Object> args = new ArrayList<>(timeArgs);
+        long total = jdbc.queryForObject("SELECT count(*) FROM orders" + where, Long.class, args.toArray());
+
+        args.add(safeSize);
+        args.add((safePage - 1) * safeSize);
         List<Map<String, Object>> items = jdbc.queryForList("""
             SELECT client_order_id, account_id, instrument_id, side, offset_flag, price, qty,
                    filled_qty, status, source, venue,
                    to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
             FROM orders
-            ORDER BY created_at DESC, client_order_id DESC
-            LIMIT ? OFFSET ?
-            """, safeSize, (safePage - 1) * safeSize);
-        return Map.of("items", items, "total", total, "page", safePage, "size", safeSize);
+            """ + where + " ORDER BY created_at DESC, client_order_id DESC LIMIT ? OFFSET ?",
+            args.toArray());
+        return Map.of("items", items, "total", total, "page", safePage,
+            "size", safeSize, "status", normalized, "counts", counts);
     }
 
     @GetMapping("/trades/page")
     public Map<String, Object> tradesPage(@RequestParam(defaultValue = "1") int page,
-                                          @RequestParam(defaultValue = "20") int size) {
+                                          @RequestParam(defaultValue = "20") int size,
+                                          @RequestParam(required = false) Long startMs,
+                                          @RequestParam(required = false) Long endMs) {
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(1, page);
-        long total = jdbc.queryForObject("SELECT count(*) FROM trades", Long.class);
+        List<String> conditions = new ArrayList<>();
+        List<Object> args = new ArrayList<>();
+        addTimeRange(conditions, args, startMs, endMs);
+        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+        long total = jdbc.queryForObject("SELECT count(*) FROM trades" + where, Long.class, args.toArray());
+        args.add(safeSize);
+        args.add((safePage - 1) * safeSize);
         List<Map<String, Object>> items = jdbc.queryForList("""
             SELECT btrim(trade_id) AS trade_id, client_order_id, instrument_id, side, price, qty, fee,
                    to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
             FROM trades
-            ORDER BY created_at DESC, trade_id DESC
-            LIMIT ? OFFSET ?
-            """, safeSize, (safePage - 1) * safeSize);
+            """ + where + " ORDER BY created_at DESC, trade_id DESC LIMIT ? OFFSET ?",
+            args.toArray());
         return Map.of("items", items, "total", total, "page", safePage, "size", safeSize);
+    }
+
+    private static void addTimeRange(List<String> conditions, List<Object> args,
+                                     Long startMs, Long endMs) {
+        if (startMs != null) {
+            conditions.add("created_at >= ?");
+            args.add(new Timestamp(startMs));
+        }
+        if (endMs != null) {
+            conditions.add("created_at <= ?");
+            args.add(new Timestamp(endMs));
+        }
     }
 
     @GetMapping("/strategies")

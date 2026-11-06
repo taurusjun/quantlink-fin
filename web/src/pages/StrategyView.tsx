@@ -1,0 +1,366 @@
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { apiGet } from '../api/client'
+import PageSkeleton from '../components/PageSkeleton'
+import {
+  Alert,
+  Box,
+  Card,
+  CardContent,
+  Chip,
+  Divider,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material'
+
+type StrategySummary = {
+  id: string
+  name: string
+  status: string
+  strategy_type: string
+}
+
+type Indicator = {
+  id: string
+  name: string
+  indicator_type: string
+  symbol: string
+  unit: string
+  value: number | null
+  status: string | null
+  value_ts: string | null
+}
+
+type Order = {
+  client_order_id: number
+  instrument_id: string
+  side: string
+  price: number
+  qty: number
+  filled_qty: number
+  status: string
+  venue: string
+  created_at: string
+}
+
+type Trade = {
+  trade_id: string
+  client_order_id: number
+  instrument_id: string
+  side: string
+  price: number
+  qty: number
+  created_at: string
+}
+
+type Shadow = {
+  id: number
+  instrument_id: string
+  side: string
+  price: number
+  qty: number
+  signal: string
+  status: string
+  created_at: string
+}
+
+type NetPosition = {
+  instrumentId: string
+  netQty: number
+  longQty: number
+  shortQty: number
+  avgPrice: number
+}
+
+type StrategyViewData = {
+  strategy: {
+    id: string
+    name: string
+    strategy_type: string
+    status: string
+    version: string
+    target: string | null
+  }
+  stats: {
+    orderCount: number
+    filledOrderCount: number
+    tradeCount: number
+    shadowCount: number
+    indicatorCount: number
+    realizedPnl: number
+    fees: number
+    netPositions: NetPosition[]
+  }
+  indicators: Indicator[]
+  orders: Order[]
+  trades: Trade[]
+  shadowOrders: Shadow[]
+}
+
+const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> = {
+  ACTIVE: 'success',
+  SHADOW: 'warning',
+  DRAFT: 'default',
+  STOPPED: 'default',
+  OK: 'success',
+  WARN: 'warning',
+  CRIT: 'error',
+}
+
+function num(value: number | null | undefined, digits = 2) {
+  if (value === null || value === undefined) return '—'
+  return value.toFixed(digits)
+}
+
+export default function StrategyView() {
+  const [params, setParams] = useSearchParams()
+  const [strategies, setStrategies] = useState<StrategySummary[]>([])
+  const [selected, setSelected] = useState(params.get('strategy') ?? '')
+  const [data, setData] = useState<StrategyViewData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    void apiGet<StrategySummary[]>('/api/v1/strategies')
+      .then((rows) => {
+        setStrategies(rows)
+        setSelected((current) => current || rows[0]?.id || '')
+      })
+      .catch((ex) => setError(ex instanceof Error ? ex.message : '加载策略失败'))
+  }, [])
+
+  useEffect(() => {
+    if (!selected) return
+    let cancelled = false
+    setLoading(true)
+    setError('')
+    void apiGet<StrategyViewData>(`/api/v1/strategies/${encodeURIComponent(selected)}/view`)
+      .then((result) => { if (!cancelled) setData(result) })
+      .catch((ex) => { if (!cancelled) setError(ex instanceof Error ? ex.message : '加载策略视图失败') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [selected])
+
+  if (loading && !data) return <PageSkeleton cards={6} />
+
+  return (
+    <Stack spacing={2} data-testid="strategy-view-page">
+      <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" spacing={1.5}>
+        <Box>
+          <Typography variant="h5">策略视角</Typography>
+          <Typography variant="caption" color="text.secondary">
+            以策略为主体：关联指标、订单、成交、净头寸与已实现盈亏
+          </Typography>
+        </Box>
+        <TextField
+          select
+          size="small"
+          label="选择策略"
+          value={selected}
+          onChange={(event) => {
+            const id = event.target.value
+            setSelected(id)
+            setParams({ strategy: id })
+          }}
+          sx={{ minWidth: 260 }}
+        >
+          {strategies.map((strategy) => (
+            <MenuItem key={strategy.id} value={strategy.id}>
+              {strategy.id} · {strategy.status}
+            </MenuItem>
+          ))}
+        </TextField>
+      </Stack>
+
+      {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
+
+      {data && (
+        <>
+          <Card variant="outlined">
+            <CardContent>
+              <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="h6">{data.strategy.id}</Typography>
+                <Chip size="small" color={statusColor[data.strategy.status] ?? 'default'} label={data.strategy.status} />
+                <Chip size="small" variant="outlined" label={data.strategy.strategy_type} />
+                <Chip size="small" variant="outlined" label={data.strategy.version} />
+                <Chip size="small" variant="outlined" label={`标的 ${data.strategy.target ?? '—'}`} />
+              </Stack>
+              <Divider sx={{ my: 1.5 }} />
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 1.5 }}>
+                {[
+                  ['关联指标', String(data.stats.indicatorCount)],
+                  ['订单', `${data.stats.filledOrderCount}/${data.stats.orderCount}`],
+                  ['成交', String(data.stats.tradeCount)],
+                  ['影子信号', String(data.stats.shadowCount)],
+                  ['已实现盈亏', num(data.stats.realizedPnl)],
+                  ['手续费', num(data.stats.fees)],
+                ].map(([label, value]) => (
+                  <Card key={label} variant="outlined">
+                    <CardContent sx={{ py: 1.2, '&:last-child': { pb: 1.2 } }}>
+                      <Typography variant="caption" color="text.secondary">{label}</Typography>
+                      <Typography sx={{ fontSize: 22, fontWeight: 700 }}>{value}</Typography>
+                    </CardContent>
+                  </Card>
+                ))}
+              </Box>
+              <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap' }} useFlexGap>
+                {data.stats.netPositions.length === 0 ? (
+                  <Chip size="small" variant="outlined" label="净头寸 0" />
+                ) : data.stats.netPositions.map((position) => (
+                  <Chip
+                    key={position.instrumentId}
+                    size="small"
+                    color={position.netQty >= 0 ? 'success' : 'error'}
+                    variant="outlined"
+                    label={`${position.instrumentId} ${position.netQty > 0 ? '+' : ''}${position.netQty} @ ${num(position.avgPrice)}`}
+                  />
+                ))}
+              </Stack>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>关联指标</Typography>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>指标</TableCell>
+                    <TableCell>类型</TableCell>
+                    <TableCell>品种</TableCell>
+                    <TableCell align="right">值</TableCell>
+                    <TableCell>状态</TableCell>
+                    <TableCell>时间</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.indicators.length === 0 && (
+                    <TableRow><TableCell colSpan={6} align="center">未关联指标</TableCell></TableRow>
+                  )}
+                  {data.indicators.map((indicator) => (
+                    <TableRow key={indicator.id} hover>
+                      <TableCell>{indicator.name}</TableCell>
+                      <TableCell>{indicator.indicator_type}</TableCell>
+                      <TableCell>{indicator.symbol}</TableCell>
+                      <TableCell align="right">{num(indicator.value)} {indicator.unit}</TableCell>
+                      <TableCell><Chip size="small" color={statusColor[indicator.status ?? ''] ?? 'default'} label={indicator.status ?? 'N/A'} /></TableCell>
+                      <TableCell>{indicator.value_ts ?? '—'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
+            <Card variant="outlined">
+              <CardContent>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近订单</Typography>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>时间</TableCell>
+                      <TableCell>合约</TableCell>
+                      <TableCell>方向</TableCell>
+                      <TableCell align="right">价格</TableCell>
+                      <TableCell align="right">已成交</TableCell>
+                      <TableCell>状态</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {data.orders.length === 0 && (
+                      <TableRow><TableCell colSpan={6} align="center">该策略暂无带 strategy_id 的订单</TableCell></TableRow>
+                    )}
+                    {data.orders.map((order) => (
+                      <TableRow key={order.client_order_id} hover>
+                        <TableCell>{order.created_at}</TableCell>
+                        <TableCell>{order.instrument_id}</TableCell>
+                        <TableCell>{order.side === 'B' ? 'BUY' : 'SELL'}</TableCell>
+                        <TableCell align="right">{num(order.price)}</TableCell>
+                        <TableCell align="right">{order.filled_qty}/{order.qty}</TableCell>
+                        <TableCell><Chip size="small" color={statusColor[order.status] ?? 'default'} label={order.status} /></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+
+            <Card variant="outlined">
+              <CardContent>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近成交</Typography>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>时间</TableCell>
+                      <TableCell>合约</TableCell>
+                      <TableCell>方向</TableCell>
+                      <TableCell align="right">价格</TableCell>
+                      <TableCell align="right">数量</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {data.trades.length === 0 && (
+                      <TableRow><TableCell colSpan={5} align="center">该策略暂无成交</TableCell></TableRow>
+                    )}
+                    {data.trades.map((trade) => (
+                      <TableRow key={trade.trade_id} hover>
+                        <TableCell>{trade.created_at}</TableCell>
+                        <TableCell>{trade.instrument_id}</TableCell>
+                        <TableCell>{trade.side === 'B' ? 'BUY' : 'SELL'}</TableCell>
+                        <TableCell align="right">{num(trade.price)}</TableCell>
+                        <TableCell align="right">{trade.qty}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </Box>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>影子信号</Typography>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>时间</TableCell>
+                    <TableCell>合约</TableCell>
+                    <TableCell>方向</TableCell>
+                    <TableCell align="right">价格</TableCell>
+                    <TableCell align="right">数量</TableCell>
+                    <TableCell>信号</TableCell>
+                    <TableCell>状态</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.shadowOrders.length === 0 && (
+                    <TableRow><TableCell colSpan={7} align="center">暂无影子信号</TableCell></TableRow>
+                  )}
+                  {data.shadowOrders.map((shadow) => (
+                    <TableRow key={shadow.id} hover>
+                      <TableCell>{shadow.created_at}</TableCell>
+                      <TableCell>{shadow.instrument_id}</TableCell>
+                      <TableCell>{shadow.side === 'B' ? 'BUY' : 'SELL'}</TableCell>
+                      <TableCell align="right">{num(shadow.price)}</TableCell>
+                      <TableCell align="right">{shadow.qty}</TableCell>
+                      <TableCell>{shadow.signal}</TableCell>
+                      <TableCell><Chip size="small" label={shadow.status} /></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </Stack>
+  )
+}

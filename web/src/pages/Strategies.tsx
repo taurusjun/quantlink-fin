@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { apiGetOrCache, apiPost } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
@@ -45,6 +46,12 @@ type ApiStrategy = {
   config_json: string
 }
 
+type InstrumentOption = {
+  id: string
+  instrument_type: string
+  active: boolean
+}
+
 const mockStrategies: StrategyRow[] = [
   { id: 'TEST-STRAT-OPT-01', type: 'option_quoting', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', mode: 'SIM' },
   { id: 'TEST-STRAT-HEDGE-01', type: 'simple_hedging', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', mode: 'SIM' },
@@ -88,6 +95,7 @@ export default function Strategies() {
   const [form, setForm] = useState({ ...EMPTY_FORM })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const { signals } = useMarketData()
 
   const reload = useCallback(async () => {
@@ -122,6 +130,9 @@ export default function Strategies() {
 
   useEffect(() => {
     void reload()
+    void apiGetOrCache<InstrumentOption[]>('/api/v1/instruments', 'instruments')
+      .then((result) => setInstruments(result.data))
+      .catch(() => setInstruments([]))
   }, [reload])
 
   const openWizard = () => {
@@ -270,6 +281,9 @@ export default function Strategies() {
                   </TableCell>
                   <TableCell>{s.mode}</TableCell>
                   <TableCell align="right">
+                    <Button size="small" component={Link} to={`/strategy-view?strategy=${s.id}`}>
+                      视角
+                    </Button>
                     <Button size="small" onClick={() => void deploy(s)}>部署</Button>
                   </TableCell>
                 </TableRow>
@@ -333,8 +347,17 @@ export default function Strategies() {
           {step === 1 && (
             <Stack spacing={2}>
               <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="标的" value={form.underlying}
-                  onChange={(e) => setForm({ ...form, underlying: e.target.value })} />
+                <TextField size="small" select fullWidth label="品种" value={form.underlying}
+                  onChange={(e) => setForm({ ...form, underlying: e.target.value })}>
+                  {instruments.filter((instrument) => instrument.active).map((instrument) => (
+                    <MenuItem key={instrument.id} value={instrument.id}>
+                      {instrument.id} · {instrument.instrument_type}
+                    </MenuItem>
+                  ))}
+                  {!instruments.some((instrument) => instrument.active && instrument.id === form.underlying) && (
+                    <MenuItem value={form.underlying}>{form.underlying}</MenuItem>
+                  )}
+                </TextField>
                 <TextField size="small" fullWidth label="到期 yyyymm" value={form.expiry}
                   onChange={(e) => setForm({ ...form, expiry: e.target.value })} />
               </Stack>

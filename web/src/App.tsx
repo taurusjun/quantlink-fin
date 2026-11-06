@@ -6,10 +6,12 @@ import Dashboard from './pages/Dashboard'
 import Login from './pages/Login'
 import Indicators from './pages/Indicators'
 import ManualOrder from './pages/ManualOrder'
+import MetaConfig from './pages/MetaConfig'
 import Monitoring from './pages/Monitoring'
 import OptionChain from './pages/OptionChain'
 import Orders from './pages/Orders'
 import Strategies from './pages/Strategies'
+import StrategyView from './pages/StrategyView'
 
 function ProtectedShell() {
   return isAuthenticated() ? <AppShell /> : <Navigate to="/login" replace />
@@ -26,6 +28,8 @@ export default function App() {
         <Route path="/manual" element={<ManualOrder />} />
         <Route path="/indicators" element={<Indicators />} />
         <Route path="/strategies" element={<Strategies />} />
+        <Route path="/strategy-view" element={<StrategyView />} />
+        <Route path="/meta" element={<MetaConfig />} />
         <Route path="/monitor" element={<Monitoring />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />

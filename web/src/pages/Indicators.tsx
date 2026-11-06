@@ -22,11 +22,23 @@ import {
 import AddIcon from '@mui/icons-material/Add'
 import InsightsIcon from '@mui/icons-material/Insights'
 
+type InstrumentOption = {
+  id: string
+  instrument_type: string
+  active: boolean
+}
+
+type StrategyOption = {
+  id: string
+  name: string
+}
+
 type Indicator = {
   id: string
   name: string
   indicator_type: string
   symbol: string
+  strategy_id?: string | null
   timeframe: string
   params_json: string
   unit: string
@@ -86,6 +98,7 @@ const EMPTY = {
   name: '',
   type: 'OPT_ATM_IV',
   symbol: 'au2612',
+  strategyId: '',
   timeframe: '1m',
   unit: '%',
   warning: '',
@@ -102,6 +115,10 @@ export default function Indicators() {
   const [form, setForm] = useState({ ...EMPTY })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [instruments, setInstruments] = useState<InstrumentOption[]>([])
+  const [strategies, setStrategies] = useState<StrategyOption[]>([])
+  const [filterSymbol, setFilterSymbol] = useState('')
+  const [filterStrategy, setFilterStrategy] = useState('')
   const { indicators: liveIndicators } = useMarketData()
 
   const reload = useCallback(async () => {
@@ -119,6 +136,8 @@ export default function Indicators() {
 
   useEffect(() => {
     void reload()
+    void apiGet<InstrumentOption[]>('/api/v1/instruments').then(setInstruments).catch(() => setInstruments([]))
+    void apiGet<StrategyOption[]>('/api/v1/strategies').then(setStrategies).catch(() => setStrategies([]))
   }, [reload])
 
   useEffect(() => {
@@ -149,6 +168,7 @@ export default function Indicators() {
       name: row.name,
       type: row.indicator_type,
       symbol: row.symbol,
+      strategyId: row.strategy_id ?? '',
       timeframe: row.timeframe,
       unit: row.unit,
       warning: row.warning_threshold === null ? '' : String(row.warning_threshold),
@@ -165,6 +185,7 @@ export default function Indicators() {
       name: form.name,
       indicatorType: form.type,
       symbol: form.symbol,
+      strategyId: form.strategyId || null,
       timeframe: form.timeframe,
       paramsJson: JSON.stringify({ window: Number(form.window) || 20 }),
       unit: form.unit,
@@ -188,8 +209,17 @@ export default function Indicators() {
     }
   }
 
-  const warnCount = rows.filter((row) => row.status === 'WARN' || row.status === 'CRIT').length
-  const staleCount = rows.filter((row) => row.status === 'STALE' || !row.value_ts).length
+  const filteredRows = rows.filter((row) => {
+    if (filterStrategy === '__none__') {
+      if (row.strategy_id) return false
+    } else if (filterStrategy && row.strategy_id !== filterStrategy) {
+      return false
+    }
+    if (filterSymbol && row.symbol !== filterSymbol) return false
+    return true
+  })
+  const warnCount = filteredRows.filter((row) => row.status === 'WARN' || row.status === 'CRIT').length
+  const staleCount = filteredRows.filter((row) => row.status === 'STALE' || !row.value_ts).length
 
   return (
     <Stack spacing={2} data-testid="indicator-page">
@@ -212,18 +242,43 @@ export default function Indicators() {
       {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
 
-      <Stack direction="row" spacing={1}>
-        <Chip size="small" label={`${rows.length} 个指标`} color="primary" />
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+        <Chip size="small" label={`筛选 ${filteredRows.length} / 全部 ${rows.length}`} color="primary" />
         <Chip size="small" color={warnCount > 0 ? 'warning' : 'default'} label={`告警 ${warnCount}`} />
         <Chip size="small" color={staleCount > 0 ? 'error' : 'default'} label={`无数据/过期 ${staleCount}`} />
         <Chip size="small" variant="outlined" label="单位必须显式显示" />
       </Stack>
 
+      <Card variant="outlined">
+        <CardContent>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
+            <TextField size="small" select label="策略筛选" value={filterStrategy}
+              onChange={(e) => setFilterStrategy(e.target.value)} sx={{ minWidth: 220 }}>
+              <MenuItem value="">全部策略</MenuItem>
+              <MenuItem value="__none__">未关联</MenuItem>
+              {strategies.map((strategy) => (
+                <MenuItem key={strategy.id} value={strategy.id}>{strategy.id}</MenuItem>
+              ))}
+            </TextField>
+            <TextField size="small" select label="品种筛选" value={filterSymbol}
+              onChange={(e) => setFilterSymbol(e.target.value)} sx={{ minWidth: 180 }}>
+              <MenuItem value="">全部品种</MenuItem>
+              {instruments.filter((instrument) => instrument.active).map((instrument) => (
+                <MenuItem key={instrument.id} value={instrument.id}>{instrument.id}</MenuItem>
+              ))}
+            </TextField>
+            <Button size="small" onClick={() => { setFilterStrategy(''); setFilterSymbol('') }}>
+              清除筛选
+            </Button>
+          </Stack>
+        </CardContent>
+      </Card>
+
       <Box
         data-testid="indicator-grid"
         sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 2 }}
       >
-        {rows.map((row) => (
+        {filteredRows.map((row) => (
           <Card key={row.id} variant="outlined" sx={{ borderColor: row.status === 'CRIT' ? 'error.main' : undefined }}>
             <CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
@@ -235,6 +290,9 @@ export default function Indicators() {
                   <Typography variant="caption" color="text.secondary">
                     {row.indicator_type} · {row.symbol} · {row.timeframe}
                   </Typography>
+                  {row.strategy_id && (
+                    <Chip size="small" variant="outlined" label={row.strategy_id} sx={{ mt: 0.5, height: 18, fontSize: 10 }} />
+                  )}
                 </Box>
                 <Chip size="small" color={statusColor(row.status)} label={row.status ?? 'N/A'} />
               </Stack>
@@ -273,9 +331,25 @@ export default function Indicators() {
               onChange={(e) => setForm({ ...form, type: e.target.value })}>
               {TYPES.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
             </TextField>
+            <TextField size="small" select label="关联策略" value={form.strategyId}
+              onChange={(e) => setForm({ ...form, strategyId: e.target.value })}>
+              <MenuItem value="">不关联</MenuItem>
+              {strategies.map((strategy) => (
+                <MenuItem key={strategy.id} value={strategy.id}>{strategy.id}</MenuItem>
+              ))}
+            </TextField>
             <Stack direction="row" spacing={2}>
-              <TextField size="small" fullWidth label="标的" value={form.symbol}
-                onChange={(e) => setForm({ ...form, symbol: e.target.value })} />
+              <TextField size="small" select fullWidth label="品种" value={form.symbol}
+                onChange={(e) => setForm({ ...form, symbol: e.target.value })}>
+                {instruments.filter((instrument) => instrument.active).map((instrument) => (
+                  <MenuItem key={instrument.id} value={instrument.id}>
+                    {instrument.id} · {instrument.instrument_type}
+                  </MenuItem>
+                ))}
+                {!instruments.some((instrument) => instrument.active && instrument.id === form.symbol) && (
+                  <MenuItem value={form.symbol}>{form.symbol}</MenuItem>
+                )}
+              </TextField>
               <TextField size="small" select fullWidth label="周期" value={form.timeframe}
                 onChange={(e) => setForm({ ...form, timeframe: e.target.value })}>
                 {['1s', '1m', '5m', '30m', '1d'].map((tf) => <MenuItem key={tf} value={tf}>{tf}</MenuItem>)}

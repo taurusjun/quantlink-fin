@@ -22,6 +22,7 @@ public class IndicatorController {
         String name,
         String indicatorType,
         String symbol,
+        String strategyId,
         String timeframe,
         String paramsJson,
         String unit,
@@ -44,7 +45,7 @@ public class IndicatorController {
     @GetMapping
     public List<Map<String, Object>> list() {
         return jdbc.queryForList("""
-            SELECT d.id, d.name, d.indicator_type, d.symbol, d.timeframe,
+            SELECT d.id, d.name, d.indicator_type, d.symbol, d.strategy_id, d.timeframe,
                    d.params_json::text AS params_json, d.unit, d.color,
                    d.warning_threshold, d.critical_threshold, d.enabled,
                    v.value, v.status, v.message, v.ts AS value_ts
@@ -62,7 +63,7 @@ public class IndicatorController {
     @GetMapping("/{id}")
     public Map<String, Object> get(@PathVariable String id) {
         return jdbc.queryForMap("""
-            SELECT d.id, d.name, d.indicator_type, d.symbol, d.timeframe,
+            SELECT d.id, d.name, d.indicator_type, d.symbol, d.strategy_id, d.timeframe,
                    d.params_json::text AS params_json, d.unit, d.color,
                    d.warning_threshold, d.critical_threshold, d.enabled,
                    v.value, v.status, v.message, v.ts AS value_ts
@@ -93,10 +94,11 @@ public class IndicatorController {
     public Map<String, Object> create(@RequestBody IndicatorRequest request, Principal principal) {
         jdbc.update("""
             INSERT INTO indicator_defs
-                (id, name, indicator_type, symbol, timeframe, params_json, unit, color,
+                (id, name, indicator_type, symbol, strategy_id, timeframe, params_json, unit, color,
                  warning_threshold, critical_threshold, enabled)
-            VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
             """, request.id(), request.name(), request.indicatorType(), request.symbol(),
+            request.strategyId(),
             request.timeframe() == null ? "1m" : request.timeframe(),
             request.paramsJson() == null ? "{}" : request.paramsJson(),
             request.unit() == null ? "" : request.unit(),
@@ -116,6 +118,7 @@ public class IndicatorController {
                 name = COALESCE(?, name),
                 indicator_type = COALESCE(?, indicator_type),
                 symbol = COALESCE(?, symbol),
+                strategy_id = ?,
                 timeframe = COALESCE(?, timeframe),
                 params_json = COALESCE(?::jsonb, params_json),
                 unit = COALESCE(?, unit),
@@ -125,7 +128,7 @@ public class IndicatorController {
                 enabled = COALESCE(?, enabled),
                 updated_at = now()
             WHERE id = ?
-            """, request.name(), request.indicatorType(), request.symbol(), request.timeframe(),
+            """, request.name(), request.indicatorType(), request.symbol(), request.strategyId(), request.timeframe(),
             request.paramsJson(), request.unit(), request.color(),
             request.warningThreshold(), request.criticalThreshold(), request.enabled(), id);
         if (updated == 0) {

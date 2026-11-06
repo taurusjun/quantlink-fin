@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS orders (
     status          TEXT NOT NULL DEFAULT 'NEW',
     source          TEXT NOT NULL DEFAULT 'test',
     venue           TEXT NOT NULL DEFAULT 'SIM',
+    strategy_id     TEXT REFERENCES strategies(id),
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -108,6 +109,7 @@ CREATE TABLE IF NOT EXISTS indicator_defs (
     name                TEXT NOT NULL,
     indicator_type      TEXT NOT NULL,
     symbol              TEXT NOT NULL,
+    strategy_id         TEXT REFERENCES strategies(id),
     timeframe           TEXT NOT NULL DEFAULT '1m',
     params_json         JSONB NOT NULL DEFAULT '{}'::jsonb,
     unit                TEXT NOT NULL DEFAULT '',

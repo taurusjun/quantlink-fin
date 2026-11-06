@@ -30,9 +30,9 @@ public class StrategyExecutionService {
             "SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders", Long.class);
         jdbc.update("""
             INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
-                                price, qty, filled_qty, status, source, venue)
-            VALUES (?, ?, ?, ?, 'OPEN', ?, ?, 0, 'NEW', 'strategy', 'SIM')
-            """, id, accountId, instrumentId, side, price, qty);
+                                price, qty, filled_qty, status, source, venue, strategy_id)
+            VALUES (?, ?, ?, ?, 'OPEN', ?, ?, 0, 'NEW', 'strategy', 'SIM', ?)
+            """, id, accountId, instrumentId, side, price, qty, strategyId);
         SimExchangeService.Result result = simExchange.submit(
             accountId, instrumentId, side, price, qty);
         jdbc.update("UPDATE orders SET status = ?, filled_qty = ? WHERE client_order_id = ?",

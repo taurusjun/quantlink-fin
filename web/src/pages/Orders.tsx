@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
+import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
+import type { Dayjs } from 'dayjs'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Box,
@@ -89,9 +91,25 @@ type Page<T> = {
   total: number
   page: number
   size: number
+  counts?: OrderCounts
 }
 
+type OrderCounts = {
+  total: number
+  open: number
+  filled: number
+  canceled: number
+}
+
+type OrderStatusFilter = 'ALL' | 'OPEN' | 'FILLED' | 'CANCELED'
+
 const orderId = (id: number) => `QF${String(id).slice(-6)}`
+
+const pickerSx = {
+  minWidth: 210,
+  '& .MuiIconButton-root': { color: 'text.secondary' },
+  '& .MuiSvgIcon-root': { fontSize: 20 },
+}
 
 export default function Orders() {
   const [orders, setOrders] = useState<OrderRow[]>([])
@@ -101,15 +119,24 @@ export default function Orders() {
   const [orderPage, setOrderPage] = useState(0)
   const [tradePage, setTradePage] = useState(0)
   const [orderSize, setOrderSize] = useState(20)
+  const [orderFilter, setOrderFilter] = useState<OrderStatusFilter>('ALL')
+  const [orderCounts, setOrderCounts] = useState<OrderCounts>({ total: 0, open: 0, filled: 0, canceled: 0 })
+  const [startValue, setStartValue] = useState<Dayjs | null>(null)
+  const [endValue, setEndValue] = useState<Dayjs | null>(null)
+  const [startOpen, setStartOpen] = useState(false)
+  const [endOpen, setEndOpen] = useState(false)
+  const [range, setRange] = useState<{ start?: number; end?: number }>({})
   const [tradeSize, setTradeSize] = useState(20)
   const [loading, setLoading] = useState(true)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
   const [reloadKey, setReloadKey] = useState(0)
 
+  const rangeQuery = `${range.start != null ? `&startMs=${range.start}` : ''}${range.end != null ? `&endMs=${range.end}` : ''}`
+
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    apiGet<Page<ApiOrder>>(`/api/v1/orders/page?page=${orderPage + 1}&size=${orderSize}`)
+    apiGet<Page<ApiOrder>>(`/api/v1/orders/page?page=${orderPage + 1}&size=${orderSize}&status=${orderFilter}${rangeQuery}`)
       .then((result) => {
         if (cancelled) return
         setOrders(result.items.map((row) => ({
@@ -124,21 +151,23 @@ export default function Orders() {
           venue: row.venue ?? '-',
         })))
         setOrderTotal(result.total)
+        if (result.counts) setOrderCounts(result.counts)
         setSource('API')
       })
       .catch(() => {
         if (cancelled) return
         setOrders(mockOrders)
         setOrderTotal(mockOrders.length)
+        setOrderCounts({ total: mockOrders.length, open: 1, filled: 1, canceled: 0 })
         setSource('MOCK')
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [orderPage, orderSize, reloadKey])
+  }, [orderPage, orderSize, orderFilter, reloadKey, rangeQuery])
 
   useEffect(() => {
     let cancelled = false
-    apiGet<Page<ApiTrade>>(`/api/v1/trades/page?page=${tradePage + 1}&size=${tradeSize}`)
+    apiGet<Page<ApiTrade>>(`/api/v1/trades/page?page=${tradePage + 1}&size=${tradeSize}${rangeQuery}`)
       .then((result) => {
         if (cancelled) return
         setTrades(result.items.map((row) => ({
@@ -159,7 +188,7 @@ export default function Orders() {
         setTradeTotal(mockTrades.length)
       })
     return () => { cancelled = true }
-  }, [tradePage, tradeSize, reloadKey])
+  }, [tradePage, tradeSize, reloadKey, rangeQuery])
 
   if (loading && orders.length === 0) return <PageSkeleton cards={4} />
 
@@ -181,11 +210,101 @@ export default function Orders() {
 
       <Card variant="outlined">
         <CardContent>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>
+            <Typography variant="subtitle2" sx={{ minWidth: 64 }}>时间范围</Typography>
+            <DateTimePicker
+              label="开始时间"
+              value={startValue}
+              onChange={setStartValue}
+              open={startOpen}
+              onOpen={() => setStartOpen(true)}
+              onClose={() => setStartOpen(false)}
+              format="YYYY-MM-DD HH:mm"
+              ampm={false}
+              views={['year', 'month', 'day', 'hours', 'minutes']}
+              slotProps={{ textField: { size: 'small', sx: pickerSx, onClick: () => setStartOpen(true) } }}
+            />
+            <DateTimePicker
+              label="结束时间"
+              value={endValue}
+              onChange={setEndValue}
+              open={endOpen}
+              onOpen={() => setEndOpen(true)}
+              onClose={() => setEndOpen(false)}
+              format="YYYY-MM-DD HH:mm"
+              ampm={false}
+              views={['year', 'month', 'day', 'hours', 'minutes']}
+              slotProps={{ textField: { size: 'small', sx: pickerSx, onClick: () => setEndOpen(true) } }}
+            />
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => {
+                const start = startValue?.valueOf()
+                const end = endValue?.endOf('minute').valueOf()
+                setRange({ start, end })
+                setOrderFilter('ALL')
+                setOrderPage(0)
+                setTradePage(0)
+              }}
+            >
+              应用
+            </Button>
+            <Button
+              size="small"
+              onClick={() => {
+                setStartValue(null)
+                setEndValue(null)
+                setRange({})
+                setOrderFilter('ALL')
+                setOrderPage(0)
+                setTradePage(0)
+              }}
+            >
+              清除
+            </Button>
+            <Typography variant="caption" color="text.secondary">
+              统计和分页都按此范围
+            </Typography>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <Card variant="outlined">
+        <CardContent>
           <Stack direction="row" spacing={1} sx={{ mb: 1, flexWrap: 'wrap' }}>
-            <Chip size="small" label={`全部 ${orderTotal}`} color="primary" />
-            <Chip size="small" variant="outlined" label={`OPEN ${orders.filter((o) => o.status === 'OPEN' || o.status === 'NEW').length}`} />
-            <Chip size="small" variant="outlined" label={`FILLED ${orders.filter((o) => o.status === 'FILLED').length}`} />
-            <Chip size="small" variant="outlined" label={`CANCELED ${orders.filter((o) => o.status === 'CANCELED').length}`} />
+            <Chip
+              clickable
+              size="small"
+              color={orderFilter === 'ALL' ? 'primary' : 'default'}
+              variant={orderFilter === 'ALL' ? 'filled' : 'outlined'}
+              label={`全部 ${orderCounts.total}`}
+              onClick={() => { setOrderFilter('ALL'); setOrderPage(0) }}
+            />
+            <Chip
+              clickable
+              size="small"
+              color={orderFilter === 'OPEN' ? 'warning' : 'default'}
+              variant={orderFilter === 'OPEN' ? 'filled' : 'outlined'}
+              label={`OPEN ${orderCounts.open}`}
+              onClick={() => { setOrderFilter('OPEN'); setOrderPage(0) }}
+            />
+            <Chip
+              clickable
+              size="small"
+              color={orderFilter === 'FILLED' ? 'success' : 'default'}
+              variant={orderFilter === 'FILLED' ? 'filled' : 'outlined'}
+              label={`FILLED ${orderCounts.filled}`}
+              onClick={() => { setOrderFilter('FILLED'); setOrderPage(0) }}
+            />
+            <Chip
+              clickable
+              size="small"
+              color={orderFilter === 'CANCELED' ? 'default' : 'default'}
+              variant={orderFilter === 'CANCELED' ? 'filled' : 'outlined'}
+              label={`CANCELED ${orderCounts.canceled}`}
+              onClick={() => { setOrderFilter('CANCELED'); setOrderPage(0) }}
+            />
             <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
           </Stack>
           <Divider sx={{ mb: 1 }} />
