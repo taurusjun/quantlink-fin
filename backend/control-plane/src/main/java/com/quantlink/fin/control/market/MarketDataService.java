@@ -31,13 +31,16 @@ public class MarketDataService {
 
     private final MarketDataBroadcaster broadcaster;
     private final IndicatorEngine indicatorEngine;
+    private final SimExchangeService simExchange;
     private final Map<String, Tick> latest = new LinkedHashMap<>();
     private final Map<String, Double> basePrices = new LinkedHashMap<>();
     private final Random random = new Random(42);
 
-    public MarketDataService(MarketDataBroadcaster broadcaster, IndicatorEngine indicatorEngine) {
+    public MarketDataService(MarketDataBroadcaster broadcaster, IndicatorEngine indicatorEngine,
+                             SimExchangeService simExchange) {
         this.broadcaster = broadcaster;
         this.indicatorEngine = indicatorEngine;
+        this.simExchange = simExchange;
         basePrices.put("au2612", 873.86);
         basePrices.put("ag2612", 11800.0);
         basePrices.put("ag2706", 11850.0);
@@ -46,6 +49,7 @@ public class MarketDataService {
     public synchronized void accept(Tick tick) {
         latest.put(tick.instrumentId(), tick);
         broadcaster.broadcast(toJson(tick));
+        simExchange.onTick(tick);
         indicatorEngine.onTick(tick);
     }
 

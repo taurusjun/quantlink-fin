@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
+import com.quantlink.fin.control.market.SimExchangeService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
@@ -44,10 +45,13 @@ public class TradingController {
 
     private final JdbcTemplate jdbc;
     private final ManualOrderPublisher manualOrderPublisher;
+    private final SimExchangeService simExchange;
 
-    public TradingController(JdbcTemplate jdbc, ManualOrderPublisher manualOrderPublisher) {
+    public TradingController(JdbcTemplate jdbc, ManualOrderPublisher manualOrderPublisher,
+                             SimExchangeService simExchange) {
         this.jdbc = jdbc;
         this.manualOrderPublisher = manualOrderPublisher;
+        this.simExchange = simExchange;
     }
 
     @GetMapping("/deployments")
@@ -158,12 +162,45 @@ public class TradingController {
             """, nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty());
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
-        ManualOrderPublisher.Result published = manualOrderPublisher.publish(
-            nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty());
+        SimExchangeService.Result simResult = simExchange.submit(
+            request.accountId(), request.instrumentId(), side, request.price(), request.qty());
+        String status = "NEW";
+        int filledQty = 0;
+        if (simResult.enabled()) {
+            status = simResult.status();
+            filledQty = simResult.filledQty();
+            jdbc.update("UPDATE orders SET status = ?, filled_qty = ? WHERE client_order_id = ?",
+                status, filledQty, nextId);
+            int fillIndex = 0;
+            for (SimExchangeService.FillView fill : simResult.fills()) {
+                jdbc.update("""
+                    INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
+                    VALUES (?, ?, ?, ?, ?, ?, 0)
+                    """, "SIM-" + nextId + "-" + (++fillIndex), nextId,
+                    request.instrumentId(), fill.side(), fill.price(), fill.qty());
+            }
+            var position = simExchange.position(request.instrumentId());
+            int longQty = Math.max(0, position.netQty());
+            int shortQty = Math.max(0, -position.netQty());
+            jdbc.update("""
+                INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price, updated_at)
+                VALUES (?, ?, ?, ?, ?, now())
+                ON CONFLICT (account_id, instrument_id) DO UPDATE SET
+                    long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
+                    avg_price = EXCLUDED.avg_price, updated_at = now()
+                """, request.accountId(), request.instrumentId(), longQty, shortQty, position.avgPrice());
+        }
+        ManualOrderPublisher.Result published = simResult.enabled()
+            ? new ManualOrderPublisher.Result(false, 0)
+            : manualOrderPublisher.publish(nextId, request.accountId(), request.instrumentId(),
+                side, request.price(), request.qty());
         java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("clientOrderId", nextId);
-        out.put("status", "NEW");
+        out.put("status", status);
         out.put("source", "manual");
+        out.put("filledQty", filledQty);
+        out.put("simEnabled", simResult.enabled());
+        out.put("simAvgPrice", simResult.avgPrice());
         out.put("aeronPublished", published.published());
         out.put("aeronPosition", published.position());
         return out;

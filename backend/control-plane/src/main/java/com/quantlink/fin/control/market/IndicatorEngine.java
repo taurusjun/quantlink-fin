@@ -19,6 +19,7 @@ public class IndicatorEngine {
     private final Map<String, Long> lastWrite = new HashMap<>();
     private final Map<String, Double> emaFast = new HashMap<>();
     private final Map<String, Double> emaSlow = new HashMap<>();
+    private double basePrice = 873.86;
 
     public IndicatorEngine(JdbcTemplate jdbc, MarketDataBroadcaster broadcaster,
                            StrategySignalService signals) {
@@ -38,6 +39,13 @@ public class IndicatorEngine {
             ? (tick.askPrice() - tick.bidPrice()) / 0.02 : 0;
         emit("spread_au", spreadTicks, "tick", tick);
         emit("fut_ema_au", fast - slow, "元", tick);
+
+        // Model-derived option indicators until real option ticks are subscribed.
+        double iv = 18.0 + (price - basePrice) * 0.2 + (spreadTicks - 2.0) * 0.1;
+        iv = Math.max(5, Math.min(80, iv));
+        emit("iv_atm_au", iv, "%", tick);
+        emit("iv_rank_au", Math.max(0, Math.min(100, 50 + (iv - 18) * 5)), "0-100", tick);
+        emit("rr25_au", 1.8 + (iv - 18) * 0.4, "vol pt", tick);
     }
 
     private double ema(Map<String, Double> values, String instrument, double price, double alpha) {

@@ -146,3 +146,15 @@ CREATE TABLE IF NOT EXISTS trades (
     fee             NUMERIC(20, 6) NOT NULL DEFAULT 0,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS shadow_orders (
+    id              BIGSERIAL PRIMARY KEY,
+    strategy_id     TEXT NOT NULL,
+    instrument_id   TEXT NOT NULL,
+    side            TEXT NOT NULL,
+    price           NUMERIC(20, 6) NOT NULL,
+    qty             INTEGER NOT NULL,
+    signal          TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'SHADOW_RECORDED',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
