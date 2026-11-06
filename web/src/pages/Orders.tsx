@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
+import { useVenues } from '../hooks/useVenues'
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
 import type { Dayjs } from 'dayjs'
 import PageSkeleton from '../components/PageSkeleton'
@@ -130,6 +131,7 @@ export default function Orders() {
   const [range, setRange] = useState<{ start?: number; end?: number }>({})
   const [tradeSize, setTradeSize] = useState(20)
   const [loading, setLoading] = useState(true)
+  const { venues } = useVenues()
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
 
   const rangeQuery = `${range.start != null ? `&startMs=${range.start}` : ''}${range.end != null ? `&endMs=${range.end}` : ''}`
@@ -328,7 +330,7 @@ export default function Orders() {
                   <TableCell>
                     <Chip size="small" color={statusColor[o.status] ?? 'default'} label={o.status} />
                   </TableCell>
-                  <TableCell><Chip size="small" variant="outlined" label={o.venue ?? '-'} /></TableCell>
+                  <TableCell><Chip size="small" variant="outlined" label={venues.find((v) => v.id === o.venue)?.name ?? o.venue ?? '-'} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

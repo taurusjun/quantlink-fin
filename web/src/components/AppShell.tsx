@@ -154,7 +154,7 @@ export default function AppShell() {
             inputProps={{ 'data-testid': 'venue-selector' }}
           >
             {venues.map((item) => (
-              <MenuItem key={item.id} value={item.id} disabled={!item.enabled}>
+              <MenuItem key={item.id} value={item.id} disabled={!item.enabled} title={item.detail}>
                 {item.name}
               </MenuItem>
             ))}
