@@ -8,12 +8,15 @@ import org.springframework.stereotype.Service;
 public class StrategyExecutionService {
     private final JdbcTemplate jdbc;
     private final SimExchangeService simExchange;
+    private final MarketDataBroadcaster broadcaster;
     private final boolean canaryEnabled;
 
     public StrategyExecutionService(JdbcTemplate jdbc, SimExchangeService simExchange,
+                                    MarketDataBroadcaster broadcaster,
                                     @Value("${qf.strategy.canary:true}") boolean canaryEnabled) {
         this.jdbc = jdbc;
         this.simExchange = simExchange;
+        this.broadcaster = broadcaster;
         this.canaryEnabled = canaryEnabled;
     }
 
@@ -58,6 +61,7 @@ public class StrategyExecutionService {
             INSERT INTO audit_log (actor, action, target, payload_json)
             VALUES ('strategy-engine', 'CANARY_ORDER', ?, ?::jsonb)
             """, strategyId, "{\"clientOrderId\":" + id + ",\"signal\":\"" + signal + "\"}");
+        broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\"" + strategyId + "\",\"reason\":\"order\"}");
         return id;
     }
 }

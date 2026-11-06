@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
@@ -134,6 +134,8 @@ export default function StrategyView() {
   const [lastUpdated, setLastUpdated] = useState('')
   const [statusOpen, setStatusOpen] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
+  const [wsConnected, setWsConnected] = useState(false)
+  const requestRef = useRef(0)
 
   useEffect(() => {
     void apiGet<StrategySummary[]>('/api/v1/strategies')
@@ -144,38 +146,102 @@ export default function StrategyView() {
       .catch((ex) => setError(ex instanceof Error ? ex.message : '加载策略失败'))
   }, [])
 
+  const load = useCallback(async (initial: boolean) => {
+    if (!selected) return
+    const requestId = ++requestRef.current
+    try {
+      const result = await apiGet<StrategyViewData>(
+        `/api/v1/strategies/${encodeURIComponent(selected)}/view`)
+      if (requestId !== requestRef.current) return
+      setData(result)
+      setLastUpdated(new Date().toLocaleTimeString('zh-CN', { hour12: false }))
+      setError('')
+    } catch (ex) {
+      if (requestId === requestRef.current && initial) {
+        setError(ex instanceof Error ? ex.message : '加载策略视图失败')
+      }
+    } finally {
+      if (initial && requestId === requestRef.current) setLoading(false)
+    }
+  }, [selected])
+
   useEffect(() => {
     if (!selected) return
-    let cancelled = false
-    let timer: number | undefined
     setData(null)
     setLoading(true)
     setError('')
+    void load(true)
+    return () => { requestRef.current++ }
+  }, [selected, load])
 
-    const load = async (initial: boolean) => {
-      try {
-        const result = await apiGet<StrategyViewData>(
-          `/api/v1/strategies/${encodeURIComponent(selected)}/view`)
-        if (cancelled) return
-        setData(result)
-        setLastUpdated(new Date().toLocaleTimeString('zh-CN', { hour12: false }))
-        setError('')
-      } catch (ex) {
-        if (!cancelled && initial) {
-          setError(ex instanceof Error ? ex.message : '加载策略视图失败')
+  useEffect(() => {
+    if (!selected) return
+    let cancelled = false
+    let socket: WebSocket | null = null
+    let retryTimer: number | undefined
+    let refreshTimer: number | undefined
+
+    const scheduleRefresh = () => {
+      if (refreshTimer) window.clearTimeout(refreshTimer)
+      refreshTimer = window.setTimeout(() => { void load(false) }, 250)
+    }
+
+    const connect = () => {
+      if (cancelled) return
+      const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
+      socket = new WebSocket(`${protocol}://${window.location.host}/ws/market`)
+      socket.onopen = () => {
+        setWsConnected(true)
+        void load(false)
+      }
+      socket.onclose = () => {
+        setWsConnected(false)
+        if (!cancelled) retryTimer = window.setTimeout(connect, 2000)
+      }
+      socket.onerror = () => socket?.close()
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data) as {
+            type?: string
+            id?: string
+            strategyId?: string
+            value?: number
+            status?: string
+            timestampMs?: number
+          }
+          if (payload.type === 'indicator' && payload.id) {
+            setData((current) => current ? {
+              ...current,
+              indicators: current.indicators.map((indicator) => indicator.id === payload.id ? {
+                ...indicator,
+                value: payload.value ?? indicator.value,
+                status: payload.status ?? indicator.status,
+                value_ts: payload.timestampMs
+                  ? new Date(payload.timestampMs).toLocaleString('zh-CN', { hour12: false })
+                  : indicator.value_ts,
+              } : indicator),
+            } : current)
+            setLastUpdated(new Date().toLocaleTimeString('zh-CN', { hour12: false }))
+            return
+          }
+          if (payload.type === 'strategy-view') {
+            if (!payload.strategyId || payload.strategyId === selected) scheduleRefresh()
+            return
+          }
+        } catch {
+          // ignore malformed websocket frames
         }
-      } finally {
-        if (!cancelled && initial) setLoading(false)
       }
     }
 
-    void load(true)
-    timer = window.setInterval(() => { void load(false) }, 3000)
+    connect()
     return () => {
       cancelled = true
-      if (timer) window.clearInterval(timer)
+      if (retryTimer) window.clearTimeout(retryTimer)
+      if (refreshTimer) window.clearTimeout(refreshTimer)
+      socket?.close()
     }
-  }, [selected])
+  }, [selected, load])
 
   const changeStatus = async () => {
     if (!data) return
@@ -207,7 +273,12 @@ export default function StrategyView() {
             <Typography variant="caption" color="text.secondary">
               以策略为主体：关联指标、订单、成交、净头寸与已实现盈亏
             </Typography>
-            <Chip size="small" color="success" variant="outlined" label={`自动刷新 3s · ${lastUpdated || '等待'}`} />
+            <Chip
+              size="small"
+              color={wsConnected ? 'success' : 'warning'}
+              variant="outlined"
+              label={`${wsConnected ? 'WS 实时' : 'WS 重连中'} · ${lastUpdated || '等待'}`}
+            />
           </Stack>
         </Box>
         <TextField

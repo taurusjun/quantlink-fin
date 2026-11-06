@@ -62,6 +62,7 @@ public class StrategySignalService {
                 Math.max(0.01, tick.bidPrice()), 1, signal);
             execution.submit("TEST-STRAT-OPT-01", "TEST-001", "au2612", "B",
                 Math.max(0.01, tick.bidPrice()), 1, signal);
+            broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\"TEST-STRAT-OPT-01\",\"reason\":\"shadow\"}");
         }
         if (now - lastBroadcast < 500) {
             return;

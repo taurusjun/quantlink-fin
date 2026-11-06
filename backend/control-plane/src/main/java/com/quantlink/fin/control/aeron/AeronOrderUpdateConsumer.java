@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
 import com.quantlink.fin.sbe.TradeDecoder;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class AeronOrderUpdateConsumer {
     private final JdbcTemplate jdbc;
+    private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
     private final String aeronDir;
     private Aeron aeron;
@@ -27,10 +29,11 @@ public class AeronOrderUpdateConsumer {
     private Thread worker;
     private volatile boolean running;
 
-    public AeronOrderUpdateConsumer(JdbcTemplate jdbc,
+    public AeronOrderUpdateConsumer(JdbcTemplate jdbc, MarketDataBroadcaster broadcaster,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
         this.jdbc = jdbc;
+        this.broadcaster = broadcaster;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
     }
@@ -65,6 +68,7 @@ public class AeronOrderUpdateConsumer {
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                     jdbc.update("UPDATE orders SET status = ?, filled_qty = ? WHERE client_order_id = ?",
                         decoder.status().name(), decoder.filledQty(), decoder.clientOrderId());
+                    broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
                 } catch (RuntimeException ex) {
                     System.err.println("[order-update] failed: " + ex.getMessage());
                     ex.printStackTrace(System.err);
@@ -143,6 +147,7 @@ public class AeronOrderUpdateConsumer {
                 long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
                 avg_price = EXCLUDED.avg_price, updated_at = now()
             """, accountId, instrumentId, longQty, shortQty, avg);
+        broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"trade\"}");
     }
 
     @PreDestroy
