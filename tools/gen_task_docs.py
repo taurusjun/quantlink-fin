@@ -83,6 +83,7 @@ TASKS = [
     {
         "id": "T-003",
         "title": "Aeron IPC 基础设施",
+        "status": "DONE",
         "phase": "M0",
         "deps": "T-001",
         "goal": "建立 Java 与 C++ 通过 Aeron IPC + SBE 双向通信的基础设施与延迟基线。",
