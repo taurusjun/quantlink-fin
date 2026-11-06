@@ -16,3 +16,8 @@ logging:
   level:
     root: INFO
     com.quantlink.fin: INFO
+
+qf:
+  aeron:
+    enabled: ${QF_AERON_ENABLED:false}
+    dir: ${QF_AERON_DIR:}

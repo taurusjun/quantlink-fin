@@ -16,6 +16,13 @@ subprojects {
         }
     }
 
+    tasks.withType<JavaExec>().configureEach {
+        jvmArgs(
+            "--add-opens", "java.base/jdk.internal.misc=ALL-UNNAMED",
+            "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED"
+        )
+    }
+
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
         jvmArgs(

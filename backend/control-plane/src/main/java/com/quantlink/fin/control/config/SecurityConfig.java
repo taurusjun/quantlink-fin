@@ -23,7 +23,7 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .cors(Customizer.withDefaults())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/health", "/actuator/health").permitAll()
+                .requestMatchers("/api/v1/health", "/actuator/health", "/ws/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/**").hasAnyRole("ADMIN", "TRADER", "RISK", "VIEWER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/**").hasAnyRole("ADMIN", "TRADER")
                 .anyRequest().authenticated())

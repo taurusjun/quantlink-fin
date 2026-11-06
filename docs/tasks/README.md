@@ -30,7 +30,7 @@
 | T-021 | New ORS Core（期货+期权） | M4 | DONE | [T-021](T-021-New-ORS-Core（期货+期权）.md) |
 | T-022 | 并行验证与对账 | M4 | TODO | [T-022](T-022-并行验证与对账.md) |
 | T-023 | Electron Desktop Shell | M5 | TODO | [T-023](T-023-Electron-Desktop-Shell.md) |
-| T-024 | 离线缓存与更新服务器 | M5 | TODO | [T-024](T-024-离线缓存与更新服务器.md) |
+| T-024 | 离线缓存与更新服务器 | M5 | DOING | [T-024](T-024-离线缓存与更新服务器.md) |
 | T-026 | 影子库与测试数据 | M1 | DONE | [T-026](T-026-影子库与测试数据.md) |
 | T-025 | 性能、稳定性与试点 | M6 | TODO | [T-025](T-025-性能、稳定性与试点.md) |
 

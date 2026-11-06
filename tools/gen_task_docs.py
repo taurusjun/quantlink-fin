@@ -666,6 +666,7 @@ TASKS = [
         "title": "离线缓存与更新服务器",
         "phase": "M5",
         "deps": "T-023, T-013",
+        "status": "DOING",
         "goal": "实现 Electron 离线只读 SQLite 缓存、内网更新服务器（190:8443）与迁移脚本。",
         "scope": ["SQLite schema", "缓存同步", "离线模式", "electron-updater", "manifest", "publish/verify/migrate"],
         "out": ["不做离线下单"],

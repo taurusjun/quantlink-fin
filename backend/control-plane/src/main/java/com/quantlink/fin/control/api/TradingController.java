@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,10 +27,24 @@ public class TradingController {
     ) {
     }
 
-    private final JdbcTemplate jdbc;
+    public record StrategyRequest(
+        String name,
+        String strategyType,
+        String status,
+        String version,
+        String configJson
+    ) {
+    }
 
-    public TradingController(JdbcTemplate jdbc) {
+    public record StrategyStatusRequest(String status) {
+    }
+
+    private final JdbcTemplate jdbc;
+    private final ManualOrderPublisher manualOrderPublisher;
+
+    public TradingController(JdbcTemplate jdbc, ManualOrderPublisher manualOrderPublisher) {
         this.jdbc = jdbc;
+        this.manualOrderPublisher = manualOrderPublisher;
     }
 
     @GetMapping("/deployments")
@@ -52,6 +67,56 @@ public class TradingController {
         return Map.of("id", id, "status", status, "strategyId", request.strategyId());
     }
 
+    @GetMapping("/strategies/{id}")
+    public Map<String, Object> strategy(@org.springframework.web.bind.annotation.PathVariable String id) {
+        return jdbc.queryForMap("""
+            SELECT id, name, strategy_type, status, version, config_json::text AS config_json, created_at
+            FROM strategies WHERE id = ?
+            """, id);
+    }
+
+    @PostMapping("/strategies")
+    public Map<String, Object> createStrategy(@RequestBody StrategyRequest request, Principal principal) {
+        jdbc.update("""
+            INSERT INTO strategies (id, name, strategy_type, status, version, config_json)
+            VALUES (?, ?, ?, ?, ?, ?::jsonb)
+            """, request.name(), request.name(), request.strategyType(),
+            request.status() == null ? "DRAFT" : request.status(),
+            request.version() == null ? "v0.1.0" : request.version(),
+            request.configJson() == null ? "{}" : request.configJson());
+        audit(principal, "CREATE_STRATEGY", request.name(), Map.of("type", String.valueOf(request.strategyType())));
+        return Map.of("id", request.name(), "status", request.status() == null ? "DRAFT" : request.status());
+    }
+
+    @org.springframework.web.bind.annotation.PutMapping("/strategies/{id}")
+    public Map<String, Object> updateStrategy(@org.springframework.web.bind.annotation.PathVariable String id,
+                                               @RequestBody StrategyRequest request, Principal principal) {
+        int updated = jdbc.update("""
+            UPDATE strategies
+            SET name = COALESCE(?, name), strategy_type = COALESCE(?, strategy_type),
+                status = COALESCE(?, status), version = COALESCE(?, version),
+                config_json = COALESCE(?::jsonb, config_json)
+            WHERE id = ?
+            """, request.name(), request.strategyType(), request.status(), request.version(),
+            request.configJson(), id);
+        if (updated == 0) {
+            throw new IllegalArgumentException("unknown strategy: " + id);
+        }
+        audit(principal, "UPDATE_STRATEGY", id, Map.of("status", String.valueOf(request.status())));
+        return Map.of("id", id, "updated", updated);
+    }
+
+    @PostMapping("/strategies/{id}/status")
+    public Map<String, Object> strategyStatus(@org.springframework.web.bind.annotation.PathVariable String id,
+                                               @RequestBody StrategyStatusRequest request, Principal principal) {
+        int updated = jdbc.update("UPDATE strategies SET status = ? WHERE id = ?", request.status(), id);
+        if (updated == 0) {
+            throw new IllegalArgumentException("unknown strategy: " + id);
+        }
+        audit(principal, "STRATEGY_STATUS", id, Map.of("status", request.status()));
+        return Map.of("id", id, "status", request.status());
+    }
+
     @PostMapping("/manual/orders")
     public Map<String, Object> manualOrder(@RequestBody ManualOrderRequest request, Principal principal) {
         if (request.qty() <= 0 || request.price() <= 0) {
@@ -70,7 +135,15 @@ public class TradingController {
             """, nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty());
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
-        return Map.of("clientOrderId", nextId, "status", "NEW", "source", "manual");
+        ManualOrderPublisher.Result published = manualOrderPublisher.publish(
+            nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty());
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("clientOrderId", nextId);
+        out.put("status", "NEW");
+        out.put("source", "manual");
+        out.put("aeronPublished", published.published());
+        out.put("aeronPosition", published.position());
+        return out;
     }
 
     private void audit(Principal principal, String action, String target, Map<String, Object> payload) {

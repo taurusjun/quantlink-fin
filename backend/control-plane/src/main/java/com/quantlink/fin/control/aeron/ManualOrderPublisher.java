@@ -1,0 +1,102 @@
+package com.quantlink.fin.control.aeron;
+
+import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.sbe.MessageHeaderEncoder;
+import com.quantlink.fin.sbe.Offset;
+import com.quantlink.fin.sbe.OrderRequestEncoder;
+import com.quantlink.fin.sbe.OrderType;
+import com.quantlink.fin.sbe.Side;
+import com.quantlink.fin.sbe.TimeInForce;
+import io.aeron.Aeron;
+import io.aeron.Publication;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.agrona.concurrent.UnsafeBuffer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/**
+ * Optional bridge from the control plane's manual-order API to the runtime.
+ * Disabled by default so the API works without a media driver; enable with
+ * QF_AERON_ENABLED=true when ORS/runtime is running on the same host.
+ */
+@Component
+public class ManualOrderPublisher {
+    private static final Logger log = LoggerFactory.getLogger(ManualOrderPublisher.class);
+
+    private final boolean enabled;
+    private final String aeronDir;
+    private UnsafeBuffer buffer;
+    private Aeron aeron;
+    private Publication publication;
+
+    public ManualOrderPublisher(
+        @Value("${qf.aeron.enabled:false}") boolean enabled,
+        @Value("${qf.aeron.dir:}") String aeronDir
+    ) {
+        this.enabled = enabled;
+        this.aeronDir = aeronDir;
+    }
+
+    @PostConstruct
+    public void start() {
+        if (!enabled) {
+            log.info("manual order Aeron bridge disabled");
+            return;
+        }
+        try {
+            Aeron.Context context = new Aeron.Context();
+            if (aeronDir != null && !aeronDir.isBlank()) {
+                context.aeronDirectoryName(aeronDir);
+            }
+            aeron = Aeron.connect(context);
+            publication = aeron.addPublication(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST);
+            buffer = new UnsafeBuffer(new byte[1024]);
+            log.info("manual order Aeron bridge enabled: channel={} stream={}",
+                AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST);
+        } catch (Exception ex) {
+            log.warn("manual order Aeron bridge unavailable: {}", ex.getMessage());
+        }
+    }
+
+    public boolean enabled() {
+        return enabled && publication != null;
+    }
+
+    public Result publish(long clientOrderId, String accountId, String instrumentId,
+                          String side, double price, int qty) {
+        if (!enabled()) {
+            return new Result(false, 0);
+        }
+        OrderRequestEncoder encoder = new OrderRequestEncoder()
+            .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
+            .clientOrderId(clientOrderId)
+            .instrumentId(instrumentId)
+            .side("B".equalsIgnoreCase(side) ? Side.BUY : Side.SELL)
+            .offsetFlag(Offset.OPEN)
+            .orderType(OrderType.LIMIT)
+            .timeInForce(TimeInForce.DAY)
+            .price(price)
+            .qty(qty)
+            .accountId(accountId == null ? "TEST-001" : accountId)
+            .strategyId(0)
+            .timestamp(System.nanoTime());
+        long position = publication.offer(buffer, 0, encoder.encodedLength());
+        return new Result(position > 0, position);
+    }
+
+    @PreDestroy
+    public void stop() {
+        if (publication != null) {
+            publication.close();
+        }
+        if (aeron != null) {
+            aeron.close();
+        }
+    }
+
+    public record Result(boolean published, long position) {
+    }
+}
