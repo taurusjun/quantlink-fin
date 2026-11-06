@@ -79,4 +79,63 @@ class ManualOrderPublisherTest {
             }
         }
     }
+    @Test
+    void cancelRequestReachesOrsGateway() {
+        try (AeronHarness harness = new AeronHarness()) {
+            Aeron aeron = harness.aeron();
+            ManualOrderPublisher publisher = new ManualOrderPublisher(true, harness.aeronDirectoryName());
+            publisher.start();
+
+            InstrumentRegistry registry = new InstrumentRegistry();
+            registry.add(new InstrumentRegistry.Instrument(
+                "au2612", "SHFE", "au", InstrumentRegistry.Type.FUTURE,
+                null, 0, 0, null, 10, 0.02, 1));
+            AccountLedger ledger = new AccountLedger(1_000_000, 0.1);
+            OrsCore core = new OrsCore(registry, ledger, 0.0001);
+            core.registerExchange("SHFE", new SimExchangeAdapter("SHFE-SIM", new SimExchange(1_000_000, 0)));
+
+            try (MarketDataPublisher mdPublisher = new MarketDataPublisher(aeron);
+                 Subscription updateSub = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ORDER_UPDATE);
+                 Subscription tradeSub = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.TRADE);
+                 OrsAeronGateway gateway = new OrsAeronGateway(aeron, core)) {
+                long deadline = System.nanoTime() + 5_000_000_000L;
+                while (!(publisher.connected() && publisher.cancelConnected() && gateway.isConnected()
+                    && updateSub.isConnected() && tradeSub.isConnected())
+                    && System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                }
+                assertTrue(publisher.cancelConnected());
+
+                mdPublisher.publish(new MarketDataMessage(
+                    "au2612", 1L, 100, 0, 0,
+                    new double[]{99.98, 0, 0, 0, 0}, new int[]{10, 0, 0, 0, 0},
+                    new double[]{100.02, 0, 0, 0, 0}, new int[]{10, 0, 0, 0, 0}, false));
+                for (int i = 0; i < 50; i++) {
+                    gateway.poll(10);
+                }
+
+                publisher.publish(9002L, "TEST-001", "au2612", "B", 99.00, 1);
+                List<SimOrderStatus> statuses = new ArrayList<>();
+                deadline = System.nanoTime() + 5_000_000_000L;
+                while (statuses.isEmpty() && System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                    updateSub.poll((b, offset, length, header) ->
+                        statuses.add(SimOrderCodec.decodeUpdate(b, offset, length).status()), 10);
+                }
+                assertEquals(List.of(SimOrderStatus.OPEN), statuses);
+
+                publisher.publishCancel(9002L, "TEST-001", "au2612");
+                deadline = System.nanoTime() + 5_000_000_000L;
+                while (statuses.size() < 2 && System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                    updateSub.poll((b, offset, length, header) ->
+                        statuses.add(SimOrderCodec.decodeUpdate(b, offset, length).status()), 10);
+                }
+                assertEquals(List.of(SimOrderStatus.OPEN, SimOrderStatus.CANCELED), statuses);
+            } finally {
+                publisher.stop();
+            }
+        }
+    }
+
 }

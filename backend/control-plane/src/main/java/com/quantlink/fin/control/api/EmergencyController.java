@@ -36,7 +36,7 @@ public class EmergencyController {
         Map<String, Object> out = new LinkedHashMap<>();
         jdbc.queryForList("SELECT key, value FROM system_state ORDER BY key")
             .forEach(row -> out.put(String.valueOf(row.get("key")), row.get("value")));
-        out.put("aeronConnected", publisher.connected());
+        out.put("aeronConnected", publisher.cancelConnected());
         return out;
     }
 
@@ -104,9 +104,9 @@ public class EmergencyController {
         out.put("total", receipts.size());
         out.put("published", published);
         out.put("failed", failed);
-        out.put("aeronConnected", publisher.connected());
+        out.put("aeronConnected", publisher.cancelConnected());
         out.put("receipts", receipts);
-        if (!publisher.connected()) {
+        if (!publisher.cancelConnected()) {
             out.put("warning", "Aeron 未连接：仅记录 CANCEL_FAILED，未发送撤单指令");
         }
         return out;

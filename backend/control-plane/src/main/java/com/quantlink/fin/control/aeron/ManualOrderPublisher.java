@@ -32,6 +32,7 @@ public class ManualOrderPublisher {
     private UnsafeBuffer buffer;
     private Aeron aeron;
     private Publication publication;
+    private Publication cancelPublication;
 
     public ManualOrderPublisher(
         @Value("${qf.aeron.enabled:false}") boolean enabled,
@@ -54,6 +55,7 @@ public class ManualOrderPublisher {
             }
             aeron = Aeron.connect(context);
             publication = aeron.addPublication(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST);
+            cancelPublication = aeron.addPublication(AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST);
             buffer = new UnsafeBuffer(new byte[1024]);
             log.info("manual order Aeron bridge enabled: channel={} stream={}",
                 AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST);
@@ -102,14 +104,21 @@ public class ManualOrderPublisher {
             .instrumentId(instrumentId)
             .accountId(accountId == null ? "TEST-001" : accountId)
             .timestamp(System.nanoTime());
-        long position = publication.offer(buffer, 0, encoder.encodedLength());
+        long position = cancelPublication.offer(buffer, 0, encoder.encodedLength());
         return new Result(position > 0, position);
+    }
+
+    public boolean cancelConnected() {
+        return enabled() && cancelPublication != null && cancelPublication.isConnected();
     }
 
     @PreDestroy
     public void stop() {
         if (publication != null) {
             publication.close();
+        }
+        if (cancelPublication != null) {
+            cancelPublication.close();
         }
         if (aeron != null) {
             aeron.close();

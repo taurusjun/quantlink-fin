@@ -21,3 +21,12 @@ curl -u test_trader:test -H 'Content-Type: application/json' \
 curl -o /dev/null -w '%{http_code}' -u test_viewer:test ... 
 # 403
 ```
+
+
+## 撤单链路测试
+
+`ManualOrderPublisherTest.cancelRequestReachesOrsGateway`：
+
+1. 下限价单 99.00（不成交）→ OrderUpdate OPEN
+2. 发 CancelRequest
+3. ORS Gateway → SimExchange → OrderUpdate CANCELED
