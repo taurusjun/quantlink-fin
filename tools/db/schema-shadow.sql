@@ -135,3 +135,14 @@ CREATE TABLE IF NOT EXISTS system_state (
     value       TEXT NOT NULL,
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS trades (
+    trade_id        TEXT PRIMARY KEY,
+    client_order_id BIGINT NOT NULL,
+    instrument_id   TEXT NOT NULL,
+    side            TEXT NOT NULL,
+    price           NUMERIC(20, 6) NOT NULL,
+    qty             INTEGER NOT NULL,
+    fee             NUMERIC(20, 6) NOT NULL DEFAULT 0,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);

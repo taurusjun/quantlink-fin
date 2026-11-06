@@ -47,3 +47,11 @@ bash tools/update-server/publish.sh 0.1.0 /tmp/quantlink-fin-0.1.0.txt
 - `tools/update-server/publish.sh`
 - `tools/update-server/migrate.sh`
 - `tools/update-server/publish-electron.sh`
+
+## 回滚
+
+```bash
+bash tools/update-server/rollback.sh 0.1.0
+```
+
+`publish.sh` 会把每次发布写入 `history/<version>.json`，rollback 只切换 `latest.json`，不重传安装包。

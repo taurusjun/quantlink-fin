@@ -29,3 +29,16 @@
 - 影子库 + Replay 全天压力
 - CTP 评测盘 1 手连续报单/撤单
 - 内存/句柄/磁盘增长监控
+
+## 2026-11-06 稳定性补充
+
+```bash
+bash tools/run_stability.sh 20
+# sim-exchange acceptance: 20/20 rounds passed
+```
+
+ORS 100 万单：
+
+```text
+orders=1000000 elapsed_ms=303.45 throughput=3295463 orders/s
+```

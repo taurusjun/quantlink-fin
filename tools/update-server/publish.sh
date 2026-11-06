@@ -17,5 +17,7 @@ ssh "$HOST" "cat > /opt/quantlink-fin/updates/latest.json <<JSON
   \"publishedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
 }
 JSON
-chcon -t httpd_sys_content_t /opt/quantlink-fin/updates/latest.json 2>/dev/null || true"
+chcon -t httpd_sys_content_t /opt/quantlink-fin/updates/latest.json 2>/dev/null || true
+mkdir -p /opt/quantlink-fin/updates/history
+cp /opt/quantlink-fin/updates/latest.json /opt/quantlink-fin/updates/history/$VERSION.json"
 echo "published $VERSION -> https://$HOST:8443/latest.json"

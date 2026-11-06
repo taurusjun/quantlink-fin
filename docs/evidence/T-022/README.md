@@ -19,3 +19,18 @@
 ```
 
 待完成：CTP 实盘成交导入、日报表、切换门禁。
+
+## 2026-11-06 扩展
+
+控制面对账现在覆盖：
+
+- orders
+- positions
+- trades
+- accounts（balance/available/margin/commission）
+
+本地 4 单 / 4 持仓 / 2 成交 / 2 账户与 venue 快照对比：
+
+```json
+{"passed":true,"orders":{...},"positions":{...},"trades":{"ours":2,"venue":2,"differences":[]},"accounts":{"ours":2,"venue":2,"differences":[]}}
+```

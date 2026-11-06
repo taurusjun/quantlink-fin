@@ -18,7 +18,9 @@ import java.util.Map;
 public class ReconciliationController {
     public record VenueSnapshot(
         List<ReconciliationService.OrderRecord> orders,
-        List<ReconciliationService.PositionRecord> positions
+        List<ReconciliationService.PositionRecord> positions,
+        List<ReconciliationService.TradeRecord> trades,
+        List<ReconciliationService.AccountRecord> accounts
     ) {
     }
 
@@ -31,17 +33,22 @@ public class ReconciliationController {
 
     @GetMapping("/local")
     public VenueSnapshot local() {
-        return new VenueSnapshot(localOrders(), localPositions());
+        return new VenueSnapshot(localOrders(), localPositions(), localTrades(), localAccounts());
     }
 
     @PostMapping("/compare")
     public Map<String, Object> compare(@RequestBody VenueSnapshot venue) {
         ReconciliationService.Report orders = service.compareOrders(localOrders(), venue.orders());
         ReconciliationService.Report positions = service.comparePositions(localPositions(), venue.positions());
+        ReconciliationService.Report trades = service.compareTrades(localTrades(), venue.trades());
+        ReconciliationService.Report accounts = service.compareAccounts(localAccounts(), venue.accounts());
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("passed", orders.passed() && positions.passed());
+        out.put("passed", orders.passed() && positions.passed()
+            && trades.passed() && accounts.passed());
         out.put("orders", orders);
         out.put("positions", positions);
+        out.put("trades", trades);
+        out.put("accounts", accounts);
         return out;
     }
 
@@ -60,6 +67,44 @@ public class ReconciliationController {
                 ((Number) row.get("filled_qty")).intValue(),
                 String.valueOf(row.get("status")),
                 ((Number) row.get("price")).doubleValue()
+            ));
+        }
+        return out;
+    }
+
+    private List<ReconciliationService.TradeRecord> localTrades() {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT trade_id, client_order_id, instrument_id, side, price, qty, fee
+            FROM trades ORDER BY trade_id
+            """);
+        List<ReconciliationService.TradeRecord> out = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            out.add(new ReconciliationService.TradeRecord(
+                String.valueOf(row.get("trade_id")),
+                ((Number) row.get("client_order_id")).longValue(),
+                String.valueOf(row.get("instrument_id")),
+                String.valueOf(row.get("side")),
+                ((Number) row.get("price")).doubleValue(),
+                ((Number) row.get("qty")).intValue(),
+                ((Number) row.get("fee")).doubleValue()
+            ));
+        }
+        return out;
+    }
+
+    private List<ReconciliationService.AccountRecord> localAccounts() {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT id, balance, available, margin
+            FROM accounts ORDER BY id
+            """);
+        List<ReconciliationService.AccountRecord> out = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            out.add(new ReconciliationService.AccountRecord(
+                String.valueOf(row.get("id")),
+                ((Number) row.get("balance")).doubleValue(),
+                ((Number) row.get("available")).doubleValue(),
+                ((Number) row.get("margin")).doubleValue(),
+                0
             ));
         }
         return out;

@@ -52,4 +52,26 @@ class ReconciliationServiceTest {
                                                            int qty, int filled, String status, double price) {
         return new ReconciliationService.OrderRecord(id, instrument, side, qty, filled, status, price);
     }
+    @Test
+    void comparesTradesAndAccounts() {
+        ReconciliationService.TradeRecord trade = new ReconciliationService.TradeRecord(
+            "TR1", 1, "au2612", "B", 100.0, 2, 0.02);
+        assertTrue(service.compareTrades(List.of(trade), List.of(trade)).passed());
+
+        ReconciliationService.Report tradeDiff = service.compareTrades(
+            List.of(trade),
+            List.of(new ReconciliationService.TradeRecord("TR1", 1, "au2612", "B", 100.0, 3, 0.02)));
+        assertFalse(tradeDiff.passed());
+        assertEquals("qty", tradeDiff.differences().get(0).field());
+
+        ReconciliationService.AccountRecord account = new ReconciliationService.AccountRecord(
+            "TEST-001", 1_000_000, 800_000, 200_000, 10);
+        assertTrue(service.compareAccounts(List.of(account), List.of(account)).passed());
+        ReconciliationService.Report accountDiff = service.compareAccounts(
+            List.of(account),
+            List.of(new ReconciliationService.AccountRecord("TEST-001", 999_999, 800_000, 200_000, 10)));
+        assertFalse(accountDiff.passed());
+        assertEquals("balance", accountDiff.differences().get(0).field());
+    }
+
 }

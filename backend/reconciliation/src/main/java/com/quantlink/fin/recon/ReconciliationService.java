@@ -24,6 +24,26 @@ public final class ReconciliationService {
     ) {
     }
 
+    public record TradeRecord(
+        String tradeId,
+        long clientOrderId,
+        String instrumentId,
+        String side,
+        double price,
+        int qty,
+        double fee
+    ) {
+    }
+
+    public record AccountRecord(
+        String accountId,
+        double balance,
+        double available,
+        double margin,
+        double commission
+    ) {
+    }
+
     public record PositionRecord(
         String instrumentId,
         int longQty,
@@ -114,10 +134,78 @@ public final class ReconciliationService {
         return new Report("positions", ours.size(), venue.size(), diffs);
     }
 
+    public Report compareTrades(List<TradeRecord> ours, List<TradeRecord> venue) {
+        Map<String, TradeRecord> left = indexTrades(ours);
+        Map<String, TradeRecord> right = indexTrades(venue);
+        List<Difference> diffs = new ArrayList<>();
+        Set<String> keys = new HashSet<>(left.keySet());
+        keys.addAll(right.keySet());
+        for (String key : keys) {
+            TradeRecord a = left.get(key);
+            TradeRecord b = right.get(key);
+            if (a == null) {
+                diffs.add(new Difference(DifferenceType.MISSING_OURS, key, "", "", ""));
+                continue;
+            }
+            if (b == null) {
+                diffs.add(new Difference(DifferenceType.MISSING_VENUE, key, "", "", ""));
+                continue;
+            }
+            compare(diffs, key, "clientOrderId", a.clientOrderId(), b.clientOrderId());
+            compare(diffs, key, "instrument", a.instrumentId(), b.instrumentId());
+            compare(diffs, key, "side", a.side(), b.side());
+            compare(diffs, key, "qty", a.qty(), b.qty());
+            comparePrice(diffs, key, "price", a.price(), b.price());
+            comparePrice(diffs, key, "fee", a.fee(), b.fee());
+        }
+        return new Report("trades", ours.size(), venue.size(), diffs);
+    }
+
+    public Report compareAccounts(List<AccountRecord> ours, List<AccountRecord> venue) {
+        Map<String, AccountRecord> left = indexAccounts(ours);
+        Map<String, AccountRecord> right = indexAccounts(venue);
+        List<Difference> diffs = new ArrayList<>();
+        Set<String> keys = new HashSet<>(left.keySet());
+        keys.addAll(right.keySet());
+        for (String key : keys) {
+            AccountRecord a = left.get(key);
+            AccountRecord b = right.get(key);
+            if (a == null) {
+                diffs.add(new Difference(DifferenceType.MISSING_OURS, key, "", "", ""));
+                continue;
+            }
+            if (b == null) {
+                diffs.add(new Difference(DifferenceType.MISSING_VENUE, key, "", "", ""));
+                continue;
+            }
+            comparePrice(diffs, key, "balance", a.balance(), b.balance());
+            comparePrice(diffs, key, "available", a.available(), b.available());
+            comparePrice(diffs, key, "margin", a.margin(), b.margin());
+            comparePrice(diffs, key, "commission", a.commission(), b.commission());
+        }
+        return new Report("accounts", ours.size(), venue.size(), diffs);
+    }
+
     private static Map<Long, OrderRecord> indexOrders(List<OrderRecord> orders) {
         Map<Long, OrderRecord> out = new HashMap<>();
         for (OrderRecord order : orders) {
             out.put(order.clientOrderId(), order);
+        }
+        return out;
+    }
+
+    private static Map<String, TradeRecord> indexTrades(List<TradeRecord> trades) {
+        Map<String, TradeRecord> out = new HashMap<>();
+        for (TradeRecord trade : trades) {
+            out.put(trade.tradeId(), trade);
+        }
+        return out;
+    }
+
+    private static Map<String, AccountRecord> indexAccounts(List<AccountRecord> accounts) {
+        Map<String, AccountRecord> out = new HashMap<>();
+        for (AccountRecord account : accounts) {
+            out.put(account.accountId(), account);
         }
         return out;
     }
