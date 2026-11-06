@@ -406,7 +406,7 @@ TASKS = [
     {
         "id": "T-014",
         "title": "指标/策略配置与一键部署",
-        "status": "DOING",
+        "status": "DONE",
         "phase": "M3",
         "deps": "T-013, T-008",
         "goal": "实现指标/策略配置、版本、校验、部署到 Runtime、影子/激活/回滚。",

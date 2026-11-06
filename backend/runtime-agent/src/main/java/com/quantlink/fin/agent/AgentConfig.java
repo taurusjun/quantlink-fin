@@ -1,0 +1,77 @@
+package com.quantlink.fin.agent;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Properties;
+
+public final class AgentConfig {
+    public record Instance(
+        String id,
+        String strategyId,
+        String version,
+        String command,
+        String workDir,
+        boolean autostart
+    ) {
+    }
+
+    public record Config(
+        String host,
+        int port,
+        String token,
+        String controlPlaneUrl,
+        String controlPlaneUser,
+        String controlPlanePassword,
+        int heartbeatSeconds,
+        Map<String, Instance> instances
+    ) {
+    }
+
+    public static Config load(Path path) throws IOException {
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(path)) {
+            properties.load(reader);
+        }
+        Map<String, Instance> instances = new LinkedHashMap<>();
+        String ids = properties.getProperty("instances", "").trim();
+        if (!ids.isEmpty()) {
+            for (String id : ids.split(",")) {
+                String key = id.trim();
+                if (key.isEmpty()) {
+                    continue;
+                }
+                String prefix = "instance." + key + ".";
+                instances.put(key, new Instance(
+                    key,
+                    properties.getProperty(prefix + "strategyId", key),
+                    properties.getProperty(prefix + "version", "v0.1.0"),
+                    require(properties, prefix + "command"),
+                    properties.getProperty(prefix + "workDir", "."),
+                    Boolean.parseBoolean(properties.getProperty(prefix + "autostart", "false"))
+                ));
+            }
+        }
+        return new Config(
+            properties.getProperty("host", "127.0.0.1"),
+            Integer.parseInt(properties.getProperty("port", "19100")),
+            properties.getProperty("token", ""),
+            properties.getProperty("controlPlaneUrl", ""),
+            properties.getProperty("controlPlaneUser", ""),
+            properties.getProperty("controlPlanePassword", ""),
+            Integer.parseInt(properties.getProperty("heartbeatSeconds", "5")),
+            instances
+        );
+    }
+
+    private static String require(Properties properties, String key) {
+        String value = properties.getProperty(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("missing " + key);
+        }
+        return value.trim();
+    }
+}

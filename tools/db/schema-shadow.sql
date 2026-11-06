@@ -91,3 +91,13 @@ CREATE TABLE IF NOT EXISTS deployments (
     status          TEXT NOT NULL DEFAULT 'PENDING',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS runtime_instances (
+    instance_id     TEXT PRIMARY KEY,
+    strategy_id     TEXT NOT NULL,
+    actual_version  TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'UNKNOWN',
+    pid             INTEGER,
+    last_heartbeat  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -21,6 +21,7 @@ include(
     ":backend:shared:config",
     ":backend:control-plane",
     ":backend:runtime",
+    ":backend:runtime-agent",
     ":backend:ors-core",
     ":backend:telemetry",
     ":backend:reconciliation",
