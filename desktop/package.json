@@ -1,0 +1,38 @@
+{
+  "name": "@quantlink-fin/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "commonjs",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k \"pnpm --filter @quantlink-fin/web dev\" \"wait-on http://127.0.0.1:5173 && tsc -p electron/tsconfig.json && electron .\"",
+    "build": "tsc -p electron/tsconfig.json && electron-builder",
+    "typecheck": "tsc -p electron/tsconfig.json --noEmit",
+    "lint": "tsc -p electron/tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "concurrently": "^9.0.0",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "typescript": "^5.9.0",
+    "wait-on": "^8.0.0"
+  },
+  "build": {
+    "appId": "com.quantlink.fin",
+    "productName": "quantlink-fin",
+    "files": [
+      "dist-electron/**/*",
+      "web/dist/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg"
+    }
+  }
+}
