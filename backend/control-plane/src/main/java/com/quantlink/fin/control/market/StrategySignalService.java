@@ -21,13 +21,16 @@ public class StrategySignalService {
 
     private final MarketDataBroadcaster broadcaster;
     private final ShadowOrderService shadowOrders;
+    private final StrategyExecutionService execution;
     private final Map<String, Signal> signals = new LinkedHashMap<>();
     private long lastBroadcast;
     private long lastShadowMs;
 
-    public StrategySignalService(MarketDataBroadcaster broadcaster, ShadowOrderService shadowOrders) {
+    public StrategySignalService(MarketDataBroadcaster broadcaster, ShadowOrderService shadowOrders,
+                                 StrategyExecutionService execution) {
         this.broadcaster = broadcaster;
         this.shadowOrders = shadowOrders;
+        this.execution = execution;
         signals.put("TEST-STRAT-OPT-01", new Signal(
             "TEST-STRAT-OPT-01", "RUNNING", "WAITING", 0, 0, 0, System.currentTimeMillis()));
         signals.put("TEST-STRAT-HEDGE-01", new Signal(
@@ -56,6 +59,8 @@ public class StrategySignalService {
         if ("WIDE_SPREAD_QUOTE".equals(signal) && now - lastShadowMs >= 10_000) {
             lastShadowMs = now;
             shadowOrders.record("TEST-STRAT-OPT-01", "au2612", "B",
+                Math.max(0.01, tick.bidPrice()), 1, signal);
+            execution.submit("TEST-STRAT-OPT-01", "TEST-001", "au2612", "B",
                 Math.max(0.01, tick.bidPrice()), 1, signal);
         }
         if (now - lastBroadcast < 500) {

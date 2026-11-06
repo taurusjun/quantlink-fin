@@ -39,6 +39,7 @@ type OrderRow = {
   qty: number
   filled: number
   status: string
+  venue?: string
 }
 
 type ApiOrder = {
@@ -50,6 +51,7 @@ type ApiOrder = {
   filled_qty: number
   status: string
   source: string
+  venue?: string
 }
 
 export default function Orders() {
@@ -72,6 +74,7 @@ export default function Orders() {
           qty: row.qty,
           filled: row.filled_qty,
           status: row.status,
+          venue: row.venue ?? 'SIM',
         })))
         setSource(result.source)
         setLoading(false)
@@ -115,6 +118,7 @@ export default function Orders() {
                 <TableCell align="right">数量</TableCell>
                 <TableCell align="right">已成交</TableCell>
                 <TableCell>状态</TableCell>
+                <TableCell>场所</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -129,6 +133,7 @@ export default function Orders() {
                   <TableCell>
                     <Chip size="small" color={statusColor[o.status]} label={o.status} />
                   </TableCell>
+                  <TableCell><Chip size="small" variant="outlined" label={o.venue ?? 'SIM'} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

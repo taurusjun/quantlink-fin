@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import MarketTicker from './MarketTicker'
+import { useVenues } from '../hooks/useVenues'
 import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
@@ -18,6 +19,8 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  MenuItem,
+  Select,
   Snackbar,
   Toolbar,
   Typography,
@@ -46,6 +49,7 @@ const NAV = [
 
 export default function AppShell() {
   const online = useOnline()
+  const { venues, venue, setVenue } = useVenues()
   const [connected] = useState(true)
   const [reduceOnly, setReduceOnly] = useState(false)
   const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
@@ -100,6 +104,19 @@ export default function AppShell() {
             期权/期货交易平台
           </Typography>
           <Box sx={{ flex: 1 }} />
+          <Select
+            size="small"
+            value={venue}
+            onChange={(event) => setVenue(event.target.value)}
+            sx={{ height: 26, fontSize: 11, minWidth: 112 }}
+            inputProps={{ 'data-testid': 'venue-selector' }}
+          >
+            {venues.map((item) => (
+              <MenuItem key={item.id} value={item.id} disabled={!item.enabled}>
+                {item.name}
+              </MenuItem>
+            ))}
+          </Select>
           <MarketTicker />
           <Chip
             size="small"

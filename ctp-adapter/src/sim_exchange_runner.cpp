@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
     std::uint64_t seed = 42;
     double jitterTicks = 0.5;
     double basePrice = 873.86;
+    bool emitTicks = false;
 
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
@@ -36,10 +37,11 @@ int main(int argc, char** argv) {
         else if (arg == "--seed") seed = std::stoull(next());
         else if (arg == "--jitter") jitterTicks = std::stod(next());
         else if (arg == "--base") basePrice = std::stod(next());
+        else if (arg == "--emit-ticks") emitTicks = true;
         else if (arg == "--help" || arg == "-h") {
             std::cout << "usage: qf-sim-long [--seconds 3600] [--interval-ms 100] "
                          "[--order-interval 5] [--instrument au2612] [--replay file] "
-                         "[--seed 42] [--jitter 0.5] [--base 873.86]\n";
+                         "[--seed 42] [--jitter 0.5] [--base 873.86] [--emit-ticks]\n";
             return 0;
         }
     }
@@ -98,6 +100,13 @@ int main(int argc, char** argv) {
             tick.timestampNanos = static_cast<std::uint64_t>(ticks);
         }
         session.feedTick(tick);
+        if (emitTicks) {
+            std::cout << "[sim] tick " << tick.instrumentId
+                      << " last=" << tick.lastPrice
+                      << " bid=" << tick.bidPrice << " ask=" << tick.askPrice
+                      << " bidQty=" << tick.bidQty << " askQty=" << tick.askQty
+                      << " volume=" << tick.volume << std::endl;
+        }
         ticks++;
 
         const auto now = std::chrono::steady_clock::now();

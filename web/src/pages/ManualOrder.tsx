@@ -54,6 +54,7 @@ export default function ManualOrder() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const online = useOnline()
+  const venue = localStorage.getItem('qf_venue') ?? 'SIM' 
 
   const body = {
     accountId,
@@ -61,6 +62,7 @@ export default function ManualOrder() {
     side,
     price: Number(price),
     qty: Number(qty),
+    exchange: venue,
   }
 
   const check = async () => {
@@ -116,7 +118,10 @@ export default function ManualOrder() {
       <Box sx={{ display: 'grid', gridTemplateColumns: '1.05fr 0.95fr', gap: 2 }}>
         <Card variant="outlined">
           <CardContent>
-            <Typography variant="subtitle1" sx={{ mb: 2 }}>订单要素</Typography>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+            <Typography variant="subtitle1">订单要素</Typography>
+            <Chip size="small" color={venue === 'SIM' ? 'primary' : 'warning'} label={`执行场所 ${venue}`} />
+          </Stack>
             <Stack spacing={2}>
               <TextField size="small" label="账户" value={accountId}
                 onChange={(e) => setAccountId(e.target.value)} />

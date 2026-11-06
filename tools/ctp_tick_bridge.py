@@ -17,7 +17,7 @@ PASSWORD = os.getenv("QF_CONTROL_PASSWORD", "test")
 TOKEN = base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 PATTERN = re.compile(
-    r"\[ctp\] tick (?P<instrument>\S+) last=(?P<last>[0-9.]+) "
+    r"\[(?:ctp|sim)\] tick (?P<instrument>\S+) last=(?P<last>[0-9.]+) "
     r"bid=(?P<bid>[0-9.]+) ask=(?P<ask>[0-9.]+) "
     r"bidQty=(?P<bidQty>-?[0-9]+) askQty=(?P<askQty>-?[0-9]+) volume=(?P<volume>-?[0-9]+)"
 )

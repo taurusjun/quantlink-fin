@@ -27,7 +27,8 @@ public class TradingController {
         String side,
         double price,
         int qty,
-        Boolean confirm
+        Boolean confirm,
+        String exchange
     ) {
     }
 
@@ -153,17 +154,24 @@ public class TradingController {
                 "confirmation required for notional " + preview.get("notional"));
         }
         String side = request.side() == null ? "" : request.side().toUpperCase();
+        String venue = request.exchange() == null || request.exchange().isBlank()
+            ? "SIM" : request.exchange().toUpperCase();
         Long nextId = jdbc.queryForObject(
             "SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders", Long.class);
         jdbc.update("""
             INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
-                                price, qty, filled_qty, status, source)
-            VALUES (?, ?, ?, ?, 'OPEN', ?, ?, 0, 'NEW', 'manual')
-            """, nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty());
+                                price, qty, filled_qty, status, source, venue)
+            VALUES (?, ?, ?, ?, 'OPEN', ?, ?, 0, 'NEW', 'manual', ?)
+            """, nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty(), venue);
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
-        SimExchangeService.Result simResult = simExchange.submit(
-            request.accountId(), request.instrumentId(), side, request.price(), request.qty());
+        if ("CTP".equals(venue) && !manualOrderPublisher.connected()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "CTP bridge not connected");
+        }
+        SimExchangeService.Result simResult = "SIM".equals(venue) || "REPLAY".equals(venue)
+            ? simExchange.submit(request.accountId(), request.instrumentId(), side, request.price(), request.qty())
+            : new SimExchangeService.Result(false, "SENT", 0, request.qty(), 0, java.util.List.of());
         String status = "NEW";
         int filledQty = 0;
         if (simResult.enabled()) {
@@ -198,6 +206,7 @@ public class TradingController {
         out.put("clientOrderId", nextId);
         out.put("status", status);
         out.put("source", "manual");
+        out.put("venue", venue);
         out.put("filledQty", filledQty);
         out.put("simEnabled", simResult.enabled());
         out.put("simAvgPrice", simResult.avgPrice());

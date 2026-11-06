@@ -53,7 +53,7 @@ public class ApiController {
     public List<Map<String, Object>> orders() {
         return jdbc.queryForList("""
             SELECT client_order_id, account_id, instrument_id, side, offset_flag, price, qty,
-                   filled_qty, status, source, created_at
+                   filled_qty, status, source, venue, created_at
             FROM orders ORDER BY client_order_id
             """);
     }

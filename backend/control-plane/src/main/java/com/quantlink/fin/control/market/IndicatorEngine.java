@@ -1,10 +1,16 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.fin.runtime.option.OptionPricing;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Minimal market-to-indicator pipeline. It consumes live ticks and writes
@@ -20,6 +26,9 @@ public class IndicatorEngine {
     private final Map<String, Double> emaFast = new HashMap<>();
     private final Map<String, Double> emaSlow = new HashMap<>();
     private double basePrice = 873.86;
+    private double lastAuPrice = 873.86;
+    private final Map<String, Double> optionIv = new HashMap<>();
+    private static final Pattern OPTION = Pattern.compile("^au(\\d{4})([CP])([0-9.]+)$");
 
     public IndicatorEngine(JdbcTemplate jdbc, MarketDataBroadcaster broadcaster,
                            StrategySignalService signals) {
@@ -29,10 +38,15 @@ public class IndicatorEngine {
     }
 
     public void onTick(MarketDataService.Tick tick) {
+        if (tick.instrumentId().startsWith("au") && tick.instrumentId().length() > 8) {
+            onOptionTick(tick);
+            return;
+        }
         if (!"au2612".equals(tick.instrumentId())) {
             return;
         }
         double price = tick.lastPrice();
+        lastAuPrice = price;
         double fast = ema(emaFast, "au2612", price, 2.0 / 13.0);
         double slow = ema(emaSlow, "au2612", price, 2.0 / 49.0);
         double spreadTicks = tick.bidPrice() > 0 && tick.askPrice() > 0
@@ -46,6 +60,33 @@ public class IndicatorEngine {
         emit("iv_atm_au", iv, "%", tick);
         emit("iv_rank_au", Math.max(0, Math.min(100, 50 + (iv - 18) * 5)), "0-100", tick);
         emit("rr25_au", 1.8 + (iv - 18) * 0.4, "vol pt", tick);
+    }
+
+    private void onOptionTick(MarketDataService.Tick tick) {
+        Matcher matcher = OPTION.matcher(tick.instrumentId());
+        if (!matcher.matches() || lastAuPrice <= 0 || tick.lastPrice() <= 0) {
+            return;
+        }
+        int expiry = Integer.parseInt(matcher.group(1));
+        boolean call = "C".equals(matcher.group(2));
+        double strike = Double.parseDouble(matcher.group(3));
+        double years = yearsToExpiry(expiry);
+        double iv = OptionPricing.impliedVol(tick.lastPrice(), lastAuPrice, strike, years, 0.02, call);
+        if (!Double.isFinite(iv) || iv <= 0.01 || iv >= 5) {
+            return;
+        }
+        optionIv.put(tick.instrumentId(), iv);
+        if (Math.abs(strike - lastAuPrice) < 20) {
+            emit("iv_atm_au", iv * 100, "%", tick);
+            emit("iv_rank_au", Math.max(0, Math.min(100, (iv * 100 - 10) / 40 * 100)), "0-100", tick);
+            emit("rr25_au", (iv - 0.18) * 100, "vol pt", tick);
+        }
+    }
+
+    private static double yearsToExpiry(int expiry) {
+        YearMonth yearMonth = YearMonth.of(expiry / 100, expiry % 100);
+        long days = Math.max(1, ChronoUnit.DAYS.between(LocalDate.now(), yearMonth.atEndOfMonth()));
+        return days / 365.0;
     }
 
     private double ema(Map<String, Double> values, String instrument, double price, double alpha) {

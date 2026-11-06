@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS orders (
     filled_qty      INTEGER NOT NULL DEFAULT 0,
     status          TEXT NOT NULL DEFAULT 'NEW',
     source          TEXT NOT NULL DEFAULT 'test',
+    venue           TEXT NOT NULL DEFAULT 'SIM',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

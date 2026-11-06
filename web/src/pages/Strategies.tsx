@@ -191,7 +191,7 @@ export default function Strategies() {
       await apiPost('/api/v1/deployments', {
         strategyId: row.id,
         version: row.version,
-        target: 'sim-1',
+        target: localStorage.getItem('qf_venue') ?? 'SIM',
         mode: 'SHADOW',
       })
       setNotice(`已提交部署：${row.id} → SHADOW`)
