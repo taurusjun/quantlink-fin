@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AppShell from './components/AppShell'
+import Audit from './pages/Audit'
 import Dashboard from './pages/Dashboard'
 import Login from './pages/Login'
 import ManualOrder from './pages/ManualOrder'
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="/manual" element={<ManualOrder />} />
         <Route path="/strategies" element={<Strategies />} />
         <Route path="/monitor" element={<Monitoring />} />
+        <Route path="/audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

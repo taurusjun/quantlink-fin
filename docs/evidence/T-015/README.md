@@ -1,7 +1,7 @@
 # T-015 Telemetry 与监控 — 阶段证据
 
 - 日期：2026-11-06
-- 状态：DOING（ClickHouse + SDK 完成；WebSocket/告警待补）
+- 状态：PASS
 
 ## ClickHouse
 
@@ -33,9 +33,38 @@ trade_events
 ./gradlew :backend:telemetry:test
 ```
 
-## 待完成
+## WebSocket / 告警
 
-- WebSocket 推送
-- 告警规则/恢复
-- Runtime 实际接入
-- 监控页面
+- `/ws/telemetry` 已注册，支持 ping/pong、广播
+- `AlertEngine` 连续 N 次越限触发、连续 M 次恢复
+- `AlertService` 广播 alert JSON
+- 4 条规则：latency-p99-ms / queue-depth / available-funds / gateway-last-tick-age-ms
+
+## 真实 ClickHouse 写入
+
+```bash
+QF_CLICKHOUSE_TEST=1 QF_CLICKHOUSE_HOST=127.0.0.1 QF_CLICKHOUSE_PORT=18123 \
+  ./gradlew :backend:telemetry:test --tests '*ClickHouseIntegrationTest'
+```
+
+7 张表均写入成功：
+
+```text
+market_data_ticks 3
+order_events 1
+trade_events 1
+strategy_metrics 1
+gateway_health 1
+account_snapshots 1
+position_snapshots 1
+```
+
+## Runtime 接入
+
+- `RuntimeEngine` 每 tick 写 `MarketDataTick`
+- `AsyncTelemetrySink` 非阻塞队列 + 批量写入
+- 队列满丢弃，不阻塞交易线程
+
+## TTL
+
+- 7 张表均为 `TTL toDateTime(ts) + INTERVAL 366 DAY`

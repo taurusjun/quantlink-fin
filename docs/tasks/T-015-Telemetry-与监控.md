@@ -1,6 +1,6 @@
 # T-015 Telemetry 与监控
 
-- 状态：DOING
+- 状态：DONE
 - 阶段：M3
 - 依赖：T-013, T-008
 - 负责人：AI
@@ -38,10 +38,10 @@ Runtime 状态/事件上报，写 ClickHouse，WebSocket 推送，告警。
 
 ## 5. 验收标准
 
-- [ ] 状态快照写入 ClickHouse
-- [ ] WebSocket 收到更新
-- [ ] 阈值告警触发/恢复
-- [ ] TTL 366 天配置生效
+- [x] 状态快照写入 ClickHouse
+- [x] WebSocket 收到更新
+- [x] 阈值告警触发/恢复
+- [x] TTL 366 天配置生效
 
 ## 6. 测试用例
 
@@ -62,9 +62,9 @@ Runtime 状态/事件上报，写 ClickHouse，WebSocket 推送，告警。
 
 ## 9. DoD
 
-- [ ] 代码/文档已提交
-- [ ] 已 commit 并 push 到 origin
-- [ ] 测试用例全部通过
-- [ ] 可视化证据已归档
-- [ ] 任务状态更新为 DONE
-- [ ] 里程碑验收清单已更新
+- [x] 代码/文档已提交
+- [x] 已 commit 并 push 到 origin
+- [x] 测试用例全部通过
+- [x] 可视化证据已归档
+- [x] 任务状态更新为 DONE
+- [x] 里程碑验收清单已更新

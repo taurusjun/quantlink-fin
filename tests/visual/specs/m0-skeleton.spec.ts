@@ -55,6 +55,14 @@ test.describe('M0 web skeleton', () => {
     await expect(page).toHaveScreenshot('strategies.png', { fullPage: true })
   })
 
+  test('audit', async ({ page }) => {
+    await page.goto('/audit')
+    await expect(page.getByTestId('audit-page')).toBeVisible()
+    await expect(page.getByTestId('audit-table')).toBeVisible()
+    await settle(page)
+    await expect(page).toHaveScreenshot('audit.png', { fullPage: true })
+  })
+
   test('monitoring', async ({ page }) => {
     await page.goto('/monitor')
     await expect(page.getByTestId('monitoring-page')).toBeVisible()
