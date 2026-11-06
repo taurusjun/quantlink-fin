@@ -52,3 +52,17 @@ curl -sk https://101.43.54.190:8443/latest.json
 - CTP 手工单实测：`900000052 FILLED venue=CTP`
 - trade：`TR-900000052-414900768 au2612 B 873.88`
 - position：`au2612 long=1 avg=873.88`
+
+## 1h sim feed
+
+- `quantlink-fin-sim-feed.service`
+- `/opt/quantlink-fin/sim/qf-sim-long --seconds 3600 --emit-ticks`
+- 通过 `/opt/quantlink-fin/tools/ctp_tick_bridge.py` 写入 `127.0.0.1:18081/api/v1/market/ticks`
+- 管理面 `/api/v1/market/ticks` source=external
+- 服务重启后继续下一轮 1h
+
+## CTP venue
+
+- `quantlink-fin-ors-gateway.service` active
+- `/api/v1/exchanges` CTP enabled
+- 手工单 CTP 成交/回报已验证
