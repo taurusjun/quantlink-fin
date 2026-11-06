@@ -78,7 +78,7 @@
 | T-014 配置/部署 | DONE | 策略 CRUD、部署 API、审计、runtime_instances 心跳 | 进程启停由后续 runtime-agent 做 |
 | T-015 Telemetry | DONE | CH 表、SDK、WS、告警、Runtime 上报 | 监控页曲线可增强 |
 | T-016 手工交易 | DOING | API、审计、RBAC、Aeron 桥 | 经 Runtime 风控、Web 页面、全撤/平仓 |
-| T-018 驾驶舱 | DONE | 持仓/订单 API、ECharts 波动率图 | 实时行情可后续增强 |
+| T-018 驾驶舱 | DONE | 持仓/订单 API、ECharts 波动率图、CTP 行情 ticker | 期权链真实期权 tick 待接 |
 | T-019 管理页 | DONE | 策略/部署/监控/手工/审计 | 编辑/回滚可增强 |
 | T-020 CTP Adapter | DONE | SimNow 登录/MD/报单/成交/撤单/持仓；222 前置当前不可用 | 盛立正式前置恢复后复测 |
 | T-022 对账 | DOING | 订单/持仓对账、3 tests、控制面 compare API | 成交/资金/PNL、报表、门禁 |
@@ -101,6 +101,17 @@
 ## 4. Runtime 控制建议
 
 见 `docs/architecture/10-Runtime控制设计.md`：控制面只写期望状态，由本机 `runtime-agent` 收敛，不在 Spring Boot 里直接杀进程。
+
+## 4.1 实时链路现状
+
+```text
+CTP tick → ctp_tick_bridge.py → /api/v1/market/ticks
+  → /ws/market → ticker / 期权链现价
+  → IndicatorEngine → spread_au / fut_ema_au → /ws/market
+  → StrategySignalService → WIDE_SPREAD_QUOTE / FLAT → 策略页
+```
+
+仍未接：IV/IV Rank/25Δ RR 等真实期权指标、策略实际报单、Runtime 持仓/PNL/Greeks 重算。
 
 ## 5. 下一步
 
