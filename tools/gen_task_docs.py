@@ -145,6 +145,7 @@ TASKS = [
     {
         "id": "T-005",
         "title": "Replay Gateway（期货+期权）",
+        "status": "DOING",
         "phase": "M1",
         "deps": "T-002, T-003",
         "goal": "将 190 上的 u50 CSV/convert_md 二进制回放为 Aeron MarketData，支持期货与期权，供 Runtime 使用。",
