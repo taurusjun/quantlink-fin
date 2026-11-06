@@ -19,6 +19,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  ListSubheader,
   MenuItem,
   Select,
   Snackbar,
@@ -38,17 +39,32 @@ import QueryStatsIcon from '@mui/icons-material/QueryStats'
 
 const DRAWER_WIDTH = 220
 
-const NAV = [
-  { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
-  { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
-  { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
-  { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
-  { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
-  { to: '/strategies', label: '策略配置', icon: <TuneIcon fontSize="small" /> },
-  { to: '/strategy-view', label: '策略视角', icon: <QueryStatsIcon fontSize="small" /> },
-  { to: '/meta', label: '元数据配置', icon: <SettingsIcon fontSize="small" /> },
-  { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
-  { to: '/audit', label: '审计日志', icon: <HistoryIcon fontSize="small" /> },
+const NAV_GROUPS = [
+  {
+    label: '实时交易',
+    items: [
+      { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
+      { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
+      { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
+      { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
+      { to: '/strategy-view', label: '策略详情', icon: <QueryStatsIcon fontSize="small" /> },
+    ],
+  },
+  {
+    label: '配置',
+    items: [
+      { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
+      { to: '/strategies', label: '策略配置', icon: <TuneIcon fontSize="small" /> },
+      { to: '/meta', label: '元数据配置', icon: <SettingsIcon fontSize="small" /> },
+    ],
+  },
+  {
+    label: '系统',
+    items: [
+      { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
+      { to: '/audit', label: '审计日志', icon: <HistoryIcon fontSize="small" /> },
+    ],
+  },
 ]
 
 export default function AppShell() {
@@ -180,6 +196,7 @@ export default function AppShell() {
           '& .MuiDrawer-paper': {
             width: DRAWER_WIDTH,
             boxSizing: 'border-box',
+            overflowY: 'auto',
             borderRight: 1,
             borderColor: 'divider',
           },
@@ -187,21 +204,41 @@ export default function AppShell() {
       >
         <Toolbar variant="dense" />
         <List dense sx={{ px: 1 }}>
-          {NAV.map((item) => (
-            <ListItemButton
-              key={item.to}
-              component={NavLink}
-              to={item.to}
-              end={item.to === '/'}
-              sx={{
-                borderRadius: 1,
-                mb: 0.5,
-                '&.active': { bgcolor: 'action.selected' },
-              }}
-            >
-              <ListItemIcon sx={{ minWidth: 32 }}>{item.icon}</ListItemIcon>
-              <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 13 }} />
-            </ListItemButton>
+          {NAV_GROUPS.map((group) => (
+            <Box key={group.label}>
+              <ListSubheader
+                disableSticky
+                sx={{
+                  bgcolor: 'transparent',
+                  px: 1.5,
+                  pt: 1,
+                  pb: 0.5,
+                  lineHeight: '20px',
+                  fontSize: 10,
+                  letterSpacing: 1,
+                  color: 'text.secondary',
+                  textTransform: 'uppercase',
+                }}
+              >
+                {group.label}
+              </ListSubheader>
+              {group.items.map((item) => (
+                <ListItemButton
+                  key={item.to}
+                  component={NavLink}
+                  to={item.to}
+                  end={item.to === '/'}
+                  sx={{
+                    borderRadius: 1,
+                    mb: 0.5,
+                    '&.active': { bgcolor: 'action.selected' },
+                  }}
+                >
+                  <ListItemIcon sx={{ minWidth: 32 }}>{item.icon}</ListItemIcon>
+                  <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 13 }} />
+                </ListItemButton>
+              ))}
+            </Box>
           ))}
         </List>
         <Divider sx={{ my: 1 }} />

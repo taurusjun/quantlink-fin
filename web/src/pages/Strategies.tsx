@@ -282,7 +282,7 @@ export default function Strategies() {
                   <TableCell>{s.mode}</TableCell>
                   <TableCell align="right">
                     <Button size="small" component={Link} to={`/strategy-view?strategy=${s.id}`}>
-                      视角
+                      详情
                     </Button>
                     <Button size="small" onClick={() => void deploy(s)}>部署</Button>
                   </TableCell>
