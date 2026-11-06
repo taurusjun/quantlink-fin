@@ -58,3 +58,7 @@ sim exchange test OK
 ## LocalCTP 成交对照
 
 已成功用 LocalCTP v6.5.1 跑通 1 手 sc2506 成交，详见 `localctp-comparison.md`。
+
+## 期权保证金
+
+当前使用 `InstrumentRule.marginRate` 统一近似，**不是** SPAN/交易所真实期权保证金公式。真实公式需要你提供规则表后替换。

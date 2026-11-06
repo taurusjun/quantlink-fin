@@ -115,3 +115,42 @@ BrokerID 88888，InvestorID 99000943，PRODUCTION_MODE=0。
 /tmp/qf-ctp-live --config /opt/finrobot/data_cpp/bin/config/ors_server.cfg \
   --instrument au2612 --no-md --order --price 800.0 --cancel 1
 ```
+
+## 21:2x 平仓/反手实测（SimNow）
+
+### 平掉 au2612 long=1
+
+`CLOSE` 被拒：
+
+```text
+[ctp] order insert rejected: 51 CTP:平仓仓位不足
+```
+
+改用 `CLOSE_TODAY` 成功：
+
+```text
+[ctp] order 1 au2612 status=SENT
+[ctp] order update ref=1 status=0 traded=1/0 sys=24548
+[ctp] trade id=16226 ref=1 price=872.36 volume=1
+[ctp] position au2612 long=0 short=0
+```
+
+### 反手做空 1 手
+
+```text
+[ctp] order 1 au2612 status=SENT
+[ctp] trade id=16302 ref=1 price=872.32 volume=1
+[ctp] position au2612 long=0 short=1
+```
+
+### 再平空 1 手
+
+```text
+[ctp] trade id=16360 ref=1 price=872.4 volume=1
+[ctp] position au2612 long=0 short=0
+```
+
+结论：
+
+- 上期所当日仓必须用 `CLOSE_TODAY`，`CLOSE` 会报“平仓仓位不足”
+- 开仓/平今/反手链路均已实测
