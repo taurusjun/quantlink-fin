@@ -81,10 +81,10 @@
 | T-018 驾驶舱 | DONE | 持仓/订单 API、ECharts 波动率图 | 实时行情可后续增强 |
 | T-019 管理页 | DONE | 策略/部署/监控/手工/审计 | 编辑/回滚可增强 |
 | T-020 CTP Adapter | DOING | 模拟模式、配置、实盘 SPI 已编译 | 交易时段登录/报单、Aeron/SBE |
-| T-022 对账 | DOING | 订单/持仓对账、3 tests | CTP 数据导入、报表、门禁 |
+| T-022 对账 | DOING | 订单/持仓对账、3 tests、控制面 compare API | 成交/资金/PNL、报表、门禁 |
 | T-023 Electron | DOING | 多窗口/托盘/快捷键/通知/打包 | 启动截图、自动更新 |
 | T-024 更新服务器 | DOING | 8443 已开放、发布/迁移、离线缓存 | 自动下载安装 |
-| T-025 性能/稳定性 | DOING | 45 tests、ORS 吞吐、Aeron 延迟 | 长稳、全天压力、CTP 评测 |
+| T-025 性能/稳定性 | DOING | 49 tests、ORS 100 万单吞吐、Aeron 延迟 | 长稳、全天压力、CTP 评测 |
 
 ---
 
