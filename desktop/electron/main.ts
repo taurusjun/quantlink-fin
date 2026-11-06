@@ -121,7 +121,7 @@ function toggleMainWindow() {
 }
 
 function createTray() {
-  const iconPath = path.join(app.getAppPath(), 'desktop', 'assets', 'icon.png')
+  const iconPath = path.join(app.getAppPath(), isDev ? 'desktop/assets/icon.png' : 'assets/icon.png')
   const icon = nativeImage.createFromPath(iconPath)
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon)
   tray.setToolTip('quantlink-fin')

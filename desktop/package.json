@@ -8,7 +8,8 @@
     "dev": "concurrently -k \"pnpm --filter @quantlink-fin/web dev\" \"wait-on http://127.0.0.1:5173 && tsc -p electron/tsconfig.json && electron .\"",
     "build": "tsc -p electron/tsconfig.json && electron-builder",
     "typecheck": "tsc -p electron/tsconfig.json --noEmit",
-    "lint": "tsc -p electron/tsconfig.json --noEmit"
+    "lint": "tsc -p electron/tsconfig.json --noEmit",
+    "prebuild": "rm -rf web && cp -R ../web/dist web"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -23,8 +24,8 @@
     "productName": "quantlink-fin",
     "files": [
       "dist-electron/**/*",
-      "web/dist/**/*",
-      "desktop/assets/**/*"
+      "web/**/*",
+      "assets/**/*"
     ],
     "directories": {
       "output": "release"
@@ -38,5 +39,7 @@
     "extraMetadata": {
       "main": "dist-electron/main.js"
     }
-  }
+  },
+  "description": "quantlink-fin futures/options trading desktop",
+  "author": "quantlink-fin"
 }

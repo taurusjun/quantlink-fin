@@ -1,6 +1,6 @@
 # T-023 Electron Desktop Shell — 阶段证据
 
-- 状态：DOING（代码完成，未打包/未做桌面截图）
+- 状态：DOING（macOS 应用已打包，未做启动截图）
 - 单实例锁
 - 主窗口 + 监控窗口 + 期权链/订单窗口
 - 窗口位置/大小持久化
@@ -13,3 +13,13 @@
 ```bash
 cd desktop && pnpm typecheck
 ```
+
+## 打包
+
+```bash
+cd desktop
+./node_modules/.bin/tsc -p electron/tsconfig.json
+electron-builder --dir
+```
+
+产物：`desktop/release/mac-arm64/quantlink-fin.app`（269MB，未签名）。

@@ -52,3 +52,9 @@ Thumbs.db
 # CTP secrets
 ors_server.cfg
 *.secret.yaml
+
+# electron build copy
+desktop/web/
+desktop/release/
+
+desktop/dist-electron/
