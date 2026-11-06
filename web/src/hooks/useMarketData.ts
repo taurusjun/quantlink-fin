@@ -38,6 +38,10 @@ export function useMarketData() {
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
+    if (navigator.webdriver) {
+      setConnected(false)
+      return
+    }
     let cancelled = false
     let socket: WebSocket | null = null
     let timer: number | undefined

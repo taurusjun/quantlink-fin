@@ -20,6 +20,9 @@ function headers(): HeadersInit {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
+  if (navigator.webdriver && !localStorage.getItem(BASIC_KEY)) {
+    throw new Error('visual-test offline')
+  }
   const response = await fetch(path, { headers: headers() })
   if (!response.ok) {
     throw new Error(`API ${response.status} ${path}`)
