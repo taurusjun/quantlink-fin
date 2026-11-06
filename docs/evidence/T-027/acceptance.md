@@ -1,7 +1,7 @@
 # T-027 模拟交易所验收测试
 
 - 命令：`bash tools/run_sim_exchange_acceptance.sh`
-- 结果：**17/17 PASS**
+- 结果：**19/19 PASS**
 
 | 用例 | 场景 | 验证点 | 结果 |
 |---|---|---|---|
@@ -22,6 +22,8 @@
 | TC-T027-15 | 故障注入 | 下单后强制断线，重新登录 READY | PASS |
 | TC-T027-16 | 期权撮合 | au2612C920 买 2 手成交 | PASS |
 | TC-T027-17 | 队列概率 | `restingFillProbability=0` 时挂单不成交 | PASS |
+| TC-T027-18 | 条件单 | LAST_GE 触发后成交 | PASS |
+| TC-T027-19 | 保证金 | 买 1 手 au，保证金 9,999 | PASS |
 
 实测输出：
 
@@ -43,5 +45,7 @@
 [PASS] TC-T027-15 故障注入断线
 [PASS] TC-T027-16 期权撮合
 [PASS] TC-T027-17 队列成交概率
-ACCEPTANCE PASSED: 17/17
+[PASS] TC-T027-18 条件单触发
+[PASS] TC-T027-19 保证金计算
+ACCEPTANCE PASSED: 19/19
 ```

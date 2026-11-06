@@ -70,6 +70,8 @@
 | TC-T027-15 | chaos | 强制断线 | 下单后断线并重连 | DOWN→READY | 故障注入 |
 | TC-T027-16 | unit | 期权撮合 | au2612C920 买 2 手 | FILLED/持仓+2 | 模拟期权 |
 | TC-T027-17 | unit | 队列概率 | restingFillProbability=0 | 挂单不成交 | seed |
+| TC-T027-18 | unit | 条件单 | LAST_GE 触发 | 触发后成交 | 模拟盘口 |
+| TC-T027-19 | unit | 保证金 | au 买 1 手@100 | 保证金 9,999 | 规则表 |
 
 ## 7. 可视化验证
 

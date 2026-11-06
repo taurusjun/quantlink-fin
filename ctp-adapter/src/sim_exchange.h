@@ -108,6 +108,7 @@ public:
         book.last = tick.lastPrice > 0 ? tick.lastPrice + jitter
             : (book.bid > 0 && book.ask > 0 ? (book.bid + book.ask) / 2.0 : 0);
         book.timestampNanos = tick.timestampNanos;
+        triggerConditional(tick.instrumentId);
         processResting(tick.instrumentId);
     }
 
@@ -166,6 +167,11 @@ public:
         working.request = request;
         working.remaining = request.qty;
         working.active = true;
+        if (request.contingentCondition != "IMMEDIATE") {
+            conditional_.emplace(request.clientOrderId, working);
+            ack.status = "SENT";
+            return ack;
+        }
         working_.emplace(request.clientOrderId, working);
         ack.status = "SENT";
         ordersSinceLogin_++;
@@ -180,6 +186,16 @@ public:
     OrderReport cancelOrder(std::uint64_t clientOrderId) override {
         OrderReport report;
         report.clientOrderId = clientOrderId;
+        auto condIt = conditional_.find(clientOrderId);
+        if (condIt != conditional_.end()) {
+            report.instrumentId = condIt->second.request.instrumentId;
+            report.remainingQty = condIt->second.remaining;
+            report.status = "CANCELED";
+            report.reason = "conditional canceled";
+            conditional_.erase(condIt);
+            schedule(report, latencyMs());
+            return report;
+        }
         auto it = working_.find(clientOrderId);
         if (it == working_.end() || !it->second.active) {
             report.status = "REJECTED";
@@ -198,7 +214,19 @@ public:
     }
 
     AccountSnapshot queryAccount() override {
-        return AccountSnapshot{"SIM-CTP", balance_, balance_, 0, fees_};
+        double margin = 0;
+        for (const auto& [instrument, position] : positions_) {
+            if (position.longQty + position.shortQty == 0) {
+                continue;
+            }
+            const InstrumentRule& rule = ruleFor(instrument);
+            auto bookIt = books_.find(instrument);
+            const double mark = bookIt != books_.end() && bookIt->second.last > 0
+                ? bookIt->second.last : position.longCost / std::max(1, position.longQty);
+            margin += (position.longQty + position.shortQty) * mark
+                * rule.multiplier * rule.marginRate;
+        }
+        return AccountSnapshot{"SIM-CTP", balance_, balance_ - margin, margin, fees_};
     }
 
     std::vector<PositionSnapshot> queryPositions() override {
@@ -261,6 +289,10 @@ public:
         return working_;
     }
 
+    const std::map<std::uint64_t, Working>& conditional() const {
+        return conditional_;
+    }
+
 
 private:
     struct Event {
@@ -316,6 +348,40 @@ private:
                     || uniform01() <= config_.restingFillProbability) {
                     match(id);
                 }
+            }
+        }
+    }
+
+    void triggerConditional(const std::string& instrumentId) {
+        auto bookIt = books_.find(instrumentId);
+        if (bookIt == books_.end()) {
+            return;
+        }
+        const Book& book = bookIt->second;
+        for (auto it = conditional_.begin(); it != conditional_.end();) {
+            Working& working = it->second;
+            if (working.request.instrumentId != instrumentId) {
+                ++it;
+                continue;
+            }
+            const std::string& condition = working.request.contingentCondition;
+            bool triggered = false;
+            if (condition == "LAST_GE") {
+                triggered = book.last >= working.request.stopPrice;
+            } else if (condition == "LAST_LE") {
+                triggered = book.last <= working.request.stopPrice;
+            } else if (condition == "ASK_LE") {
+                triggered = book.ask <= working.request.stopPrice;
+            } else if (condition == "BID_GE") {
+                triggered = book.bid >= working.request.stopPrice;
+            }
+            if (triggered) {
+                const auto id = it->first;
+                working_.emplace(id, working);
+                it = conditional_.erase(it);
+                scheduleWork(id, latencyMs(), false);
+            } else {
+                ++it;
             }
         }
     }
@@ -508,6 +574,7 @@ private:
     std::map<std::string, bool> subscribed_;
     std::map<std::string, Book> books_;
     std::map<std::uint64_t, Working> working_;
+    std::map<std::uint64_t, Working> conditional_;
     std::deque<Event> events_;
     std::deque<PendingWork> pendingWork_;
     ReportHandler handler_;

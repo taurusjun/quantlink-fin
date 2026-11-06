@@ -47,6 +47,8 @@ struct OrderRequest {
     int qty{};
     bool market{false};
     std::string timeInForce{"DAY"};
+    double stopPrice{0.0};
+    std::string contingentCondition{"IMMEDIATE"};
 };
 
 struct OrderReport {

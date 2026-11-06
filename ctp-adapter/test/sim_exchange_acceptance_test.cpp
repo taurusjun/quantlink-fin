@@ -437,6 +437,47 @@ void tc17_queueProbability() {
     std::cout << "[PASS] TC-T027-17 队列成交概率\n";
 }
 
+void tc18_conditionalOrder() {
+    Harness h(fastConfig());
+    h.feed(99.98, 10, 100.02, 10);
+    OrderRequest order;
+    order.clientOrderId = 20;
+    order.instrumentId = "au2612";
+    order.side = Side::BUY;
+    order.price = 101.60;
+    order.qty = 1;
+    order.timeInForce = "DAY";
+    order.stopPrice = 101.00;
+    order.contingentCondition = "LAST_GE";
+    h.session.placeOrder(order);
+    check(h.session.conditional().count(20) == 1, "conditional resting");
+    check(h.reports.empty(), "conditional not triggered yet");
+
+    h.feed(101.40, 10, 101.60, 10);
+    check(h.waitFor(1, 50), "conditional triggered fill");
+    check(h.reports[0].status == "FILLED", "conditional FILLED");
+    check(h.session.conditional().empty(), "conditional removed");
+    std::cout << "[PASS] TC-T027-18 条件单触发\n";
+}
+
+void tc19_margin() {
+    Harness h(fastConfig());
+    h.feed(99.98, 10, 100.00, 10);
+    OrderRequest order;
+    order.clientOrderId = 21;
+    order.instrumentId = "au2612";
+    order.side = Side::BUY;
+    order.price = 100.00;
+    order.qty = 1;
+    order.timeInForce = "DAY";
+    h.session.placeOrder(order);
+    check(h.waitFor(1, 50), "margin fill");
+    auto account = h.session.queryAccount();
+    check(std::abs(account.margin - 9'999.0) < 1e-6, "margin 9,999");
+    check(std::abs(account.available - 889'991.0) < 1e-6, "available 889,991");
+    std::cout << "[PASS] TC-T027-19 保证金计算\n";
+}
+
 }  // namespace
 
 int main() {
@@ -457,10 +498,12 @@ int main() {
     tc15_disconnect();
     tc16_optionFill();
     tc17_queueProbability();
+    tc18_conditionalOrder();
+    tc19_margin();
     if (failures != 0) {
         std::cerr << "ACCEPTANCE FAILED: " << failures << " check(s)\n";
         return 1;
     }
-    std::cout << "ACCEPTANCE PASSED: 17/17\n";
+    std::cout << "ACCEPTANCE PASSED: 19/19\n";
     return 0;
 }
