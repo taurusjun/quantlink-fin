@@ -1,6 +1,6 @@
 # T-006 Synthetic Option Chain
 
-- 状态：DOING
+- 状态：DONE
 - 阶段：M1
 - 依赖：T-002, T-005
 - 负责人：AI
@@ -38,10 +38,10 @@ F 来自期货中间价；IV = base + skew*(K/F-1) + term；bid/ask 围绕 theo�
 
 ## 5. 验收标准
 
-- [ ] 期权链数量/行权价正确
-- [ ] 看涨看跌 parity 合理
-- [ ] Greeks 与 BS 公式一致
-- [ ] 相同 seed 输出确定
+- [x] 期权链数量/行权价正确
+- [x] 看涨看跌 parity 合理
+- [x] Greeks 与 BS 公式一致
+- [x] 相同 seed 输出确定
 
 ## 6. 测试用例
 
@@ -62,9 +62,9 @@ F 来自期货中间价；IV = base + skew*(K/F-1) + term；bid/ask 围绕 theo�
 
 ## 9. DoD
 
-- [ ] 代码/文档已提交
-- [ ] 已 commit 并 push 到 origin
-- [ ] 测试用例全部通过
-- [ ] 可视化证据已归档
-- [ ] 任务状态更新为 DONE
-- [ ] 里程碑验收清单已更新
+- [x] 代码/文档已提交
+- [x] 已 commit 并 push 到 origin
+- [x] 测试用例全部通过
+- [x] 可视化证据已归档
+- [x] 任务状态更新为 DONE
+- [x] 里程碑验收清单已更新

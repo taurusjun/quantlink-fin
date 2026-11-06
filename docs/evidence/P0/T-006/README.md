@@ -41,3 +41,11 @@ au2612P870,870.00,P,0.1909,8.9509,8.9309,8.9709,-0.220619,105.5955
 
 - 通过 Aeron + SBE `MarketData` 发布 synthetic 行情
 - 与 Replay Gateway 联合，形成 P0-8 端到端
+
+## 4. Aeron 发布（2026-11-06 补）
+
+```bash
+./gradlew :backend:synthetic-chain:test --no-daemon
+```
+
+`SyntheticChainPublisherTest` 通过：10 个 synthetic 期权通过 Aeron `MarketData` 发布并订阅成功，`synthetic=true`。

@@ -28,3 +28,16 @@ source .tools/env.sh
 - 接入 Aeron + SBE order-request/order-update
 - 支持期权保证金、手续费、部分成交回报
 - 与 SyntheticOptionChain 联合做 P0-8 端到端
+
+## 3. Aeron gateway（2026-11-06 补）
+
+```bash
+./gradlew :backend:sim-exchange:test --no-daemon
+```
+
+`SimExchangeAeronGatewayTest` 通过：
+
+- 通过 Aeron 发布 `MarketData`
+- 通过 Aeron 提交 `OrderRequest`
+- 通过 Aeron 收到 `OrderUpdate` + `Trade`
+- FILLED、持仓 +3

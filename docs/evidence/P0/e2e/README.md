@@ -26,3 +26,20 @@ source .tools/env.sh
 - 当前是 Java 直连验证，不经过 Aeron
 - Aeron 版端到端需要 Replay/Synthetic 发布 SBE MarketData，再经 SimExchange 消费
 - 作为 P0-8 的第一阶段证据
+
+## 4. Aeron 版端到端（2026-11-06 补）
+
+```bash
+./gradlew :backend:sim-exchange:test --tests '*P0AeronEndToEndTest' --no-daemon
+```
+
+结果：PASS。
+
+流程：
+
+1. Replay 读取 `ad2605` 期货 tick
+2. 生成 synthetic 期权链
+3. 通过 Aeron `MarketData` 发布
+4. SimExchange gateway 消费并更新订单簿
+5. 通过 Aeron `OrderRequest` 下 BUY 2 手
+6. 收到 `OrderUpdate` FILLED，持仓 +2

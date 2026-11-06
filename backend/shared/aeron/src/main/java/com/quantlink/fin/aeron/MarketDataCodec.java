@@ -1,0 +1,86 @@
+package com.quantlink.fin.aeron;
+
+import com.quantlink.fin.sbe.MarketDataDecoder;
+import com.quantlink.fin.sbe.MarketDataEncoder;
+import com.quantlink.fin.sbe.MessageHeaderDecoder;
+import com.quantlink.fin.sbe.MessageHeaderEncoder;
+import org.agrona.DirectBuffer;
+import org.agrona.MutableDirectBuffer;
+
+public final class MarketDataCodec {
+    private static final int DEPTH = 5;
+
+    private MarketDataCodec() {
+    }
+
+    public static int encode(MarketDataMessage m, MutableDirectBuffer buffer, int offset) {
+        MarketDataEncoder encoder = new MarketDataEncoder()
+            .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
+            .instrumentId(m.instrumentId())
+            .timestamp(m.timestampNanos())
+            .lastPrice(m.lastPrice())
+            .volume(m.volume())
+            .openInterest(m.openInterest())
+            .synthetic((short) (m.synthetic() ? 1 : 0));
+
+        MarketDataEncoder.BidsEncoder bids = encoder.bidsCount(DEPTH);
+        for (int i = 0; i < DEPTH; i++) {
+            bids.next().price(price(m.bidPrices(), i)).qty(qty(m.bidQtys(), i));
+        }
+        MarketDataEncoder.AsksEncoder asks = encoder.asksCount(DEPTH);
+        for (int i = 0; i < DEPTH; i++) {
+            asks.next().price(price(m.askPrices(), i)).qty(qty(m.askQtys(), i));
+        }
+        return encoder.encodedLength();
+    }
+
+    public static MarketDataMessage decode(DirectBuffer buffer, int offset, int length) {
+        MarketDataDecoder decoder = new MarketDataDecoder()
+            .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+
+        double[] bidPrices = new double[DEPTH];
+        int[] bidQtys = new int[DEPTH];
+        double[] askPrices = new double[DEPTH];
+        int[] askQtys = new int[DEPTH];
+
+        int i = 0;
+        for (MarketDataDecoder.BidsDecoder bid : decoder.bids()) {
+            if (i >= DEPTH) {
+                break;
+            }
+            bidPrices[i] = bid.price();
+            bidQtys[i] = bid.qty();
+            i++;
+        }
+        i = 0;
+        for (MarketDataDecoder.AsksDecoder ask : decoder.asks()) {
+            if (i >= DEPTH) {
+                break;
+            }
+            askPrices[i] = ask.price();
+            askQtys[i] = ask.qty();
+            i++;
+        }
+
+        return new MarketDataMessage(
+            decoder.instrumentId(),
+            decoder.timestamp(),
+            decoder.lastPrice(),
+            decoder.volume(),
+            decoder.openInterest(),
+            bidPrices,
+            bidQtys,
+            askPrices,
+            askQtys,
+            decoder.synthetic() != 0
+        );
+    }
+
+    private static double price(double[] values, int i) {
+        return i < values.length ? values[i] : 0.0;
+    }
+
+    private static int qty(int[] values, int i) {
+        return i < values.length ? values[i] : 0;
+    }
+}

@@ -12,6 +12,12 @@ public final class SimExchange {
     public record SimAccount(double cash, double fees, double realisedPnl) {
     }
 
+    public record SimResult(SimOrderUpdate update, List<SimFill> fills) {
+        public SimResult {
+            fills = List.copyOf(fills);
+        }
+    }
+
     private static final class Book {
         double[] bidPrices = new double[0];
         int[] bidQtys = new int[0];
@@ -59,11 +65,16 @@ public final class SimExchange {
     }
 
     public SimOrderUpdate submit(SimOrderRequest request, long timestampNanos) {
+        return submitOrder(request, timestampNanos).update();
+    }
+
+    public SimResult submitOrder(SimOrderRequest request, long timestampNanos) {
         Book book = books.getOrDefault(request.instrumentId(), new Book());
         if (request.timeInForce() == SimTimeInForce.FOK
             && availableQty(book, request) < request.qty()) {
-            return new SimOrderUpdate(request.clientOrderId(), request.instrumentId(), request.side(),
-                SimOrderStatus.CANCELED, 0, request.qty(), 0.0, "FOK not fully fillable");
+            SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), request.instrumentId(),
+                request.side(), SimOrderStatus.CANCELED, 0, request.qty(), 0.0, "FOK not fully fillable");
+            return new SimResult(rejected, List.of());
         }
 
         List<SimFill> fills = new ArrayList<>();
@@ -122,8 +133,9 @@ public final class SimExchange {
             status = filled > 0 ? SimOrderStatus.PARTIAL : SimOrderStatus.CANCELED;
             reason = request.timeInForce() + " remainder canceled";
         }
-        return new SimOrderUpdate(request.clientOrderId(), request.instrumentId(), request.side(),
-            status, filled, remaining, avgPrice, reason);
+        SimOrderUpdate update = new SimOrderUpdate(request.clientOrderId(), request.instrumentId(),
+            request.side(), status, filled, remaining, avgPrice, reason);
+        return new SimResult(update, fills);
     }
 
     private static int availableQty(Book book, SimOrderRequest request) {
