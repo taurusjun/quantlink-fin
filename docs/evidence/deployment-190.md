@@ -49,9 +49,7 @@ curl -sk https://101.43.54.190:8443/latest.json
   - SimExchangeAdapter, au2612/ag2612
 - 控制面 `QF_AERON_ENABLED=true`
 - `/api/v1/exchanges` CTP=enabled
-- CTP 手工单实测：`900000052 FILLED venue=CTP`
-- trade：`TR-900000052-414900768 au2612 B 873.88`
-- position：`au2612 long=1 avg=873.88`
+- 历史临时 gateway 验证已废弃，不计入架构验收
 
 ## 1h sim feed
 

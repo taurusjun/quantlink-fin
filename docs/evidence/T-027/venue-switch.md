@@ -8,7 +8,8 @@
 顶栏新增「执行场所」下拉：
 
 - `SIM`：进程内 SimExchange，即时成交
-- `CTP / SimNow`：Aeron bridge 未连接时禁用
+- `CTP`：真实 CTP Adapter 未接入，当前禁用
+- `ORS-SIM`：已删除（不是设计组件）
 - 选择结果保存在 `localStorage.qf_venue`，手工单/策略部署自动带 venue
 
 API：
