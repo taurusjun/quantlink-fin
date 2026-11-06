@@ -95,6 +95,8 @@ export default function Strategies() {
   const [form, setForm] = useState({ ...EMPTY_FORM })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [statusTarget, setStatusTarget] = useState<{ row: StrategyRow; status: string } | null>(null)
+  const [statusBusy, setStatusBusy] = useState(false)
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const { signals } = useMarketData()
 
@@ -196,6 +198,24 @@ export default function Strategies() {
     }
   }
 
+  const changeStatus = async () => {
+    if (!statusTarget) return
+    setStatusBusy(true)
+    setError('')
+    try {
+      await apiPost(`/api/v1/strategies/${statusTarget.row.id}/status`, {
+        status: statusTarget.status,
+      })
+      setNotice(`已${statusTarget.status === 'ACTIVE' ? '激活' : '停止'} ${statusTarget.row.id}`)
+      setStatusTarget(null)
+      await reload()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '更新策略状态失败')
+    } finally {
+      setStatusBusy(false)
+    }
+  }
+
   const deploy = async (row: StrategyRow) => {
     setError('')
     try {
@@ -269,7 +289,7 @@ export default function Strategies() {
                   <TableCell>{s.target}</TableCell>
                   <TableCell>{s.version}</TableCell>
                   <TableCell>
-                    <Chip size="small" color={s.status === 'ACTIVE' ? 'success' : 'default'} label={s.status} />
+                    <Chip size="small" color={s.status === 'ACTIVE' ? 'success' : s.status === 'SHADOW' ? 'warning' : 'default'} label={s.status} />
                   </TableCell>
                   <TableCell>
                     <Chip
@@ -280,11 +300,22 @@ export default function Strategies() {
                     />
                   </TableCell>
                   <TableCell>{s.mode}</TableCell>
-                  <TableCell align="right">
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Button size="small" component={Link} to={`/strategy-view?strategy=${s.id}`}>
                       详情
                     </Button>
                     <Button size="small" onClick={() => void deploy(s)}>部署</Button>
+                    {s.status === 'ACTIVE' ? (
+                      <Button size="small" color="error"
+                        onClick={() => setStatusTarget({ row: s, status: 'STOPPED' })}>
+                        停止
+                      </Button>
+                    ) : (
+                      <Button size="small" color="success"
+                        onClick={() => setStatusTarget({ row: s, status: 'ACTIVE' })}>
+                        激活
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -449,6 +480,30 @@ export default function Strategies() {
           ) : (
             <Button variant="contained" onClick={() => void createStrategy()}>创建并部署</Button>
           )}
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={statusTarget !== null} onClose={() => !statusBusy && setStatusTarget(null)} fullWidth maxWidth="xs">
+        <DialogTitle>
+          {statusTarget?.status === 'ACTIVE' ? '激活策略' : '停止策略'}
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            {statusTarget?.status === 'ACTIVE'
+              ? `激活 ${statusTarget?.row.id} 后策略可能开始产生订单。请确认部署、限额和账户都正确。`
+              : `停止 ${statusTarget?.row.id} 后策略不再产生新订单；已有订单不会自动撤销，需要单独处理。`}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setStatusTarget(null)} disabled={statusBusy}>取消</Button>
+          <Button
+            variant="contained"
+            color={statusTarget?.status === 'ACTIVE' ? 'success' : 'error'}
+            onClick={() => void changeStatus()}
+            disabled={statusBusy}
+          >
+            {statusTarget?.status === 'ACTIVE' ? '确认激活' : '确认停止'}
+          </Button>
         </DialogActions>
       </Dialog>
     </Stack>

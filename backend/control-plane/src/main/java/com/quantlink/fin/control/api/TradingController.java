@@ -117,12 +117,17 @@ public class TradingController {
     @PostMapping("/strategies/{id}/status")
     public Map<String, Object> strategyStatus(@org.springframework.web.bind.annotation.PathVariable String id,
                                                @RequestBody StrategyStatusRequest request, Principal principal) {
-        int updated = jdbc.update("UPDATE strategies SET status = ? WHERE id = ?", request.status(), id);
-        if (updated == 0) {
-            throw new IllegalArgumentException("unknown strategy: " + id);
+        String status = request.status() == null ? "" : request.status().trim().toUpperCase();
+        if (!List.of("DRAFT", "SHADOW", "ACTIVE", "PAUSED", "STOPPED").contains(status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "status must be DRAFT, SHADOW, ACTIVE, PAUSED or STOPPED");
         }
-        audit(principal, "STRATEGY_STATUS", id, Map.of("status", request.status()));
-        return Map.of("id", id, "status", request.status());
+        int updated = jdbc.update("UPDATE strategies SET status = ? WHERE id = ?", status, id);
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
+        }
+        audit(principal, "STRATEGY_STATUS", id, Map.of("status", status));
+        return Map.of("id", id, "status", status);
     }
 
     @PostMapping("/manual/orders/cancel-all")
