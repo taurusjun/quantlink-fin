@@ -93,6 +93,12 @@ type ApiPosition = {
   avg_price: number
 }
 
+function effectiveStatus(status: string | null, ts: string | null) {
+  if (!ts) return 'STALE'
+  if (Date.now() - new Date(ts).getTime() > 10_000) return 'STALE'
+  return status
+}
+
 export default function Dashboard() {
   const [positions, setPositions] = useState<PositionRow[]>([])
   const [positionsLoaded, setPositionsLoaded] = useState(false)
@@ -226,8 +232,10 @@ export default function Dashboard() {
                   </Typography>
                   <Chip
                     size="small"
-                    label={indicator.status ?? 'N/A'}
-                    color={indicator.status === 'OK' ? 'success' : indicator.status === 'WARN' ? 'warning' : 'default'}
+                    label={effectiveStatus(indicator.status, indicator.value_ts) ?? 'N/A'}
+                    color={effectiveStatus(indicator.status, indicator.value_ts) === 'OK' ? 'success'
+                      : effectiveStatus(indicator.status, indicator.value_ts) === 'WARN' ? 'warning'
+                      : effectiveStatus(indicator.status, indicator.value_ts) === 'CRIT' ? 'error' : 'default'}
                     sx={{ height: 18, fontSize: 10 }}
                   />
                 </Stack>

@@ -26,7 +26,10 @@ public class StrategyExecutionService {
 
     public Long submit(String strategyId, String accountId, String instrumentId,
                        String side, double price, int qty, String signal) {
-        if (!canaryEnabled()) {
+        Boolean active = jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM strategies WHERE id = ? AND status = 'ACTIVE')
+            """, Boolean.class, strategyId);
+        if (!Boolean.TRUE.equals(active) || !canaryEnabled()) {
             return null;
         }
         Long id = jdbc.queryForObject(

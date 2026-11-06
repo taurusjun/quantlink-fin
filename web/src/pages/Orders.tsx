@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { apiGet, apiPost } from '../api/client'
+import { apiGet } from '../api/client'
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
 import type { Dayjs } from 'dayjs'
 import PageSkeleton from '../components/PageSkeleton'
@@ -129,7 +129,6 @@ export default function Orders() {
   const [tradeSize, setTradeSize] = useState(20)
   const [loading, setLoading] = useState(true)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
-  const [reloadKey, setReloadKey] = useState(0)
 
   const rangeQuery = `${range.start != null ? `&startMs=${range.start}` : ''}${range.end != null ? `&endMs=${range.end}` : ''}`
 
@@ -163,7 +162,7 @@ export default function Orders() {
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [orderPage, orderSize, orderFilter, reloadKey, rangeQuery])
+  }, [orderPage, orderSize, orderFilter, rangeQuery])
 
   useEffect(() => {
     let cancelled = false
@@ -188,7 +187,7 @@ export default function Orders() {
         setTradeTotal(mockTrades.length)
       })
     return () => { cancelled = true }
-  }, [tradePage, tradeSize, reloadKey, rangeQuery])
+  }, [tradePage, tradeSize, rangeQuery])
 
   if (loading && orders.length === 0) return <PageSkeleton cards={4} />
 
@@ -200,14 +199,6 @@ export default function Orders() {
           今日订单与成交 · 按时间倒序
         </Typography>
       </Box>
-      <Button variant="outlined" color="warning" size="small" sx={{ alignSelf: 'flex-start' }}
-        onClick={() => { void apiPost('/api/v1/manual/orders/cancel-all', {}).then(() => {
-          setOrderPage(0)
-          setReloadKey((v) => v + 1)
-        }) }}>
-        全撤
-      </Button>
-
       <Card variant="outlined">
         <CardContent>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>

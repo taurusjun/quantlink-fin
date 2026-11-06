@@ -93,6 +93,11 @@ function age(ts: string | null) {
   return `${Math.floor(seconds / 60)}m 前`
 }
 
+function isStale(ts: string | null) {
+  if (!ts) return true
+  return Date.now() - new Date(ts).getTime() > 10_000
+}
+
 const EMPTY = {
   id: '',
   name: '',
@@ -219,7 +224,7 @@ export default function Indicators() {
     return true
   })
   const warnCount = filteredRows.filter((row) => row.status === 'WARN' || row.status === 'CRIT').length
-  const staleCount = filteredRows.filter((row) => row.status === 'STALE' || !row.value_ts).length
+  const staleCount = filteredRows.filter((row) => isStale(row.value_ts)).length
 
   return (
     <Stack spacing={2} data-testid="indicator-page">
@@ -278,8 +283,10 @@ export default function Indicators() {
         data-testid="indicator-grid"
         sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 2 }}
       >
-        {filteredRows.map((row) => (
-          <Card key={row.id} variant="outlined" sx={{ borderColor: row.status === 'CRIT' ? 'error.main' : undefined }}>
+        {filteredRows.map((row) => {
+          const displayStatus = isStale(row.value_ts) ? 'STALE' : row.status
+          return (
+          <Card key={row.id} variant="outlined" sx={{ borderColor: displayStatus === 'CRIT' ? 'error.main' : undefined }}>
             <CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
                 <Box>
@@ -294,7 +301,7 @@ export default function Indicators() {
                     <Chip size="small" variant="outlined" label={row.strategy_id} sx={{ mt: 0.5, height: 18, fontSize: 10 }} />
                   )}
                 </Box>
-                <Chip size="small" color={statusColor(row.status)} label={row.status ?? 'N/A'} />
+                <Chip size="small" color={statusColor(displayStatus)} label={displayStatus ?? 'N/A'} />
               </Stack>
 
               <Stack direction="row" alignItems="baseline" spacing={1} sx={{ mt: 1.5 }}>
@@ -316,7 +323,8 @@ export default function Indicators() {
               </Stack>
             </CardContent>
           </Card>
-        ))}
+          )
+        })}
       </Box>
 
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">

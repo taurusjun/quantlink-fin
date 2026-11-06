@@ -130,17 +130,6 @@ public class TradingController {
         return Map.of("id", id, "status", status);
     }
 
-    @PostMapping("/manual/orders/cancel-all")
-    public Map<String, Object> cancelAll(@RequestBody(required = false) Map<String, Object> body,
-                                         Principal principal) {
-        int canceled = jdbc.update("""
-            UPDATE orders SET status = 'CANCELED'
-            WHERE status IN ('NEW', 'OPEN', 'PARTIAL')
-            """);
-        audit(principal, "CANCEL_ALL", "*", Map.of("canceled", canceled));
-        return Map.of("canceled", canceled, "status", "CANCELED");
-    }
-
     @PostMapping("/manual/orders/preview")
     public Map<String, Object> previewOrder(@RequestBody ManualOrderRequest request) {
         return validateOrder(request);
