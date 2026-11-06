@@ -126,6 +126,7 @@ export default function StrategyView() {
   const [data, setData] = useState<StrategyViewData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [lastUpdated, setLastUpdated] = useState('')
 
   useEffect(() => {
     void apiGet<StrategySummary[]>('/api/v1/strategies')
@@ -139,13 +140,34 @@ export default function StrategyView() {
   useEffect(() => {
     if (!selected) return
     let cancelled = false
+    let timer: number | undefined
+    setData(null)
     setLoading(true)
     setError('')
-    void apiGet<StrategyViewData>(`/api/v1/strategies/${encodeURIComponent(selected)}/view`)
-      .then((result) => { if (!cancelled) setData(result) })
-      .catch((ex) => { if (!cancelled) setError(ex instanceof Error ? ex.message : '加载策略视图失败') })
-      .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
+
+    const load = async (initial: boolean) => {
+      try {
+        const result = await apiGet<StrategyViewData>(
+          `/api/v1/strategies/${encodeURIComponent(selected)}/view`)
+        if (cancelled) return
+        setData(result)
+        setLastUpdated(new Date().toLocaleTimeString('zh-CN', { hour12: false }))
+        setError('')
+      } catch (ex) {
+        if (!cancelled && initial) {
+          setError(ex instanceof Error ? ex.message : '加载策略视图失败')
+        }
+      } finally {
+        if (!cancelled && initial) setLoading(false)
+      }
+    }
+
+    void load(true)
+    timer = window.setInterval(() => { void load(false) }, 3000)
+    return () => {
+      cancelled = true
+      if (timer) window.clearInterval(timer)
+    }
   }, [selected])
 
   if (loading && !data) return <PageSkeleton cards={6} />
@@ -155,9 +177,12 @@ export default function StrategyView() {
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" spacing={1.5}>
         <Box>
           <Typography variant="h5">策略详情</Typography>
-          <Typography variant="caption" color="text.secondary">
-            以策略为主体：关联指标、订单、成交、净头寸与已实现盈亏
-          </Typography>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="caption" color="text.secondary">
+              以策略为主体：关联指标、订单、成交、净头寸与已实现盈亏
+            </Typography>
+            <Chip size="small" color="success" variant="outlined" label={`自动刷新 3s · ${lastUpdated || '等待'}`} />
+          </Stack>
         </Box>
         <TextField
           select
