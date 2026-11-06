@@ -20,10 +20,14 @@ public class ExchangeController {
     @GetMapping
     public List<Map<String, Object>> venues() {
         return List.of(
-            Map.of("id", "SIM", "name", "开发模拟", "type", "DEV",
-                "enabled", true, "detail", "进程内 SimExchange，仅开发/测试，不是 T-027 模拟交易所"),
-            Map.of("id", "CTP", "name", "CTP 真实柜台", "type", "CTP",
-                "enabled", false, "detail", "C++ CTP Adapter 尚未接入管理面")
+            Map.of("id", "SIMLOCAL", "name", "SimLocal", "type", "SIM",
+                "enabled", true, "detail", "进程内模拟交易所，仅开发/测试"),
+            Map.of("id", "SIMNOW", "name", "SimNow 测试柜台", "type", "SIMNOW",
+                "enabled", publisher.connected(),
+                "detail", publisher.connected()
+                    ? "C++ CTP Adapter → SimNow 测试柜台" : "C++ CTP Adapter 未连接"),
+            Map.of("id", "SIMSHENGLI", "name", "SimShengli", "type", "SIMSHENGLI",
+                "enabled", false, "detail", "盛立模拟环境前置未配置/当前不可用")
         );
     }
 }

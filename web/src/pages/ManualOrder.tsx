@@ -54,7 +54,7 @@ export default function ManualOrder() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const online = useOnline()
-  const venue = localStorage.getItem('qf_venue') ?? 'SIM' 
+  const venue = localStorage.getItem('qf_venue') ?? 'SIMLOCAL' 
 
   const body = {
     accountId,

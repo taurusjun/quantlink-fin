@@ -1,0 +1,203 @@
+#pragma once
+
+#include "ctp_session.h"
+
+#include <Aeron.h>
+#include <concurrent/BusySpinIdleStrategy.h>
+
+#include <algorithm>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <thread>
+
+#include "quantlink_fin_sbe/CancelRequest.h"
+#include "quantlink_fin_sbe/MarketData.h"
+#include "quantlink_fin_sbe/MessageHeader.h"
+#include "quantlink_fin_sbe/OrderRequest.h"
+#include "quantlink_fin_sbe/OrderUpdate.h"
+#include "quantlink_fin_sbe/Trade.h"
+
+namespace qf {
+
+/**
+ * CTP Adapter <-> Aeron/SBE bridge. The adapter owns the CTP session; this
+ * class only moves ticks/reports/orders across the Aeron boundary.
+ */
+class CtpAeronBridge {
+public:
+    CtpAeronBridge(const std::string& dir, CtpSession& session)
+        : session_(session) {
+        aeron::Context context;
+        context.aeronDir(dir);
+        context.preTouchMappedMemory(true);
+        aeron_ = aeron::Aeron::connect(context);
+        mdPub_ = findPublication(aeron_->addPublication("aeron:ipc", 1001));
+        updatePub_ = findPublication(aeron_->addPublication("aeron:ipc", 2002));
+        tradePub_ = findPublication(aeron_->addPublication("aeron:ipc", 2003));
+        orderSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", 2001));
+        cancelSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", 2004));
+
+        session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
+        session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
+        session_.setTradeHandler([this](const TradeReport& trade) { publishTrade(trade); });
+        std::cout << "[ctp-aeron] connected dir=" << dir << std::endl;
+    }
+
+    void poll() {
+        orderSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
+                              aeron::index_t length, const aeron::Header&) {
+            std::cerr << "[ctp-aeron] order off=" << offset << " len=" << length
+                      << " cap=" << buffer.capacity() << std::endl;
+            quantlink_fin_sbe::OrderRequest request;
+            request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
+            OrderRequest order;
+            order.clientOrderId = request.clientOrderId();
+            order.instrumentId = fixed(request.instrumentId(), 32);
+            order.side = request.side() == quantlink_fin_sbe::Side::BUY ? Side::BUY : Side::SELL;
+            order.price = request.price();
+            order.qty = request.qty();
+            order.market = request.orderType() == quantlink_fin_sbe::OrderType::MARKET;
+            const auto tif = request.timeInForce();
+            order.timeInForce = tif == quantlink_fin_sbe::TimeInForce::FAK ? "FAK"
+                : tif == quantlink_fin_sbe::TimeInForce::FOK ? "FOK"
+                : tif == quantlink_fin_sbe::TimeInForce::IOC ? "IOC" : "DAY";
+            session_.placeOrder(order);
+        }, 10);
+
+        cancelSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
+                                aeron::index_t length, const aeron::Header&) {
+            quantlink_fin_sbe::CancelRequest cancel;
+            cancel.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
+            session_.cancelOrder(cancel.clientOrderId());
+        }, 10);
+    }
+
+    bool connected() const {
+        return mdPub_->isConnected() && updatePub_->isConnected()
+            && tradePub_->isConnected() && orderSub_->isConnected()
+            && cancelSub_->isConnected();
+    }
+
+    void close() {
+        mdPub_.reset();
+        updatePub_.reset();
+        tradePub_.reset();
+        orderSub_.reset();
+        cancelSub_.reset();
+        aeron_.reset();
+    }
+
+private:
+    static std::string fixed(const char* data, std::size_t size) {
+        std::size_t length = 0;
+        while (length < size && data[length] != '\0') ++length;
+        return std::string(data, length);
+    }
+
+    std::shared_ptr<aeron::Publication> findPublication(std::int64_t id) {
+        std::shared_ptr<aeron::Publication> publication;
+        while (!(publication = aeron_->findPublication(id))) {
+            std::this_thread::yield();
+        }
+        return publication;
+    }
+
+    std::shared_ptr<aeron::Subscription> findSubscription(std::int64_t id) {
+        std::shared_ptr<aeron::Subscription> subscription;
+        while (!(subscription = aeron_->findSubscription(id))) {
+            std::this_thread::yield();
+        }
+        while (!subscription->isConnected()) {
+            std::this_thread::yield();
+        }
+        return subscription;
+    }
+
+    void offer(aeron::Publication& publication, aeron::AtomicBuffer& buffer, aeron::index_t length) {
+        aeron::BusySpinIdleStrategy idle;
+        while (publication.offer(buffer, 0, length) < 0L) {
+            idle.idle();
+        }
+    }
+
+    void publishTick(const Tick& tick) {
+        alignas(64) char storage[65536];
+        std::memset(storage, 0, sizeof(storage));
+        aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        quantlink_fin_sbe::MarketData message;
+        message.wrapAndApplyHeader(storage, 0, sizeof(storage))
+            .putInstrumentId(tick.instrumentId.c_str())
+            .timestamp(tick.timestampNanos)
+            .lastPrice(tick.lastPrice)
+            .volume(tick.volume)
+            .openInterest(tick.openInterest)
+            .synthetic(0);
+        auto& bids = message.bidsCount(Tick::DEPTH);
+        for (int i = 0; i < Tick::DEPTH; i++) {
+            bids.next().price(tick.bidPrices[i]).qty(tick.bidQtys[i]);
+        }
+        auto& asks = message.asksCount(Tick::DEPTH);
+        for (int i = 0; i < Tick::DEPTH; i++) {
+            asks.next().price(tick.askPrices[i]).qty(tick.askQtys[i]);
+        }
+        offer(*mdPub_, buffer, message.encodedLength() + 8);
+    }
+
+    void publishOrder(const OrderReport& report) {
+        alignas(64) char storage[65536];
+        std::memset(storage, 0, sizeof(storage));
+        aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        quantlink_fin_sbe::OrderUpdate message;
+        message.wrapAndApplyHeader(storage, 0, sizeof(storage))
+            .clientOrderId(report.clientOrderId)
+            .putExchangeOrderId(report.instrumentId.c_str())
+            .status(status(report.status))
+            .filledQty(report.filledQty)
+            .remainingQty(report.remainingQty)
+            .avgPrice(report.avgPrice)
+            .putReason(report.reason.c_str())
+            .timestamp(0);
+        offer(*updatePub_, buffer, message.encodedLength() + 8);
+    }
+
+    void publishTrade(const TradeReport& trade) {
+        alignas(64) char storage[65536];
+        std::memset(storage, 0, sizeof(storage));
+        aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        std::string tradeId = trade.tradeId.empty()
+            ? "CTP-" + std::to_string(trade.clientOrderId) : trade.tradeId;
+        if (tradeId.size() > 31) tradeId.resize(31);
+        quantlink_fin_sbe::Trade message;
+        message.wrapAndApplyHeader(storage, 0, sizeof(storage))
+            .putTradeId(tradeId.c_str())
+            .clientOrderId(trade.clientOrderId)
+            .putInstrumentId(trade.instrumentId.c_str())
+            .side(trade.side == Side::BUY ? quantlink_fin_sbe::Side::BUY
+                : quantlink_fin_sbe::Side::SELL)
+            .price(trade.price)
+            .qty(trade.qty)
+            .timestamp(trade.timestampNanos);
+        offer(*tradePub_, buffer, message.encodedLength() + 8);
+    }
+
+    static quantlink_fin_sbe::OrderStatus::Value status(const std::string& value) {
+        if (value == "FILLED") return quantlink_fin_sbe::OrderStatus::FILLED;
+        if (value == "PARTIAL") return quantlink_fin_sbe::OrderStatus::PARTIAL;
+        if (value == "CANCELED") return quantlink_fin_sbe::OrderStatus::CANCELED;
+        if (value == "REJECTED") return quantlink_fin_sbe::OrderStatus::REJECTED;
+        if (value == "OPEN") return quantlink_fin_sbe::OrderStatus::NEW;
+        return quantlink_fin_sbe::OrderStatus::NEW;
+    }
+
+    CtpSession& session_;
+    std::shared_ptr<aeron::Aeron> aeron_;
+    std::shared_ptr<aeron::Publication> mdPub_;
+    std::shared_ptr<aeron::Publication> updatePub_;
+    std::shared_ptr<aeron::Publication> tradePub_;
+    std::shared_ptr<aeron::Subscription> orderSub_;
+    std::shared_ptr<aeron::Subscription> cancelSub_;
+};
+
+}  // namespace qf

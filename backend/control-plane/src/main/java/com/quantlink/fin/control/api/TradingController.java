@@ -155,7 +155,14 @@ public class TradingController {
         }
         String side = request.side() == null ? "" : request.side().toUpperCase();
         String venue = request.exchange() == null || request.exchange().isBlank()
-            ? "SIM" : request.exchange().toUpperCase();
+            ? "SIMLOCAL" : request.exchange().toUpperCase();
+        if ("CTP".equals(venue)) {
+            venue = "SIMNOW";
+        } else if ("SIM".equals(venue)) {
+            venue = "SIMLOCAL";
+        } else if ("SHENGLI".equals(venue)) {
+            venue = "SIMSHENGLI";
+        }
         Long nextId = jdbc.queryForObject(
             "SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders", Long.class);
         jdbc.update("""
@@ -165,11 +172,15 @@ public class TradingController {
             """, nextId, request.accountId(), request.instrumentId(), side, request.price(), request.qty(), venue);
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
-        if ("CTP".equals(venue)) {
+        if ("SIMSHENGLI".equals(venue)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "real CTP adapter is not wired to the management plane yet");
+                "SimShengli front is not configured");
         }
-        SimExchangeService.Result simResult = "SIM".equals(venue) || "REPLAY".equals(venue)
+        if ("SIMNOW".equals(venue) && !manualOrderPublisher.connected()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "SimNow CTP Adapter Aeron bridge not connected");
+        }
+        SimExchangeService.Result simResult = "SIMLOCAL".equals(venue) || "REPLAY".equals(venue)
             ? simExchange.submit(request.accountId(), request.instrumentId(), side, request.price(), request.qty())
             : new SimExchangeService.Result(false, "SENT", 0, request.qty(), 0, java.util.List.of());
         String status = "NEW";

@@ -1,6 +1,7 @@
 #include "ctp_config.h"
 #include "ctp_session.h"
 #include "sim_exchange.h"
+#include "ctp_aeron_bridge.h"
 #include "u50_replay.h"
 #ifdef QF_WITH_CTP
 #include "ctp_trader_session.h"
@@ -31,6 +32,8 @@ int main(int argc, char** argv) {
     double orderPrice = 920.0;
     std::uint64_t cancelOrderId = 0;
     int streamSeconds = 0;
+    std::string aeronDir;
+    bool daemonMode = false;
     std::string orderSide = "B";
     std::string offsetFlag = "OPEN";
     std::string replayPath;
@@ -58,6 +61,10 @@ int main(int argc, char** argv) {
             offsetFlag = argv[++i];
         } else if (arg == "--stream" && i + 1 < argc) {
             streamSeconds = std::atoi(argv[++i]);
+        } else if (arg == "--aeron-dir" && i + 1 < argc) {
+            aeronDir = argv[++i];
+        } else if (arg == "--daemon") {
+            daemonMode = true;
         } else if (arg == "--instrument" && i + 1 < argc) {
             instruments.push_back(argv[++i]);
         } else if (arg == "--replay" && i + 1 < argc) {
@@ -198,9 +205,15 @@ int main(int argc, char** argv) {
             std::cout << "[ctp] read-only: no order sent (add --order to send)\n";
         }
 
-        if (streamSeconds > 0) {
-            std::cout << "[ctp] streaming MD for " << streamSeconds << "s\n";
-            for (int i = 0; i < streamSeconds * 10; i++) {
+        std::unique_ptr<qf::CtpAeronBridge> bridge;
+        if (!aeronDir.empty()) {
+            bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session);
+        }
+        if (streamSeconds > 0 || daemonMode) {
+            const long iterations = daemonMode ? 1L << 60 : streamSeconds * 10L;
+            std::cout << "[ctp] streaming" << (daemonMode ? " daemon" : "") << "\n";
+            for (long i = 0; i < iterations; i++) {
+                if (bridge) bridge->poll();
                 session->poll();
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
@@ -215,6 +228,7 @@ int main(int argc, char** argv) {
                       << " short=" << position.shortQty << "\n";
         }
 
+        if (bridge) bridge->close();
         session->logout();
         return 0;
     } catch (const std::exception& ex) {

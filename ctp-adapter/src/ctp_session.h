@@ -64,6 +64,19 @@ struct OrderReport {
 
 using ReportHandler = std::function<void(const OrderReport&)>;
 
+struct TradeReport {
+    std::uint64_t clientOrderId{};
+    std::string instrumentId;
+    std::string tradeId;
+    Side side{Side::BUY};
+    double price{};
+    int qty{};
+    long timestampNanos{};
+};
+
+using TickHandler = std::function<void(const Tick&)>;
+using TradeHandler = std::function<void(const TradeReport&)>;
+
 struct AccountSnapshot {
     std::string accountId;
     double balance{};
@@ -101,6 +114,12 @@ public:
     }
 
     virtual void setReportHandler(ReportHandler) {
+    }
+
+    virtual void setTickHandler(TickHandler) {
+    }
+
+    virtual void setTradeHandler(TradeHandler) {
     }
 
     virtual void poll() {

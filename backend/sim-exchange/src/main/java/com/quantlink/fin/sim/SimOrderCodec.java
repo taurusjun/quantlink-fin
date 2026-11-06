@@ -33,7 +33,7 @@ public final class SimOrderCodec {
             .accountId("SIM")
             .strategyId(0)
             .timestamp(System.nanoTime());
-        return encoder.encodedLength();
+        return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
     public static SimOrderRequest decodeRequest(DirectBuffer buffer, int offset, int length) {
@@ -61,7 +61,7 @@ public final class SimOrderCodec {
             .avgPrice(update.avgPrice())
             .reason(update.reason())
             .timestamp(System.nanoTime());
-        return encoder.encodedLength();
+        return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
     public static SimOrderUpdate decodeUpdate(DirectBuffer buffer, int offset, int length) {
@@ -89,7 +89,7 @@ public final class SimOrderCodec {
             .price(fill.price())
             .qty(fill.qty())
             .timestamp(fill.timestampNanos());
-        return encoder.encodedLength();
+        return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
     private static TimeInForce tif(SimTimeInForce tif) {

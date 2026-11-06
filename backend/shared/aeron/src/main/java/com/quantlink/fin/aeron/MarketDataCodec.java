@@ -31,7 +31,7 @@ public final class MarketDataCodec {
         for (int i = 0; i < DEPTH; i++) {
             asks.next().price(price(m.askPrices(), i)).qty(qty(m.askQtys(), i));
         }
-        return encoder.encodedLength();
+        return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
     public static MarketDataMessage decode(DirectBuffer buffer, int offset, int length) {

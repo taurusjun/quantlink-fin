@@ -9,8 +9,9 @@ export type Venue = {
 }
 
 const FALLBACK: Venue[] = [
-  { id: 'SIM', name: '模拟交易所', type: 'SIM', enabled: true, detail: '进程内 SimExchange' },
-  { id: 'CTP', name: 'CTP 真实柜台', type: 'CTP', enabled: false, detail: 'C++ CTP Adapter 未接入' },
+  { id: 'SIMLOCAL', name: 'SimLocal', type: 'SIM', enabled: true, detail: '进程内模拟交易所' },
+  { id: 'SIMNOW', name: 'SimNow 测试柜台', type: 'SIMNOW', enabled: false, detail: 'C++ CTP Adapter 未连接' },
+  { id: 'SIMSHENGLI', name: 'SimShengli', type: 'SIMSHENGLI', enabled: false, detail: '盛立模拟环境前置未配置' },
 ]
 
 export function useVenues() {

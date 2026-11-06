@@ -40,7 +40,7 @@ public final class RuntimeOrderCodec {
             .accountId("SIM")
             .strategyId(0)
             .timestamp(System.nanoTime());
-        return encoder.encodedLength();
+        return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
     public static OrderUpdateEvent decodeUpdate(DirectBuffer buffer, int offset, int length) {

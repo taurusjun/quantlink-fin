@@ -215,6 +215,18 @@ public:
         return state_.load();
     }
 
+    void setReportHandler(ReportHandler handler) override {
+        orderHandler_ = std::move(handler);
+    }
+
+    void setTickHandler(TickHandler handler) override {
+        tickHandler_ = std::move(handler);
+    }
+
+    void setTradeHandler(TradeHandler handler) override {
+        tradeHandler_ = std::move(handler);
+    }
+
     /** LocalCTP extension: feed a market snapshot through RegisterFensUserInfo. */
     void feedSnapshot(const std::string& instrument, double bid, double ask, double last,
                       int bidQty, int askQty) {
@@ -340,6 +352,24 @@ private:
                       << " traded=" << order->VolumeTraded
                       << "/" << order->VolumeTotal
                       << " sys=" << order->OrderSysID << "\n";
+            if (owner_.orderHandler_) {
+                OrderReport report;
+                report.clientOrderId = std::strtoull(order->OrderRef, nullptr, 10);
+                report.instrumentId = order->InstrumentID;
+                report.filledQty = order->VolumeTraded;
+                report.remainingQty = std::max(0, order->VolumeTotal - order->VolumeTraded);
+                report.avgPrice = order->LimitPrice;
+                switch (order->OrderStatus) {
+                    case '0': report.status = "FILLED"; break;
+                    case '1': report.status = "PARTIAL"; break;
+                    case '2': report.status = "PARTIAL"; break;
+                    case '3': report.status = "OPEN"; break;
+                    case '4': report.status = "CANCELED"; break;
+                    case '5': report.status = "CANCELED"; break;
+                    default: report.status = "NEW"; break;
+                }
+                owner_.orderHandler_(report);
+            }
         }
 
         void OnRtnTrade(CThostFtdcTradeField* trade) override {
@@ -350,6 +380,16 @@ private:
                       << " ref=" << trade->OrderRef
                       << " price=" << trade->Price
                       << " volume=" << trade->Volume << "\n";
+            if (owner_.tradeHandler_) {
+                TradeReport report;
+                report.clientOrderId = std::strtoull(trade->OrderRef, nullptr, 10);
+                report.instrumentId = trade->InstrumentID;
+                report.tradeId = trade->TradeID;
+                report.side = trade->Direction == THOST_FTDC_D_Buy ? Side::BUY : Side::SELL;
+                report.price = trade->Price;
+                report.qty = trade->Volume;
+                owner_.tradeHandler_(report);
+            }
         }
 
         void OnRspQryTradingAccount(CThostFtdcTradingAccountField* account,
@@ -442,6 +482,29 @@ private:
             if (tick == nullptr) {
                 return;
             }
+            if (owner_.tickHandler_) {
+                Tick snapshot;
+                snapshot.instrumentId = tick->InstrumentID;
+                snapshot.lastPrice = tick->LastPrice;
+                snapshot.openInterest = tick->OpenInterest;
+                snapshot.volume = tick->Volume;
+                snapshot.timestampNanos = static_cast<std::uint64_t>(std::time(nullptr)) * 1'000'000'000ULL;
+                const double bids[] = {tick->BidPrice1, tick->BidPrice2, tick->BidPrice3, tick->BidPrice4, tick->BidPrice5};
+                const int bidQtys[] = {tick->BidVolume1, tick->BidVolume2, tick->BidVolume3, tick->BidVolume4, tick->BidVolume5};
+                const double asks[] = {tick->AskPrice1, tick->AskPrice2, tick->AskPrice3, tick->AskPrice4, tick->AskPrice5};
+                const int askQtys[] = {tick->AskVolume1, tick->AskVolume2, tick->AskVolume3, tick->AskVolume4, tick->AskVolume5};
+                for (int i = 0; i < Tick::DEPTH; i++) {
+                    snapshot.bidPrices[i] = bids[i];
+                    snapshot.bidQtys[i] = bidQtys[i];
+                    snapshot.askPrices[i] = asks[i];
+                    snapshot.askQtys[i] = askQtys[i];
+                }
+                snapshot.bidPrice = snapshot.bidPrices[0];
+                snapshot.bidQty = snapshot.bidQtys[0];
+                snapshot.askPrice = snapshot.askPrices[0];
+                snapshot.askQty = snapshot.askQtys[0];
+                owner_.tickHandler_(snapshot);
+            }
             std::cout << "[ctp] tick " << tick->InstrumentID
                       << " last=" << tick->LastPrice
                       << " bid=" << tick->BidPrice1
@@ -487,6 +550,9 @@ private:
     bool positionsReady_{false};
     AccountSnapshot account_;
     std::vector<PositionSnapshot> positions_;
+    ReportHandler orderHandler_;
+    TickHandler tickHandler_;
+    TradeHandler tradeHandler_;
     std::map<std::uint64_t, std::pair<std::string, std::string>> orderMeta_;
     mutable std::mutex mutex_;
     std::condition_variable cv_;

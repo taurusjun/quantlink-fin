@@ -90,7 +90,7 @@ public class ManualOrderPublisher {
             .accountId(accountId == null ? "TEST-001" : accountId)
             .strategyId(0)
             .timestamp(System.nanoTime());
-        long position = publication.offer(buffer, 0, encoder.encodedLength());
+        long position = publication.offer(buffer, 0, encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         return new Result(position > 0, position);
     }
 
@@ -104,7 +104,7 @@ public class ManualOrderPublisher {
             .instrumentId(instrumentId)
             .accountId(accountId == null ? "TEST-001" : accountId)
             .timestamp(System.nanoTime());
-        long position = cancelPublication.offer(buffer, 0, encoder.encodedLength());
+        long position = cancelPublication.offer(buffer, 0, encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         return new Result(position > 0, position);
     }
 

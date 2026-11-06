@@ -66,3 +66,20 @@ curl -sk https://101.43.54.190:8443/latest.json
 - `quantlink-fin-ors-gateway.service`：**临时测试 harness，不是设计中的交易场所**，已停止/禁用
 
 原设计只有：CTP Adapter（真实/模拟模式）→ ORS Core。管理面不应出现 `ORS-SIM` 这种额外场所。
+
+## 三个测试场所（最终命名）
+
+- `SimLocal`：进程内模拟交易所，仅开发测试
+- `SimNow`：C++ CTP Adapter → SimNow 测试柜台
+- `SimShengli`：盛立模拟环境，前置未配置时 disabled
+
+不接真实交易所；真实交易所不在当前系统范围内。
+
+## CTP 实链路
+
+- `quantlink-fin-aeron-driver.service`：Aeron media driver
+- `quantlink-fin-ctp-adapter.service`：C++ CTP Adapter，订阅 Aeron OrderRequest，调用 CTP API
+- Control plane CTP venue：Aeron OrderRequest → CTP Adapter → SimNow
+- CTP 回调 → Aeron OrderUpdate/Trade → 控制面 DB
+
+验证：`900000168 SIMNOW FILLED`，持仓更新。
