@@ -392,6 +392,29 @@ void tc15_disconnect() {
     std::cout << "[PASS] TC-T027-15 故障注入断线\n";
 }
 
+void tc16_optionFill() {
+    Harness h(fastConfig(), {"au2612C920"});
+    Tick tick;
+    tick.instrumentId = "au2612C920";
+    tick.bidPrices[0] = 15.80; tick.bidQtys[0] = 10;
+    tick.askPrices[0] = 15.82; tick.askQtys[0] = 10;
+    tick.lastPrice = 15.81;
+    h.session.feedTick(tick);
+    OrderRequest order;
+    order.clientOrderId = 18;
+    order.instrumentId = "au2612C920";
+    order.side = Side::BUY;
+    order.price = 15.82;
+    order.qty = 2;
+    order.timeInForce = "DAY";
+    h.session.placeOrder(order);
+    check(h.waitFor(1, 50), "option fill report");
+    check(h.reports[0].status == "FILLED", "option FILLED");
+    check(h.reports[0].filledQty == 2, "option filled 2");
+    check(h.session.queryPositions()[0].longQty == 2, "option position 2");
+    std::cout << "[PASS] TC-T027-16 期权撮合\n";
+}
+
 }  // namespace
 
 int main() {
@@ -410,10 +433,11 @@ int main() {
     tc13_exchangeRules();
     tc14_multiplierFee();
     tc15_disconnect();
+    tc16_optionFill();
     if (failures != 0) {
         std::cerr << "ACCEPTANCE FAILED: " << failures << " check(s)\n";
         return 1;
     }
-    std::cout << "ACCEPTANCE PASSED: 15/15\n";
+    std::cout << "ACCEPTANCE PASSED: 16/16\n";
     return 0;
 }

@@ -1,7 +1,7 @@
 # T-027 模拟交易所验收测试
 
 - 命令：`bash tools/run_sim_exchange_acceptance.sh`
-- 结果：**15/15 PASS**
+- 结果：**16/16 PASS**
 
 | 用例 | 场景 | 验证点 | 结果 |
 |---|---|---|---|
@@ -20,6 +20,7 @@
 | TC-T027-13 | SHFE 规则 | tick/lot/涨跌停不合规拒单 | PASS |
 | TC-T027-14 | 乘数/手续费 | 100×1000，手续费 10，余额 899,990 | PASS |
 | TC-T027-15 | 故障注入 | 下单后强制断线，重新登录 READY | PASS |
+| TC-T027-16 | 期权撮合 | au2612C920 买 2 手成交 | PASS |
 
 实测输出：
 
@@ -39,5 +40,6 @@
 [PASS] TC-T027-13 SHFE 规则拒单
 [PASS] TC-T027-14 乘数/手续费
 [PASS] TC-T027-15 故障注入断线
-ACCEPTANCE PASSED: 15/15
+[PASS] TC-T027-16 期权撮合
+ACCEPTANCE PASSED: 16/16
 ```
