@@ -35,3 +35,18 @@ ReplayStats{total=100, futures=1, options=99, malformed=0, filtered=0, symbols=1
 - 包含真实期权 tick（`ad2604C/P`）
 - 第一批数据在 20:59 集合竞价前后，ask 可能为 0，属正常
 - 后续：接 Aeron + SBE 发布，跑全天文件并核对总行数
+
+## 4. 全天文件统计（2026-11-06 补）
+
+190 `/data/u50_data/20260318/source/u50_20260318.csv`（9.5GB）单遍统计：
+
+```text
+rows=25664907 options=17309485 futures=8355422
+```
+
+结论：
+
+- 全天共 25,664,907 行数据
+- 期权 17,309,485 行
+- 期货 8,355,422 行
+- 证明该文件确实包含大量真实期权 tick
