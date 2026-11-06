@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { apiGet } from '../api/client'
+import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   MenuItem,
   Stack,
@@ -127,6 +132,8 @@ export default function StrategyView() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [lastUpdated, setLastUpdated] = useState('')
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [statusBusy, setStatusBusy] = useState(false)
 
   useEffect(() => {
     void apiGet<StrategySummary[]>('/api/v1/strategies')
@@ -169,6 +176,25 @@ export default function StrategyView() {
       if (timer) window.clearInterval(timer)
     }
   }, [selected])
+
+  const changeStatus = async () => {
+    if (!data) return
+    const next = data.strategy.status === 'ACTIVE' ? 'STOPPED' : 'ACTIVE'
+    setStatusBusy(true)
+    setError('')
+    try {
+      await apiPost(`/api/v1/strategies/${encodeURIComponent(data.strategy.id)}/status`, { status: next })
+      setData((current) => current ? {
+        ...current,
+        strategy: { ...current.strategy, status: next },
+      } : current)
+      setStatusOpen(false)
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '更新策略状态失败')
+    } finally {
+      setStatusBusy(false)
+    }
+  }
 
   if (loading && !data) return <PageSkeleton cards={6} />
 
@@ -216,6 +242,16 @@ export default function StrategyView() {
                 <Chip size="small" variant="outlined" label={data.strategy.strategy_type} />
                 <Chip size="small" variant="outlined" label={data.strategy.version} />
                 <Chip size="small" variant="outlined" label={`标的 ${data.strategy.target ?? '—'}`} />
+                <Box sx={{ flex: 1 }} />
+                {data.strategy.status === 'ACTIVE' ? (
+                  <Button size="small" variant="outlined" color="error" onClick={() => setStatusOpen(true)}>
+                    停止策略
+                  </Button>
+                ) : (
+                  <Button size="small" variant="contained" color="success" onClick={() => setStatusOpen(true)}>
+                    激活策略
+                  </Button>
+                )}
               </Stack>
               <Divider sx={{ my: 1.5 }} />
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 1.5 }}>
@@ -386,6 +422,30 @@ export default function StrategyView() {
           </Card>
         </>
       )}
+
+      <Dialog open={statusOpen} onClose={() => !statusBusy && setStatusOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>
+          {data?.strategy.status === 'ACTIVE' ? '停止策略' : '激活策略'}
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            {data?.strategy.status === 'ACTIVE'
+              ? `停止 ${data?.strategy.id} 后不再产生新订单；已有订单不会自动撤销，需要单独处理。`
+              : `激活 ${data?.strategy.id} 后策略可能开始产生订单。请确认部署、限额和账户都正确。`}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setStatusOpen(false)} disabled={statusBusy}>取消</Button>
+          <Button
+            variant="contained"
+            color={data?.strategy.status === 'ACTIVE' ? 'error' : 'success'}
+            onClick={() => void changeStatus()}
+            disabled={statusBusy}
+          >
+            {data?.strategy.status === 'ACTIVE' ? '确认停止' : '确认激活'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   )
 }
