@@ -380,6 +380,7 @@ TASKS = [
     {
         "id": "T-013",
         "title": "Control Plane 基础",
+        "status": "DONE",
         "phase": "M3",
         "deps": "T-001",
         "goal": "建立 Spring Boot 管理面：本地账号、RBAC、PostgreSQL、Flyway、审计基础。",

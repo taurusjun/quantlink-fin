@@ -1,6 +1,6 @@
 # T-013 Control Plane 基础
 
-- 状态：TODO
+- 状态：DONE
 - 阶段：M3
 - 依赖：T-001
 - 负责人：AI
@@ -36,10 +36,10 @@ Argon2id/bcrypt；RBAC；审计切面；test/prod profile。
 
 ## 5. 验收标准
 
-- [ ] 登录成功/失败
-- [ ] 角色权限拒绝
-- [ ] migration 可重复
-- [ ] 审计记录写入
+- [x] 登录成功/失败
+- [x] 角色权限拒绝
+- [x] migration 可重复
+- [x] 审计记录写入
 
 ## 6. 测试用例
 
@@ -60,9 +60,9 @@ OpenAPI/Swagger 截图、审计表截图。
 
 ## 9. DoD
 
-- [ ] 代码/文档已提交
-- [ ] 已 commit 并 push 到 origin
-- [ ] 测试用例全部通过
-- [ ] 可视化证据已归档
-- [ ] 任务状态更新为 DONE
-- [ ] 里程碑验收清单已更新
+- [x] 代码/文档已提交
+- [x] 已 commit 并 push 到 origin
+- [x] 测试用例全部通过
+- [x] 可视化证据已归档
+- [x] 任务状态更新为 DONE
+- [x] 里程碑验收清单已更新

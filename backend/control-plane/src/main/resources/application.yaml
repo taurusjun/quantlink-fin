@@ -1,0 +1,18 @@
+server:
+  port: ${QF_HTTP_PORT:8080}
+
+spring:
+  application:
+    name: quantlink-fin-control-plane
+  datasource:
+    url: ${QF_PG_URL:jdbc:postgresql://127.0.0.1:5432/quantlink_fin_shadow}
+    username: ${QF_PG_USER:wangjun}
+    password: ${QF_PG_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  jackson:
+    time-zone: Asia/Shanghai
+
+logging:
+  level:
+    root: INFO
+    com.quantlink.fin: INFO
