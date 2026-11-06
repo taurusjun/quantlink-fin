@@ -180,6 +180,7 @@ export default function StrategyView() {
     let socket: WebSocket | null = null
     let retryTimer: number | undefined
     let refreshTimer: number | undefined
+    let fallbackTimer: number | undefined
 
     const scheduleRefresh = () => {
       if (refreshTimer) window.clearTimeout(refreshTimer)
@@ -192,11 +193,15 @@ export default function StrategyView() {
       socket = new WebSocket(`${protocol}://${window.location.host}/ws/market`)
       socket.onopen = () => {
         setWsConnected(true)
+        if (fallbackTimer) window.clearInterval(fallbackTimer)
         void load(false)
       }
       socket.onclose = () => {
         setWsConnected(false)
-        if (!cancelled) retryTimer = window.setTimeout(connect, 2000)
+        if (!cancelled) {
+          retryTimer = window.setTimeout(connect, 2000)
+          if (!fallbackTimer) fallbackTimer = window.setInterval(() => { void load(false) }, 5000)
+        }
       }
       socket.onerror = () => socket?.close()
       socket.onmessage = (event) => {
@@ -239,6 +244,7 @@ export default function StrategyView() {
       cancelled = true
       if (retryTimer) window.clearTimeout(retryTimer)
       if (refreshTimer) window.clearTimeout(refreshTimer)
+      if (fallbackTimer) window.clearInterval(fallbackTimer)
       socket?.close()
     }
   }, [selected, load])
