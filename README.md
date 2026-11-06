@@ -4,7 +4,7 @@
 
 ## 状态
 
-**M0：文档与工程骨架阶段**
+**P0 已完成（PASS），M1 Runtime / 管理面进行中**
 
 - 方案文档：`docs/architecture/00-方案总览.md`
 - 里程碑：`docs/01-里程碑与验收.md`
@@ -67,7 +67,9 @@ quantlink-fin/
 |---|---|
 | `docs/architecture/00-方案总览.md` | 完整技术方案 |
 | `docs/01-里程碑与验收.md` | M0–M6 里程碑、验收、演示 |
-| `docs/validation/P0-技术验证.md` | **P0 技术验证门禁（当前尚未开始）** |
+| `docs/validation/P0-技术验证.md` | P0 技术验证门禁（PASS） |
+| `docs/validation/P0-报告.md` | P0 技术验证报告（GO） |
+| `docs/STATUS.md` | 当前状态/剩余任务/阻塞 |
 | `docs/testing/02-测试策略.md` | 测试分层、影子库、造数、截图比对 |
 | `docs/ui/03-视觉验收规范.md` | 前端截图基线规范 |
 | `docs/workflow/04-Git工作流.md` | 任务完成 commit & push 规则 |
