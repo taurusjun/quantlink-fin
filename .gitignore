@@ -1,0 +1,47 @@
+# Java / Gradle
+.gradle/
+build/
+out/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Electron
+release/
+desktop/dist/
+desktop/release/
+
+# Test / evidence
+tests/visual/diffs/
+tests/visual/report/
+docs/evidence/**/tmp/
+*.diff.png
+*.actual.png
+
+# Runtime data
+data/
+logs/
+*.log
+*.pid
+*.hprof
+*.jfr
+
+# Secrets / local config
+*.secret.yaml
+*.secret.yml
+.env
+.env.*
+!.env.example
+deploy/db.conf
+deploy/update-server/.env
+
+# OS
+.DS_Store
+Thumbs.db

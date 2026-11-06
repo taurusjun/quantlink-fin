@@ -1,0 +1,20 @@
+{
+  "name": "quantlink-fin",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "web:dev": "pnpm --filter @quantlink-fin/web dev",
+    "web:build": "pnpm --filter @quantlink-fin/web build",
+    "desktop:dev": "pnpm --filter @quantlink-fin/desktop dev",
+    "desktop:build": "pnpm --filter @quantlink-fin/desktop build",
+    "visual:test": "playwright test",
+    "visual:update": "playwright test --update-snapshots",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "typescript": "^5.9.0"
+  }
+}

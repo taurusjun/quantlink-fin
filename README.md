@@ -1,0 +1,94 @@
+# quantlink-fin
+
+期权/期货交易平台。独立于 `quantlink-trading` 的 C++ 实现，采用 **Java + React + Electron**。
+
+## 状态
+
+**M0：文档与工程骨架阶段**
+
+- 方案文档：`docs/architecture/00-方案总览.md`
+- 里程碑：`docs/01-里程碑与验收.md`
+- 测试策略：`docs/testing/02-测试策略.md`
+- 任务分解：`docs/tasks/README.md`
+- UI 截图规范：`docs/ui/03-视觉验收规范.md`
+
+## 技术基线
+
+| 层 | 技术 |
+|---|---|
+| 后端 | Java 25 LTS + Spring Boot 3.x |
+| 运行时 | Java 25（无 Spring，Agrona/Aeron/SBE） |
+| 交易所接入 | CTP SDK（连接盛立 CTP 柜台），C++ 薄 Adapter |
+| ORS | New ORS Core（Java） |
+| 热路径 IPC | **Aeron IPC + SBE**（不降级） |
+| 事件日志 | Chronicle Queue |
+| 配置/元数据 | PostgreSQL |
+| 时序数据 | ClickHouse |
+| Web | React + TypeScript + MUI |
+| Desktop | Electron 45 + React + MUI |
+| 图表 | ECharts + lightweight-charts |
+| 部署 | systemd（Runtime）+ Docker Compose（控制面） |
+
+## 仓库结构
+
+```
+quantlink-fin/
+├── backend/            # Java 后端（Gradle 多模块）
+│   ├── control-plane/  # Spring Boot 管理面
+│   ├── runtime/        # 交易运行时
+│   ├── ors-core/       # New ORS Core
+│   ├── sim-exchange/   # 模拟交易所
+│   ├── replay-gateway/ # 历史回放
+│   └── shared/         # SBE/domain/aeron 公共模块
+├── ctp-adapter/        # C++ CTP Adapter
+├── web/                # React + MUI Web
+├── desktop/            # Electron + React + MUI
+├── packages/           # 前端共享包
+├── abi/                # 协议/ABI 文档
+├── deploy/             # systemd/docker/update-server
+├── docs/               # 方案/任务/测试/UI
+├── tests/              # 测试夹具、种子数据、视觉基线
+└── tools/              # 开发/运维脚本
+```
+
+## 核心原则
+
+1. 不做旧系统兼容；新协议、新 API、新前端。
+2. 热路径统一 Aeron IPC + SBE，不降级。
+3. MVP 不依赖远程 CTP：期货真实回放 + 模拟期权链 + 模拟交易所。
+4. 每个任务一个文档，每个任务必须有测试用例。
+5. 每个里程碑必须可验证、可视化验证。
+6. 允许测试造数，测试使用独立影子库。
+7. 所有配置/部署/手工交易可审计。
+
+## 文档索引
+
+| 文档 | 内容 |
+|---|---|
+| `docs/architecture/00-方案总览.md` | 完整技术方案 |
+| `docs/01-里程碑与验收.md` | M0–M6 里程碑、验收、演示 |
+| `docs/validation/P0-技术验证.md` | **P0 技术验证门禁（当前尚未开始）** |
+| `docs/testing/02-测试策略.md` | 测试分层、影子库、造数、截图比对 |
+| `docs/ui/03-视觉验收规范.md` | 前端截图基线规范 |
+| `docs/workflow/04-Git工作流.md` | 任务完成 commit & push 规则 |
+| `docs/tasks/README.md` | 任务索引与状态 |
+| `docs/tasks/T-*.md` | 单任务文档（含测试用例） |
+
+## 当前不做
+
+- 旧 ORS / 旧 SHM / 旧 Dashboard 兼容
+- ETF 期权 / 证券账户
+- 期权行权/履约（后续）
+- 双人复核（阈值 10000，后续可加）
+- SSO/Keycloak（先本地账号 + RBAC）
+- Apple 公证/Windows 代码签名（测试阶段手动放行）
+
+## 开发约定
+
+- 文档先于代码。
+- **每个任务完成必须 commit 并 push 到 origin**，否则不算 DONE。
+- 提交信息格式：`<type>(<task-id>): <summary>`，例如 `feat(T-002): SBE schema v0`。
+- 每个任务完成必须更新任务文档状态与验证记录。
+- 前端任务必须提交截图基线并在 CI 比对。
+- 数据库测试必须使用影子库，不得污染开发库/生产库。
+- 交易相关代码禁止在热路径使用阻塞 IO、日志格式化、动态分配。

@@ -1,0 +1,27 @@
+rootProject.name = "quantlink-fin"
+
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        mavenCentral()
+    }
+}
+
+include(
+    ":backend:shared:sbe",
+    ":backend:shared:domain",
+    ":backend:shared:aeron",
+    ":backend:shared:config",
+    ":backend:control-plane",
+    ":backend:runtime",
+    ":backend:ors-core",
+    ":backend:sim-exchange",
+    ":backend:replay-gateway",
+)
