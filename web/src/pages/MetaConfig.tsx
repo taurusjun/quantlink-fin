@@ -153,7 +153,7 @@ export default function MetaConfig() {
     <Stack spacing={2} data-testid="meta-config-page">
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Box>
-          <Typography variant="h5">元数据配置</Typography>
+          <Typography variant="h5">品种配置</Typography>
           <Typography variant="caption" color="text.secondary">
             品种是统一枚举；指标、策略、手工交易只能从这里选择，不再手输代码
           </Typography>
