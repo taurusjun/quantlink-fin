@@ -21,6 +21,7 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
 import TuneIcon from '@mui/icons-material/Tune'
 import MonitorHeartIcon from '@mui/icons-material/MonitorHeart'
 import HistoryIcon from '@mui/icons-material/History'
+import InsightsIcon from '@mui/icons-material/Insights'
 
 const DRAWER_WIDTH = 220
 
@@ -29,6 +30,7 @@ const NAV = [
   { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
   { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
   { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
+  { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
   { to: '/strategies', label: '策略配置', icon: <TuneIcon fontSize="small" /> },
   { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
   { to: '/audit', label: '审计日志', icon: <HistoryIcon fontSize="small" /> },

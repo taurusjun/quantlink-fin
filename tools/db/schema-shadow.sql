@@ -101,3 +101,31 @@ CREATE TABLE IF NOT EXISTS runtime_instances (
     last_heartbeat  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS indicator_defs (
+    id                  TEXT PRIMARY KEY,
+    name                TEXT NOT NULL,
+    indicator_type      TEXT NOT NULL,
+    symbol              TEXT NOT NULL,
+    timeframe           TEXT NOT NULL DEFAULT '1m',
+    params_json         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    unit                TEXT NOT NULL DEFAULT '',
+    color               TEXT NOT NULL DEFAULT '#f5a623',
+    warning_threshold   NUMERIC(20, 6),
+    critical_threshold  NUMERIC(20, 6),
+    enabled             BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS indicator_values (
+    indicator_id    TEXT NOT NULL REFERENCES indicator_defs(id) ON DELETE CASCADE,
+    ts              TIMESTAMPTZ NOT NULL DEFAULT now(),
+    value           NUMERIC(20, 6),
+    status          TEXT NOT NULL DEFAULT 'OK',
+    message         TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (indicator_id, ts)
+);
+
+CREATE INDEX IF NOT EXISTS idx_indicator_values_id_ts
+    ON indicator_values (indicator_id, ts DESC);

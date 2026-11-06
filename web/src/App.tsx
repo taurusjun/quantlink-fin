@@ -3,6 +3,7 @@ import AppShell from './components/AppShell'
 import Audit from './pages/Audit'
 import Dashboard from './pages/Dashboard'
 import Login from './pages/Login'
+import Indicators from './pages/Indicators'
 import ManualOrder from './pages/ManualOrder'
 import Monitoring from './pages/Monitoring'
 import OptionChain from './pages/OptionChain'
@@ -18,6 +19,7 @@ export default function App() {
         <Route path="/options" element={<OptionChain />} />
         <Route path="/orders" element={<Orders />} />
         <Route path="/manual" element={<ManualOrder />} />
+        <Route path="/indicators" element={<Indicators />} />
         <Route path="/strategies" element={<Strategies />} />
         <Route path="/monitor" element={<Monitoring />} />
         <Route path="/audit" element={<Audit />} />

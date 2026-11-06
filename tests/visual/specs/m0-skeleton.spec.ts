@@ -40,11 +40,27 @@ test.describe('M0 web skeleton', () => {
     await expect(page).toHaveScreenshot('orders.png', { fullPage: true })
   })
 
+  test('indicators', async ({ page }) => {
+    await page.goto('/indicators')
+    await expect(page.getByTestId('indicator-page')).toBeVisible()
+    await expect(page.getByTestId('indicator-grid')).toBeVisible()
+    await settle(page)
+    await expect(page).toHaveScreenshot('indicators.png', { fullPage: true })
+  })
+
   test('manual order', async ({ page }) => {
     await page.goto('/manual')
     await expect(page.getByTestId('manual-order-page')).toBeVisible()
     await settle(page)
     await expect(page).toHaveScreenshot('manual-order.png', { fullPage: true })
+  })
+
+  test('strategy wizard', async ({ page }) => {
+    await page.goto('/strategies')
+    await page.getByTestId('create-strategy').click()
+    await expect(page.getByText('新建策略 · 4 步向导')).toBeVisible()
+    await settle(page)
+    await expect(page).toHaveScreenshot('strategy-wizard.png', { fullPage: true })
   })
 
   test('strategies', async ({ page }) => {

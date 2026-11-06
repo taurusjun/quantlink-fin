@@ -73,3 +73,29 @@ VALUES
     ('sim-1-au-opt', 'TEST-STRAT-OPT-01', 'v0.1.0', 'UP', 41001),
     ('sim-1-au-hedge', 'TEST-STRAT-HEDGE-01', 'v0.1.0', 'UP', 41002)
 ON CONFLICT (instance_id) DO NOTHING;
+
+INSERT INTO indicator_defs
+    (id, name, indicator_type, symbol, timeframe, params_json, unit, color, warning_threshold, critical_threshold)
+VALUES
+    ('iv_atm_au', 'AU 平值 IV', 'OPT_ATM_IV', 'au2612', '1m', '{"expiry":"202612","atmWindow":2}', '%', '#f5a623', 22, 28),
+    ('iv_rank_au', 'AU IV Rank', 'OPT_IV_RANK', 'au2612', '1d', '{"lookback":252,"minSamples":60}', '0-100', '#4fc3f7', 70, 85),
+    ('rr25_au', 'AU 25Δ RR', 'OPT_25D_RR', 'au2612', '1m', '{"delta":0.25,"expiry":"202612"}', 'vol pt', '#ab47bc', 3, 5),
+    ('spread_au', 'AU 盘口价差', 'SPREAD_TICKS', 'au2612', '1s', '{"levels":1}', 'tick', '#26a69a', 2, 4),
+    ('delta_pf', '组合 Delta', 'PORTFOLIO_GREEK', 'PORTFOLIO', '1s', '{"greek":"delta","multiplier":"cash"}', '元', '#ffb74d', 150, 200),
+    ('vega_pf', '组合 Vega', 'PORTFOLIO_GREEK', 'PORTFOLIO', '1s', '{"greek":"vega","unit":"per_vol_point"}', '元/vol', '#ef5350', 3000, 5000)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO indicator_values (indicator_id, ts, value, status, message)
+SELECT 'iv_atm_au', now() - (n || ' minutes')::interval, 18.4 + (n % 5) * 0.2, 'OK', ''
+FROM generate_series(1, 30) AS n
+ON CONFLICT DO NOTHING;
+
+INSERT INTO indicator_values (indicator_id, ts, value, status, message)
+VALUES
+    ('iv_atm_au', now(), 19.2, 'OK', ''),
+    ('iv_rank_au', now(), 63.5, 'OK', ''),
+    ('rr25_au', now(), 1.8, 'OK', ''),
+    ('spread_au', now(), 1.0, 'OK', ''),
+    ('delta_pf', now(), 128.4, 'OK', ''),
+    ('vega_pf', now(), -3240, 'OK', '')
+ON CONFLICT DO NOTHING;

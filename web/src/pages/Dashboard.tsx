@@ -37,6 +37,25 @@ type PositionRow = {
   pnl: number
 }
 
+type IndicatorRow = {
+  id: string
+  name: string
+  unit: string
+  value: number | null
+  status: string | null
+  color: string
+  value_ts: string | null
+}
+
+const mockIndicators: IndicatorRow[] = [
+  { id: 'iv_atm_au', name: 'AU 平值 IV', unit: '%', value: 19.2, status: 'OK', color: '#f5a623', value_ts: new Date().toISOString() },
+  { id: 'iv_rank_au', name: 'AU IV Rank', unit: '0-100', value: 63.5, status: 'OK', color: '#4fc3f7', value_ts: new Date().toISOString() },
+  { id: 'rr25_au', name: 'AU 25Δ RR', unit: 'vol pt', value: 1.8, status: 'OK', color: '#ab47bc', value_ts: new Date().toISOString() },
+  { id: 'spread_au', name: 'AU 盘口价差', unit: 'tick', value: 1, status: 'OK', color: '#26a69a', value_ts: new Date().toISOString() },
+  { id: 'delta_pf', name: '组合 Delta', unit: '元', value: 128.4, status: 'OK', color: '#ffb74d', value_ts: new Date().toISOString() },
+  { id: 'vega_pf', name: '组合 Vega', unit: '元/vol', value: -3240, status: 'WARN', color: '#ef5350', value_ts: new Date().toISOString() },
+]
+
 type ApiPosition = {
   instrument_id: string
   long_qty: number
@@ -47,6 +66,7 @@ type ApiPosition = {
 export default function Dashboard() {
   const [positions, setPositions] = useState<PositionRow[]>(mockPositions)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
+  const [indicators, setIndicators] = useState<IndicatorRow[]>(mockIndicators)
 
   useEffect(() => {
     let cancelled = false
@@ -64,6 +84,14 @@ export default function Dashboard() {
         setSource(result.source)
       })
       .catch(() => setSource('MOCK'))
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    apiGetOrCache<IndicatorRow[]>('/api/v1/indicators', 'indicators')
+      .then((result) => { if (!cancelled) setIndicators(result.data) })
+      .catch(() => { if (!cancelled) setIndicators(mockIndicators) })
     return () => { cancelled = true }
   }, [])
 
@@ -93,6 +121,43 @@ export default function Dashboard() {
             </CardContent>
           </Card>
         ))}
+      </Box>
+
+      <Box>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="subtitle1">关键指标</Typography>
+          <Typography variant="caption" color="text.secondary">
+            同一 indicator_id 被驾驶舱/期权链/策略共同引用
+          </Typography>
+        </Stack>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 2 }}>
+          {indicators.slice(0, 6).map((indicator) => (
+            <Card key={indicator.id} variant="outlined">
+              <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="caption" color="text.secondary" noWrap>
+                    {indicator.name}
+                  </Typography>
+                  <Chip
+                    size="small"
+                    label={indicator.status ?? 'N/A'}
+                    color={indicator.status === 'OK' ? 'success' : indicator.status === 'WARN' ? 'warning' : 'default'}
+                    sx={{ height: 18, fontSize: 10 }}
+                  />
+                </Stack>
+                <Stack direction="row" alignItems="baseline" spacing={0.5} sx={{ mt: 0.5 }}>
+                  <Typography sx={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                    {indicator.value === null ? '—' : indicator.value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">{indicator.unit}</Typography>
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {indicator.value_ts ? new Date(indicator.value_ts).toLocaleTimeString('zh-CN') : '无数据'}
+                </Typography>
+              </CardContent>
+            </Card>
+          ))}
+        </Box>
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 2 }}>

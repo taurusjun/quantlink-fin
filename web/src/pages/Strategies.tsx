@@ -14,6 +14,9 @@ import {
   Divider,
   MenuItem,
   Stack,
+  Step,
+  StepLabel,
+  Stepper,
   Table,
   TableBody,
   TableCell,
@@ -46,13 +49,40 @@ const mockStrategies: StrategyRow[] = [
   { id: 'TEST-STRAT-PAIR-01', type: 'futures_pair', target: 'ag2612/ag2702', version: 'v0.1.0', status: 'SHADOW', mode: 'REPLAY' },
 ]
 
+const TEMPLATES = [
+  ['OPTION_QUOTING', '期权做市', '双边报价 + 库存偏置 + 期权链过滤'],
+  ['SIMPLE_HEDGING', 'Delta 对冲', '组合 Delta 越限后期货对冲'],
+  ['FUTURES_PAIR', '期货价差', '跨月/跨品种价差'],
+  ['CUSTOM', '自定义', '后续接入指标条件组合'],
+]
+
+const STEPS = ['模板', '标的与期权链', '报价参数', '风险与部署']
+
+const EMPTY_FORM = {
+  name: 'STRAT-NEW-01',
+  template: 'OPTION_QUOTING',
+  underlying: 'au2612',
+  expiry: '202612',
+  atmWindow: '2',
+  strikeMin: '880',
+  strikeMax: '960',
+  widthTicks: '4',
+  qty: '1',
+  maxPosition: '20',
+  inventorySkew: '0.2',
+  deltaLimit: '150',
+  vegaLimit: '3000',
+  maxLoss: '20000',
+  mode: 'SHADOW',
+  indicators: ['iv_atm_au', 'iv_rank_au', 'rr25_au'],
+}
+
 export default function Strategies() {
   const [strategies, setStrategies] = useState<StrategyRow[]>(mockStrategies)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
   const [open, setOpen] = useState(false)
-  const [name, setName] = useState('STRAT-NEW-01')
-  const [strategyType, setStrategyType] = useState('OPTION_QUOTING')
-  const [config, setConfig] = useState('{"underlying":"au2612"}')
+  const [step, setStep] = useState(0)
+  const [form, setForm] = useState({ ...EMPTY_FORM })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -87,18 +117,61 @@ export default function Strategies() {
     void reload()
   }, [reload])
 
+  const openWizard = () => {
+    setForm({ ...EMPTY_FORM, name: `STRAT-NEW-${strategies.length + 1}` })
+    setStep(0)
+    setError('')
+    setOpen(true)
+  }
+
+  const config = {
+    template: form.template,
+    underlying: form.underlying,
+    expiry: Number(form.expiry),
+    chain: {
+      atmWindow: Number(form.atmWindow),
+      strikeMin: Number(form.strikeMin),
+      strikeMax: Number(form.strikeMax),
+    },
+    quoting: {
+      widthTicks: Number(form.widthTicks),
+      orderQty: Number(form.qty),
+      maxPosition: Number(form.maxPosition),
+      inventorySkewTicks: Number(form.inventorySkew),
+    },
+    risk: {
+      deltaLimit: Number(form.deltaLimit),
+      vegaLimit: Number(form.vegaLimit),
+      maxLoss: Number(form.maxLoss),
+    },
+    indicators: form.indicators,
+    mode: form.mode,
+  }
+
   const createStrategy = async () => {
     setError('')
+    if (!form.name.trim()) {
+      setError('策略 ID 必填')
+      return
+    }
     try {
       await apiPost('/api/v1/strategies', {
-        name,
-        strategyType,
+        name: form.name,
+        strategyType: form.template,
         status: 'DRAFT',
         version: 'v0.1.0',
-        configJson: config,
+        configJson: JSON.stringify(config),
       })
+      if (form.mode !== 'DRAFT') {
+        await apiPost('/api/v1/deployments', {
+          strategyId: form.name,
+          version: 'v0.1.0',
+          target: 'sim-1',
+          mode: form.mode,
+        })
+      }
       setOpen(false)
-      setNotice(`已创建 ${name}`)
+      setNotice(`已创建 ${form.name}（${form.mode}）`)
       await reload()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '创建失败')
@@ -120,16 +193,25 @@ export default function Strategies() {
     }
   }
 
+  const toggleIndicator = (id: string) => {
+    setForm((current) => ({
+      ...current,
+      indicators: current.indicators.includes(id)
+        ? current.indicators.filter((item) => item !== id)
+        : [...current.indicators, id],
+    }))
+  }
+
   return (
     <Stack spacing={2} data-testid="strategies-page">
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Box>
           <Typography variant="h5">策略配置</Typography>
           <Typography variant="caption" color="text.secondary">
-            配置 → 校验 → 部署 → 影子 → 激活 → 回滚
+            模板 → 标的/期权链 → 报价 → 风险 → 部署；JSON 只作为只读导出
           </Typography>
         </Box>
-        <Button variant="contained" size="small" data-testid="create-strategy" onClick={() => setOpen(true)}>
+        <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard}>
           新建策略
         </Button>
       </Stack>
@@ -181,9 +263,7 @@ export default function Strategies() {
 
       <Card variant="outlined">
         <CardContent>
-          <Typography variant="subtitle2" sx={{ mb: 1 }}>
-            最近部署
-          </Typography>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>最近部署</Typography>
           <Stack spacing={1.2}>
             <Stack direction="row" justifyContent="space-between">
               <Typography variant="body2">TEST-STRAT-OPT-01 · v0.1.0</Typography>
@@ -201,25 +281,133 @@ export default function Strategies() {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>新建策略</DialogTitle>
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="md">
+        <DialogTitle>新建策略 · 4 步向导</DialogTitle>
         <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField size="small" label="策略 ID" value={name}
-              onChange={(e) => setName(e.target.value)} />
-            <TextField size="small" select label="类型" value={strategyType}
-              onChange={(e) => setStrategyType(e.target.value)}>
-              <MenuItem value="OPTION_QUOTING">OPTION_QUOTING</MenuItem>
-              <MenuItem value="SIMPLE_HEDGING">SIMPLE_HEDGING</MenuItem>
-              <MenuItem value="FUTURES_PAIR">FUTURES_PAIR</MenuItem>
-            </TextField>
-            <TextField size="small" label="配置 JSON" value={config}
-              onChange={(e) => setConfig(e.target.value)} multiline minRows={3} />
-          </Stack>
+          <Stepper activeStep={step} sx={{ my: 2 }}>
+            {STEPS.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
+          </Stepper>
+
+          {step === 0 && (
+            <Stack spacing={2}>
+              <TextField size="small" label="策略 ID" value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <Stack spacing={1}>
+                {TEMPLATES.map(([value, label, detail]) => (
+                  <Card key={value} variant="outlined"
+                    onClick={() => setForm({ ...form, template: value })}
+                    sx={{ cursor: 'pointer', borderColor: form.template === value ? 'primary.main' : 'divider' }}>
+                    <CardContent sx={{ py: 1.2, '&:last-child': { pb: 1.2 } }}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center">
+                        <Box>
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>{label}</Typography>
+                          <Typography variant="caption" color="text.secondary">{detail}</Typography>
+                        </Box>
+                        {form.template === value && <Chip size="small" color="primary" label="已选" />}
+                      </Stack>
+                    </CardContent>
+                  </Card>
+                ))}
+              </Stack>
+            </Stack>
+          )}
+
+          {step === 1 && (
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="标的" value={form.underlying}
+                  onChange={(e) => setForm({ ...form, underlying: e.target.value })} />
+                <TextField size="small" fullWidth label="到期 yyyymm" value={form.expiry}
+                  onChange={(e) => setForm({ ...form, expiry: e.target.value })} />
+              </Stack>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="ATM 档数" value={form.atmWindow}
+                  onChange={(e) => setForm({ ...form, atmWindow: e.target.value })} />
+                <TextField size="small" fullWidth label="最小行权价" value={form.strikeMin}
+                  onChange={(e) => setForm({ ...form, strikeMin: e.target.value })} />
+                <TextField size="small" fullWidth label="最大行权价" value={form.strikeMax}
+                  onChange={(e) => setForm({ ...form, strikeMax: e.target.value })} />
+              </Stack>
+              <Alert severity="info">
+                默认只显示有双边报价的档位；ATM 以标的价为中心，行权价范围用于限制报价和风险。
+              </Alert>
+            </Stack>
+          )}
+
+          {step === 2 && (
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="报价宽度 tick" value={form.widthTicks}
+                  onChange={(e) => setForm({ ...form, widthTicks: e.target.value })} />
+                <TextField size="small" fullWidth label="单笔数量" value={form.qty}
+                  onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+              </Stack>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="最大持仓" value={form.maxPosition}
+                  onChange={(e) => setForm({ ...form, maxPosition: e.target.value })} />
+                <TextField size="small" fullWidth label="库存偏置 tick/手" value={form.inventorySkew}
+                  onChange={(e) => setForm({ ...form, inventorySkew: e.target.value })} />
+              </Stack>
+              <Typography variant="subtitle2">引用指标</Typography>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {[
+                  ['iv_atm_au', '平值 IV'],
+                  ['iv_rank_au', 'IV Rank'],
+                  ['rr25_au', '25Δ RR'],
+                  ['spread_au', '盘口价差'],
+                  ['delta_pf', '组合 Delta'],
+                  ['vega_pf', '组合 Vega'],
+                ].map(([id, label]) => (
+                  <Chip
+                    key={id}
+                    label={label}
+                    color={form.indicators.includes(id) ? 'primary' : 'default'}
+                    variant={form.indicators.includes(id) ? 'filled' : 'outlined'}
+                    onClick={() => toggleIndicator(id)}
+                  />
+                ))}
+              </Stack>
+            </Stack>
+          )}
+
+          {step === 3 && (
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="Delta 限额" value={form.deltaLimit}
+                  onChange={(e) => setForm({ ...form, deltaLimit: e.target.value })} />
+                <TextField size="small" fullWidth label="Vega 限额" value={form.vegaLimit}
+                  onChange={(e) => setForm({ ...form, vegaLimit: e.target.value })} />
+                <TextField size="small" fullWidth label="最大亏损" value={form.maxLoss}
+                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
+              </Stack>
+              <TextField size="small" select label="部署模式" value={form.mode}
+                onChange={(e) => setForm({ ...form, mode: e.target.value })}>
+                <MenuItem value="DRAFT">仅保存草稿</MenuItem>
+                <MenuItem value="SHADOW">SHADOW（只算不发）</MenuItem>
+                <MenuItem value="CANARY">CANARY（小限额）</MenuItem>
+                <MenuItem value="ACTIVE">ACTIVE（需 ADMIN 审批）</MenuItem>
+              </TextField>
+              <Alert severity="warning">
+                部署前会做冲突检查（同账户/同合约/同方向）和限额叠加检查；ACTIVE 需要二次确认。
+              </Alert>
+              <Typography variant="caption" color="text.secondary">配置预览（只读）</Typography>
+              <Box component="pre" sx={{
+                m: 0, p: 1.5, maxHeight: 180, overflow: 'auto', borderRadius: 1,
+                bgcolor: 'action.hover', fontSize: 11,
+              }}>
+                {JSON.stringify(config, null, 2)}
+              </Box>
+            </Stack>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpen(false)}>取消</Button>
-          <Button variant="contained" onClick={() => void createStrategy()}>创建</Button>
+          <Button disabled={step === 0} onClick={() => setStep((v) => Math.max(0, v - 1))}>上一步</Button>
+          {step < 3 ? (
+            <Button variant="contained" onClick={() => setStep((v) => Math.min(3, v + 1))}>下一步</Button>
+          ) : (
+            <Button variant="contained" onClick={() => void createStrategy()}>创建并部署</Button>
+          )}
         </DialogActions>
       </Dialog>
     </Stack>
