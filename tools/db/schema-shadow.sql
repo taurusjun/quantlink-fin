@@ -81,3 +81,13 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE INDEX IF NOT EXISTS idx_orders_account ON orders(account_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
+
+CREATE TABLE IF NOT EXISTS deployments (
+    id              BIGSERIAL PRIMARY KEY,
+    strategy_id     TEXT NOT NULL,
+    version         TEXT NOT NULL,
+    target          TEXT NOT NULL,
+    mode            TEXT NOT NULL DEFAULT 'SHADOW',
+    status          TEXT NOT NULL DEFAULT 'PENDING',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -1,0 +1,17 @@
+# T-016 手工交易与审计 — 阶段证据
+
+- 状态：DOING
+- 已完成：POST `/api/v1/manual/orders`、写入 orders(source=manual)、审计、RBAC
+- 未完成：经 Runtime 风控/网关下单、Web 手工交易页、全撤/平仓
+
+验证：
+
+```bash
+curl -u test_trader:test -H 'Content-Type: application/json' \
+  -d '{"accountId":"TEST-001","instrumentId":"au2612","side":"B","price":918.42,"qty":1}' \
+  http://127.0.0.1:18081/api/v1/manual/orders
+# {"clientOrderId":900000005,"status":"NEW","source":"manual"}
+
+curl -o /dev/null -w '%{http_code}' -u test_viewer:test ... 
+# 403
+```

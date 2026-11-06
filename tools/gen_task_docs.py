@@ -406,6 +406,7 @@ TASKS = [
     {
         "id": "T-014",
         "title": "指标/策略配置与一键部署",
+        "status": "DOING",
         "phase": "M3",
         "deps": "T-013, T-008",
         "goal": "实现指标/策略配置、版本、校验、部署到 Runtime、影子/激活/回滚。",
@@ -456,6 +457,7 @@ TASKS = [
     {
         "id": "T-016",
         "title": "手工交易与审计",
+        "status": "DOING",
         "phase": "M3",
         "deps": "T-013, T-012",
         "goal": "实现手工下单/撤单/全撤/平仓，经 Runtime 风控并完整审计。",

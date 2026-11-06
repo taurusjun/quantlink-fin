@@ -69,7 +69,7 @@ public class ApiController {
     @GetMapping("/audit")
     public List<Map<String, Object>> audit() {
         return jdbc.queryForList("""
-            SELECT actor, action, target, payload_json, created_at
+            SELECT actor, action, target, payload_json::text AS payload_json, created_at
             FROM audit_log ORDER BY id DESC LIMIT 100
             """);
     }
