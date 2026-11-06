@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
+                   package="com.quantlink.fin.sbe"
+                   id="1"
+                   version="0"
+                   semanticVersion="0.1.0"
+                   description="quantlink-fin futures/options trading protocol">
+
+    <types>
+        <composite name="messageHeader" description="Message header">
+            <type name="blockLength" primitiveType="uint16"/>
+            <type name="templateId" primitiveType="uint16"/>
+            <type name="schemaId" primitiveType="uint16"/>
+            <type name="version" primitiveType="uint16"/>
+        </composite>
+
+        <composite name="groupSizeEncoding" description="Repeating group dimensions">
+            <type name="blockLength" primitiveType="uint16"/>
+            <type name="numInGroup" primitiveType="uint16"/>
+        </composite>
+
+        <enum name="InstrumentType" encodingType="uint8">
+            <validValue name="FUTURE">1</validValue>
+            <validValue name="OPTION">2</validValue>
+        </enum>
+
+        <enum name="CallPut" encodingType="char">
+            <validValue name="CALL">C</validValue>
+            <validValue name="PUT">P</validValue>
+        </enum>
+
+        <enum name="Side" encodingType="uint8">
+            <validValue name="BUY">1</validValue>
+            <validValue name="SELL">2</validValue>
+        </enum>
+
+        <enum name="Offset" encodingType="uint8">
+            <validValue name="OPEN">1</validValue>
+            <validValue name="CLOSE">2</validValue>
+            <validValue name="CLOSE_TODAY">3</validValue>
+            <validValue name="CLOSE_YESTERDAY">4</validValue>
+        </enum>
+
+        <enum name="OrderType" encodingType="uint8">
+            <validValue name="LIMIT">1</validValue>
+            <validValue name="MARKET">2</validValue>
+        </enum>
+
+        <enum name="TimeInForce" encodingType="uint8">
+            <validValue name="DAY">1</validValue>
+            <validValue name="FAK">2</validValue>
+            <validValue name="FOK">3</validValue>
+            <validValue name="IOC">4</validValue>
+        </enum>
+
+        <enum name="OrderStatus" encodingType="uint8">
+            <validValue name="NEW">1</validValue>
+            <validValue name="ACK">2</validValue>
+            <validValue name="PARTIAL">3</validValue>
+            <validValue name="FILLED">4</validValue>
+            <validValue name="CANCELED">5</validValue>
+            <validValue name="REJECTED">6</validValue>
+        </enum>
+
+        <enum name="GatewayState" encodingType="uint8">
+            <validValue name="DOWN">0</validValue>
+            <validValue name="CONNECTING">1</validValue>
+            <validValue name="UP">2</validValue>
+            <validValue name="DEGRADED">3</validValue>
+        </enum>
+    </types>
+
+    <sbe:message name="Instrument" id="1" description="Futures or options instrument">
+        <field name="instrumentId" id="1" type="char" length="32"/>
+        <field name="exchange" id="2" type="char" length="8"/>
+        <field name="type" id="3" type="InstrumentType"/>
+        <field name="product" id="4" type="char" length="16"/>
+        <field name="underlyingId" id="5" type="char" length="32"/>
+        <field name="expiry" id="6" type="uint32" description="yyyymmdd"/>
+        <field name="strike" id="7" type="double"/>
+        <field name="callPut" id="8" type="CallPut"/>
+        <field name="multiplier" id="9" type="int32"/>
+        <field name="tickSize" id="10" type="double"/>
+        <field name="lotSize" id="11" type="int32"/>
+    </sbe:message>
+
+    <sbe:message name="MarketData" id="2" description="Top-of-book plus up to 5 levels">
+        <field name="instrumentId" id="1" type="char" length="32"/>
+        <field name="timestamp" id="2" type="uint64" description="nanoseconds since epoch"/>
+        <field name="lastPrice" id="3" type="double"/>
+        <field name="volume" id="4" type="int64"/>
+        <field name="openInterest" id="5" type="double"/>
+        <field name="synthetic" id="6" type="uint8"/>
+        <group name="Bids" id="10" dimensionType="groupSizeEncoding">
+            <field name="price" id="11" type="double"/>
+            <field name="qty" id="12" type="int32"/>
+        </group>
+        <group name="Asks" id="20" dimensionType="groupSizeEncoding">
+            <field name="price" id="21" type="double"/>
+            <field name="qty" id="22" type="int32"/>
+        </group>
+    </sbe:message>
+
+    <sbe:message name="OrderRequest" id="3" description="New order request">
+        <field name="clientOrderId" id="1" type="uint64"/>
+        <field name="instrumentId" id="2" type="char" length="32"/>
+        <field name="side" id="3" type="Side"/>
+        <field name="offset" id="4" type="Offset"/>
+        <field name="orderType" id="5" type="OrderType"/>
+        <field name="timeInForce" id="6" type="TimeInForce"/>
+        <field name="price" id="7" type="double"/>
+        <field name="qty" id="8" type="int32"/>
+        <field name="accountId" id="9" type="char" length="16"/>
+        <field name="strategyId" id="10" type="int32"/>
+        <field name="timestamp" id="11" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="OrderUpdate" id="4" description="Order status update">
+        <field name="clientOrderId" id="1" type="uint64"/>
+        <field name="exchangeOrderId" id="2" type="char" length="32"/>
+        <field name="status" id="3" type="OrderStatus"/>
+        <field name="filledQty" id="4" type="int32"/>
+        <field name="remainingQty" id="5" type="int32"/>
+        <field name="avgPrice" id="6" type="double"/>
+        <field name="reason" id="7" type="char" length="64"/>
+        <field name="timestamp" id="8" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="Trade" id="5" description="Trade/fill event">
+        <field name="tradeId" id="1" type="char" length="32"/>
+        <field name="clientOrderId" id="2" type="uint64"/>
+        <field name="instrumentId" id="3" type="char" length="32"/>
+        <field name="side" id="4" type="Side"/>
+        <field name="price" id="5" type="double"/>
+        <field name="qty" id="6" type="int32"/>
+        <field name="timestamp" id="7" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="AccountSnapshot" id="6" description="Account funds snapshot">
+        <field name="accountId" id="1" type="char" length="16"/>
+        <field name="balance" id="2" type="double"/>
+        <field name="available" id="3" type="double"/>
+        <field name="margin" id="4" type="double"/>
+        <field name="frozenMargin" id="5" type="double"/>
+        <field name="commission" id="6" type="double"/>
+        <field name="closeProfit" id="7" type="double"/>
+        <field name="positionProfit" id="8" type="double"/>
+        <field name="timestamp" id="9" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="PositionSnapshot" id="7" description="Position snapshot per instrument">
+        <field name="accountId" id="1" type="char" length="16"/>
+        <field name="instrumentId" id="2" type="char" length="32"/>
+        <field name="longQty" id="3" type="int32"/>
+        <field name="shortQty" id="4" type="int32"/>
+        <field name="todayLong" id="5" type="int32"/>
+        <field name="todayShort" id="6" type="int32"/>
+        <field name="yesterdayLong" id="7" type="int32"/>
+        <field name="yesterdayShort" id="8" type="int32"/>
+        <field name="avgPrice" id="9" type="double"/>
+        <field name="timestamp" id="10" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="GatewayHealth" id="8" description="Gateway health and liveness">
+        <field name="gatewayId" id="1" type="char" length="16"/>
+        <field name="state" id="2" type="GatewayState"/>
+        <field name="lastTickAgeMs" id="3" type="uint32"/>
+        <field name="queueDepth" id="4" type="uint32"/>
+        <field name="message" id="5" type="char" length="128"/>
+        <field name="timestamp" id="6" type="uint64"/>
+    </sbe:message>
+</sbe:messageSchema>
