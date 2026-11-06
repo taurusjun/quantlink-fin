@@ -22,6 +22,7 @@ include(
     ":backend:control-plane",
     ":backend:runtime",
     ":backend:ors-core",
+    ":backend:telemetry",
     ":backend:sim-exchange",
     ":backend:synthetic-chain",
     ":backend:replay-gateway",

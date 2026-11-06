@@ -1,6 +1,6 @@
 # T-015 Telemetry 与监控
 
-- 状态：TODO
+- 状态：DOING
 - 阶段：M3
 - 依赖：T-013, T-008
 - 负责人：AI

@@ -48,3 +48,7 @@ deploy/update-server/.env
 # OS
 .DS_Store
 Thumbs.db
+
+# CTP secrets
+ors_server.cfg
+*.secret.yaml

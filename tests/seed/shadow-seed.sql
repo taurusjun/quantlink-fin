@@ -59,3 +59,9 @@ SET long_qty = EXCLUDED.long_qty,
 INSERT INTO audit_log (actor, action, target, payload_json)
 VALUES
     ('test_admin', 'SEED', 'shadow', '{"source":"tests/seed/shadow-seed.sql"}');
+
+INSERT INTO deployments (strategy_id, version, target, mode, status)
+VALUES
+    ('TEST-STRAT-OPT-01', 'v0.1.0', 'sim-1', 'ACTIVE', 'ACTIVE'),
+    ('TEST-STRAT-HEDGE-01', 'v0.1.0', 'sim-1', 'ACTIVE', 'ACTIVE'),
+    ('TEST-STRAT-PAIR-01', 'v0.1.0', 'sim-1', 'SHADOW', 'SHADOW');

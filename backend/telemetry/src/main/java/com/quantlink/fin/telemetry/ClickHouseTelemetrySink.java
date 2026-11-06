@@ -1,0 +1,113 @@
+package com.quantlink.fin.telemetry;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+
+/**
+ * ClickHouse HTTP interface writer. No JDBC driver dependency; the insert uses
+ * JSONEachRow, which ClickHouse parses natively.
+ */
+public final class ClickHouseTelemetrySink implements TelemetrySink {
+    public record Config(
+        String host,
+        int port,
+        String database,
+        String user,
+        String password,
+        Duration timeout
+    ) {
+        public Config {
+            if (host == null || host.isBlank()) {
+                throw new IllegalArgumentException("host is required");
+            }
+            if (database == null || database.isBlank()) {
+                database = "quantlink_fin";
+            }
+            if (user == null || user.isBlank()) {
+                user = "default";
+            }
+            if (timeout == null) {
+                timeout = Duration.ofSeconds(3);
+            }
+        }
+
+        public static Config fromEnv() {
+            return new Config(
+                System.getenv().getOrDefault("QF_CLICKHOUSE_HOST", "127.0.0.1"),
+                Integer.parseInt(System.getenv().getOrDefault("QF_CLICKHOUSE_PORT", "8123")),
+                System.getenv().getOrDefault("QF_CLICKHOUSE_DB", "quantlink_fin"),
+                System.getenv().getOrDefault("QF_CLICKHOUSE_USER", "default"),
+                System.getenv().getOrDefault("QF_CLICKHOUSE_PASSWORD", ""),
+                Duration.ofMillis(Long.parseLong(System.getenv().getOrDefault("QF_CLICKHOUSE_TIMEOUT_MS", "3000")))
+            );
+        }
+    }
+
+    private final Config config;
+    private final HttpClient http;
+
+    public ClickHouseTelemetrySink(Config config) {
+        this.config = config;
+        this.http = HttpClient.newBuilder()
+            .connectTimeout(config.timeout())
+            .build();
+    }
+
+    @Override
+    public void write(TelemetryEvent event) {
+        writeAll(List.of(event));
+    }
+
+    @Override
+    public void writeAll(List<? extends TelemetryEvent> events) {
+        if (events.isEmpty()) {
+            return;
+        }
+        String table = events.get(0).table();
+        StringBuilder body = new StringBuilder();
+        for (TelemetryEvent event : events) {
+            if (!table.equals(event.table())) {
+                throw new IllegalArgumentException("writeAll requires a single table");
+            }
+            body.append(event.toJson()).append('\n');
+        }
+        String sql = "INSERT INTO " + table + " FORMAT JSONEachRow";
+        String url = "http://" + config.host() + ":" + config.port()
+            + "/?database=" + encode(config.database())
+            + "&query=" + encode(sql);
+        HttpRequest.Builder request = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(config.timeout())
+            .header("Content-Type", "application/x-ndjson")
+            .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8));
+        if (!config.password().isEmpty()) {
+            String auth = config.user() + ":" + config.password();
+            request.header("Authorization", "Basic "
+                + Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8)));
+        }
+        try {
+            HttpResponse<String> response = http.send(request.build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() / 100 != 2) {
+                throw new IllegalStateException("ClickHouse insert failed: HTTP " + response.statusCode()
+                    + " " + response.body());
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("ClickHouse insert interrupted", ex);
+        } catch (Exception ex) {
+            throw new IllegalStateException("ClickHouse insert failed", ex);
+        }
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+}

@@ -1,0 +1,163 @@
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace qf {
+
+enum class SessionState {
+    DOWN,
+    CONNECTING,
+    AUTHENTICATED,
+    READY
+};
+
+enum class Side {
+    BUY,
+    SELL
+};
+
+struct OrderRequest {
+    std::uint64_t clientOrderId{};
+    std::string instrumentId;
+    Side side{Side::BUY};
+    std::string offsetFlag{"OPEN"};
+    double price{};
+    int qty{};
+    bool market{false};
+    std::string timeInForce{"DAY"};
+};
+
+struct OrderReport {
+    std::uint64_t clientOrderId{};
+    std::string instrumentId;
+    std::string status;
+    int filledQty{};
+    int remainingQty{};
+    double avgPrice{};
+    std::string reason;
+};
+
+struct AccountSnapshot {
+    std::string accountId;
+    double balance{};
+    double available{};
+    double margin{};
+    double commission{};
+};
+
+struct PositionSnapshot {
+    std::string instrumentId;
+    int longQty{};
+    int shortQty{};
+    double avgPrice{};
+};
+
+/**
+ * Transport-neutral CTP session. The real implementation wraps the CTP
+ * trader/market-data APIs; the simulation implementation is used outside
+ * trading hours and in CI.
+ */
+class CtpSession {
+public:
+    virtual ~CtpSession() = default;
+    virtual bool login() = 0;
+    virtual void logout() = 0;
+    virtual bool subscribe(const std::vector<std::string>& instruments) = 0;
+    virtual OrderReport placeOrder(const OrderRequest& request) = 0;
+    virtual OrderReport cancelOrder(std::uint64_t clientOrderId) = 0;
+    virtual AccountSnapshot queryAccount() = 0;
+    virtual std::vector<PositionSnapshot> queryPositions() = 0;
+    virtual SessionState state() const = 0;
+};
+
+class SimCtpSession final : public CtpSession {
+public:
+    explicit SimCtpSession(double balance = 1'000'000.0) : balance_(balance) {
+    }
+
+    bool login() override {
+        state_ = SessionState::READY;
+        return true;
+    }
+
+    void logout() override {
+        state_ = SessionState::DOWN;
+    }
+
+    bool subscribe(const std::vector<std::string>& instruments) override {
+        if (state_ != SessionState::READY) {
+            return false;
+        }
+        for (const auto& instrument : instruments) {
+            subscribed_.push_back(instrument);
+        }
+        return true;
+    }
+
+    OrderReport placeOrder(const OrderRequest& request) override {
+        OrderReport report;
+        report.clientOrderId = request.clientOrderId;
+        report.instrumentId = request.instrumentId;
+        if (state_ != SessionState::READY) {
+            report.status = "REJECTED";
+            report.reason = "session not ready";
+            report.remainingQty = request.qty;
+            return report;
+        }
+        report.status = "FILLED";
+        report.filledQty = request.qty;
+        report.avgPrice = request.price;
+        auto& position = positions_[request.instrumentId];
+        if (request.side == Side::BUY) {
+            position.first += request.qty;
+            balance_ -= request.price * request.qty;
+        } else {
+            position.second += request.qty;
+            balance_ += request.price * request.qty;
+        }
+        position.first = std::max(0, position.first);
+        lastOrderId_ = request.clientOrderId;
+        return report;
+    }
+
+    OrderReport cancelOrder(std::uint64_t clientOrderId) override {
+        OrderReport report;
+        report.clientOrderId = clientOrderId;
+        report.status = clientOrderId == lastOrderId_ ? "CANCELED" : "REJECTED";
+        report.reason = clientOrderId == lastOrderId_ ? "" : "unknown order";
+        return report;
+    }
+
+    AccountSnapshot queryAccount() override {
+        return AccountSnapshot{"SIM-CTP", balance_, balance_, 0, 0};
+    }
+
+    std::vector<PositionSnapshot> queryPositions() override {
+        std::vector<PositionSnapshot> out;
+        for (const auto& [instrument, qty] : positions_) {
+            out.push_back(PositionSnapshot{instrument, qty.first, qty.second, 0});
+        }
+        return out;
+    }
+
+    SessionState state() const override {
+        return state_;
+    }
+
+    const std::vector<std::string>& subscribed() const {
+        return subscribed_;
+    }
+
+private:
+    SessionState state_{SessionState::DOWN};
+    double balance_{};
+    std::uint64_t lastOrderId_{};
+    std::vector<std::string> subscribed_;
+    std::map<std::string, std::pair<int, int>> positions_;
+};
+
+}  // namespace qf

@@ -21,13 +21,13 @@
 | T-012 | Risk 与 OMS | P2 | DONE | [T-012](T-012-Risk-与-OMS.md) |
 | T-013 | Control Plane 基础 | M3 | DONE | [T-013](T-013-Control-Plane-基础.md) |
 | T-014 | 指标/策略配置与一键部署 | M3 | DOING | [T-014](T-014-指标-策略配置与一键部署.md) |
-| T-015 | Telemetry 与监控 | M3 | TODO | [T-015](T-015-Telemetry-与监控.md) |
+| T-015 | Telemetry 与监控 | M3 | DOING | [T-015](T-015-Telemetry-与监控.md) |
 | T-016 | 手工交易与审计 | M3 | DOING | [T-016](T-016-手工交易与审计.md) |
 | T-017 | Web UI 基础（React/MUI） | M3 | TODO | [T-017](T-017-Web-UI-基础（React-MUI）.md) |
 | T-018 | Web 交易驾驶舱/期权链/Greeks | M3 | TODO | [T-018](T-018-Web-交易驾驶舱-期权链-Greeks.md) |
 | T-019 | Web 管理页（配置/部署/监控） | M3 | TODO | [T-019](T-019-Web-管理页（配置-部署-监控）.md) |
-| T-020 | CTP Adapter（盛立 CTP） | M4 | TODO | [T-020](T-020-CTP-Adapter（盛立-CTP）.md) |
-| T-021 | New ORS Core（期货+期权） | M4 | TODO | [T-021](T-021-New-ORS-Core（期货+期权）.md) |
+| T-020 | CTP Adapter（盛立 CTP） | M4 | DOING | [T-020](T-020-CTP-Adapter（盛立-CTP）.md) |
+| T-021 | New ORS Core（期货+期权） | M4 | DONE | [T-021](T-021-New-ORS-Core（期货+期权）.md) |
 | T-022 | 并行验证与对账 | M4 | TODO | [T-022](T-022-并行验证与对账.md) |
 | T-023 | Electron Desktop Shell | M5 | TODO | [T-023](T-023-Electron-Desktop-Shell.md) |
 | T-024 | 离线缓存与更新服务器 | M5 | TODO | [T-024](T-024-离线缓存与更新服务器.md) |

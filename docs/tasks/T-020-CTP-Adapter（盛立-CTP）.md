@@ -1,6 +1,6 @@
 # T-020 CTP Adapter（盛立 CTP）
 
-- 状态：TODO
+- 状态：DOING
 - 阶段：M4
 - 依赖：T-002, T-003, T-004
 - 负责人：AI
