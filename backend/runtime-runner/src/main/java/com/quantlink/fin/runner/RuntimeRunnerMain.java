@@ -110,7 +110,8 @@ public final class RuntimeRunnerMain {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception ex) {
-                System.err.println("[runner] " + Instant.now() + " " + ex.getMessage());
+                System.err.println("[runner] " + Instant.now() + " "
+                    + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
         }

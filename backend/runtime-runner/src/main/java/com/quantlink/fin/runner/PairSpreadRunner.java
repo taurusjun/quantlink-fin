@@ -108,7 +108,7 @@ public final class PairSpreadRunner {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception ex) {
-                System.err.println("[pair] " + ex.getMessage());
+                System.err.println("[pair] " + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
         }
@@ -177,7 +177,9 @@ public final class PairSpreadRunner {
                 }
             }
         } catch (Exception ex) {
-            System.err.println("[pair] runtime config refresh failed: " + ex.getMessage());
+            System.err.println("[pair] runtime config refresh failed: "
+                + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+            ex.printStackTrace(System.err);
         }
     }
 
