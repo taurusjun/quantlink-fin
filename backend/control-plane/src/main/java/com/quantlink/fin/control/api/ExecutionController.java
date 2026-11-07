@@ -90,6 +90,20 @@ public class ExecutionController {
         return value == null ? 0 : value;
     }
 
+    @GetMapping("/contexts")
+    public List<Map<String, Object>> contexts() {
+        return jdbc.queryForList("""
+            SELECT o.ors_id, o.account_id, a.name AS account_name, o.venue_id,
+                   v.name AS venue_name, o.agent_id, o.status, o.fencing_token,
+                   o.order_stream, o.cancel_stream, o.update_stream, o.trade_stream
+            FROM ors_instances o
+            LEFT JOIN accounts a ON a.id = o.account_id
+            LEFT JOIN venue_configs v ON v.id = o.venue_id
+            WHERE o.status IN ('STARTING', 'ACTIVE')
+            ORDER BY o.account_id, o.ors_id
+            """);
+    }
+
     @GetMapping("/agents")
     public List<Map<String, Object>> agents() {
         return jdbc.queryForList("""

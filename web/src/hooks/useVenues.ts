@@ -6,39 +6,70 @@ export type Venue = {
   type: string
   enabled: boolean
   detail: string
+  accountId?: string
+  venueId?: string
+  orsId?: string
 }
 
 const FALLBACK: Venue[] = [
-  { id: 'SIMLOCAL', name: 'SimLocal', type: 'SIM', enabled: true, detail: '进程内模拟交易所' },
-  { id: 'SIMNOW', name: 'SimNow 测试柜台', type: 'SIMNOW', enabled: false, detail: 'C++ CTP Adapter 未连接' },
-  { id: 'SIMSHENGLI', name: 'SimShengli', type: 'SIMSHENGLI', enabled: false, detail: '盛立模拟环境前置未配置' },
+  { id: 'ors-simlocal-test-001', name: 'TEST-001 · SimLocal', type: 'SIM',
+    enabled: true, detail: '进程内 ORS', accountId: 'TEST-001',
+    venueId: 'SIMLOCAL', orsId: 'ors-simlocal-test-001' },
 ]
 
 export function useVenues() {
   const [venues, setVenues] = useState<Venue[]>(FALLBACK)
-  const [venue, setVenueState] = useState(() => localStorage.getItem('qf_venue') ?? 'SIMLOCAL')
+  const [venue, setVenueState] = useState(() => localStorage.getItem('qf_venue') ?? 'ors-simlocal-test-001')
 
   useEffect(() => {
     let cancelled = false
 
     const load = () => {
       const token = localStorage.getItem('qf_basic_auth')
-      fetch('/api/v1/exchanges', {
-        headers: token ? { Authorization: `Basic ${token}` } : {},
-      })
+      const headers: Record<string, string> = token ? { Authorization: `Basic ${token}` } : {}
+      fetch('/api/v1/execution/contexts', { headers })
         .then((response) => (response.ok ? response.json() : null))
-        .then((data: Venue[] | null) => {
-          if (cancelled || !data || data.length === 0) return
-          setVenues(data)
-          const current = localStorage.getItem('qf_venue') ?? 'SIMLOCAL'
-          const selected = data.find((item) => item.id === current)
-          if (!selected || !selected.enabled) {
-            const fallback = data.find((item) => item.enabled)
-            if (fallback) {
-              localStorage.setItem('qf_venue', fallback.id)
-              setVenueState(fallback.id)
+        .then((rows: Array<Record<string, unknown>> | null) => {
+          if (cancelled) return
+          const contexts = (rows ?? []).map((row) => ({
+            id: String(row.ors_id),
+            name: `${row.account_id} · ${row.venue_name ?? row.venue_id}`,
+            type: String(row.venue_id),
+            enabled: 'ACTIVE' === String(row.status),
+            detail: `${row.agent_id} · order ${row.order_stream}`,
+            accountId: String(row.account_id),
+            venueId: String(row.venue_id),
+            orsId: String(row.ors_id),
+          }))
+          if (contexts.length > 0) {
+            setVenues(contexts)
+            const current = localStorage.getItem('qf_venue') ?? ''
+            const selected = contexts.find((item) => item.id === current)
+            if (!selected || !selected.enabled) {
+              const fallback = contexts.find((item) => item.enabled)
+              if (fallback) {
+                localStorage.setItem('qf_venue', fallback.id)
+                setVenueState(fallback.id)
+              }
             }
+            return
           }
+          return fetch('/api/v1/exchanges', { headers })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((data: Array<Record<string, unknown>> | null) => {
+              if (cancelled || !data?.length) return
+              const venues = data.map((row) => ({
+                id: String(row.id), name: String(row.name), type: String(row.type),
+                enabled: Boolean(row.enabled), detail: String(row.detail),
+                venueId: String(row.id), orsId: undefined,
+              }))
+              setVenues(venues)
+              const fallback = venues.find((item) => item.enabled)
+              if (fallback) {
+                localStorage.setItem('qf_venue', fallback.id)
+                setVenueState(fallback.id)
+              }
+            })
         })
         .catch(() => { /* fallback */ })
     }

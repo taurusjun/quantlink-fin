@@ -107,6 +107,10 @@ export default function ManualOrder() {
       .catch(() => setTicks({}))
   }, [])
 
+  useEffect(() => {
+    if (venueInfo?.accountId) setAccountId(venueInfo.accountId)
+  }, [venueInfo?.accountId])
+
   const body = {
     accountId,
     instrumentId,
@@ -114,7 +118,7 @@ export default function ManualOrder() {
     offset,
     price: Number(price),
     qty: Number(qty),
-    exchange: venue,
+    exchange: venueInfo?.venueId ?? venue,
   }
 
   const check = async () => {

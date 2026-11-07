@@ -19,6 +19,16 @@ SimLocal 作为进程内 ORS
 `agent_account_bindings + agent_leases + order_routes`
 作为过渡模型保留，不再作为新部署目标。
 
+账户隔离：
+
+```text
+SimLocal  → SIMLOCAL-001
+SimNow    → TEST-001     (InvestorID 142266)
+SimShengli→ TEST-SHENGLI (InvestorID 99000943)
+```
+
+同一账户不会跨柜台/ORS 使用。
+
 核心表：
 
 ```text
