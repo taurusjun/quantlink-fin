@@ -1,11 +1,13 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { isAuthenticated } from './api/client'
 import AppShell from './components/AppShell'
+import Accounts from './pages/Accounts'
 import Alerts from './pages/Alerts'
 import Audit from './pages/Audit'
 import Calendar from './pages/Calendar'
 import Dashboard from './pages/Dashboard'
 import Execution from './pages/Execution'
+import Fees from './pages/Fees'
 import Login from './pages/Login'
 import Indicators from './pages/Indicators'
 import ManualOrder from './pages/ManualOrder'
@@ -15,6 +17,7 @@ import OptionChain from './pages/OptionChain'
 import Orders from './pages/Orders'
 import Strategies from './pages/Strategies'
 import StrategyView from './pages/StrategyView'
+import Venues from './pages/Venues'
 
 function ProtectedShell() {
   return isAuthenticated() ? <AppShell /> : <Navigate to="/login" replace />
@@ -33,6 +36,9 @@ export default function App() {
         <Route path="/strategies" element={<Strategies />} />
         <Route path="/strategy-view" element={<StrategyView />} />
         <Route path="/meta" element={<MetaConfig />} />
+        <Route path="/accounts" element={<Accounts />} />
+        <Route path="/fees" element={<Fees />} />
+        <Route path="/venues" element={<Venues />} />
         <Route path="/execution" element={<Execution />} />
         <Route path="/monitor" element={<Monitoring />} />
         <Route path="/alerts" element={<Alerts />} />
