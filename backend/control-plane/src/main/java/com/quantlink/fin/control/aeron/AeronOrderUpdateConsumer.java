@@ -13,6 +13,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Consumes ORS/CTP adapter order updates and trades and writes them back to
  * the control-plane database. This keeps the CTP venue visible in the UI.
@@ -26,6 +29,8 @@ public class AeronOrderUpdateConsumer {
     private Aeron aeron;
     private Subscription updates;
     private Subscription trades;
+    private final List<Subscription> updateSubscriptions = new ArrayList<>();
+    private final List<Subscription> tradeSubscriptions = new ArrayList<>();
     private Thread worker;
     private volatile boolean running;
 
@@ -51,6 +56,20 @@ public class AeronOrderUpdateConsumer {
             aeron = Aeron.connect(context);
             updates = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ORDER_UPDATE);
             trades = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.TRADE);
+            updateSubscriptions.add(updates);
+            tradeSubscriptions.add(trades);
+            jdbc.queryForList("""
+                SELECT DISTINCT update_stream, trade_stream FROM order_routes WHERE status='ACTIVE'
+                """).forEach(row -> {
+                int updateStream = ((Number) row.get("update_stream")).intValue();
+                int tradeStream = ((Number) row.get("trade_stream")).intValue();
+                if (updateStream > 0 && updateStream != AeronStreams.ORDER_UPDATE) {
+                    updateSubscriptions.add(aeron.addSubscription(AeronStreams.CHANNEL, updateStream));
+                }
+                if (tradeStream > 0 && tradeStream != AeronStreams.TRADE) {
+                    tradeSubscriptions.add(aeron.addSubscription(AeronStreams.CHANNEL, tradeStream));
+                }
+            });
             running = true;
             worker = new Thread(this::run, "qf-order-updates");
             worker.setDaemon(true);
@@ -62,7 +81,8 @@ public class AeronOrderUpdateConsumer {
 
     private void run() {
         while (running && !Thread.currentThread().isInterrupted()) {
-            updates.poll((buffer, offset, length, header) -> {
+            for (Subscription update : updateSubscriptions) {
+            update.poll((buffer, offset, length, header) -> {
                 try {
                     OrderUpdateDecoder decoder = new OrderUpdateDecoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
@@ -87,7 +107,9 @@ public class AeronOrderUpdateConsumer {
                     ex.printStackTrace(System.err);
                 }
             }, 10);
-            trades.poll((buffer, offset, length, header) -> {
+            }
+            for (Subscription tradeSubscription : tradeSubscriptions) {
+            tradeSubscription.poll((buffer, offset, length, header) -> {
                 try {
                     TradeDecoder decoder = new TradeDecoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
@@ -97,6 +119,7 @@ public class AeronOrderUpdateConsumer {
                     ex.printStackTrace(System.err);
                 }
             }, 10);
+            }
             try {
                 Thread.sleep(5);
             } catch (InterruptedException ex) {
@@ -210,8 +233,8 @@ public class AeronOrderUpdateConsumer {
         if (worker != null) {
             worker.interrupt();
         }
-        if (updates != null) updates.close();
-        if (trades != null) trades.close();
+        updateSubscriptions.forEach(Subscription::close);
+        tradeSubscriptions.forEach(Subscription::close);
         if (aeron != null) aeron.close();
     }
 }

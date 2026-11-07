@@ -22,11 +22,11 @@
 
 ## Phase 1
 
-- [ ] 每账户独立 stream
-- [ ] SBE 增加 targetAgentId / routeId / fencingToken
-- [ ] OrderRouter 按 route 发送
-- [ ] Adapter ownership guard
-- [ ] 全撤按 route
+- [x] 订单发布按 route 选择独立 stream
+- [ ] SBE 增加 targetAgentId / routeId / fencingToken（未做，当前靠 stream 隔离）
+- [x] ManualOrderPublisher 按 order_routes 动态发布
+- [ ] Adapter ownership guard（SBE target/fencing 字段）
+- [x] 全撤/TTL 撤单通过 account 路由动态 cancel stream
 
 ## Phase 2
 
