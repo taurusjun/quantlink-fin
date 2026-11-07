@@ -1,0 +1,176 @@
+# PAIR 策略配置设计
+
+- 日期：2026-11-07
+- 目标：PAIR 参数、日状态、费用全部入库，不再使用 `daily_init.*` / `fee.csv` 手写文件
+- 关联：`docs/architecture/15-Pair策略调查与建议.md`
+
+## 1. 设计原则
+
+```text
+策略参数      → strategy_pair_configs
+每日状态      → strategy_daily_state
+合约费用/乘数 → instrument_fees
+运行状态      → pair_state（runner 上报）
+部署/激活     → strategy_deployments
+```
+
+Runner 只保留：
+
+```text
+strategyId
+orsId
+controlPlane 连接信息
+```
+
+不再从 `runtime-agent.properties`、`daily_init`、`fee.csv` 读取业务参数。
+
+## 2. 两腿定义
+
+```text
+leg1 合约
+leg2 合约
+priceRatio
+tickSize
+```
+
+spread：
+
+```text
+spread = mid(leg1) - priceRatio * mid(leg2)
+```
+
+校验：
+
+```text
+leg1 != leg2
+两个合约存在且 active
+tickSize > 0
+priceRatio > 0
+```
+
+## 3. 价差模型
+
+```text
+avgPx                 来自 strategy_daily_state
+alpha                 EWMA 系数
+avgSpreadAway         偏离熔断（tickSize * 该值）
+```
+
+`avgPx` 不由页面手写，由日终状态生成/继承；首次启动允许从首笔行情初始化。
+
+## 4. 报价阈值
+
+第一版简化参数：
+
+```text
+entrySpread
+exitSpread
+removeSpread
+```
+
+后续可扩展 trading 完整参数：
+
+```text
+BEGIN_PLACE / LONG_PLACE / SHORT_PLACE
+BEGIN_REMOVE / LONG_REMOVE / SHORT_REMOVE
+```
+
+## 5. 执行与对冲
+
+```text
+orderQty
+maxPairPosition
+slopTicks
+hedgeTimeoutMillis
+cooldownMillis
+maxOpenOrders
+```
+
+执行规则：
+
+```text
+腿1 被动 DAY
+腿1 成交后腿2 FAK
+价差不利 → 撤腿1
+```
+
+## 6. 风控与收盘
+
+```text
+maxLoss
+upnlLoss
+stopLoss
+reduceOnly
+closeoutTime       14:57
+aggressiveFlatTime 14:59
+```
+
+说明：
+
+```text
+14:57 = trading 的收盘前 3 分钟（停止新单/撤单/平仓）
+14:59 = trading 的收盘前 1 分钟（aggressive flat）
+```
+
+这是 trading 原逻辑，不是所有 PAIR 业务的强制要求；
+如果未来做隔夜价差，可以关闭 aggressive flat。
+
+## 7. 日状态
+
+```text
+strategy_daily_state
+  strategy_id
+  trade_date
+  avg_px
+  ytd1 / today1 / ytd2
+  px1 / px2
+  max_pnl / pnl
+```
+
+用途：
+
+```text
+初始价差均值
+隔夜仓位恢复
+PnL / 风控
+```
+
+## 8. 费用配置
+
+```text
+instrument_fees
+  instrument_id
+  exchange
+  fee_money_buy / fee_money_sell
+  fee_volume_buy / fee_volume_sell
+  multiplier
+  prev_settle
+```
+
+Runner 启动/刷新时校验两腿均存在，不再读取 `fee.csv`。
+
+## 9. 配置页面
+
+策略配置页对 `futures_pair` 显示专用步骤：
+
+```text
+1. 基础与部署
+2. 两腿定义
+3. 价差模型
+4. 报价阈值
+5. 对冲与执行
+6. 风控与收盘
+7. 日状态与费用（只读/生成）
+8. 复核、保存版本、部署
+```
+
+## 10. 生效方式
+
+```text
+保存配置 → 写入 strategy_pair_configs / strategy_daily_state
+部署   → strategy_deployments = INACTIVE
+激活   → ACTIVE
+Runner → 启动时和每 30 秒从控制面读取配置
+```
+
+不再需要重启 Agent 来改业务参数。

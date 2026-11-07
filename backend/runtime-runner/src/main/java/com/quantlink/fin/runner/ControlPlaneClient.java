@@ -138,6 +138,15 @@ public final class ControlPlaneClient {
         }
     }
 
+    public Map<String, Object> pairRuntimeConfig() throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/strategy-runtime/pair?strategyId="
+            + encode(config.strategyId()) + "&orsId=" + encode(config.orsId()));
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            return Map.of();
+        }
+        return mapper.readValue(response.body(), ROWS2);
+    }
+
     public List<Map<String, Object>> openOrders(String strategyId) throws IOException, InterruptedException {
         HttpResponse<String> response = get("/api/v1/strategy/orders/open?strategyId="
             + encode(strategyId));

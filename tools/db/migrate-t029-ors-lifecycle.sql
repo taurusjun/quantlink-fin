@@ -66,3 +66,90 @@ CREATE TABLE IF NOT EXISTS pair_state (
     state_json      JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS strategy_daily_state (
+    strategy_id     TEXT PRIMARY KEY REFERENCES strategies(id),
+    trade_date      DATE NOT NULL,
+    avg_px          DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ytd1            INTEGER NOT NULL DEFAULT 0,
+    today1          INTEGER NOT NULL DEFAULT 0,
+    ytd2            INTEGER NOT NULL DEFAULT 0,
+    px1             DOUBLE PRECISION NOT NULL DEFAULT 0,
+    px2             DOUBLE PRECISION NOT NULL DEFAULT 0,
+    max_pnl         DOUBLE PRECISION NOT NULL DEFAULT 0,
+    pnl             DOUBLE PRECISION NOT NULL DEFAULT 0,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS instrument_fees (
+    instrument_id    TEXT PRIMARY KEY REFERENCES instruments(id),
+    exchange         TEXT NOT NULL DEFAULT '',
+    fee_money_buy    DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fee_money_sell   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fee_volume_buy   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fee_volume_sell  DOUBLE PRECISION NOT NULL DEFAULT 0,
+    multiplier       DOUBLE PRECISION NOT NULL DEFAULT 1,
+    prev_settle      DOUBLE PRECISION NOT NULL DEFAULT 0,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO instrument_fees (instrument_id, exchange, multiplier)
+SELECT id, exchange, multiplier FROM instruments
+ON CONFLICT (instrument_id) DO NOTHING;
+
+UPDATE strategies
+SET config_json = config_json || '{
+  "priceRatio": 1,
+  "tickSize": 1,
+  "alpha": 0.0000240672,
+  "avgSpreadAway": 100,
+  "entrySpread": 5,
+  "exitSpread": 2,
+  "removeSpread": 3,
+  "orderQty": 1,
+  "maxPairPosition": 1,
+  "slopTicks": 0.5,
+  "cooldownMillis": 60000,
+  "hedgeTimeoutMillis": 60000,
+  "closeoutTime": "14:57"
+}'::jsonb
+WHERE id = 'TEST-STRAT-PAIR-01';
+
+INSERT INTO strategy_daily_state (strategy_id, trade_date, avg_px)
+VALUES ('TEST-STRAT-PAIR-01', CURRENT_DATE, 0)
+ON CONFLICT (strategy_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS strategy_pair_configs (
+    strategy_id            TEXT PRIMARY KEY REFERENCES strategies(id),
+    leg1                   TEXT NOT NULL,
+    leg2                   TEXT NOT NULL,
+    price_ratio            DOUBLE PRECISION NOT NULL DEFAULT 1,
+    tick_size              DOUBLE PRECISION NOT NULL DEFAULT 1,
+    alpha                  DOUBLE PRECISION NOT NULL DEFAULT 0.0000240672,
+    avg_spread_away        DOUBLE PRECISION NOT NULL DEFAULT 60,
+    entry_spread           DOUBLE PRECISION NOT NULL DEFAULT 0.2,
+    exit_spread            DOUBLE PRECISION NOT NULL DEFAULT 0.1,
+    remove_spread          DOUBLE PRECISION NOT NULL DEFAULT 0.1,
+    order_qty              INTEGER NOT NULL DEFAULT 1,
+    max_pair_position      INTEGER NOT NULL DEFAULT 1,
+    slop_ticks             DOUBLE PRECISION NOT NULL DEFAULT 0.5,
+    hedge_timeout_millis   BIGINT NOT NULL DEFAULT 5000,
+    cooldown_millis        BIGINT NOT NULL DEFAULT 3000,
+    max_open_orders        INTEGER NOT NULL DEFAULT 2,
+    closeout_time          TIME,
+    aggressive_flat_time   TIME,
+    max_loss               DOUBLE PRECISION NOT NULL DEFAULT 0,
+    upnl_loss              DOUBLE PRECISION NOT NULL DEFAULT 0,
+    stop_loss              DOUBLE PRECISION NOT NULL DEFAULT 0,
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO strategy_pair_configs
+    (strategy_id, leg1, leg2, price_ratio, tick_size, alpha, avg_spread_away,
+     entry_spread, exit_spread, remove_spread, order_qty, max_pair_position,
+     slop_ticks, hedge_timeout_millis, cooldown_millis, max_open_orders,
+     closeout_time, aggressive_flat_time)
+VALUES
+    ('TEST-STRAT-PAIR-01', 'ag2612', 'ag2706', 1, 1, 0.0000240672, 100,
+     5, 2, 3, 1, 1, 0.5, 60000, 60000, 2, '14:57', '14:59')
+ON CONFLICT (strategy_id) DO NOTHING;

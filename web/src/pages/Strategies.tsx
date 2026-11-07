@@ -5,6 +5,7 @@ import { useMarketData } from '../hooks/useMarketData'
 import { useRole } from '../hooks/useRole'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
+import PairConfigDialog from '../components/PairConfigDialog'
 import {
   Alert,
   Box,
@@ -125,6 +126,7 @@ export default function Strategies() {
   const { canTrade } = useRole()
   const { venues } = useVenues()
   const [deployOrs, setDeployOrs] = useState('')
+  const [pairTarget, setPairTarget] = useState<string | null>(null)
 
   const reload = useCallback(async () => {
     try {
@@ -372,6 +374,9 @@ export default function Strategies() {
                     <Button size="small" component={Link} to={`/strategy-view?strategy=${s.id}`}>
                       详情
                     </Button>
+                    {s.type === 'futures_pair' && (
+                      <Button size="small" onClick={() => setPairTarget(s.id)}>PAIR参数</Button>
+                    )}
                     <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade}>部署</Button>
                     {s.deploymentStatus === 'ACTIVE' ? (
                       <Button size="small" color="error"
@@ -578,6 +583,15 @@ export default function Strategies() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {pairTarget && (
+        <PairConfigDialog
+          strategyId={pairTarget}
+          open={pairTarget !== null}
+          onClose={() => setPairTarget(null)}
+          onSaved={() => void reload()}
+        />
+      )}
     </Stack>
   )
 }

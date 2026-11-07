@@ -4,9 +4,6 @@ import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -26,20 +23,20 @@ public final class PairSpreadRunner {
 
     private final RunnerConfig config;
     private final ControlPlaneClient client;
-    private final String leg1;
-    private final String leg2;
-    private final double priceRatio;
-    private final double tickSize;
-    private final double alpha;
-    private final double entrySpread;
-    private final double exitSpread;
-    private final double removeSpread;
-    private final double avgSpreadAway;
-    private final int orderQty;
-    private final int maxPairPosition;
-    private final double slopTicks;
-    private final long cooldownMillis;
-    private final LocalTime closeoutTime;
+    private String leg1;
+    private String leg2;
+    private double priceRatio;
+    private double tickSize;
+    private double alpha;
+    private double entrySpread;
+    private double exitSpread;
+    private double removeSpread;
+    private double avgSpreadAway;
+    private int orderQty;
+    private int maxPairPosition;
+    private double slopTicks;
+    private long cooldownMillis;
+    private LocalTime closeoutTime;
 
     private double avg;
     private boolean initialized;
@@ -71,22 +68,25 @@ public final class PairSpreadRunner {
         String close = config.get("closeoutTime", "");
         this.closeoutTime = close.isBlank() ? null : LocalTime.parse(close);
         this.avg = config.getDouble("dailyInitAvg", 0);
-        String dailyInitFile = config.get("dailyInitFile", "");
-        if (this.avg == 0 && !dailyInitFile.isBlank()) {
-            this.avg = readDailyInitAvg(Path.of(dailyInitFile));
-        }
         this.initialized = avg != 0;
     }
 
     public static void run(RunnerConfig config) throws Exception {
-        new PairSpreadRunner(config).loop();
+        PairSpreadRunner runner = new PairSpreadRunner(config);
+        runner.refreshConfig();
+        runner.loop();
     }
 
     private void loop() throws Exception {
         System.out.println("[pair] strategy=" + config.strategyId() + " leg1=" + leg1
             + " leg2=" + leg2 + " ors=" + config.orsId());
+        long lastConfigRefresh = 0;
         while (!Thread.currentThread().isInterrupted()) {
             try {
+                if (System.currentTimeMillis() - lastConfigRefresh > 30_000) {
+                    refreshConfig();
+                    lastConfigRefresh = System.currentTimeMillis();
+                }
                 tick();
                 Thread.sleep(config.pollMillis());
             } catch (InterruptedException ex) {
@@ -97,6 +97,69 @@ public final class PairSpreadRunner {
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
         }
+    }
+
+    private void refreshConfig() {
+        try {
+            Map<String, Object> remote = client.pairRuntimeConfig();
+            if (remote == null || remote.isEmpty()) {
+                return;
+            }
+            leg1 = str(remote.get("leg1"), leg1);
+            leg2 = str(remote.get("leg2"), leg2);
+            priceRatio = num(remote.get("price_ratio"), priceRatio);
+            tickSize = num(remote.get("tick_size"), tickSize);
+            alpha = num(remote.get("alpha"), alpha);
+            avgSpreadAway = num(remote.get("avg_spread_away"), avgSpreadAway);
+            entrySpread = num(remote.get("entry_spread"), entrySpread);
+            exitSpread = num(remote.get("exit_spread"), exitSpread);
+            removeSpread = num(remote.get("remove_spread"), removeSpread);
+            orderQty = integer(remote.get("order_qty"), orderQty);
+            maxPairPosition = integer(remote.get("max_pair_position"), maxPairPosition);
+            slopTicks = num(remote.get("slop_ticks"), slopTicks);
+            cooldownMillis = (long) num(remote.get("cooldown_millis"), cooldownMillis);
+            Object close = remote.get("closeout_time");
+            if (close != null && !String.valueOf(close).isBlank()) {
+                closeoutTime = LocalTime.parse(String.valueOf(close));
+            }
+            Object daily = remote.get("dailyState");
+            if (daily instanceof Map<?, ?> state) {
+                double avgPx = num(state.get("avg_px"), 0);
+                if (avgPx != 0 && !initialized) {
+                    avg = avgPx;
+                    initialized = true;
+                }
+            }
+            Object fees = remote.get("fees");
+            if (fees instanceof List<?> list) {
+                boolean leg1Fee = list.stream().anyMatch(row -> row instanceof Map<?, ?> map
+                    && leg1.equals(String.valueOf(map.get("instrument_id"))));
+                boolean leg2Fee = list.stream().anyMatch(row -> row instanceof Map<?, ?> map
+                    && leg2.equals(String.valueOf(map.get("instrument_id"))));
+                if (!leg1Fee || !leg2Fee) {
+                    System.err.println("[pair] fee config missing for " + leg1 + " / " + leg2);
+                }
+            }
+        } catch (Exception ex) {
+            System.err.println("[pair] runtime config refresh failed: " + ex.getMessage());
+        }
+    }
+
+    private static String str(Object value, String fallback) {
+        return value == null || String.valueOf(value).isBlank() ? fallback : String.valueOf(value);
+    }
+
+    private static double num(Object value, double fallback) {
+        if (value instanceof Number n) return n.doubleValue();
+        try {
+            return value == null ? fallback : Double.parseDouble(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static int integer(Object value, int fallback) {
+        return (int) num(value, fallback);
     }
 
     private void tick() throws Exception {
@@ -334,24 +397,6 @@ public final class PairSpreadRunner {
             : "S".equals(leg1OrderSide) ? "SHORT" : "");
         state.put("openOrders", openOrders);
         client.updatePairState(state);
-    }
-
-    private static double readDailyInitAvg(Path path) {
-        try {
-            List<String> lines = Files.readAllLines(path);
-            if (lines.size() < 2) return 0;
-            String[] header = lines.get(0).trim().split("\\s+");
-            String[] values = lines.get(1).trim().split("\\s+");
-            for (int i = 0; i < header.length && i < values.length; i++) {
-                if ("avgPx".equals(header[i])) {
-                    return Double.parseDouble(values[i]);
-                }
-            }
-            return 0;
-        } catch (IOException | NumberFormatException ex) {
-            System.err.println("[pair] daily_init read failed: " + ex.getMessage());
-            return 0;
-        }
     }
 
     private static int net(List<ControlPlaneClient.Position> positions, String instrument) {

@@ -1,0 +1,218 @@
+package com.quantlink.fin.control.api;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.security.Principal;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/v1")
+public class PairConfigController {
+    private final JdbcTemplate jdbc;
+
+    public PairConfigController(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @GetMapping("/strategies/{id}/pair-config")
+    public Map<String, Object> get(@PathVariable String id) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT c.strategy_id, c.leg1, c.leg2, c.price_ratio, c.tick_size, c.alpha,
+                   c.avg_spread_away, c.entry_spread, c.exit_spread, c.remove_spread,
+                   c.order_qty, c.max_pair_position, c.slop_ticks,
+                   c.hedge_timeout_millis, c.cooldown_millis, c.max_open_orders,
+                   to_char(c.closeout_time, 'HH24:MI') AS closeout_time,
+                   to_char(c.aggressive_flat_time, 'HH24:MI') AS aggressive_flat_time,
+                   c.max_loss, c.upnl_loss, c.stop_loss, c.updated_at
+            FROM strategy_pair_configs c WHERE c.strategy_id = ?
+            """, id);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "pair config not found: " + id);
+        }
+        Map<String, Object> out = new LinkedHashMap<>(rows.get(0));
+        out.put("dailyState", dailyState(id));
+        out.put("fees", feesForStrategy(id));
+        return out;
+    }
+
+    @PutMapping("/strategies/{id}/pair-config")
+    public Map<String, Object> update(@PathVariable String id,
+                                      @RequestBody Map<String, Object> body,
+                                      Principal principal) {
+        String leg1 = text(body, "leg1");
+        String leg2 = text(body, "leg2");
+        if (leg1.isBlank() || leg2.isBlank() || leg1.equals(leg2)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "leg1/leg2 must be different");
+        }
+        double ratio = number(body, "priceRatio", 1);
+        double tick = number(body, "tickSize", 1);
+        if (ratio <= 0 || tick <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "priceRatio/tickSize must be positive");
+        }
+        jdbc.update("""
+            INSERT INTO strategy_pair_configs
+                (strategy_id, leg1, leg2, price_ratio, tick_size, alpha, avg_spread_away,
+                 entry_spread, exit_spread, remove_spread, order_qty, max_pair_position,
+                 slop_ticks, hedge_timeout_millis, cooldown_millis, max_open_orders,
+                 closeout_time, aggressive_flat_time, max_loss, upnl_loss, stop_loss, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::time, ?::time, ?, ?, ?, now())
+            ON CONFLICT (strategy_id) DO UPDATE SET
+                leg1 = EXCLUDED.leg1, leg2 = EXCLUDED.leg2,
+                price_ratio = EXCLUDED.price_ratio, tick_size = EXCLUDED.tick_size,
+                alpha = EXCLUDED.alpha, avg_spread_away = EXCLUDED.avg_spread_away,
+                entry_spread = EXCLUDED.entry_spread, exit_spread = EXCLUDED.exit_spread,
+                remove_spread = EXCLUDED.remove_spread, order_qty = EXCLUDED.order_qty,
+                max_pair_position = EXCLUDED.max_pair_position, slop_ticks = EXCLUDED.slop_ticks,
+                hedge_timeout_millis = EXCLUDED.hedge_timeout_millis,
+                cooldown_millis = EXCLUDED.cooldown_millis,
+                max_open_orders = EXCLUDED.max_open_orders,
+                closeout_time = EXCLUDED.closeout_time,
+                aggressive_flat_time = EXCLUDED.aggressive_flat_time,
+                max_loss = EXCLUDED.max_loss, upnl_loss = EXCLUDED.upnl_loss,
+                stop_loss = EXCLUDED.stop_loss, updated_at = now()
+            """, id, leg1, leg2, ratio, tick,
+            number(body, "alpha", 0.0000240672), number(body, "avgSpreadAway", 60),
+            number(body, "entrySpread", 0.2), number(body, "exitSpread", 0.1),
+            number(body, "removeSpread", 0.1), integer(body, "orderQty", 1),
+            integer(body, "maxPairPosition", 1), number(body, "slopTicks", 0.5),
+            integer(body, "hedgeTimeoutMillis", 5000), integer(body, "cooldownMillis", 3000),
+            integer(body, "maxOpenOrders", 2), time(body, "closeoutTime"),
+            time(body, "aggressiveFlatTime"), number(body, "maxLoss", 0),
+            number(body, "upnlLoss", 0), number(body, "stopLoss", 0));
+        jdbc.update("""
+            UPDATE strategies
+            SET config_json = jsonb_set(jsonb_set(config_json, '{leg1}', to_jsonb(?::text)),
+                                        '{leg2}', to_jsonb(?::text))
+            WHERE id = ?
+            """, leg1, leg2, id);
+        jdbc.update("""
+            INSERT INTO audit_log (actor, action, target, payload_json)
+            VALUES (?, 'PAIR_CONFIG_UPDATE', ?, ?::jsonb)
+            """, principal == null ? "system" : principal.getName(), id,
+            "{\"leg1\":\"" + escape(leg1) + "\",\"leg2\":\"" + escape(leg2) + "\"}");
+        return get(id);
+    }
+
+    @GetMapping("/strategies/{id}/daily-state")
+    public Map<String, Object> dailyState(@PathVariable String id) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT strategy_id, to_char(trade_date, 'YYYY-MM-DD') AS trade_date,
+                   avg_px, ytd1, today1, ytd2, px1, px2, max_pnl, pnl, updated_at
+            FROM strategy_daily_state WHERE strategy_id = ?
+            """, id);
+        return rows.isEmpty() ? Map.of("strategyId", id) : rows.get(0);
+    }
+
+    @PutMapping("/strategies/{id}/daily-state")
+    public Map<String, Object> updateDailyState(@PathVariable String id,
+                                                @RequestBody Map<String, Object> body) {
+        String tradeDate = text(body, "tradeDate");
+        if (tradeDate.isBlank()) tradeDate = LocalDate.now().toString();
+        jdbc.update("""
+            INSERT INTO strategy_daily_state
+                (strategy_id, trade_date, avg_px, ytd1, today1, ytd2, px1, px2, max_pnl, pnl, updated_at)
+            VALUES (?, ?::date, ?, ?, ?, ?, ?, ?, ?, ?, now())
+            ON CONFLICT (strategy_id) DO UPDATE SET
+                trade_date = EXCLUDED.trade_date, avg_px = EXCLUDED.avg_px,
+                ytd1 = EXCLUDED.ytd1, today1 = EXCLUDED.today1, ytd2 = EXCLUDED.ytd2,
+                px1 = EXCLUDED.px1, px2 = EXCLUDED.px2,
+                max_pnl = EXCLUDED.max_pnl, pnl = EXCLUDED.pnl, updated_at = now()
+            """, id, tradeDate, number(body, "avgPx", 0), integer(body, "ytd1", 0),
+            integer(body, "today1", 0), integer(body, "ytd2", 0),
+            number(body, "px1", 0), number(body, "px2", 0),
+            number(body, "maxPnl", 0), number(body, "pnl", 0));
+        return dailyState(id);
+    }
+
+    @GetMapping("/instrument-fees")
+    public List<Map<String, Object>> fees() {
+        return jdbc.queryForList("""
+            SELECT instrument_id, exchange, fee_money_buy, fee_money_sell,
+                   fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at
+            FROM instrument_fees ORDER BY instrument_id
+            """);
+    }
+
+    @PutMapping("/instrument-fees/{instrumentId}")
+    public Map<String, Object> updateFee(@PathVariable String instrumentId,
+                                         @RequestBody Map<String, Object> body) {
+        jdbc.update("""
+            INSERT INTO instrument_fees
+                (instrument_id, exchange, fee_money_buy, fee_money_sell,
+                 fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())
+            ON CONFLICT (instrument_id) DO UPDATE SET
+                exchange = EXCLUDED.exchange,
+                fee_money_buy = EXCLUDED.fee_money_buy,
+                fee_money_sell = EXCLUDED.fee_money_sell,
+                fee_volume_buy = EXCLUDED.fee_volume_buy,
+                fee_volume_sell = EXCLUDED.fee_volume_sell,
+                multiplier = EXCLUDED.multiplier, prev_settle = EXCLUDED.prev_settle,
+                updated_at = now()
+            """, instrumentId, text(body, "exchange"), number(body, "feeMoneyBuy", 0),
+            number(body, "feeMoneySell", 0), number(body, "feeVolumeBuy", 0),
+            number(body, "feeVolumeSell", 0), number(body, "multiplier", 1),
+            number(body, "prevSettle", 0));
+        return Map.of("instrumentId", instrumentId, "updated", true);
+    }
+
+    @GetMapping("/strategy-runtime/pair")
+    public Map<String, Object> runtime(@RequestParam String strategyId,
+                                       @RequestParam String orsId) {
+        Map<String, Object> config = get(strategyId);
+        List<Map<String, Object>> ors = jdbc.queryForList("""
+            SELECT ors_id, account_id FROM ors_instances WHERE ors_id = ?
+            """, orsId);
+        Map<String, Object> out = new LinkedHashMap<>(config);
+        out.put("strategyId", strategyId);
+        out.put("orsId", orsId);
+        out.put("accountId", ors.isEmpty() ? "" : ors.get(0).get("account_id"));
+        return out;
+    }
+
+    private List<Map<String, Object>> feesForStrategy(String strategyId) {
+        return jdbc.queryForList("""
+            SELECT f.instrument_id, f.exchange, f.fee_money_buy, f.fee_money_sell,
+                   f.fee_volume_buy, f.fee_volume_sell, f.multiplier, f.prev_settle
+            FROM instrument_fees f
+            JOIN strategy_pair_configs c
+              ON f.instrument_id IN (c.leg1, c.leg2)
+            WHERE c.strategy_id = ?
+            ORDER BY f.instrument_id
+            """, strategyId);
+    }
+
+    private static String text(Map<String, Object> body, String key) {
+        Object value = body.get(key);
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private static double number(Map<String, Object> body, String key, double fallback) {
+        Object value = body.get(key);
+        return value instanceof Number n ? n.doubleValue()
+            : value == null || String.valueOf(value).isBlank() ? fallback
+            : Double.parseDouble(String.valueOf(value));
+    }
+
+    private static int integer(Map<String, Object> body, String key, int fallback) {
+        Object value = body.get(key);
+        return value instanceof Number n ? n.intValue()
+            : value == null || String.valueOf(value).isBlank() ? fallback
+            : Integer.parseInt(String.valueOf(value));
+    }
+
+    private static String time(Map<String, Object> body, String key) {
+        String value = text(body, key);
+        return value.isBlank() ? null : value;
+    }
+
+    private static String escape(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+}

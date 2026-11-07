@@ -314,3 +314,54 @@ CREATE TABLE IF NOT EXISTS pair_state (
     state_json      JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS strategy_daily_state (
+    strategy_id     TEXT PRIMARY KEY REFERENCES strategies(id),
+    trade_date      DATE NOT NULL,
+    avg_px          DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ytd1            INTEGER NOT NULL DEFAULT 0,
+    today1          INTEGER NOT NULL DEFAULT 0,
+    ytd2            INTEGER NOT NULL DEFAULT 0,
+    px1             DOUBLE PRECISION NOT NULL DEFAULT 0,
+    px2             DOUBLE PRECISION NOT NULL DEFAULT 0,
+    max_pnl         DOUBLE PRECISION NOT NULL DEFAULT 0,
+    pnl             DOUBLE PRECISION NOT NULL DEFAULT 0,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS instrument_fees (
+    instrument_id    TEXT PRIMARY KEY REFERENCES instruments(id),
+    exchange         TEXT NOT NULL DEFAULT '',
+    fee_money_buy    DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fee_money_sell   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fee_volume_buy   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fee_volume_sell  DOUBLE PRECISION NOT NULL DEFAULT 0,
+    multiplier       DOUBLE PRECISION NOT NULL DEFAULT 1,
+    prev_settle      DOUBLE PRECISION NOT NULL DEFAULT 0,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS strategy_pair_configs (
+    strategy_id            TEXT PRIMARY KEY REFERENCES strategies(id),
+    leg1                   TEXT NOT NULL,
+    leg2                   TEXT NOT NULL,
+    price_ratio            DOUBLE PRECISION NOT NULL DEFAULT 1,
+    tick_size              DOUBLE PRECISION NOT NULL DEFAULT 1,
+    alpha                  DOUBLE PRECISION NOT NULL DEFAULT 0.0000240672,
+    avg_spread_away        DOUBLE PRECISION NOT NULL DEFAULT 60,
+    entry_spread           DOUBLE PRECISION NOT NULL DEFAULT 0.2,
+    exit_spread            DOUBLE PRECISION NOT NULL DEFAULT 0.1,
+    remove_spread          DOUBLE PRECISION NOT NULL DEFAULT 0.1,
+    order_qty              INTEGER NOT NULL DEFAULT 1,
+    max_pair_position      INTEGER NOT NULL DEFAULT 1,
+    slop_ticks             DOUBLE PRECISION NOT NULL DEFAULT 0.5,
+    hedge_timeout_millis   BIGINT NOT NULL DEFAULT 5000,
+    cooldown_millis        BIGINT NOT NULL DEFAULT 3000,
+    max_open_orders        INTEGER NOT NULL DEFAULT 2,
+    closeout_time          TIME,
+    aggressive_flat_time   TIME,
+    max_loss               DOUBLE PRECISION NOT NULL DEFAULT 0,
+    upnl_loss              DOUBLE PRECISION NOT NULL DEFAULT 0,
+    stop_loss              DOUBLE PRECISION NOT NULL DEFAULT 0,
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
+);
