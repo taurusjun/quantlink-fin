@@ -130,6 +130,31 @@ public class StrategyOrderService {
                 "system is in reduce-only mode");
         }
 
+        // Strategies may re-emit the same quote/hedge intent on every tick. Do
+        // not create a second working order for the same strategy, instrument,
+        // side and price; return the existing order instead.
+        List<Map<String, Object>> duplicate = jdbc.queryForList("""
+            SELECT client_order_id, status, filled_qty
+            FROM orders
+            WHERE strategy_id = ? AND instrument_id = ? AND side = ? AND price = ?
+              AND status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT')
+            ORDER BY client_order_id DESC LIMIT 1
+            """, request.strategyId(), request.instrumentId(), side, request.price());
+        if (!duplicate.isEmpty()) {
+            Map<String, Object> existing = duplicate.get(0);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("clientOrderId", existing.get("client_order_id"));
+            out.put("strategyId", request.strategyId());
+            out.put("orsId", orsId);
+            out.put("accountId", accountId);
+            out.put("venue", venueId);
+            out.put("offset", resolution.offset());
+            out.put("status", existing.get("status"));
+            out.put("filledQty", existing.get("filled_qty"));
+            out.put("duplicate", true);
+            return out;
+        }
+
         Long nextId = jdbc.queryForObject(
             "SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders", Long.class);
         jdbc.update("""
