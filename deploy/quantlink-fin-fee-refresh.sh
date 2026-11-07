@@ -18,5 +18,5 @@ fi
   logger -t quantlink-fin-fee-refresh "fee_refresh failed"
   exit 1
 }
-python3 /opt/quantlink-fin/tools/fee/import_fee_csv.py --file "$OUT" \
+python3 /opt/quantlink-fin/tools/fee/import_fee_csv.py --file "$OUT" --account TEST-001 \
   >>/var/log/quantlink-fin/fee_refresh.log 2>&1

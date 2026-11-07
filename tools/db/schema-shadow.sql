@@ -225,6 +225,7 @@ ALTER TABLE accounts ADD COLUMN IF NOT EXISTS venue_id TEXT REFERENCES venue_con
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS investor_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS broker_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ACTIVE';
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS venue_id TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS binding_id BIGINT;
@@ -330,7 +331,8 @@ CREATE TABLE IF NOT EXISTS strategy_daily_state (
 );
 
 CREATE TABLE IF NOT EXISTS instrument_fees (
-    instrument_id    TEXT PRIMARY KEY REFERENCES instruments(id),
+    account_id       TEXT NOT NULL REFERENCES accounts(id),
+    instrument_id    TEXT NOT NULL REFERENCES instruments(id),
     exchange         TEXT NOT NULL DEFAULT '',
     fee_money_buy    DOUBLE PRECISION NOT NULL DEFAULT 0,
     fee_money_sell   DOUBLE PRECISION NOT NULL DEFAULT 0,
@@ -338,7 +340,8 @@ CREATE TABLE IF NOT EXISTS instrument_fees (
     fee_volume_sell  DOUBLE PRECISION NOT NULL DEFAULT 0,
     multiplier       DOUBLE PRECISION NOT NULL DEFAULT 1,
     prev_settle      DOUBLE PRECISION NOT NULL DEFAULT 0,
-    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (account_id, instrument_id)
 );
 
 CREATE TABLE IF NOT EXISTS strategy_pair_configs (

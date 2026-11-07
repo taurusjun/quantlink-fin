@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS strategy_daily_state (
 );
 
 CREATE TABLE IF NOT EXISTS instrument_fees (
-    instrument_id    TEXT PRIMARY KEY REFERENCES instruments(id),
+    account_id       TEXT NOT NULL REFERENCES accounts(id),
+    instrument_id    TEXT NOT NULL REFERENCES instruments(id),
     exchange         TEXT NOT NULL DEFAULT '',
     fee_money_buy    DOUBLE PRECISION NOT NULL DEFAULT 0,
     fee_money_sell   DOUBLE PRECISION NOT NULL DEFAULT 0,
@@ -90,7 +91,8 @@ CREATE TABLE IF NOT EXISTS instrument_fees (
     fee_volume_sell  DOUBLE PRECISION NOT NULL DEFAULT 0,
     multiplier       DOUBLE PRECISION NOT NULL DEFAULT 1,
     prev_settle      DOUBLE PRECISION NOT NULL DEFAULT 0,
-    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (account_id, instrument_id)
 );
 
 INSERT INTO instrument_fees (instrument_id, exchange, multiplier)

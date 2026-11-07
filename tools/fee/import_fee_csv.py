@@ -29,6 +29,7 @@ def main() -> int:
     parser.add_argument("--url", default="http://127.0.0.1:18081")
     parser.add_argument("--user", default="test_admin")
     parser.add_argument("--password", default="test")
+    parser.add_argument("--account", default="TEST-001")
     args = parser.parse_args()
 
     rows = []
@@ -38,6 +39,7 @@ def main() -> int:
             for source, target in COLUMNS.items():
                 mapped[target] = row.get(source, "")
             if mapped.get("instrument_id"):
+                mapped["account_id"] = args.account
                 rows.append(mapped)
 
     auth = base64.b64encode(

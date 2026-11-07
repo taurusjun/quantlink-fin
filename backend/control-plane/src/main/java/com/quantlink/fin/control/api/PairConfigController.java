@@ -40,7 +40,7 @@ public class PairConfigController {
         }
         Map<String, Object> out = new LinkedHashMap<>(rows.get(0));
         out.put("dailyState", dailyState(id));
-        out.put("fees", feesForStrategy(id));
+        out.put("fees", feesForStrategy(id, strategyAccount(id)));
         return out;
     }
 
@@ -141,9 +141,9 @@ public class PairConfigController {
     @GetMapping("/instrument-fees")
     public List<Map<String, Object>> fees() {
         return jdbc.queryForList("""
-            SELECT instrument_id, exchange, fee_money_buy, fee_money_sell,
+            SELECT account_id, instrument_id, exchange, fee_money_buy, fee_money_sell,
                    fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at
-            FROM instrument_fees ORDER BY instrument_id
+            FROM instrument_fees ORDER BY account_id, instrument_id
             """);
     }
 
@@ -154,16 +154,21 @@ public class PairConfigController {
             String instrument = text(row, "instrument");
             if (instrument.isBlank()) instrument = text(row, "instrumentId");
             if (instrument.isBlank()) instrument = text(row, "instrument_id");
-            if (instrument.isBlank()) continue;
+            String account = text(row, "account");
+            if (account.isBlank()) account = text(row, "accountId");
+            if (account.isBlank()) account = text(row, "account_id");
+            if (instrument.isBlank() || account.isBlank()) continue;
             Integer exists = jdbc.queryForObject(
                 "SELECT count(*) FROM instruments WHERE id = ?", Integer.class, instrument);
-            if (exists == null || exists == 0) continue;
+            Integer accountExists = jdbc.queryForObject(
+                "SELECT count(*) FROM accounts WHERE id = ?", Integer.class, account);
+            if (exists == null || exists == 0 || accountExists == null || accountExists == 0) continue;
             jdbc.update("""
                 INSERT INTO instrument_fees
-                    (instrument_id, exchange, fee_money_buy, fee_money_sell,
+                    (account_id, instrument_id, exchange, fee_money_buy, fee_money_sell,
                      fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())
-                ON CONFLICT (instrument_id) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+                ON CONFLICT (account_id, instrument_id) DO UPDATE SET
                     exchange = EXCLUDED.exchange,
                     fee_money_buy = EXCLUDED.fee_money_buy,
                     fee_money_sell = EXCLUDED.fee_money_sell,
@@ -171,7 +176,7 @@ public class PairConfigController {
                     fee_volume_sell = EXCLUDED.fee_volume_sell,
                     multiplier = EXCLUDED.multiplier, prev_settle = EXCLUDED.prev_settle,
                     updated_at = now()
-                """, instrument, text(row, "exchange"), number(row, "fee_money_buy", 0),
+                """, account, instrument, text(row, "exchange"), number(row, "fee_money_buy", 0),
                 number(row, "fee_money_sell", 0), number(row, "fee_volume_buy", 0),
                 number(row, "fee_volume_sell", 0), number(row, "multiplier", 1),
                 number(row, "prev_settle", 0));
@@ -180,15 +185,16 @@ public class PairConfigController {
         return Map.of("imported", count);
     }
 
-    @PutMapping("/instrument-fees/{instrumentId}")
-    public Map<String, Object> updateFee(@PathVariable String instrumentId,
+    @PutMapping("/instrument-fees/{accountId}/{instrumentId}")
+    public Map<String, Object> updateFee(@PathVariable String accountId,
+                                         @PathVariable String instrumentId,
                                          @RequestBody Map<String, Object> body) {
         jdbc.update("""
             INSERT INTO instrument_fees
-                (instrument_id, exchange, fee_money_buy, fee_money_sell,
+                (account_id, instrument_id, exchange, fee_money_buy, fee_money_sell,
                  fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())
-            ON CONFLICT (instrument_id) DO UPDATE SET
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+            ON CONFLICT (account_id, instrument_id) DO UPDATE SET
                 exchange = EXCLUDED.exchange,
                 fee_money_buy = EXCLUDED.fee_money_buy,
                 fee_money_sell = EXCLUDED.fee_money_sell,
@@ -196,7 +202,7 @@ public class PairConfigController {
                 fee_volume_sell = EXCLUDED.fee_volume_sell,
                 multiplier = EXCLUDED.multiplier, prev_settle = EXCLUDED.prev_settle,
                 updated_at = now()
-            """, instrumentId, text(body, "exchange"), number(body, "feeMoneyBuy", 0),
+            """, accountId, instrumentId, text(body, "exchange"), number(body, "feeMoneyBuy", 0),
             number(body, "feeMoneySell", 0), number(body, "feeVolumeBuy", 0),
             number(body, "feeVolumeSell", 0), number(body, "multiplier", 1),
             number(body, "prevSettle", 0));
@@ -217,16 +223,27 @@ public class PairConfigController {
         return out;
     }
 
-    private List<Map<String, Object>> feesForStrategy(String strategyId) {
+    private List<Map<String, Object>> feesForStrategy(String strategyId, String accountId) {
+        if (accountId == null || accountId.isBlank()) {
+            return List.of();
+        }
         return jdbc.queryForList("""
-            SELECT f.instrument_id, f.exchange, f.fee_money_buy, f.fee_money_sell,
+            SELECT f.account_id, f.instrument_id, f.exchange, f.fee_money_buy, f.fee_money_sell,
                    f.fee_volume_buy, f.fee_volume_sell, f.multiplier, f.prev_settle
             FROM instrument_fees f
             JOIN strategy_pair_configs c
               ON f.instrument_id IN (c.leg1, c.leg2)
-            WHERE c.strategy_id = ?
+            WHERE c.strategy_id = ? AND f.account_id = ?
             ORDER BY f.instrument_id
+            """, strategyId, accountId);
+    }
+
+    private String strategyAccount(String strategyId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT account_id FROM strategy_deployments
+            WHERE strategy_id = ? ORDER BY deployment_id DESC LIMIT 1
             """, strategyId);
+        return rows.isEmpty() ? "" : String.valueOf(rows.get(0).get("account_id"));
     }
 
     private static String text(Map<String, Object> body, String key) {

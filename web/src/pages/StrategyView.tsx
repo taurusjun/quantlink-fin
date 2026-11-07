@@ -182,6 +182,8 @@ export default function StrategyView() {
   const [statusOpen, setStatusOpen] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
   const { alerts, ack } = useStrategyAlerts(5000)
+  const [historyAlerts, setHistoryAlerts] = useState<import('../hooks/useStrategyAlerts').StrategyAlert[]>([])
+  const autoReadRef = useRef('')
   const [orderPage, setOrderPage] = useState(0)
   const [tradePage, setTradePage] = useState(0)
   const [orderSize, setOrderSize] = useState(20)
@@ -316,15 +318,45 @@ export default function StrategyView() {
     }
   }, [selected, load])
 
+  const loadHistory = useCallback(async () => {
+    if (!selected) return
+    try {
+      const rows = await apiGet<import('../hooks/useStrategyAlerts').StrategyAlert[]>(
+        '/api/v1/strategy/alerts?status=ALL&today=true&limit=100')
+      setHistoryAlerts(rows.filter((alert) => alert.strategy_id === selected))
+    } catch {
+      setHistoryAlerts([])
+    }
+  }, [selected])
+
+  useEffect(() => {
+    void loadHistory()
+  }, [loadHistory])
+
   const pair = parsePairState(data?.pair?.state_json)
-  const selectedAlerts = alerts.filter((alert) => alert.strategy_id === selected)
-  const triggered = selectedAlerts.length > 0
+  const selectedAlerts = (historyAlerts.length > 0
+    ? historyAlerts
+    : alerts.filter((alert) => alert.strategy_id === selected))
   const latestAlert = selectedAlerts[0]
+
+  useEffect(() => {
+    if (!data || !selected || !latestAlert) return
+    const key = `${selected}:${latestAlert.alert_id}`
+    if (autoReadRef.current === key) return
+    autoReadRef.current = key
+    const pending = alerts.filter((alert) =>
+      alert.strategy_id === selected && alert.status === 'NEW')
+    if (pending.length === 0) return
+    void Promise.all(pending.map((alert) => ack(alert.alert_id)))
+      .then(loadHistory)
+      .catch(() => { /* next poll retries */ })
+  }, [data, selected, latestAlert, alerts, ack, loadHistory])
+  const triggered = selectedAlerts.length > 0
 
   const ackTriggered = async () => {
     setStatusBusy(true)
     try {
-      for (const alert of selectedAlerts) {
+      for (const alert of selectedAlerts.filter((item) => item.status === 'NEW')) {
         await ack(alert.alert_id)
       }
     } catch (ex) {
@@ -343,7 +375,7 @@ export default function StrategyView() {
     setError('')
     try {
       await apiPost(`/api/v1/strategy-deployments/${data.strategy.deployment_id}/activate`, {})
-      for (const alert of selectedAlerts) {
+      for (const alert of selectedAlerts.filter((item) => item.status === 'NEW')) {
         await ack(alert.alert_id)
       }
       await load(false)

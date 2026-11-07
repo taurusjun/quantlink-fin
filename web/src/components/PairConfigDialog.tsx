@@ -34,6 +34,7 @@ type PairDailyState = {
 }
 
 type InstrumentFee = {
+  account_id?: string
   instrument_id: string
   exchange: string
   fee_money_buy: number
@@ -180,6 +181,7 @@ export default function PairConfigDialog({
         <Table size="small">
           <TableHead>
             <TableRow>
+              <TableCell>账户</TableCell>
               <TableCell>合约</TableCell>
               <TableCell>交易所</TableCell>
               <TableCell align="right">买手续费</TableCell>
@@ -191,6 +193,7 @@ export default function PairConfigDialog({
           <TableBody>
             {fees.map((fee) => (
               <TableRow key={fee.instrument_id}>
+                <TableCell>{fee.account_id ?? '—'}</TableCell>
                 <TableCell>{fee.instrument_id}</TableCell>
                 <TableCell>{fee.exchange}</TableCell>
                 <TableCell align="right">{fee.fee_money_buy}/{fee.fee_volume_buy}</TableCell>
@@ -200,7 +203,7 @@ export default function PairConfigDialog({
               </TableRow>
             ))}
             {fees.length === 0 && (
-              <TableRow><TableCell colSpan={6} align="center">未配置费用</TableCell></TableRow>
+              <TableRow><TableCell colSpan={7} align="center">未配置费用</TableCell></TableRow>
             )}
           </TableBody>
         </Table>

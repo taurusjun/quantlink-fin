@@ -38,6 +38,22 @@ type Venue = {
   sortOrder: number
 }
 
+type Account = {
+  id: string
+  name: string
+  broker: string
+  venue_id: string | null
+  venue_name: string | null
+  investor_id: string
+  broker_id: string
+  account_type: string
+  active: boolean
+  status: string
+  balance: number
+  available: number
+  margin: number
+}
+
 type Instrument = {
   id: string
   exchange: string
@@ -63,6 +79,20 @@ const EMPTY_VENUE = {
   brokerId: '',
   investorId: '',
   sortOrder: '100',
+}
+
+const EMPTY_ACCOUNT = {
+  id: '',
+  name: '',
+  broker: 'CTP',
+  venueId: '',
+  investorId: '',
+  brokerId: '',
+  accountType: 'TRADING',
+  active: true,
+  balance: '0',
+  available: '0',
+  margin: '0',
 }
 
 const EMPTY = {
@@ -92,6 +122,10 @@ export default function MetaConfig() {
   const [venueOpen, setVenueOpen] = useState(false)
   const [venueEditing, setVenueEditing] = useState<string | null>(null)
   const [venueForm, setVenueForm] = useState({ ...EMPTY_VENUE })
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [accountEditing, setAccountEditing] = useState<string | null>(null)
+  const [accountForm, setAccountForm] = useState({ ...EMPTY_ACCOUNT })
 
   const reloadVenues = useCallback(async () => {
     try {
@@ -112,7 +146,19 @@ export default function MetaConfig() {
     }
   }, [])
 
-  useEffect(() => { void reload(); void reloadVenues() }, [reload, reloadVenues])
+  const reloadAccounts = useCallback(async () => {
+    try {
+      setAccounts(await apiGet<Account[]>('/api/v1/accounts/config'))
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '加载账户失败')
+    }
+  }, [])
+
+  useEffect(() => {
+    void reload()
+    void reloadVenues()
+    void reloadAccounts()
+  }, [reload, reloadVenues, reloadAccounts])
 
   const openCreate = () => {
     setEditing(null)
@@ -250,6 +296,54 @@ export default function MetaConfig() {
     }
   }
 
+  const openAccountCreate = () => {
+    setAccountEditing(null)
+    setAccountForm({ ...EMPTY_ACCOUNT })
+    setAccountOpen(true)
+  }
+
+  const openAccountEdit = (row: Account) => {
+    setAccountEditing(row.id)
+    setAccountForm({
+      id: row.id,
+      name: row.name,
+      broker: row.broker,
+      venueId: row.venue_id ?? '',
+      investorId: row.investor_id ?? '',
+      brokerId: row.broker_id ?? '',
+      accountType: row.account_type,
+      active: row.active,
+      balance: String(row.balance),
+      available: String(row.available),
+      margin: String(row.margin),
+    })
+    setAccountOpen(true)
+  }
+
+  const saveAccount = async () => {
+    setError('')
+    try {
+      await apiPost('/api/v1/accounts/config', {
+        id: accountForm.id.trim(),
+        name: accountForm.name.trim(),
+        broker: accountForm.broker,
+        venueId: accountForm.venueId || null,
+        investorId: accountForm.investorId,
+        brokerId: accountForm.brokerId,
+        accountType: accountForm.accountType,
+        active: accountForm.active,
+        balance: Number(accountForm.balance) || 0,
+        available: Number(accountForm.available) || 0,
+        margin: Number(accountForm.margin) || 0,
+      })
+      setAccountOpen(false)
+      setNotice(`已保存账户 ${accountForm.id}`)
+      await reloadAccounts()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '保存账户失败')
+    }
+  }
+
   if (loading) return <PageSkeleton cards={4} />
 
   return (
@@ -380,6 +474,58 @@ export default function MetaConfig() {
         </CardContent>
       </Card>
 
+      <Card variant="outlined">
+        <CardContent>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+            <Box>
+              <Typography variant="subtitle2">柜台账户</Typography>
+              <Typography variant="caption" color="text.secondary">
+                账户归属柜台，ORS 再绑定账户；密码/密钥不在这里明文展示
+              </Typography>
+            </Box>
+            <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={openAccountCreate}>
+              新增账户
+            </Button>
+          </Stack>
+          <Divider sx={{ mb: 1 }} />
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>账户</TableCell>
+                <TableCell>名称</TableCell>
+                <TableCell>柜台</TableCell>
+                <TableCell>BrokerID</TableCell>
+                <TableCell>InvestorID</TableCell>
+                <TableCell>类型</TableCell>
+                <TableCell>状态</TableCell>
+                <TableCell align="right">操作</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {accounts.map((row) => (
+                <TableRow key={row.id} hover>
+                  <TableCell sx={{ fontWeight: 600 }}>{row.id}</TableCell>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell>{row.venue_name ?? row.venue_id ?? '—'}</TableCell>
+                  <TableCell>{row.broker_id || '—'}</TableCell>
+                  <TableCell>{row.investor_id || '—'}</TableCell>
+                  <TableCell><Chip size="small" variant="outlined" label={row.account_type} /></TableCell>
+                  <TableCell>
+                    <Chip size="small" color={row.active ? 'success' : 'default'} label={row.active ? '启用' : '停用'} />
+                  </TableCell>
+                  <TableCell align="right">
+                    <Button size="small" onClick={() => openAccountEdit(row)}>编辑</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {accounts.length === 0 && (
+                <TableRow><TableCell colSpan={8} align="center">暂无账户</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
       <Alert severity="info">
         停用的品种不会出现在指标和策略的下拉框中；已有引用不会被删除。
       </Alert>
@@ -485,6 +631,63 @@ export default function MetaConfig() {
         <DialogActions>
           <Button onClick={() => setVenueOpen(false)}>取消</Button>
           <Button variant="contained" onClick={() => void saveVenue()}>保存</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={accountOpen} onClose={() => setAccountOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>{accountEditing ? `编辑账户 ${accountEditing}` : '新增柜台账户'}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Stack direction="row" spacing={2}>
+              <TextField size="small" fullWidth label="账户 ID" value={accountForm.id}
+                disabled={Boolean(accountEditing)}
+                onChange={(e) => setAccountForm({ ...accountForm, id: e.target.value })} />
+              <TextField size="small" fullWidth label="账户名称" value={accountForm.name}
+                onChange={(e) => setAccountForm({ ...accountForm, name: e.target.value })} />
+            </Stack>
+            <Stack direction="row" spacing={2}>
+              <TextField size="small" select fullWidth label="柜台" value={accountForm.venueId}
+                onChange={(e) => setAccountForm({ ...accountForm, venueId: e.target.value })}>
+                <MenuItem value="">—</MenuItem>
+                {venues.map((venue) => <MenuItem key={venue.id} value={venue.id}>{venue.id} · {venue.name}</MenuItem>)}
+              </TextField>
+              <TextField size="small" fullWidth label="Broker" value={accountForm.broker}
+                onChange={(e) => setAccountForm({ ...accountForm, broker: e.target.value })} />
+            </Stack>
+            <Stack direction="row" spacing={2}>
+              <TextField size="small" fullWidth label="BrokerID" value={accountForm.brokerId}
+                onChange={(e) => setAccountForm({ ...accountForm, brokerId: e.target.value })} />
+              <TextField size="small" fullWidth label="InvestorID" value={accountForm.investorId}
+                onChange={(e) => setAccountForm({ ...accountForm, investorId: e.target.value })} />
+            </Stack>
+            <Stack direction="row" spacing={2}>
+              <TextField size="small" select fullWidth label="账户类型" value={accountForm.accountType}
+                onChange={(e) => setAccountForm({ ...accountForm, accountType: e.target.value })}>
+                <MenuItem value="TRADING">TRADING</MenuItem>
+                <MenuItem value="FIXTURE">FIXTURE</MenuItem>
+              </TextField>
+              <TextField size="small" select fullWidth label="状态" value={accountForm.active ? 'true' : 'false'}
+                onChange={(e) => setAccountForm({ ...accountForm, active: e.target.value === 'true' })}>
+                <MenuItem value="true">启用</MenuItem>
+                <MenuItem value="false">停用</MenuItem>
+              </TextField>
+            </Stack>
+            <Stack direction="row" spacing={2}>
+              <TextField size="small" fullWidth label="余额" value={accountForm.balance}
+                onChange={(e) => setAccountForm({ ...accountForm, balance: e.target.value })} />
+              <TextField size="small" fullWidth label="可用" value={accountForm.available}
+                onChange={(e) => setAccountForm({ ...accountForm, available: e.target.value })} />
+              <TextField size="small" fullWidth label="保证金" value={accountForm.margin}
+                onChange={(e) => setAccountForm({ ...accountForm, margin: e.target.value })} />
+            </Stack>
+            <Alert severity="info">
+              这里配置账户归属和柜台参数；CTP 密码/密钥仍由安全配置提供，页面不显示明文。
+            </Alert>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAccountOpen(false)}>取消</Button>
+          <Button variant="contained" onClick={() => void saveAccount()}>保存</Button>
         </DialogActions>
       </Dialog>
     </Stack>
