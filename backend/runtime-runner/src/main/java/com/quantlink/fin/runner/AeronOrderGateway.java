@@ -45,7 +45,7 @@ public final class AeronOrderGateway implements OrderGateway {
     private record LocalPosition(int netQty, double avgPrice) {
     }
 
-    private record InstrumentRule(double tickSize, int lotSize) {
+    private record InstrumentRule(double tickSize, int lotSize, boolean active) {
     }
 
     private final RunnerConfig config;
@@ -254,8 +254,8 @@ public final class AeronOrderGateway implements OrderGateway {
 
     private void ensureRisk(OrderIntent intent) {
         InstrumentRule rule = instruments.get(intent.instrumentId());
-        if (rule == null) {
-            throw new IllegalStateException("unknown instrument for local risk: "
+        if (rule == null || !rule.active()) {
+            throw new IllegalStateException("inactive or unknown instrument for local risk: "
                 + intent.instrumentId());
         }
         if (rule.lotSize() > 0 && intent.qty() % rule.lotSize() != 0) {
@@ -342,7 +342,8 @@ public final class AeronOrderGateway implements OrderGateway {
                 if (id.isBlank()) continue;
                 instruments.put(id, new InstrumentRule(
                     number(row.get("tick_size"), 0),
-                    integer(row.get("lot_size"), 0)));
+                    integer(row.get("lot_size"), 0),
+                    !Boolean.FALSE.equals(row.get("active"))));
             }
         } catch (Exception ex) {
             throw new IllegalStateException("instrument metadata unavailable: " + ex.getMessage(), ex);
