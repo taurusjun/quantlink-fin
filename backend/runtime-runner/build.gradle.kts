@@ -7,6 +7,12 @@ description = "quantlink-fin standalone strategy runner"
 
 application {
     mainClass.set("com.quantlink.fin.runner.RuntimeRunnerMain")
+    applicationDefaultJvmArgs = listOf(
+        "--add-opens", "java.base/jdk.internal.misc=ALL-UNNAMED",
+        "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED",
+        "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED",
+        "--add-exports", "java.base/sun.nio.ch=ALL-UNNAMED",
+    )
 }
 
 dependencies {
