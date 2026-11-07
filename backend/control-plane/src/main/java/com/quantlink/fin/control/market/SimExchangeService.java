@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class SimExchangeService {
@@ -30,7 +31,7 @@ public class SimExchangeService {
 
     private final boolean enabled;
     private final JdbcTemplate jdbc;
-    private final SimExchange exchange = new SimExchange(1_000_000, 0.0001);
+    private final Map<String, SimExchange> exchanges = new ConcurrentHashMap<>();
 
     public SimExchangeService(@Value("${qf.sim.enabled:true}") boolean enabled, JdbcTemplate jdbc) {
         this.enabled = enabled;
@@ -40,16 +41,23 @@ public class SimExchangeService {
     public void onTick(MarketDataService.Tick tick) {
         double bid = tick.bidPrice() > 0 ? tick.bidPrice() : tick.lastPrice();
         double ask = tick.askPrice() > 0 ? tick.askPrice() : tick.lastPrice();
-        List<SimExchange.SimResult> results = exchange.updateMarketData(new SimMarketData(
+        SimMarketData data = new SimMarketData(
             tick.instrumentId(),
             new double[]{bid, 0, 0, 0, 0},
             new int[]{Math.max(0, tick.bidQty()), 0, 0, 0, 0},
             new double[]{ask, 0, 0, 0, 0},
             new int[]{Math.max(0, tick.askQty()), 0, 0, 0, 0}
-        ));
-        for (SimExchange.SimResult result : results) {
-            applyRestingResult(result);
+        );
+        for (SimExchange exchange : exchanges.values()) {
+            for (SimExchange.SimResult result : exchange.updateMarketData(data)) {
+                applyRestingResult(result);
+            }
         }
+    }
+
+    private SimExchange exchange(String accountId) {
+        String key = accountId == null || accountId.isBlank() ? "TEST-001" : accountId;
+        return exchanges.computeIfAbsent(key, ignored -> new SimExchange(1_000_000, 0.0001));
     }
 
     private void applyRestingResult(SimExchange.SimResult result) {
@@ -127,7 +135,7 @@ public class SimExchangeService {
         }
         int longQty = todayLong + yesterdayLong;
         int shortQty = todayShort + yesterdayShort;
-        double avg = exchange.position(instrumentId).avgPrice();
+        double avg = exchange(accountId).position(instrumentId).avgPrice();
         jdbc.update("""
             INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
                                    today_long, today_short, yesterday_long, yesterday_short,
@@ -146,7 +154,7 @@ public class SimExchangeService {
         if (!enabled) {
             return new Result(false, "DISABLED", 0, qty, 0, java.util.List.of());
         }
-        SimExchange.SimResult result = exchange.submitOrder(new SimOrderRequest(
+        SimExchange.SimResult result = exchange(accountId).submitOrder(new SimOrderRequest(
             0, instrumentId,
             "B".equalsIgnoreCase(side) ? SimSide.BUY : SimSide.SELL,
             price, qty, false, SimTimeInForce.DAY
@@ -157,12 +165,12 @@ public class SimExchangeService {
                 f.side() == SimSide.BUY ? "B" : "S")).toList());
     }
 
-    public SimExchange.SimPosition position(String instrumentId) {
-        return exchange.position(instrumentId);
+    public SimExchange.SimPosition position(String accountId, String instrumentId) {
+        return exchange(accountId).position(instrumentId);
     }
 
-    public SimExchange.SimAccount account() {
-        return exchange.account();
+    public SimExchange.SimAccount account(String accountId) {
+        return exchange(accountId).account();
     }
 
     public boolean enabled() {

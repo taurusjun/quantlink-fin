@@ -208,7 +208,7 @@ public class TradingController {
                     """, "SIM-" + nextId + "-" + (++fillIndex), nextId,
                     request.instrumentId(), fill.side(), fill.price(), fill.qty());
             }
-            var position = simExchange.position(request.instrumentId());
+            var position = simExchange.position(request.accountId(), request.instrumentId());
             List<Map<String, Object>> existing = jdbc.queryForList("""
                 SELECT COALESCE(today_long, 0) AS today_long, COALESCE(today_short, 0) AS today_short,
                        COALESCE(yesterday_long, 0) AS yesterday_long,

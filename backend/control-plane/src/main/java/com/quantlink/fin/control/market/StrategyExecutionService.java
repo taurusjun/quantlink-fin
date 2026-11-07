@@ -87,7 +87,7 @@ public class StrategyExecutionService {
                 """, "STR-" + id + "-" + (++fillIndex), id, instrumentId,
                 fill.side(), fill.price(), fill.qty());
         }
-        var position = simExchange.position(instrumentId);
+        var position = simExchange.position(accountId, instrumentId);
         jdbc.update("""
             INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price, updated_at)
             VALUES (?, ?, ?, ?, ?, now())

@@ -55,6 +55,7 @@ type OrderRow = {
   status: string
   time: string
   venue?: string
+  error?: string
 }
 
 type TradeRow = {
@@ -77,6 +78,7 @@ type ApiOrder = {
   status: string
   source: string
   venue?: string
+  error_msg?: string
   created_at?: string
 }
 
@@ -153,6 +155,7 @@ export default function Orders() {
           status: row.status,
           time: row.created_at ?? '-',
           venue: row.venue ?? '-',
+          error: row.error_msg ?? '',
         })))
         setOrderTotal(result.total)
         if (result.counts) setOrderCounts(result.counts)
@@ -329,7 +332,7 @@ export default function Orders() {
                   <TableCell align="right">{o.qty}</TableCell>
                   <TableCell align="right">{o.filled}</TableCell>
                   <TableCell>
-                    <Chip size="small" color={statusColor[o.status] ?? 'default'} label={o.status} />
+                    <Chip size="small" color={statusColor[o.status] ?? 'default'} label={o.status} title={o.error || undefined} />
                   </TableCell>
                   <TableCell><Chip size="small" variant="outlined" label={venues.find((v) => v.id === o.venue)?.name ?? o.venue ?? '-'} /></TableCell>
                 </TableRow>

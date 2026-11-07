@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS orders (
     source          TEXT NOT NULL DEFAULT 'test',
     venue           TEXT NOT NULL DEFAULT 'SIM',
     strategy_id     TEXT REFERENCES strategies(id),
+    error_msg       TEXT NOT NULL DEFAULT '', 
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
