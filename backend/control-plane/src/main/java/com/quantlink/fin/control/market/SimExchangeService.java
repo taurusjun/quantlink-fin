@@ -4,6 +4,7 @@ import com.quantlink.fin.sim.SimExchange;
 import com.quantlink.fin.sim.SimFill;
 import com.quantlink.fin.sim.SimMarketData;
 import com.quantlink.fin.sim.SimOrderRequest;
+import com.quantlink.fin.sim.SimOrderUpdate;
 import com.quantlink.fin.sim.SimSide;
 import com.quantlink.fin.sim.SimTimeInForce;
 import org.springframework.beans.factory.annotation.Value;
@@ -168,6 +169,10 @@ public class SimExchangeService {
             result.update().filledQty(), result.update().remainingQty(), result.update().avgPrice(),
             result.fills().stream().map(f -> new FillView(f.price(), f.qty(),
                 f.side() == SimSide.BUY ? "B" : "S")).toList());
+    }
+
+    public SimOrderUpdate cancel(String accountId, long clientOrderId) {
+        return exchange(accountId).cancel(clientOrderId);
     }
 
     public SimExchange.SimPosition position(String accountId, String instrumentId) {

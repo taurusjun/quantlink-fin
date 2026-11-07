@@ -1,0 +1,373 @@
+package com.quantlink.fin.runner;
+
+import com.quantlink.fin.runtime.order.OrderIntent;
+import com.quantlink.fin.runtime.order.Side;
+import com.quantlink.fin.runtime.order.TimeInForce;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Dedicated two-leg pair runner.
+ *
+ * The runner owns the pair order book: passive leg1 DAY order, cancel/replace,
+ * FAK leg2 hedge, pair exit, AVG_SPREAD_AWAY close and end-of-day closeout.
+ * It is deliberately separate from the generic single-instrument RuntimeEngine.
+ */
+public final class PairSpreadRunner {
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
+    private final RunnerConfig config;
+    private final ControlPlaneClient client;
+    private final String leg1;
+    private final String leg2;
+    private final double priceRatio;
+    private final double tickSize;
+    private final double alpha;
+    private final double entrySpread;
+    private final double exitSpread;
+    private final double removeSpread;
+    private final double avgSpreadAway;
+    private final int orderQty;
+    private final int maxPairPosition;
+    private final double slopTicks;
+    private final long cooldownMillis;
+    private final LocalTime closeoutTime;
+
+    private double avg;
+    private boolean initialized;
+    private String mode = "UNKNOWN";
+    private long leg1OrderId;
+    private String leg1OrderSide = "";
+    private double leg1OrderPrice;
+    private long hedgeOrderId;
+    private long lastActionAt;
+    private long lastCloseAt;
+    private LocalDate closedDate;
+
+    private PairSpreadRunner(RunnerConfig config) {
+        this.config = config;
+        this.client = new ControlPlaneClient(config);
+        this.leg1 = config.get("leg1", "");
+        this.leg2 = config.get("leg2", "");
+        this.priceRatio = config.getDouble("priceRatio", 1);
+        this.tickSize = config.getDouble("tickSize", 1);
+        this.alpha = config.getDouble("alpha", 0.0000240672);
+        this.entrySpread = config.getDouble("entrySpread", 0.2);
+        this.exitSpread = config.getDouble("exitSpread", 0.1);
+        this.removeSpread = config.getDouble("removeSpread", Math.max(exitSpread, entrySpread / 2));
+        this.avgSpreadAway = config.getDouble("avgSpreadAway", 60);
+        this.orderQty = config.getInt("orderQty", 1);
+        this.maxPairPosition = config.getInt("maxPairPosition", 1);
+        this.slopTicks = config.getDouble("slopTicks", 0.5);
+        this.cooldownMillis = config.getLong("cooldownMillis", 3000);
+        String close = config.get("closeoutTime", "");
+        this.closeoutTime = close.isBlank() ? null : LocalTime.parse(close);
+        this.avg = config.getDouble("dailyInitAvg", 0);
+        String dailyInitFile = config.get("dailyInitFile", "");
+        if (this.avg == 0 && !dailyInitFile.isBlank()) {
+            this.avg = readDailyInitAvg(Path.of(dailyInitFile));
+        }
+        this.initialized = avg != 0;
+    }
+
+    public static void run(RunnerConfig config) throws Exception {
+        new PairSpreadRunner(config).loop();
+    }
+
+    private void loop() throws Exception {
+        System.out.println("[pair] strategy=" + config.strategyId() + " leg1=" + leg1
+            + " leg2=" + leg2 + " ors=" + config.orsId());
+        while (!Thread.currentThread().isInterrupted()) {
+            try {
+                tick();
+                Thread.sleep(config.pollMillis());
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception ex) {
+                System.err.println("[pair] " + ex.getMessage());
+                Thread.sleep(Math.max(500, config.pollMillis()));
+            }
+        }
+    }
+
+    private void tick() throws Exception {
+        ControlPlaneClient.DeploymentState deployment = client.deploymentState();
+        mode = deployment.status();
+        List<ControlPlaneClient.Tick> ticks = client.ticks();
+        Map<String, ControlPlaneClient.Tick> byInstrument = new HashMap<>();
+        for (ControlPlaneClient.Tick tick : ticks) {
+            byInstrument.put(tick.instrumentId(), tick);
+        }
+        ControlPlaneClient.Tick t1 = byInstrument.get(leg1);
+        ControlPlaneClient.Tick t2 = byInstrument.get(leg2);
+        if (t1 == null || t2 == null || t1.bidPrice() <= 0 || t1.askPrice() <= 0
+            || t2.bidPrice() <= 0 || t2.askPrice() <= 0) {
+            return;
+        }
+        List<ControlPlaneClient.Position> positions = client.positions();
+        int leg1Net = net(positions, leg1);
+        int leg2Net = net(positions, leg2);
+        int longPair = Math.min(leg1Net, -leg2Net);
+        int shortPair = Math.min(-leg1Net, leg2Net);
+        int pairPosition = longPair > 0 ? longPair : -shortPair;
+
+        double mid1 = (t1.bidPrice() + t1.askPrice()) / 2;
+        double mid2 = (t2.bidPrice() + t2.askPrice()) / 2;
+        double spread = mid1 - priceRatio * mid2;
+        if (!initialized) {
+            avg = spread;
+            initialized = true;
+        } else {
+            avg = (1 - alpha) * avg + alpha * spread;
+        }
+
+        List<Map<String, Object>> openOrders = client.openOrders(config.strategyId());
+        if (leg1OrderId != 0 && openOrders.stream().noneMatch(o -> id(o) == leg1OrderId)) {
+            leg1OrderId = 0;
+            leg1OrderSide = "";
+        }
+        if (hedgeOrderId != 0 && openOrders.stream().noneMatch(o -> id(o) == hedgeOrderId)) {
+            hedgeOrderId = 0;
+        }
+
+        publishState(t1, t2, leg1Net, leg2Net, pairPosition, spread, openOrders.size());
+
+        if (!"ACTIVE".equals(mode) && !"INACTIVE".equals(mode)) {
+            cancelAll(openOrders);
+            return;
+        }
+
+        LocalDate today = LocalDate.now(ZONE);
+        boolean closeout = closeoutTime != null && LocalTime.now(ZONE).isAfter(closeoutTime)
+            && !today.equals(closedDate);
+        boolean shock = Math.abs(spread - avg) > tickSize * avgSpreadAway;
+        if (closeout || shock) {
+            cancelAll(openOrders);
+            if (pairPosition != 0 && !"INACTIVE".equals(mode)) {
+                closePair(t1, t2, pairPosition > 0, Math.abs(pairPosition));
+                lastCloseAt = System.currentTimeMillis();
+            }
+            if (closeout) {
+                closedDate = today;
+            }
+            if ("INACTIVE".equals(mode) && shock) {
+                alert(t1, longPair > 0 || shortPair > 0 ? "AVG_SPREAD_AWAY" : "PAIR risk", spread);
+            }
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        if (now < lastActionAt) {
+            return;
+        }
+
+        if ("INACTIVE".equals(mode)) {
+            if (pairPosition == 0 && leg1Net == 0 && leg2Net == 0
+                && leg1OrderId == 0 && (spread < avg - entrySpread || spread > avg + entrySpread)) {
+                alert(t1, "PAIR spread trigger", spread);
+                lastActionAt = now + Math.max(30_000, cooldownMillis);
+            }
+            return;
+        }
+
+        // Closing state: retry toward flat if a previous close did not fill.
+        if (pairPosition != 0 && now - lastCloseAt > 10_000
+            && (longPair > 0 ? spread >= avg - exitSpread : spread <= avg + exitSpread)) {
+            closePair(t1, t2, longPair > 0, Math.abs(pairPosition));
+            lastCloseAt = now;
+            return;
+        }
+
+        // Hedge leg1 fill with leg2 FAK.
+        if (leg1Net != 0 && leg2Net == 0 && hedgeOrderId == 0) {
+            boolean longEntry = leg1Net > 0;
+            Side side = longEntry ? Side.SELL : Side.BUY;
+            double price = longEntry
+                ? t2.bidPrice() - slopTicks * tickSize
+                : t2.askPrice() + slopTicks * tickSize;
+            Long id = submit(leg2, side, price, Math.abs(leg1Net), "OPEN", TimeInForce.FAK);
+            if (id != null) {
+                hedgeOrderId = id;
+                lastActionAt = now + cooldownMillis;
+            }
+            return;
+        }
+
+        if (pairPosition != 0) {
+            boolean longPairNow = longPair > 0;
+            boolean exit = longPairNow ? spread >= avg - exitSpread : spread <= avg + exitSpread;
+            if (exit) {
+                closePair(t1, t2, longPairNow, Math.abs(pairPosition));
+                lastCloseAt = now;
+            }
+            return;
+        }
+
+        // Passive leg1 only; leg2 waits for leg1 fill.
+        if (leg1Net == 0 && leg2Net == 0 && leg1OrderId == 0 && pairPosition == 0) {
+            if (spread < avg - entrySpread) {
+                double price = t1.bidPrice();
+                Long id = submit(leg1, Side.BUY, price, orderQty, "OPEN", TimeInForce.DAY);
+                if (id != null) {
+                    leg1OrderId = id;
+                    leg1OrderSide = "B";
+                    leg1OrderPrice = price;
+                    lastActionAt = now + cooldownMillis;
+                }
+            } else if (spread > avg + entrySpread) {
+                double price = t1.askPrice();
+                Long id = submit(leg1, Side.SELL, price, orderQty, "OPEN", TimeInForce.DAY);
+                if (id != null) {
+                    leg1OrderId = id;
+                    leg1OrderSide = "S";
+                    leg1OrderPrice = price;
+                    lastActionAt = now + cooldownMillis;
+                }
+            }
+            return;
+        }
+
+        // Cancel/replace passive leg1 when the spread is no longer attractive.
+        if (leg1OrderId != 0) {
+            boolean longOrder = "B".equals(leg1OrderSide);
+            boolean remove = longOrder ? spread >= avg - removeSpread : spread <= avg + removeSpread;
+            if (remove) {
+                cancel(leg1OrderId);
+                leg1OrderId = 0;
+                leg1OrderSide = "";
+                lastActionAt = now + cooldownMillis;
+            }
+        }
+    }
+
+    private void closePair(ControlPlaneClient.Tick t1, ControlPlaneClient.Tick t2,
+                           boolean wasLong, int qty) {
+        if (wasLong) {
+            Long id1 = submit(leg1, Side.SELL, t1.bidPrice(), qty, "CLOSE", TimeInForce.FAK);
+            Long id2 = submit(leg2, Side.BUY, t2.askPrice(), qty, "CLOSE", TimeInForce.FAK);
+            if (id1 != null || id2 != null) lastCloseAt = System.currentTimeMillis();
+        } else {
+            Long id1 = submit(leg1, Side.BUY, t1.askPrice(), qty, "CLOSE", TimeInForce.FAK);
+            Long id2 = submit(leg2, Side.SELL, t2.bidPrice(), qty, "CLOSE", TimeInForce.FAK);
+            if (id1 != null || id2 != null) lastCloseAt = System.currentTimeMillis();
+        }
+    }
+
+    private Long submit(String instrument, Side side, double price, int qty,
+                        String offset, TimeInForce tif) {
+        try {
+            Map<String, Object> result = client.submit(new OrderIntent(
+                config.strategyId(), instrument, side, price, qty, false, tif, offset));
+            Object id = result.get("clientOrderId");
+            return id instanceof Number number ? number.longValue() : Long.parseLong(String.valueOf(id));
+        } catch (Exception ex) {
+            System.err.println("[pair] submit failed " + instrument + ": " + ex.getMessage());
+            alert(instrument, side, price, "PAIR order rejected: " + ex.getMessage(), 0);
+            return null;
+        }
+    }
+
+    private void alert(ControlPlaneClient.Tick tick, String reason, double spread) {
+        alert(tick.instrumentId(), spread > 0 ? Side.BUY : Side.SELL,
+            spread > 0 ? tick.askPrice() : tick.bidPrice(), reason, qtyFrom(spread));
+    }
+
+    private void alert(String instrument, Side side, double price, String reason, int qty) {
+        try {
+            client.alert(new OrderIntent(config.strategyId(), instrument, side, price,
+                Math.max(1, qty), false, TimeInForce.DAY), reason);
+        } catch (Exception ex) {
+            System.err.println("[pair] alert failed: " + ex.getMessage());
+        }
+    }
+
+    private void cancelAll(List<Map<String, Object>> openOrders) {
+        for (Map<String, Object> order : openOrders) {
+            long id = id(order);
+            if (id != 0) cancel(id);
+        }
+        leg1OrderId = 0;
+        leg1OrderSide = "";
+        hedgeOrderId = 0;
+    }
+
+    private void cancel(long id) {
+        try {
+            client.cancelOrder(id);
+        } catch (Exception ex) {
+            System.err.println("[pair] cancel failed " + id + ": " + ex.getMessage());
+        }
+    }
+
+    private void publishState(ControlPlaneClient.Tick t1, ControlPlaneClient.Tick t2,
+                              int leg1Net, int leg2Net, int pairPosition,
+                              double spread, int openOrders) {
+        Map<String, Object> state = new HashMap<>();
+        state.put("leg1", leg1);
+        state.put("leg2", leg2);
+        state.put("priceRatio", priceRatio);
+        state.put("spread", spread);
+        state.put("avgSpread", avg);
+        state.put("leg1Bid", t1.bidPrice());
+        state.put("leg1Ask", t1.askPrice());
+        state.put("leg2Bid", t2.bidPrice());
+        state.put("leg2Ask", t2.askPrice());
+        state.put("leg1Net", leg1Net);
+        state.put("leg2Net", leg2Net);
+        state.put("pairPosition", pairPosition);
+        state.put("entrySpread", entrySpread);
+        state.put("exitSpread", exitSpread);
+        state.put("avgSpreadAway", avgSpreadAway);
+        state.put("tickSize", tickSize);
+        state.put("mode", mode);
+        state.put("entryPending", leg1OrderId != 0);
+        state.put("entrySide", "B".equals(leg1OrderSide) ? "LONG"
+            : "S".equals(leg1OrderSide) ? "SHORT" : "");
+        state.put("openOrders", openOrders);
+        client.updatePairState(state);
+    }
+
+    private static double readDailyInitAvg(Path path) {
+        try {
+            List<String> lines = Files.readAllLines(path);
+            if (lines.size() < 2) return 0;
+            String[] header = lines.get(0).trim().split("\\s+");
+            String[] values = lines.get(1).trim().split("\\s+");
+            for (int i = 0; i < header.length && i < values.length; i++) {
+                if ("avgPx".equals(header[i])) {
+                    return Double.parseDouble(values[i]);
+                }
+            }
+            return 0;
+        } catch (IOException | NumberFormatException ex) {
+            System.err.println("[pair] daily_init read failed: " + ex.getMessage());
+            return 0;
+        }
+    }
+
+    private static int net(List<ControlPlaneClient.Position> positions, String instrument) {
+        return positions.stream()
+            .filter(position -> instrument.equals(position.instrumentId()))
+            .mapToInt(ControlPlaneClient.Position::netQty)
+            .findFirst().orElse(0);
+    }
+
+    private static long id(Map<String, Object> order) {
+        Object value = order.get("client_order_id");
+        return value instanceof Number number ? number.longValue()
+            : value == null ? 0 : Long.parseLong(String.valueOf(value));
+    }
+
+    private static int qtyFrom(double spread) {
+        return Math.max(1, (int) Math.abs(spread));
+    }
+}

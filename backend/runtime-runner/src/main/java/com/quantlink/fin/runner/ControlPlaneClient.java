@@ -138,6 +138,36 @@ public final class ControlPlaneClient {
         }
     }
 
+    public List<Map<String, Object>> openOrders(String strategyId) throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/strategy/orders/open?strategyId="
+            + encode(strategyId));
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("open orders HTTP " + response.statusCode() + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS);
+    }
+
+    public Map<String, Object> cancelOrder(long clientOrderId) throws IOException, InterruptedException {
+        HttpResponse<String> response = post(
+            "/api/v1/strategy/orders/" + clientOrderId + "/cancel", "{}");
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("cancel order HTTP " + response.statusCode() + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS2);
+    }
+
+    public void updatePairState(Map<String, Object> state) {
+        Map<String, Object> body = new LinkedHashMap<>(state);
+        body.put("strategyId", config.strategyId());
+        body.put("orsId", config.orsId());
+        body.put("updatedAt", java.time.Instant.now().toString());
+        try {
+            post("/api/v1/strategy/pair-state", mapper.writeValueAsString(body));
+        } catch (Exception ignored) {
+            // best effort
+        }
+    }
+
     public void updatePairState(FuturesPairStrategy.Snapshot snapshot, String mode) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("strategyId", config.strategyId());

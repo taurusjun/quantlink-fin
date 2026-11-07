@@ -40,6 +40,10 @@ public final class RuntimeRunnerMain {
             System.exit(2);
         }
         RunnerConfig config = RunnerConfig.load(configPath);
+        if ("futures_pair".equals(config.strategyType())) {
+            PairSpreadRunner.run(config);
+            return;
+        }
         ControlPlaneClient controlPlane = new ControlPlaneClient(config);
         ControlPlaneClient.DeploymentState initial = controlPlane.deploymentState();
         AtomicReference<ControlPlaneClient.DeploymentState> deployment =
