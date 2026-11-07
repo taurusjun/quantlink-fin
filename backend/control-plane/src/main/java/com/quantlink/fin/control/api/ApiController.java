@@ -84,7 +84,8 @@ public class ApiController {
                                           @RequestParam(defaultValue = "20") int size,
                                           @RequestParam(defaultValue = "ALL") String status,
                                           @RequestParam(required = false) Long startMs,
-                                          @RequestParam(required = false) Long endMs) {
+                                          @RequestParam(required = false) Long endMs,
+                                          @RequestParam(required = false) String accountId) {
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(1, page);
         String normalized = status == null ? "ALL" : status.toUpperCase();
@@ -92,6 +93,10 @@ public class ApiController {
         List<String> timeConditions = new ArrayList<>();
         List<Object> timeArgs = new ArrayList<>();
         addTimeRange(timeConditions, timeArgs, startMs, endMs);
+        if (accountId != null && !accountId.isBlank()) {
+            timeConditions.add("account_id = ?");
+            timeArgs.add(accountId);
+        }
         String timeWhere = timeConditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", timeConditions);
 
         Map<String, Object> counts = jdbc.queryForMap("""
@@ -104,7 +109,7 @@ public class ApiController {
 
         List<String> conditions = new ArrayList<>();
         switch (normalized) {
-            case "OPEN" -> conditions.add("status IN ('OPEN', 'NEW', 'PARTIAL')");
+            case "OPEN" -> conditions.add("status IN ('OPEN', 'NEW', 'PARTIAL', 'ACK_TIMEOUT', 'CANCEL_REQUESTED', 'CANCEL_FAILED')");
             case "FILLED" -> conditions.add("status = 'FILLED'");
             case "CANCELED" -> conditions.add("status = 'CANCELED'");
             case "REJECTED" -> conditions.add("status = 'REJECTED'");

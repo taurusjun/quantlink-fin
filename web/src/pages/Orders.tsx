@@ -11,8 +11,10 @@ import {
   CardContent,
   Chip,
   Divider,
+  MenuItem,
   Stack,
   Table,
+  TextField,
   TableBody,
   TableCell,
   TableHead,
@@ -55,6 +57,7 @@ type OrderRow = {
   status: string
   time: string
   venue?: string
+  accountId?: string
   error?: string
 }
 
@@ -78,6 +81,7 @@ type ApiOrder = {
   status: string
   source: string
   venue?: string
+  account_id?: string
   error_msg?: string
   created_at?: string
 }
@@ -134,15 +138,24 @@ export default function Orders() {
   const [range, setRange] = useState<{ start?: number; end?: number }>({})
   const [tradeSize, setTradeSize] = useState(20)
   const [loading, setLoading] = useState(true)
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([])
+  const [accountFilter, setAccountFilter] = useState('')
   const { venues } = useVenues()
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
 
   const rangeQuery = `${range.start != null ? `&startMs=${range.start}` : ''}${range.end != null ? `&endMs=${range.end}` : ''}`
 
   useEffect(() => {
+    void apiGet<Array<{ id: string; name: string }>>('/api/v1/accounts')
+      .then(setAccounts).catch(() => setAccounts([]))
+  }, [])
+
+  const accountQuery = accountFilter ? `&accountId=${encodeURIComponent(accountFilter)}` : ''
+
+  useEffect(() => {
     let cancelled = false
     setLoading(true)
-    apiGet<Page<ApiOrder>>(`/api/v1/orders/page?page=${orderPage + 1}&size=${orderSize}&status=${orderFilter}${rangeQuery}`)
+    apiGet<Page<ApiOrder>>(`/api/v1/orders/page?page=${orderPage + 1}&size=${orderSize}&status=${orderFilter}${rangeQuery}${accountQuery}`)
       .then((result) => {
         if (cancelled) return
         setOrders(result.items.map((row) => ({
@@ -155,6 +168,7 @@ export default function Orders() {
           status: row.status,
           time: row.created_at ?? '-',
           venue: row.venue ?? '-',
+          accountId: row.account_id ?? '-',
           error: row.error_msg ?? '',
         })))
         setOrderTotal(result.total)
@@ -170,7 +184,7 @@ export default function Orders() {
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [orderPage, orderSize, orderFilter, rangeQuery])
+  }, [orderPage, orderSize, orderFilter, rangeQuery, accountQuery])
 
   useEffect(() => {
     let cancelled = false
@@ -306,11 +320,22 @@ export default function Orders() {
             />
             <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
           </Stack>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+            <TextField size="small" select label="账户" value={accountFilter}
+              onChange={(event) => { setAccountFilter(event.target.value); setOrderPage(0) }}
+              sx={{ minWidth: 200 }}>
+              <MenuItem value="">全部账户</MenuItem>
+              {accounts.map((account) => (
+                <MenuItem key={account.id} value={account.id}>{account.id} · {account.name}</MenuItem>
+              ))}
+            </TextField>
+          </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="orders-table">
             <TableHead>
               <TableRow>
                 <TableCell>订单号</TableCell>
+                <TableCell>账户</TableCell>
                 <TableCell>时间</TableCell>
                 <TableCell>合约</TableCell>
                 <TableCell>方向</TableCell>
@@ -325,6 +350,7 @@ export default function Orders() {
               {orders.map((o) => (
                 <TableRow key={`${o.id}-${o.time}`} hover>
                   <TableCell>{o.id}</TableCell>
+                  <TableCell>{o.accountId}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.time}</TableCell>
                   <TableCell>{o.symbol}</TableCell>
                   <TableCell sx={{ color: o.side === 'BUY' ? 'success.main' : 'error.main' }}>{o.side}</TableCell>
