@@ -30,6 +30,7 @@ type ManualOrderResult = {
 
 type InstrumentOption = {
   id: string
+  exchange: string
   instrument_type: string
   active: boolean
 }
@@ -84,6 +85,17 @@ export default function ManualOrder() {
   const { canTrade, role } = useRole()
   const venueInfo = venues.find((item) => item.id === venue)
   const lastPrice = ticks[instrumentId]
+  const selectedInstrument = instruments.find((instrument) => instrument.id === instrumentId)
+  const splitTodayYesterday = ['SHFE', 'INE'].includes((selectedInstrument?.exchange ?? '').toUpperCase())
+  const availableOffsets = splitTodayYesterday
+    ? OFFSETS.filter(([value]) => value !== 'CLOSE')
+    : OFFSETS.filter(([value]) => value === 'OPEN' || value === 'CLOSE')
+
+  useEffect(() => {
+    if (!availableOffsets.some(([value]) => value === offset)) {
+      setOffset('OPEN')
+    }
+  }, [availableOffsets, offset])
 
   useEffect(() => {
     void apiGet<InstrumentOption[]>('/api/v1/instruments')
@@ -184,7 +196,7 @@ export default function ManualOrder() {
                 </TextField>
                 <TextField size="small" select label="开平" value={offset} fullWidth
                   onChange={(e) => setOffset(e.target.value)}>
-                  {OFFSETS.map(([value, label]) => (
+                  {availableOffsets.map(([value, label]) => (
                     <MenuItem key={value} value={value}>{label}</MenuItem>
                   ))}
                 </TextField>

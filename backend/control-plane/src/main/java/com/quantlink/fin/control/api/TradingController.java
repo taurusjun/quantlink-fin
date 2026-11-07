@@ -257,7 +257,7 @@ public class TradingController {
             reasons.add("开平必须是 OPEN/CLOSE/CLOSE_TODAY/CLOSE_YESTERDAY");
         }
         List<Map<String, Object>> instruments = jdbc.queryForList("""
-            SELECT id, tick_size, lot_size, multiplier, instrument_type, active
+            SELECT id, exchange, tick_size, lot_size, multiplier, instrument_type, active
             FROM instruments WHERE id = ?
             """, request.instrumentId());
         if (instruments.isEmpty()) {
@@ -267,6 +267,7 @@ public class TradingController {
         int lot = 1;
         int multiplier = 1;
         String instrumentType = "FUTURE";
+        String exchange = "";
         if (!instruments.isEmpty()) {
             Map<String, Object> instrument = instruments.get(0);
             if (!Boolean.TRUE.equals(instrument.get("active"))) {
@@ -276,6 +277,17 @@ public class TradingController {
             lot = ((Number) instrument.get("lot_size")).intValue();
             multiplier = ((Number) instrument.get("multiplier")).intValue();
             instrumentType = String.valueOf(instrument.get("instrument_type"));
+            exchange = String.valueOf(instrument.get("exchange"));
+        }
+        if (!"INVALID".equals(offset) && !instruments.isEmpty()) {
+            boolean splitTodayYesterday = "SHFE".equalsIgnoreCase(exchange)
+                || "INE".equalsIgnoreCase(exchange);
+            if (splitTodayYesterday && "CLOSE".equals(offset)) {
+                reasons.add(exchange + " 区分平今/平昨，请选择 CLOSE_TODAY 或 CLOSE_YESTERDAY");
+            }
+            if (!splitTodayYesterday && ("CLOSE_TODAY".equals(offset) || "CLOSE_YESTERDAY".equals(offset))) {
+                reasons.add(exchange + " 不支持平今/平昨，请选择 CLOSE");
+            }
         }
         if (tick > 0 && request.price() > 0) {
             double remainder = Math.abs(request.price() - Math.round(request.price() / tick) * tick);
@@ -348,6 +360,7 @@ public class TradingController {
         out.put("multiplier", multiplier);
         out.put("reduceOnly", "true".equalsIgnoreCase(reduceOnly));
         out.put("offset", offset);
+        out.put("exchange", exchange);
         return out;
     }
 

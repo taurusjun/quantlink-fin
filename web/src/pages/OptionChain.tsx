@@ -22,6 +22,7 @@ import {
 import VolSmileChart from '../components/VolSmileChart'
 import { useMarketData } from '../hooks/useMarketData'
 import { useVenues } from '../hooks/useVenues'
+import { useRole } from '../hooks/useRole'
 
 type Row = {
   strike: number
@@ -116,6 +117,7 @@ export default function OptionChain() {
 
   const { ticks, connected, indicators } = useMarketData()
   const { venue, venues } = useVenues()
+  const { canTrade, role } = useRole()
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const liveSpot = ticks['au2612']?.lastPrice ?? SPOT
   const allRows = useMemo(() => buildRows(liveSpot), [liveSpot])
@@ -134,6 +136,10 @@ export default function OptionChain() {
   }, [])
 
   const openOrder = (side: 'C' | 'P', row: Row, priceValue: number, action: 'B' | 'S') => {
+    if (!canTrade) {
+      setError(`当前角色 ${role} 无交易权限，仅可查看期权链`)
+      return
+    }
     const instrument = `au2612${side}${row.strike}`
     if (tradeable.size > 0 && !tradeable.has(instrument)) {
       setError(`${instrument} 未在品种配置中启用，不能下单`)
@@ -347,10 +353,11 @@ export default function OptionChain() {
               <TextField size="small" label={`输入 ${selected?.instrument} 确认`}
                 value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
             )}
+            {!canTrade && <Alert severity="warning">当前角色 {role} 无交易权限，仅可查看。</Alert>}
             {error && <Alert severity="error">{error}</Alert>}
             {result && <Alert severity="success">{result}</Alert>}
             <Button variant="contained" onClick={() => void submit()}
-              disabled={Boolean(preview && !preview.allowed)}>提交</Button>
+              disabled={!canTrade || Boolean(preview && !preview.allowed)}>提交</Button>
           </Stack>
         </Box>
       </Drawer>
