@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS instruments (
     active          BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+CREATE TABLE IF NOT EXISTS instrument_trading_sessions (
+    instrument_id TEXT NOT NULL REFERENCES instruments(id),
+    session_type  TEXT NOT NULL CHECK (session_type IN ('DAY', 'NIGHT')),
+    start_time    TIME NOT NULL,
+    end_time      TIME NOT NULL,
+    PRIMARY KEY (instrument_id, session_type)
+);
+
 CREATE TABLE IF NOT EXISTS strategies (
     id              TEXT PRIMARY KEY,
     name            TEXT NOT NULL,
@@ -380,6 +388,8 @@ CREATE TABLE IF NOT EXISTS common_config_defaults (
     max_loss             DOUBLE PRECISION NOT NULL DEFAULT 0,
     upnl_loss            DOUBLE PRECISION NOT NULL DEFAULT 0,
     stop_loss            DOUBLE PRECISION NOT NULL DEFAULT 0,
+    closeout_before_end_minutes   INTEGER NOT NULL DEFAULT 3,
+    aggressive_before_end_minutes INTEGER NOT NULL DEFAULT 1,
     closeout_time        TIME,
     aggressive_flat_time TIME,
     advanced_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -404,6 +414,8 @@ CREATE TABLE IF NOT EXISTS strategy_common_configs (
     max_loss             DOUBLE PRECISION NOT NULL DEFAULT 0,
     upnl_loss            DOUBLE PRECISION NOT NULL DEFAULT 0,
     stop_loss            DOUBLE PRECISION NOT NULL DEFAULT 0,
+    closeout_before_end_minutes   INTEGER NOT NULL DEFAULT 3,
+    aggressive_before_end_minutes INTEGER NOT NULL DEFAULT 1,
     closeout_time        TIME,
     aggressive_flat_time TIME,
     advanced_json        JSONB NOT NULL DEFAULT '{}'::jsonb,

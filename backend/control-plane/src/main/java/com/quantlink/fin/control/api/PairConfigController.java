@@ -4,6 +4,7 @@ import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.InstrumentFeeMapper;
 import com.quantlink.fin.control.mapper.PairConfigMapper;
 import com.quantlink.fin.control.mapper.StrategyDailyStateMapper;
+import com.quantlink.fin.control.market.InstrumentSessionService;
 import com.quantlink.fin.control.market.PairDailyStateService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -24,19 +25,22 @@ public class PairConfigController {
     private final AuditMapper auditMapper;
     private final PairDailyStateService dailyStateService;
     private final CommonConfigStore commonConfigStore;
+    private final InstrumentSessionService sessionService;
 
     public PairConfigController(PairConfigMapper pairConfigMapper,
                                 InstrumentFeeMapper feeMapper,
                                 StrategyDailyStateMapper dailyStateMapper,
                                 AuditMapper auditMapper,
                                 PairDailyStateService dailyStateService,
-                                CommonConfigStore commonConfigStore) {
+                                CommonConfigStore commonConfigStore,
+                                InstrumentSessionService sessionService) {
         this.pairConfigMapper = pairConfigMapper;
         this.feeMapper = feeMapper;
         this.dailyStateMapper = dailyStateMapper;
         this.auditMapper = auditMapper;
         this.dailyStateService = dailyStateService;
         this.commonConfigStore = commonConfigStore;
+        this.sessionService = sessionService;
     }
 
     @GetMapping("/strategies/{id}/pair-config")
@@ -167,6 +171,8 @@ public class PairConfigController {
         out.remove("common");
         out.put("leg1_tick_size", instrumentTick(String.valueOf(config.get("leg1"))));
         out.put("leg2_tick_size", instrumentTick(String.valueOf(config.get("leg2"))));
+        out.put("leg1_sessions", sessionService.sessions(String.valueOf(config.get("leg1"))));
+        out.put("leg2_sessions", sessionService.sessions(String.valueOf(config.get("leg2"))));
         out.put("strategyId", strategyId);
         out.put("orsId", orsId);
         out.put("accountId", ors == null ? "" : ors.get("account_id"));

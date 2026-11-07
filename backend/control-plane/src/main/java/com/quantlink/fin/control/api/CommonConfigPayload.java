@@ -27,8 +27,8 @@ final class CommonConfigPayload {
         row.put("maxLoss", number(body, "maxLoss", 0));
         row.put("upnlLoss", number(body, "upnlLoss", 0));
         row.put("stopLoss", number(body, "stopLoss", 0));
-        row.put("closeoutTime", time(body, "closeoutTime"));
-        row.put("aggressiveFlatTime", time(body, "aggressiveFlatTime"));
+        row.put("closeoutBeforeEndMinutes", integer(body, "closeoutBeforeEndMinutes", 3));
+        row.put("aggressiveBeforeEndMinutes", integer(body, "aggressiveBeforeEndMinutes", 1));
         row.put("advancedJson", toJson(body.get("advanced")));
         return row;
     }

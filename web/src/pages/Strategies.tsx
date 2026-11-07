@@ -112,13 +112,7 @@ const DEFAULT_PAIR_ADVANCED: Record<string, string> = {
   beginPlace: '0.2', longPlace: '0.3', shortPlace: '0.1',
   beginRemove: '0.08', longRemove: '0.12', shortRemove: '0.04',
   hedgeThres: '1', hedgeSizeRatio: '1',
-  slopTicks: '0.5', hedgeTimeoutMillis: '60000', cooldownMillis: '60000', maxSize: '16',
-  bidSize: '4', askSize: '4', bidMaxSize: '32', askMaxSize: '32',
-  maxQuoteLevel: '3', supportingOrders: '2', fixSize: '1',
-  oppQty: '1000', maxOrders: '2', maxTradedQty: '0',
-  cross: '3', pilFactor: '0', absposThres: '0',
-  upnlLoss: '0', stopLoss: '0',
-  closeoutTime: '14:57', aggressiveFlatTime: '14:59',
+  hedgeTimeoutMillis: '60000', cooldownMillis: '60000',
 }
 
 const EMPTY_FORM = {
@@ -438,7 +432,7 @@ export default function Strategies() {
           MAX_SIZE {globalCommon.maxSize || '—'} ·
           SLOP_TICKS {globalCommon.slopTicks || '—'} ·
           MAX_LOSS {globalCommon.maxLoss || '—'} ·
-          收盘停止 {globalCommon.closeoutTime || '—'}
+          收盘前停止 {globalCommon.closeoutBeforeEndMinutes || '—'} 分钟
         </Alert>
       )}
     </Stack>

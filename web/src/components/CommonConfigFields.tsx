@@ -32,8 +32,8 @@ export const COMMON_RISK_FIELDS = [
   ['maxLoss', 'MAX_LOSS'],
   ['upnlLoss', 'UPNL_LOSS'],
   ['stopLoss', 'STOP_LOSS'],
-  ['closeoutTime', '收盘停止时间'],
-  ['aggressiveFlatTime', '强制平仓时间'],
+  ['closeoutBeforeEndMinutes', '收盘前停止(分钟)'],
+  ['aggressiveBeforeEndMinutes', '收盘前强平(分钟)'],
 ] as const
 
 const API_KEY: Record<string, string> = {
@@ -52,8 +52,8 @@ const API_KEY: Record<string, string> = {
   maxLoss: 'max_loss',
   upnlLoss: 'upnl_loss',
   stopLoss: 'stop_loss',
-  closeoutTime: 'closeout_time',
-  aggressiveFlatTime: 'aggressive_flat_time',
+  closeoutBeforeEndMinutes: 'closeout_before_end_minutes',
+  aggressiveBeforeEndMinutes: 'aggressive_before_end_minutes',
 }
 
 function parseJson(value: unknown): Record<string, unknown> {
@@ -98,8 +98,8 @@ export function commonValuesToPayload(values: Record<string, string>) {
     maxLoss: numeric('maxLoss', 0),
     upnlLoss: numeric('upnlLoss', 0),
     stopLoss: numeric('stopLoss', 0),
-    closeoutTime: values.closeoutTime || null,
-    aggressiveFlatTime: values.aggressiveFlatTime || null,
+    closeoutBeforeEndMinutes: numeric('closeoutBeforeEndMinutes', 3),
+    aggressiveBeforeEndMinutes: numeric('aggressiveBeforeEndMinutes', 1),
     advanced,
   }
 }

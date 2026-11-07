@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.InstrumentSessionMapper">
+
+    <select id="findSessions" resultType="java.util.Map">
+        SELECT session_type,
+               to_char(start_time, 'HH24:MI') AS start_time,
+               to_char(end_time, 'HH24:MI') AS end_time
+        FROM instrument_trading_sessions
+        WHERE instrument_id = #{instrumentId}
+        ORDER BY CASE session_type WHEN 'DAY' THEN 1 ELSE 2 END
+    </select>
+
+    <select id="findExchange" resultType="string">
+        SELECT exchange FROM instruments WHERE id = #{instrumentId}
+    </select>
+</mapper>

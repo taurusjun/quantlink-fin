@@ -27,8 +27,8 @@ final class CommonConfigDefaults {
         out.put("max_loss", 0.0);
         out.put("upnl_loss", 0.0);
         out.put("stop_loss", 0.0);
-        out.put("closeout_time", "14:57");
-        out.put("aggressive_flat_time", "14:59");
+        out.put("closeout_before_end_minutes", 3);
+        out.put("aggressive_before_end_minutes", 1);
         out.put("advanced_json", "{}");
         out.put("updated_at", null);
         return out;

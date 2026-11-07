@@ -7,6 +7,7 @@ import com.quantlink.fin.runtime.order.TimeInForce;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,21 +39,26 @@ public final class PairSpreadRunner {
     private int maxPairPosition;
     private double slopTicks;
     private long cooldownMillis;
-    private LocalTime closeoutTime;
+    private int closeoutBeforeEndMinutes = 3;
+    private int aggressiveBeforeEndMinutes = 1;
+    private List<TradingSession> leg1Sessions = List.of();
+    private List<TradingSession> leg2Sessions = List.of();
 
     private double avg;
     private boolean initialized;
     private String mode = "UNKNOWN";
-    private LocalTime aggressiveFlatTime;
+    private String closedSessionKey = "";
+    private String aggressiveClosedSessionKey = "";
     private long leg1OrderId;
     private String leg1OrderSide = "";
     private double leg1OrderPrice;
     private long hedgeOrderId;
     private long lastActionAt;
     private long lastCloseAt;
-    private LocalDate closedDate;
-    private LocalDate aggressiveClosedDate;
     private boolean alertLatched;
+
+    private record TradingSession(String type, LocalTime start, LocalTime end) {
+    }
 
     private PairSpreadRunner(RunnerConfig config) {
         this.config = config;
@@ -72,10 +78,6 @@ public final class PairSpreadRunner {
         this.maxPairPosition = config.getInt("maxPairPosition", 1);
         this.slopTicks = config.getDouble("slopTicks", 0.5);
         this.cooldownMillis = config.getLong("cooldownMillis", 3000);
-        String close = config.get("closeoutTime", "");
-        this.closeoutTime = close.isBlank() ? null : LocalTime.parse(close);
-        String aggressive = config.get("aggressiveFlatTime", "");
-        this.aggressiveFlatTime = aggressive.isBlank() ? null : LocalTime.parse(aggressive);
         this.avg = config.getDouble("dailyInitAvg", 0);
         this.initialized = avg != 0;
     }
@@ -131,14 +133,12 @@ public final class PairSpreadRunner {
             maxPairPosition = integer(remote.get("max_pair_position"), maxPairPosition);
             slopTicks = num(remote.get("slop_ticks"), slopTicks);
             cooldownMillis = (long) num(remote.get("cooldown_millis"), cooldownMillis);
-            Object close = remote.get("closeout_time");
-            if (close != null && !String.valueOf(close).isBlank()) {
-                closeoutTime = LocalTime.parse(String.valueOf(close).substring(0, 5));
-            }
-            Object aggressive = remote.get("aggressive_flat_time");
-            if (aggressive != null && !String.valueOf(aggressive).isBlank()) {
-                aggressiveFlatTime = LocalTime.parse(String.valueOf(aggressive).substring(0, 5));
-            }
+            closeoutBeforeEndMinutes = integer(remote.get("closeout_before_end_minutes"),
+                closeoutBeforeEndMinutes);
+            aggressiveBeforeEndMinutes = integer(remote.get("aggressive_before_end_minutes"),
+                aggressiveBeforeEndMinutes);
+            leg1Sessions = parseSessions(remote.get("leg1_sessions"), leg1Sessions);
+            leg2Sessions = parseSessions(remote.get("leg2_sessions"), leg2Sessions);
             Object daily = remote.get("dailyState");
             if (daily instanceof Map<?, ?> state) {
                 double avgPx = num(state.get("avg_px"), 0);
@@ -159,6 +159,31 @@ public final class PairSpreadRunner {
             }
         } catch (Exception ex) {
             System.err.println("[pair] runtime config refresh failed: " + ex.getMessage());
+        }
+    }
+
+    private static List<TradingSession> parseSessions(Object value, List<TradingSession> fallback) {
+        if (!(value instanceof List<?> list) || list.isEmpty()) {
+            return fallback;
+        }
+        List<TradingSession> out = new ArrayList<>();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> map)) continue;
+            LocalTime start = parseTime(map.get("start_time"));
+            LocalTime end = parseTime(map.get("end_time"));
+            if (start == null || end == null) continue;
+            out.add(new TradingSession(str(map.get("session_type"), ""), start, end));
+        }
+        return out.isEmpty() ? fallback : out;
+    }
+
+    private static LocalTime parseTime(Object value) {
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        try {
+            String text = String.valueOf(value);
+            return LocalTime.parse(text.substring(0, 5));
+        } catch (Exception ex) {
+            return null;
         }
     }
 
@@ -226,13 +251,28 @@ public final class PairSpreadRunner {
             return;
         }
 
-        LocalDate today = LocalDate.now(ZONE);
-        boolean closeout = closeoutTime != null && LocalTime.now(ZONE).isAfter(closeoutTime)
-            && !today.equals(closedDate);
-        boolean aggressiveClose = aggressiveFlatTime != null
-            && LocalTime.now(ZONE).isAfter(aggressiveFlatTime)
-            && !today.equals(aggressiveClosedDate);
+        LocalTime nowTime = LocalTime.now(ZONE);
+        TradingSession session = activeSession(nowTime);
+        if (session == null) {
+            if (!openOrders.isEmpty()) {
+                cancelAll(openOrders);
+            }
+            return;
+        }
+        java.time.LocalDateTime nowDateTime = java.time.LocalDateTime.now(ZONE);
+        LocalDate sessionDate = sessionStartDate(session, nowTime);
+        java.time.LocalDateTime sessionEnd = java.time.LocalDateTime.of(
+            sessionDate.plusDays(session.end().isAfter(session.start()) ? 0 : 1),
+            session.end());
+        String sessionKey = session.type() + ":" + sessionDate;
+        boolean closeout = !nowDateTime.isBefore(
+            sessionEnd.minusMinutes(closeoutBeforeEndMinutes))
+            && !sessionKey.equals(closedSessionKey);
+        boolean aggressiveClose = !nowDateTime.isBefore(
+            sessionEnd.minusMinutes(aggressiveBeforeEndMinutes))
+            && !sessionKey.equals(aggressiveClosedSessionKey);
         boolean shock = Math.abs(spread - avg) > tickSize * avgSpreadAway;
+        boolean sessionClosed = sessionKey.equals(closedSessionKey);
         if (closeout || aggressiveClose || shock) {
             cancelAll(openOrders);
             if (pairPosition != 0 && !"INACTIVE".equals(mode)) {
@@ -240,13 +280,21 @@ public final class PairSpreadRunner {
                 lastCloseAt = System.currentTimeMillis();
             }
             if (closeout) {
-                closedDate = today;
+                closedSessionKey = sessionKey;
             }
             if (aggressiveClose) {
-                aggressiveClosedDate = today;
+                aggressiveClosedSessionKey = sessionKey;
+                closedSessionKey = sessionKey;
             }
             if ("INACTIVE".equals(mode) && shock) {
                 alert(t1, longPair > 0 || shortPair > 0 ? "AVG_SPREAD_AWAY" : "PAIR risk", spread);
+            }
+            return;
+        }
+
+        if (sessionClosed) {
+            if (!openOrders.isEmpty()) {
+                cancelAll(openOrders);
             }
             return;
         }
@@ -351,6 +399,32 @@ public final class PairSpreadRunner {
             Long id2 = submit(leg2, Side.SELL, t2.bidPrice(), qty, "CLOSE", TimeInForce.FAK);
             if (id1 != null || id2 != null) lastCloseAt = System.currentTimeMillis();
         }
+    }
+
+    private TradingSession activeSession(LocalTime now) {
+        TradingSession first = firstActive(leg1Sessions, now);
+        if (first != null) return first;
+        return firstActive(leg2Sessions, now);
+    }
+
+    private static TradingSession firstActive(List<TradingSession> sessions, LocalTime now) {
+        for (TradingSession session : sessions) {
+            boolean overnight = !session.end().isAfter(session.start());
+            boolean active = overnight
+                ? (!now.isBefore(session.start()) || !now.isAfter(session.end()))
+                : (!now.isBefore(session.start()) && !now.isAfter(session.end()));
+            if (active) return session;
+        }
+        return null;
+    }
+
+    private static LocalDate sessionStartDate(TradingSession session, LocalTime now) {
+        LocalDate today = LocalDate.now(ZONE);
+        boolean overnight = !session.end().isAfter(session.start());
+        if (overnight && !now.isAfter(session.end())) {
+            return today.minusDays(1);
+        }
+        return today;
     }
 
     private Long submit(String instrument, Side side, double price, int qty,

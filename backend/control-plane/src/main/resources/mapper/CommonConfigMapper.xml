@@ -7,8 +7,7 @@
         size, max_size, bid_size, ask_size, bid_max_size, ask_max_size,
         max_quote_level, supporting_orders, max_orders, max_traded_qty,
         cross_value, slop_ticks, max_open_orders, max_loss, upnl_loss, stop_loss,
-        to_char(closeout_time, 'HH24:MI') AS closeout_time,
-        to_char(aggressive_flat_time, 'HH24:MI') AS aggressive_flat_time,
+        closeout_before_end_minutes, aggressive_before_end_minutes,
         advanced_json::text AS advanced_json, updated_at
     </sql>
 
@@ -33,15 +32,15 @@
             (strategy_id, size, max_size, bid_size, ask_size, bid_max_size,
              ask_max_size, max_quote_level, supporting_orders, max_orders,
              max_traded_qty, cross_value, slop_ticks, max_open_orders,
-             max_loss, upnl_loss, stop_loss, closeout_time, aggressive_flat_time,
+             max_loss, upnl_loss, stop_loss,
+             closeout_before_end_minutes, aggressive_before_end_minutes,
              advanced_json, updated_at)
         VALUES (#{row.strategyId}, #{row.size}, #{row.maxSize}, #{row.bidSize}, #{row.askSize},
                 #{row.bidMaxSize}, #{row.askMaxSize}, #{row.maxQuoteLevel},
                 #{row.supportingOrders}, #{row.maxOrders}, #{row.maxTradedQty},
                 #{row.crossValue}, #{row.slopTicks}, #{row.maxOpenOrders},
                 #{row.maxLoss}, #{row.upnlLoss}, #{row.stopLoss},
-                #{row.closeoutTime,jdbcType=VARCHAR}::time,
-                #{row.aggressiveFlatTime,jdbcType=VARCHAR}::time,
+                #{row.closeoutBeforeEndMinutes}, #{row.aggressiveBeforeEndMinutes},
                 #{row.advancedJson}::jsonb, now())
         ON CONFLICT (strategy_id) DO UPDATE SET
             size = EXCLUDED.size, max_size = EXCLUDED.max_size,
@@ -53,8 +52,9 @@
             cross_value = EXCLUDED.cross_value, slop_ticks = EXCLUDED.slop_ticks,
             max_open_orders = EXCLUDED.max_open_orders,
             max_loss = EXCLUDED.max_loss, upnl_loss = EXCLUDED.upnl_loss,
-            stop_loss = EXCLUDED.stop_loss, closeout_time = EXCLUDED.closeout_time,
-            aggressive_flat_time = EXCLUDED.aggressive_flat_time,
+            stop_loss = EXCLUDED.stop_loss,
+            closeout_before_end_minutes = EXCLUDED.closeout_before_end_minutes,
+            aggressive_before_end_minutes = EXCLUDED.aggressive_before_end_minutes,
             advanced_json = EXCLUDED.advanced_json, updated_at = now()
     </insert>
 
@@ -63,15 +63,15 @@
             (config_key, size, max_size, bid_size, ask_size, bid_max_size,
              ask_max_size, max_quote_level, supporting_orders, max_orders,
              max_traded_qty, cross_value, slop_ticks, max_open_orders,
-             max_loss, upnl_loss, stop_loss, closeout_time, aggressive_flat_time,
+             max_loss, upnl_loss, stop_loss,
+             closeout_before_end_minutes, aggressive_before_end_minutes,
              advanced_json, updated_at)
         VALUES ('global', #{row.size}, #{row.maxSize}, #{row.bidSize}, #{row.askSize},
                 #{row.bidMaxSize}, #{row.askMaxSize}, #{row.maxQuoteLevel},
                 #{row.supportingOrders}, #{row.maxOrders}, #{row.maxTradedQty},
                 #{row.crossValue}, #{row.slopTicks}, #{row.maxOpenOrders},
                 #{row.maxLoss}, #{row.upnlLoss}, #{row.stopLoss},
-                #{row.closeoutTime,jdbcType=VARCHAR}::time,
-                #{row.aggressiveFlatTime,jdbcType=VARCHAR}::time,
+                #{row.closeoutBeforeEndMinutes}, #{row.aggressiveBeforeEndMinutes},
                 #{row.advancedJson}::jsonb, now())
         ON CONFLICT (config_key) DO UPDATE SET
             size = EXCLUDED.size, max_size = EXCLUDED.max_size,
@@ -83,8 +83,9 @@
             cross_value = EXCLUDED.cross_value, slop_ticks = EXCLUDED.slop_ticks,
             max_open_orders = EXCLUDED.max_open_orders,
             max_loss = EXCLUDED.max_loss, upnl_loss = EXCLUDED.upnl_loss,
-            stop_loss = EXCLUDED.stop_loss, closeout_time = EXCLUDED.closeout_time,
-            aggressive_flat_time = EXCLUDED.aggressive_flat_time,
+            stop_loss = EXCLUDED.stop_loss,
+            closeout_before_end_minutes = EXCLUDED.closeout_before_end_minutes,
+            aggressive_before_end_minutes = EXCLUDED.aggressive_before_end_minutes,
             advanced_json = EXCLUDED.advanced_json, updated_at = now()
     </insert>
 

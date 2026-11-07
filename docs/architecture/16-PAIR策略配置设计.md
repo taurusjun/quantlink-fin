@@ -101,16 +101,27 @@ maxLoss
 upnlLoss
 stopLoss
 reduceOnly
-closeoutTime       14:57
-aggressiveFlatTime 14:59
+closeoutBeforeEndMinutes   3
+aggressiveBeforeEndMinutes 1
+```
+
+收盘时间不是固定 14:57，而是按品种交易时段计算：
+
+```text
+日盘  09:00-15:00   → 14:57 停止 / 14:59 强平
+夜盘  21:00-02:30   → 02:27 停止 / 02:29 强平（SHFE/INE）
+夜盘  21:00-23:00   → 22:57 停止 / 22:59 强平（DCE/CZCE/GFEX）
 ```
 
 说明：
 
 ```text
-14:57 = trading 的收盘前 3 分钟（停止新单/撤单/平仓）
-14:59 = trading 的收盘前 1 分钟（aggressive flat）
+closeoutBeforeEndMinutes   = 当前交易时段结束前 N 分钟：停止新单、撤单、平仓
+aggressiveBeforeEndMinutes = 当前交易时段结束前 N 分钟：强制平仓兜底
 ```
+
+交易时段来自 `instrument_trading_sessions`，按品种/交易所配置；
+runner 只在当前时段内交易，收盘停止后本时段不再开新仓。
 
 这是 trading 原逻辑，不是所有 PAIR 业务的强制要求；
 如果未来做隔夜价差，可以关闭 aggressive flat。

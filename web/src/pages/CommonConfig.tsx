@@ -120,8 +120,8 @@ export default function CommonConfigPage() {
             <Chip size="small" label={`SLOP_TICKS ${text(globals.slop_ticks)}`} />
             <Chip size="small" label={`最大挂单 ${text(globals.max_open_orders)}`} />
             <Chip size="small" label={`MAX_LOSS ${text(globals.max_loss)}`} />
-            <Chip size="small" label={`收盘停止 ${text(globals.closeout_time)}`} />
-            <Chip size="small" label={`强制平仓 ${text(globals.aggressive_flat_time)}`} />
+            <Chip size="small" label={`收盘前停止 ${text(globals.closeout_before_end_minutes)} 分钟`} />
+            <Chip size="small" label={`收盘前强平 ${text(globals.aggressive_before_end_minutes)} 分钟`} />
           </Stack>
         </CardContent>
       </Card>
@@ -148,7 +148,7 @@ export default function CommonConfigPage() {
                 <TableCell align="right">SLOP_TICKS</TableCell>
                 <TableCell align="right">最大挂单</TableCell>
                 <TableCell align="right">MAX_LOSS</TableCell>
-                <TableCell>收盘停止</TableCell>
+                <TableCell>收盘前停止</TableCell>
                 <TableCell align="right">操作</TableCell>
               </TableRow>
             </TableHead>
@@ -172,7 +172,7 @@ export default function CommonConfigPage() {
                   <TableCell align="right">{text(row.common.slop_ticks)}</TableCell>
                   <TableCell align="right">{text(row.common.max_open_orders)}</TableCell>
                   <TableCell align="right">{text(row.common.max_loss)}</TableCell>
-                  <TableCell>{text(row.common.closeout_time)}</TableCell>
+                  <TableCell>{text(row.common.closeout_before_end_minutes)} 分钟</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Button size="small" onClick={() => setTarget(row.id)}>
                       {row.common.source === 'OVERRIDE' ? '编辑覆盖' : '创建覆盖'}
