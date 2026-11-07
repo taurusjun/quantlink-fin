@@ -87,17 +87,42 @@ def fetch_shfe_year(year: int) -> list[str]:
     return [d for d in dates if re.fullmatch(r"\d{8}", d)]
 
 
-def infer_year(year: int) -> list[str]:
-    """降级推算: 该年所有周一~周五 − HOLIDAYS。"""
+def fetch_online_holidays(year: int) -> set[str] | None:
+    """从 timor.tech 公共节假日 API 抓取法定休市日。
+
+    返回 None 表示抓取失败，调用方回退到内嵌 HOLIDAYS。
+    只保留 holiday=true 的日期；补班日（holiday=false）仍按周末规则处理。
+    """
+    url = f"https://timor.tech/api/holiday/year/{year}"
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status != 200:
+                return None
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception as exc:
+        print(f"[WARN] 在线节假日 {year} 抓取失败 ({exc}), 回退 HOLIDAYS")
+        return None
+    result: set[str] = set()
+    for item in (data.get("holiday") or {}).values():
+        if item.get("holiday") and item.get("date"):
+            result.add(str(item["date"]).replace("-", ""))
+    return result or None
+
+
+def infer_year(year: int, holidays: set[str] | None = None) -> list[str]:
+    """推算: 该年所有周一~周五 − 节假日。"""
+    blocked = holidays if holidays is not None else set(HOLIDAYS.get(year, []))
     days, cur = [], dt.date(year, 1, 1)
     while cur.year == year:
-        if cur.weekday() < 5 and cur.strftime("%Y%m%d") not in HOLIDAYS.get(year, []):
+        if cur.weekday() < 5 and cur.strftime("%Y%m%d") not in blocked:
             days.append(cur.strftime("%Y%m%d"))
         cur += dt.timedelta(days=1)
     return days
 
 
-def build_range(first_year: int, last_year: int) -> tuple[list[str], list[int]]:
+def build_range(first_year: int, last_year: int,
+                online: bool = False) -> tuple[list[str], list[int]]:
     """构建 [first_year..last_year] 交易日全集。返回 (日期列表, 需人工核对的年份)。
 
     2026-10-20 起：SHFE calendar_*.dat 是合约事件日历而非交易日历，已弃用；
@@ -105,9 +130,14 @@ def build_range(first_year: int, last_year: int) -> tuple[list[str], list[int]]:
     """
     out, degraded = [], []
     for y in range(first_year, last_year + 1):
-        if y not in HOLIDAYS or HOLIDAYS.get(y) is None:
-            degraded.append(y)
-        out.extend(infer_year(y))
+        holidays = None
+        if online:
+            holidays = fetch_online_holidays(y)
+        if holidays is None:
+            if y not in HOLIDAYS or HOLIDAYS.get(y) is None:
+                degraded.append(y)
+            holidays = set(HOLIDAYS.get(y, []))
+        out.extend(infer_year(y, holidays))
     return sorted(set(out)), degraded
 
 
@@ -173,6 +203,8 @@ def main() -> int:
                     help="只报告覆盖范围与缺口, 不写文件")
     ap.add_argument("--file", default=None,
                     help="日历文件路径 (默认 <repo>/data_cpp/data/trading_days.txt)")
+    ap.add_argument("--online", action="store_true",
+                    help="在线抓取法定节假日 (timor.tech)，失败回退 HOLIDAYS")
     args = ap.parse_args()
 
     repo = Path(__file__).resolve().parents[2]
@@ -193,7 +225,7 @@ def main() -> int:
 
     # --- 更新模式 ---
     existing = read_existing(path)
-    new_days, degraded = build_range(2025, target_year)
+    new_days, degraded = build_range(2025, target_year, online=args.online)
     merged = sorted(existing | set(new_days))
     added = [d for d in merged if d not in existing]
 

@@ -3,6 +3,7 @@ package com.quantlink.fin.control.api;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -18,6 +19,12 @@ public class TradingCalendarController {
 
     public TradingCalendarController(TradingCalendarService calendar) {
         this.calendar = calendar;
+    }
+
+    @PostMapping("/reload")
+    public TradingCalendarService.Status reload() {
+        calendar.reload();
+        return calendar.status();
     }
 
     @GetMapping("/status")

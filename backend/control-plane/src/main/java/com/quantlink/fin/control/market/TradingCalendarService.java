@@ -96,6 +96,10 @@ public class TradingCalendarService {
         return getClass().getResourceAsStream("/trading_days.txt");
     }
 
+    public synchronized void reload() {
+        load();
+    }
+
     public Status status() {
         if (days.isEmpty()) {
             return new Status(false, error, LocalDate.now(ZONE).toString(),

@@ -6,6 +6,14 @@
 python3 tools/trading_calendar/update_trading_days.py --check
 python3 tools/trading_calendar/update_trading_days.py
 python3 tools/trading_calendar/update_trading_days.py --year 2027
+python3 tools/trading_calendar/update_trading_days.py --online --year 2026
+```
+
+`--online` 使用 `timor.tech` 公共法定节假日 API，失败自动回退内嵌
+`HOLIDAYS`；更新外部文件后可调用控制面 reload：
+
+```bash
+curl -sk -u test_admin:test -X POST http://127.0.0.1:18081/api/v1/calendar/reload
 ```
 
 默认写入：

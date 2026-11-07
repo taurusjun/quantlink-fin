@@ -141,10 +141,6 @@ public final class FuturesPairStrategy implements Strategy {
             return;
         }
 
-        if (now < cooldownUntil) {
-            return;
-        }
-
         // After leg1 entry, hedge leg2 as FAK once the leg1 position appears.
         if (entryLongPending || entryShortPending) {
             if (entryLongPending && leg1Net > 0) {
@@ -159,6 +155,10 @@ public final class FuturesPairStrategy implements Strategy {
                 entryLongPending = false;
                 entryShortPending = false;
             }
+            return;
+        }
+
+        if (now < cooldownUntil) {
             return;
         }
 
@@ -185,12 +185,12 @@ public final class FuturesPairStrategy implements Strategy {
                 openLeg1(context, leg1, true);
                 entryLongPending = true;
                 entrySentAt = now;
-                cooldownUntil = now + 1000;
+                cooldownUntil = now + config.cooldownMillis();
             } else if (spread > avg + config.entrySpread()) {
                 openLeg1(context, leg1, false);
                 entryShortPending = true;
                 entrySentAt = now;
-                cooldownUntil = now + 1000;
+                cooldownUntil = now + config.cooldownMillis();
             }
         }
     }
