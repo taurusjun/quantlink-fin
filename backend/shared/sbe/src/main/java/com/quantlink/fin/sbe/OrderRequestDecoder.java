@@ -10,7 +10,7 @@ import org.agrona.DirectBuffer;
 @SuppressWarnings("all")
 public final class OrderRequestDecoder
 {
-    public static final int BLOCK_LENGTH = 84;
+    public static final int BLOCK_LENGTH = 140;
     public static final int TEMPLATE_ID = 3;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -787,6 +787,293 @@ public final class OrderRequestDecoder
     }
 
 
+    public static int targetAgentIdId()
+    {
+        return 12;
+    }
+
+    public static int targetAgentIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int targetAgentIdEncodingOffset()
+    {
+        return 84;
+    }
+
+    public static int targetAgentIdEncodingLength()
+    {
+        return 16;
+    }
+
+    public static String targetAgentIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte targetAgentIdNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte targetAgentIdMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte targetAgentIdMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int targetAgentIdLength()
+    {
+        return 16;
+    }
+
+
+    public byte targetAgentId(final int index)
+    {
+        if (index < 0 || index >= 16)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 84 + (index * 1);
+
+        return buffer.getByte(pos);
+    }
+
+
+    public static String targetAgentIdCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public int getTargetAgentId(final byte[] dst, final int dstOffset)
+    {
+        final int length = 16;
+        if (dstOffset < 0 || dstOffset > (dst.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
+        }
+
+        buffer.getBytes(offset + 84, dst, dstOffset, length);
+
+        return length;
+    }
+
+    public String targetAgentId()
+    {
+        final byte[] dst = new byte[16];
+        buffer.getBytes(offset + 84, dst, 0, 16);
+
+        int end = 0;
+        for (; end < 16 && dst[end] != 0; ++end);
+
+        return new String(dst, 0, end, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+
+    public int getTargetAgentId(final Appendable value)
+    {
+        for (int i = 0; i < 16; ++i)
+        {
+            final int c = buffer.getByte(offset + 84 + i) & 0xFF;
+            if (c == 0)
+            {
+                return i;
+            }
+
+            try
+            {
+                value.append(c > 127 ? '?' : (char)c);
+            }
+            catch (final java.io.IOException ex)
+            {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        }
+
+        return 16;
+    }
+
+
+    public static int routeIdId()
+    {
+        return 13;
+    }
+
+    public static int routeIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int routeIdEncodingOffset()
+    {
+        return 100;
+    }
+
+    public static int routeIdEncodingLength()
+    {
+        return 32;
+    }
+
+    public static String routeIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte routeIdNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte routeIdMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte routeIdMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int routeIdLength()
+    {
+        return 32;
+    }
+
+
+    public byte routeId(final int index)
+    {
+        if (index < 0 || index >= 32)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 100 + (index * 1);
+
+        return buffer.getByte(pos);
+    }
+
+
+    public static String routeIdCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public int getRouteId(final byte[] dst, final int dstOffset)
+    {
+        final int length = 32;
+        if (dstOffset < 0 || dstOffset > (dst.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
+        }
+
+        buffer.getBytes(offset + 100, dst, dstOffset, length);
+
+        return length;
+    }
+
+    public String routeId()
+    {
+        final byte[] dst = new byte[32];
+        buffer.getBytes(offset + 100, dst, 0, 32);
+
+        int end = 0;
+        for (; end < 32 && dst[end] != 0; ++end);
+
+        return new String(dst, 0, end, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+
+    public int getRouteId(final Appendable value)
+    {
+        for (int i = 0; i < 32; ++i)
+        {
+            final int c = buffer.getByte(offset + 100 + i) & 0xFF;
+            if (c == 0)
+            {
+                return i;
+            }
+
+            try
+            {
+                value.append(c > 127 ? '?' : (char)c);
+            }
+            catch (final java.io.IOException ex)
+            {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        }
+
+        return 32;
+    }
+
+
+    public static int fencingTokenId()
+    {
+        return 14;
+    }
+
+    public static int fencingTokenSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int fencingTokenEncodingOffset()
+    {
+        return 132;
+    }
+
+    public static int fencingTokenEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String fencingTokenMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long fencingTokenNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long fencingTokenMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long fencingTokenMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public long fencingToken()
+    {
+        return buffer.getLong(offset + 132, BYTE_ORDER);
+    }
+
+
     public String toString()
     {
         if (null == buffer)
@@ -866,6 +1153,21 @@ public final class OrderRequestDecoder
         builder.append('|');
         builder.append("timestamp=");
         builder.append(this.timestamp());
+        builder.append('|');
+        builder.append("targetAgentId=");
+        for (int i = 0; i < targetAgentIdLength() && this.targetAgentId(i) > 0; i++)
+        {
+            builder.append((char)this.targetAgentId(i));
+        }
+        builder.append('|');
+        builder.append("routeId=");
+        for (int i = 0; i < routeIdLength() && this.routeId(i) > 0; i++)
+        {
+            builder.append((char)this.routeId(i));
+        }
+        builder.append('|');
+        builder.append("fencingToken=");
+        builder.append(this.fencingToken());
 
         limit(originalLimit);
 

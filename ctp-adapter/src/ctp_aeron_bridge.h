@@ -30,8 +30,11 @@ public:
     CtpAeronBridge(const std::string& dir, CtpSession& session,
                    int mdStream = 1001, int orderStream = 2001,
                    int updateStream = 2002, int tradeStream = 2003,
-                   int cancelStream = 2004)
-        : session_(session) {
+                   int cancelStream = 2004, std::string agentId = "",
+                   std::string boundAccount = "", long expectedFencingToken = 0)
+        : session_(session), agentId_(std::move(agentId)),
+          boundAccount_(std::move(boundAccount)),
+          expectedFencingToken_(expectedFencingToken) {
         aeron::Context context;
         context.aeronDir(dir);
         context.preTouchMappedMemory(true);
@@ -53,6 +56,22 @@ public:
                               aeron::index_t length, const aeron::Header&) {
             quantlink_fin_sbe::OrderRequest request;
             request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
+            const std::string targetAgent = fixed(request.targetAgentId(), 16);
+            const std::string account = fixed(request.accountId(), 16);
+            if ((!agentId_.empty() && targetAgent != agentId_)
+                || (!boundAccount_.empty() && account != boundAccount_)
+                || (expectedFencingToken_ > 0 && request.fencingToken() != expectedFencingToken_)) {
+                OrderReport rejected;
+                rejected.clientOrderId = request.clientOrderId();
+                rejected.instrumentId = fixed(request.instrumentId(), 32);
+                rejected.status = "REJECTED";
+                rejected.reason = !agentId_.empty() && targetAgent != agentId_ ? "WRONG_AGENT"
+                    : !boundAccount_.empty() && account != boundAccount_ ? "ACCOUNT_NOT_BOUND"
+                    : "STALE_FENCING_TOKEN";
+                publishOrder(rejected);
+                return;
+            }
+
             OrderRequest order;
             order.clientOrderId = request.clientOrderId();
             order.instrumentId = fixed(request.instrumentId(), 32);
@@ -206,6 +225,9 @@ private:
     std::shared_ptr<aeron::Publication> tradePub_;
     std::shared_ptr<aeron::Subscription> orderSub_;
     std::shared_ptr<aeron::Subscription> cancelSub_;
+    std::string agentId_;
+    std::string boundAccount_;
+    long expectedFencingToken_{0};
 };
 
 }  // namespace qf

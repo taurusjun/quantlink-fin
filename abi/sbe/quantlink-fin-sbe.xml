@@ -122,6 +122,9 @@
         <field name="accountId" id="9" type="AccountId"/>
         <field name="strategyId" id="10" type="int32"/>
         <field name="timestamp" id="11" type="uint64"/>
+        <field name="targetAgentId" id="12" type="GatewayId"/>
+        <field name="routeId" id="13" type="OrderId"/>
+        <field name="fencingToken" id="14" type="uint64"/>
     </sbe:message>
 
     <sbe:message name="OrderUpdate" id="4" description="Order status update">

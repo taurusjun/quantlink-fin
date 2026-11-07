@@ -38,6 +38,10 @@ public class ManualOrderPublisher {
     private Aeron aeron;
     private Publication publication;
     private Publication cancelPublication;
+
+    private record RouteInfo(int orderStream, int cancelStream, String agentId,
+                             String routeId, long fencingToken) {
+    }
     private final Map<Integer, Publication> orderPublications = new ConcurrentHashMap<>();
     private final Map<Integer, Publication> cancelPublications = new ConcurrentHashMap<>();
 
@@ -90,6 +94,7 @@ public class ManualOrderPublisher {
         if (!enabled()) {
             return new Result(false, 0);
         }
+        RouteInfo route = routeInfo(accountId);
         OrderRequestEncoder encoder = new OrderRequestEncoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
             .clientOrderId(clientOrderId)
@@ -102,9 +107,11 @@ public class ManualOrderPublisher {
             .qty(qty)
             .accountId(accountId == null ? "TEST-001" : accountId)
             .strategyId(0)
-            .timestamp(System.nanoTime());
-        int stream = routeStream(accountId, true);
-        Publication target = targetPublication(stream, true);
+            .timestamp(System.nanoTime())
+            .targetAgentId(route.agentId())
+            .routeId(route.routeId())
+            .fencingToken(route.fencingToken());
+        Publication target = targetPublication(route.orderStream(), true);
         if (target == null) {
             return new Result(false, 0);
         }
@@ -129,8 +136,7 @@ public class ManualOrderPublisher {
             .instrumentId(instrumentId)
             .accountId(accountId == null ? "TEST-001" : accountId)
             .timestamp(System.nanoTime());
-        int stream = routeStream(accountId, false);
-        Publication target = targetPublication(stream, false);
+        Publication target = targetPublication(routeInfo(accountId).cancelStream(), false);
         if (target == null) {
             return new Result(false, 0);
         }
@@ -143,19 +149,30 @@ public class ManualOrderPublisher {
             && (cancelPublication.isConnected() || cancelPublications.values().stream().anyMatch(Publication::isConnected));
     }
 
-    private int routeStream(String accountId, boolean order) {
+    private RouteInfo routeInfo(String accountId) {
         if (jdbc == null || accountId == null || accountId.isBlank() || aeron == null) {
-            return order ? AeronStreams.ORDER_REQUEST : AeronStreams.CANCEL_REQUEST;
+            return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
+                "legacy", "legacy", 0L);
         }
         try {
-            Integer stream = jdbc.queryForObject(order
-                    ? "SELECT order_stream FROM order_routes WHERE account_id=? AND status='ACTIVE'"
-                    : "SELECT cancel_stream FROM order_routes WHERE account_id=? AND status='ACTIVE'",
-                Integer.class, accountId);
-            return stream == null || stream <= 0
-                ? (order ? AeronStreams.ORDER_REQUEST : AeronStreams.CANCEL_REQUEST) : stream;
+            var rows = jdbc.queryForList("""
+                SELECT order_stream, cancel_stream, agent_id, route_id, fencing_token
+                FROM order_routes WHERE account_id = ? AND status = 'ACTIVE'
+                """, accountId);
+            if (rows.isEmpty()) {
+                return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
+                    "legacy", "legacy", 0L);
+            }
+            var row = rows.get(0);
+            int order = ((Number) row.get("order_stream")).intValue();
+            int cancel = ((Number) row.get("cancel_stream")).intValue();
+            return new RouteInfo(order > 0 ? order : AeronStreams.ORDER_REQUEST,
+                cancel > 0 ? cancel : AeronStreams.CANCEL_REQUEST,
+                String.valueOf(row.get("agent_id")), String.valueOf(row.get("route_id")),
+                ((Number) row.get("fencing_token")).longValue());
         } catch (RuntimeException ex) {
-            return order ? AeronStreams.ORDER_REQUEST : AeronStreams.CANCEL_REQUEST;
+            return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
+                "legacy", "legacy", 0L);
         }
     }
 

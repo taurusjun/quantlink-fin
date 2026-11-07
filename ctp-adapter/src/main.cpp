@@ -39,6 +39,9 @@ int main(int argc, char** argv) {
     int updateStream = 2002;
     int tradeStream = 2003;
     int cancelStream = 2004;
+    std::string agentId;
+    std::string boundAccount;
+    long expectedFencingToken = 0;
     std::string orderSide = "B";
     std::string offsetFlag = "OPEN";
     std::string replayPath;
@@ -78,6 +81,12 @@ int main(int argc, char** argv) {
             tradeStream = std::atoi(argv[++i]);
         } else if (arg == "--cancel-stream" && i + 1 < argc) {
             cancelStream = std::atoi(argv[++i]);
+        } else if (arg == "--agent-id" && i + 1 < argc) {
+            agentId = argv[++i];
+        } else if (arg == "--account" && i + 1 < argc) {
+            boundAccount = argv[++i];
+        } else if (arg == "--fencing-token" && i + 1 < argc) {
+            expectedFencingToken = std::stol(argv[++i]);
         } else if (arg == "--daemon") {
             daemonMode = true;
         } else if (arg == "--instrument" && i + 1 < argc) {
@@ -223,7 +232,8 @@ int main(int argc, char** argv) {
         std::unique_ptr<qf::CtpAeronBridge> bridge;
         if (!aeronDir.empty()) {
             bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session,
-                mdStream, orderStream, updateStream, tradeStream, cancelStream);
+                mdStream, orderStream, updateStream, tradeStream, cancelStream,
+                agentId, boundAccount, expectedFencingToken);
         }
         if (streamSeconds > 0 || daemonMode) {
             const long iterations = daemonMode ? 1L << 60 : streamSeconds * 10L;
