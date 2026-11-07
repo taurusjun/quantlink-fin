@@ -122,7 +122,7 @@ public class PortfolioController {
         Map<String, Object> accounts = jdbc.queryForMap("""
             SELECT COALESCE(SUM(balance), 1000000) AS balance,
                    COALESCE(SUM(available), 1000000) AS available
-            FROM accounts WHERE active = TRUE
+            FROM accounts WHERE active = TRUE AND account_type = 'TRADING'
             """);
         double cash = ((Number) accounts.get("balance")).doubleValue();
         double accountAvailable = ((Number) accounts.get("available")).doubleValue();

@@ -10,10 +10,10 @@ VALUES
 ON CONFLICT (username) DO UPDATE
 SET password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, active = TRUE;
 
-INSERT INTO accounts (id, name, broker, balance, available, margin)
+INSERT INTO accounts (id, name, broker, balance, available, margin, account_type)
 VALUES
-    ('TEST-001', '测试账户-1', 'SIM', 1000000, 800000, 200000),
-    ('TEST-002', '测试账户-2', 'SIM', 500000, 450000, 50000)
+    ('TEST-001', '测试账户-1', 'SIM', 1000000, 800000, 200000, 'TRADING'),
+    ('TEST-002', '测试夹具-2（非管理）', 'SIM', 500000, 450000, 50000, 'FIXTURE')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO instruments

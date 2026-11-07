@@ -145,7 +145,7 @@ public class ReconciliationController {
     private List<ReconciliationService.AccountRecord> localAccounts() {
         List<Map<String, Object>> rows = jdbc.queryForList("""
             SELECT id, balance, available, margin
-            FROM accounts ORDER BY id
+            FROM accounts WHERE account_type = 'TRADING' ORDER BY id
             """);
         List<ReconciliationService.AccountRecord> out = new ArrayList<>();
         for (Map<String, Object> row : rows) {

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     balance         NUMERIC(20, 4) NOT NULL DEFAULT 0,
     available       NUMERIC(20, 4) NOT NULL DEFAULT 0,
     margin          NUMERIC(20, 4) NOT NULL DEFAULT 0,
+    account_type    TEXT NOT NULL DEFAULT 'TRADING',
     active          BOOLEAN NOT NULL DEFAULT TRUE
 );
 

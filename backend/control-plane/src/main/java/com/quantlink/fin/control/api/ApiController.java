@@ -58,7 +58,7 @@ public class ApiController {
 
     @GetMapping("/accounts")
     public List<Map<String, Object>> accounts() {
-        return jdbc.queryForList("SELECT id, name, broker, balance, available, margin, active FROM accounts ORDER BY id");
+        return jdbc.queryForList("SELECT id, name, broker, balance, available, margin, active FROM accounts WHERE account_type = 'TRADING' ORDER BY id");
     }
 
     @GetMapping("/positions")
