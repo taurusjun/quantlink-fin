@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.CommonConfigMapper">
+
+    <sql id="columns">
+        size, max_size, bid_size, ask_size, bid_max_size, ask_max_size,
+        max_quote_level, supporting_orders, max_orders, max_traded_qty,
+        cross_value, slop_ticks, max_open_orders, max_loss, upnl_loss, stop_loss,
+        to_char(closeout_time, 'HH24:MI') AS closeout_time,
+        to_char(aggressive_flat_time, 'HH24:MI') AS aggressive_flat_time,
+        advanced_json::text AS advanced_json, updated_at
+    </sql>
+
+    <select id="findGlobal" resultType="java.util.Map">
+        SELECT 'GLOBAL' AS strategy_id, <include refid="columns"/>
+        FROM common_config_defaults
+        WHERE config_key = 'global'
+    </select>
+
+    <select id="findOverride" resultType="java.util.Map">
+        SELECT strategy_id, <include refid="columns"/>
+        FROM strategy_common_configs
+        WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="countOverride" resultType="int">
+        SELECT count(*) FROM strategy_common_configs WHERE strategy_id = #{strategyId}
+    </select>
+
+    <insert id="upsertOverride">
+        INSERT INTO strategy_common_configs
+            (strategy_id, size, max_size, bid_size, ask_size, bid_max_size,
+             ask_max_size, max_quote_level, supporting_orders, max_orders,
+             max_traded_qty, cross_value, slop_ticks, max_open_orders,
+             max_loss, upnl_loss, stop_loss, closeout_time, aggressive_flat_time,
+             advanced_json, updated_at)
+        VALUES (#{row.strategyId}, #{row.size}, #{row.maxSize}, #{row.bidSize}, #{row.askSize},
+                #{row.bidMaxSize}, #{row.askMaxSize}, #{row.maxQuoteLevel},
+                #{row.supportingOrders}, #{row.maxOrders}, #{row.maxTradedQty},
+                #{row.crossValue}, #{row.slopTicks}, #{row.maxOpenOrders},
+                #{row.maxLoss}, #{row.upnlLoss}, #{row.stopLoss},
+                #{row.closeoutTime,jdbcType=VARCHAR}::time,
+                #{row.aggressiveFlatTime,jdbcType=VARCHAR}::time,
+                #{row.advancedJson}::jsonb, now())
+        ON CONFLICT (strategy_id) DO UPDATE SET
+            size = EXCLUDED.size, max_size = EXCLUDED.max_size,
+            bid_size = EXCLUDED.bid_size, ask_size = EXCLUDED.ask_size,
+            bid_max_size = EXCLUDED.bid_max_size, ask_max_size = EXCLUDED.ask_max_size,
+            max_quote_level = EXCLUDED.max_quote_level,
+            supporting_orders = EXCLUDED.supporting_orders,
+            max_orders = EXCLUDED.max_orders, max_traded_qty = EXCLUDED.max_traded_qty,
+            cross_value = EXCLUDED.cross_value, slop_ticks = EXCLUDED.slop_ticks,
+            max_open_orders = EXCLUDED.max_open_orders,
+            max_loss = EXCLUDED.max_loss, upnl_loss = EXCLUDED.upnl_loss,
+            stop_loss = EXCLUDED.stop_loss, closeout_time = EXCLUDED.closeout_time,
+            aggressive_flat_time = EXCLUDED.aggressive_flat_time,
+            advanced_json = EXCLUDED.advanced_json, updated_at = now()
+    </insert>
+
+    <insert id="upsertGlobal">
+        INSERT INTO common_config_defaults
+            (config_key, size, max_size, bid_size, ask_size, bid_max_size,
+             ask_max_size, max_quote_level, supporting_orders, max_orders,
+             max_traded_qty, cross_value, slop_ticks, max_open_orders,
+             max_loss, upnl_loss, stop_loss, closeout_time, aggressive_flat_time,
+             advanced_json, updated_at)
+        VALUES ('global', #{row.size}, #{row.maxSize}, #{row.bidSize}, #{row.askSize},
+                #{row.bidMaxSize}, #{row.askMaxSize}, #{row.maxQuoteLevel},
+                #{row.supportingOrders}, #{row.maxOrders}, #{row.maxTradedQty},
+                #{row.crossValue}, #{row.slopTicks}, #{row.maxOpenOrders},
+                #{row.maxLoss}, #{row.upnlLoss}, #{row.stopLoss},
+                #{row.closeoutTime,jdbcType=VARCHAR}::time,
+                #{row.aggressiveFlatTime,jdbcType=VARCHAR}::time,
+                #{row.advancedJson}::jsonb, now())
+        ON CONFLICT (config_key) DO UPDATE SET
+            size = EXCLUDED.size, max_size = EXCLUDED.max_size,
+            bid_size = EXCLUDED.bid_size, ask_size = EXCLUDED.ask_size,
+            bid_max_size = EXCLUDED.bid_max_size, ask_max_size = EXCLUDED.ask_max_size,
+            max_quote_level = EXCLUDED.max_quote_level,
+            supporting_orders = EXCLUDED.supporting_orders,
+            max_orders = EXCLUDED.max_orders, max_traded_qty = EXCLUDED.max_traded_qty,
+            cross_value = EXCLUDED.cross_value, slop_ticks = EXCLUDED.slop_ticks,
+            max_open_orders = EXCLUDED.max_open_orders,
+            max_loss = EXCLUDED.max_loss, upnl_loss = EXCLUDED.upnl_loss,
+            stop_loss = EXCLUDED.stop_loss, closeout_time = EXCLUDED.closeout_time,
+            aggressive_flat_time = EXCLUDED.aggressive_flat_time,
+            advanced_json = EXCLUDED.advanced_json, updated_at = now()
+    </insert>
+
+    <delete id="deleteOverride">
+        DELETE FROM strategy_common_configs WHERE strategy_id = #{strategyId}
+    </delete>
+</mapper>

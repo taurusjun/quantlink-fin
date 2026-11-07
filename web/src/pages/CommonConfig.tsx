@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { apiGet } from '../api/client'
+import { apiDelete, apiGet } from '../api/client'
 import CommonConfigDialog from '../components/CommonConfigDialog'
 import PageSkeleton from '../components/PageSkeleton'
 import {
@@ -24,7 +24,9 @@ type ApiStrategy = {
   status: string
 }
 
-type CommonConfig = Record<string, unknown>
+type CommonConfig = Record<string, unknown> & {
+  source?: 'GLOBAL' | 'OVERRIDE'
+}
 
 type Row = {
   id: string
@@ -39,14 +41,20 @@ function text(value: unknown, fallback = '—') {
 
 export default function CommonConfigPage() {
   const [rows, setRows] = useState<Row[]>([])
+  const [globals, setGlobals] = useState<CommonConfig>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [target, setTarget] = useState<string | null>(null)
+  const [globalOpen, setGlobalOpen] = useState(false)
 
   const reload = useCallback(async () => {
     setError('')
     try {
-      const strategies = await apiGet<ApiStrategy[]>('/api/v1/strategies')
+      const [globalConfig, strategies] = await Promise.all([
+        apiGet<CommonConfig>('/api/v1/common-config/defaults'),
+        apiGet<ApiStrategy[]>('/api/v1/strategies'),
+      ])
+      setGlobals(globalConfig)
       const loaded = await Promise.all(strategies.map(async (strategy) => {
         const common = await apiGet<CommonConfig>(
           `/api/v1/strategies/${encodeURIComponent(strategy.id)}/common-config`,
@@ -70,6 +78,16 @@ export default function CommonConfigPage() {
     void reload()
   }, [reload])
 
+  const reset = async (id: string) => {
+    setError('')
+    try {
+      await apiDelete(`/api/v1/strategies/${encodeURIComponent(id)}/common-config`)
+      await reload()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '恢复全局默认失败')
+    }
+  }
+
   if (loading) return <PageSkeleton cards={3} />
 
   return (
@@ -77,7 +95,7 @@ export default function CommonConfigPage() {
       <Box>
         <Typography variant="h5">通用配置</Typography>
         <Typography variant="caption" color="text.secondary">
-          通用执行与风控参数，保存到 strategy_common_configs；不写入任何策略私有配置。
+          全局默认 + 策略覆盖；策略没有覆盖时继承全局默认。通用参数不写入任何策略私有配置。
         </Typography>
       </Box>
 
@@ -85,9 +103,35 @@ export default function CommonConfigPage() {
 
       <Card variant="outlined">
         <CardContent>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+            <Box>
+              <Typography variant="subtitle1">全局默认</Typography>
+              <Typography variant="caption" color="text.secondary">
+                所有未单独覆盖的策略继承这组参数。
+              </Typography>
+            </Box>
+            <Button variant="contained" size="small" onClick={() => setGlobalOpen(true)}>
+              编辑全局默认
+            </Button>
+          </Stack>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            <Chip size="small" label={`SIZE ${text(globals.size)}`} />
+            <Chip size="small" label={`MAX_SIZE ${text(globals.max_size)}`} />
+            <Chip size="small" label={`SLOP_TICKS ${text(globals.slop_ticks)}`} />
+            <Chip size="small" label={`最大挂单 ${text(globals.max_open_orders)}`} />
+            <Chip size="small" label={`MAX_LOSS ${text(globals.max_loss)}`} />
+            <Chip size="small" label={`收盘停止 ${text(globals.closeout_time)}`} />
+            <Chip size="small" label={`强制平仓 ${text(globals.aggressive_flat_time)}`} />
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <Card variant="outlined">
+        <CardContent>
           <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
             <Chip size="small" label={`策略 ${rows.length}`} color="primary" />
-            <Chip size="small" variant="outlined" label="独立于 PAIR / 期权私有参数" />
+            <Chip size="small" variant="outlined" label="GLOBAL = 继承全局默认" />
+            <Chip size="small" variant="outlined" label="OVERRIDE = 策略覆盖" />
             <Box sx={{ flex: 1 }} />
             <Button size="small" onClick={() => void reload()}>刷新</Button>
           </Stack>
@@ -98,6 +142,7 @@ export default function CommonConfigPage() {
                 <TableCell>策略 ID</TableCell>
                 <TableCell>类型</TableCell>
                 <TableCell>状态</TableCell>
+                <TableCell>生效来源</TableCell>
                 <TableCell align="right">SIZE</TableCell>
                 <TableCell align="right">MAX_SIZE</TableCell>
                 <TableCell align="right">SLOP_TICKS</TableCell>
@@ -115,26 +160,48 @@ export default function CommonConfigPage() {
                   <TableCell>
                     <Chip size="small" variant="outlined" label={row.status} />
                   </TableCell>
+                  <TableCell>
+                    <Chip
+                      size="small"
+                      color={row.common.source === 'OVERRIDE' ? 'warning' : 'default'}
+                      label={row.common.source ?? 'GLOBAL'}
+                    />
+                  </TableCell>
                   <TableCell align="right">{text(row.common.size)}</TableCell>
                   <TableCell align="right">{text(row.common.max_size)}</TableCell>
                   <TableCell align="right">{text(row.common.slop_ticks)}</TableCell>
                   <TableCell align="right">{text(row.common.max_open_orders)}</TableCell>
                   <TableCell align="right">{text(row.common.max_loss)}</TableCell>
                   <TableCell>{text(row.common.closeout_time)}</TableCell>
-                  <TableCell align="right">
-                    <Button size="small" onClick={() => setTarget(row.id)}>编辑通用参数</Button>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <Button size="small" onClick={() => setTarget(row.id)}>
+                      {row.common.source === 'OVERRIDE' ? '编辑覆盖' : '创建覆盖'}
+                    </Button>
+                    {row.common.source === 'OVERRIDE' && (
+                      <Button size="small" color="warning" onClick={() => void reset(row.id)}>
+                        恢复默认
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
               {rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={10} align="center">暂无策略</TableCell>
+                  <TableCell colSpan={11} align="center">暂无策略</TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      <CommonConfigDialog
+        strategyId="GLOBAL"
+        global
+        open={globalOpen}
+        onClose={() => setGlobalOpen(false)}
+        onSaved={() => void reload()}
+      />
 
       {target && (
         <CommonConfigDialog

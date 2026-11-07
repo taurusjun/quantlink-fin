@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.PairConfigMapper">
+
+    <select id="findPairConfig" resultType="java.util.Map">
+        SELECT strategy_id, leg1, leg2, price_ratio, tick_size, alpha,
+               avg_spread_away, entry_spread, exit_spread, remove_spread,
+               max_pair_position, hedge_timeout_millis, cooldown_millis,
+               advanced_json::text AS advanced_json, updated_at
+        FROM strategy_pair_configs
+        WHERE strategy_id = #{strategyId}
+    </select>
+
+    <insert id="upsertPairConfig">
+        INSERT INTO strategy_pair_configs
+            (strategy_id, leg1, leg2, price_ratio, tick_size, alpha, avg_spread_away,
+             entry_spread, exit_spread, remove_spread, max_pair_position,
+             hedge_timeout_millis, cooldown_millis, advanced_json, updated_at)
+        VALUES (#{row.strategyId}, #{row.leg1}, #{row.leg2}, #{row.priceRatio},
+                #{row.tickSize}, #{row.alpha}, #{row.avgSpreadAway}, #{row.entrySpread},
+                #{row.exitSpread}, #{row.removeSpread}, #{row.maxPairPosition},
+                #{row.hedgeTimeoutMillis}, #{row.cooldownMillis},
+                #{row.advancedJson}::jsonb, now())
+        ON CONFLICT (strategy_id) DO UPDATE SET
+            leg1 = EXCLUDED.leg1, leg2 = EXCLUDED.leg2,
+            price_ratio = EXCLUDED.price_ratio, tick_size = EXCLUDED.tick_size,
+            alpha = EXCLUDED.alpha, avg_spread_away = EXCLUDED.avg_spread_away,
+            entry_spread = EXCLUDED.entry_spread, exit_spread = EXCLUDED.exit_spread,
+            remove_spread = EXCLUDED.remove_spread,
+            max_pair_position = EXCLUDED.max_pair_position,
+            hedge_timeout_millis = EXCLUDED.hedge_timeout_millis,
+            cooldown_millis = EXCLUDED.cooldown_millis,
+            advanced_json = EXCLUDED.advanced_json, updated_at = now()
+    </insert>
+
+    <update id="updateStrategyLegs">
+        UPDATE strategies
+        SET config_json = jsonb_set(
+            jsonb_set(config_json, '{leg1}', to_jsonb(#{leg1}::text)),
+            '{leg2}', to_jsonb(#{leg2}::text))
+        WHERE id = #{strategyId}
+    </update>
+
+    <select id="findOrs" resultType="java.util.Map">
+        SELECT ors_id, account_id FROM ors_instances WHERE ors_id = #{orsId}
+    </select>
+
+    <select id="findStrategyAccount" resultType="string">
+        SELECT account_id FROM strategy_deployments
+        WHERE strategy_id = #{strategyId}
+        ORDER BY deployment_id DESC LIMIT 1
+    </select>
+</mapper>

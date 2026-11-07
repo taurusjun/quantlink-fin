@@ -362,6 +362,30 @@ CREATE TABLE IF NOT EXISTS strategy_pair_configs (
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS common_config_defaults (
+    config_key           TEXT PRIMARY KEY,
+    size                 INTEGER NOT NULL DEFAULT 1,
+    max_size             INTEGER NOT NULL DEFAULT 16,
+    bid_size             INTEGER NOT NULL DEFAULT 4,
+    ask_size             INTEGER NOT NULL DEFAULT 4,
+    bid_max_size         INTEGER NOT NULL DEFAULT 32,
+    ask_max_size         INTEGER NOT NULL DEFAULT 32,
+    max_quote_level      INTEGER NOT NULL DEFAULT 3,
+    supporting_orders    INTEGER NOT NULL DEFAULT 2,
+    max_orders           INTEGER NOT NULL DEFAULT 2,
+    max_traded_qty       INTEGER NOT NULL DEFAULT 0,
+    cross_value          DOUBLE PRECISION NOT NULL DEFAULT 3,
+    slop_ticks           DOUBLE PRECISION NOT NULL DEFAULT 0.5,
+    max_open_orders      INTEGER NOT NULL DEFAULT 2,
+    max_loss             DOUBLE PRECISION NOT NULL DEFAULT 0,
+    upnl_loss            DOUBLE PRECISION NOT NULL DEFAULT 0,
+    stop_loss            DOUBLE PRECISION NOT NULL DEFAULT 0,
+    closeout_time        TIME,
+    aggressive_flat_time TIME,
+    advanced_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS strategy_common_configs (
     strategy_id          TEXT PRIMARY KEY REFERENCES strategies(id),
     size                 INTEGER NOT NULL DEFAULT 1,

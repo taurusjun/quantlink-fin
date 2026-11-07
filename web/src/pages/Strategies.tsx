@@ -6,6 +6,11 @@ import { useRole } from '../hooks/useRole'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
 import PairConfigDialog from '../components/PairConfigDialog'
+import CommonConfigFields, {
+  commonConfigToValues,
+  commonValuesToPayload,
+  type CommonConfigData,
+} from '../components/CommonConfigFields'
 import {
   Alert,
   Box,
@@ -18,11 +23,13 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  FormControlLabel,
   MenuItem,
   Stack,
   Step,
   StepLabel,
   Stepper,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -162,8 +169,11 @@ export default function Strategies() {
   const { venues } = useVenues()
   const [deployOrs, setDeployOrs] = useState('')
   const [pairTarget, setPairTarget] = useState<string | null>(null)
+  const [overrideEnabled, setOverrideEnabled] = useState(false)
+  const [overrideValues, setOverrideValues] = useState<Record<string, string>>({})
+  const [globalCommon, setGlobalCommon] = useState<Record<string, string>>({})
   const steps = form.template === 'FUTURES_PAIR'
-    ? ['模板', '两腿与价差', '部署']
+    ? ['模板', '两腿与价差', '策略覆盖', '部署']
     : STEPS
   const maxStep = steps.length - 1
 
@@ -220,9 +230,19 @@ export default function Strategies() {
       ...EMPTY_FORM,
       name: `STRAT-NEW-${strategies.length + 1}`,
     })
+    setOverrideEnabled(false)
+    setOverrideValues({})
+    setGlobalCommon({})
     setStep(0)
     setError('')
     setOpen(true)
+    void apiGet<CommonConfigData>('/api/v1/common-config/defaults')
+      .then((data) => {
+        const values = commonConfigToValues(data)
+        setGlobalCommon(values)
+        setOverrideValues(values)
+      })
+      .catch(() => setGlobalCommon({}))
   }
 
   const config = {
@@ -297,6 +317,10 @@ export default function Strategies() {
           cooldownMillis: Number(form.pairAdvanced.cooldownMillis) || 60000,
           advanced: pairAdvanced,
         })
+        if (overrideEnabled) {
+          await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/common-config`,
+            commonValuesToPayload(overrideValues))
+        }
       }
       let deployWarning = ''
       if (form.mode !== 'DRAFT') {
@@ -537,73 +561,60 @@ export default function Strategies() {
             <Stack spacing={2}>
               <Alert severity="info">
                 这里只保存 PAIR 私有参数到 strategy_pair_configs。
-                通用执行/风控参数请到独立的「通用配置」页面维护。
+                通用执行/风控的全局默认在「通用配置」维护；本策略需要不同值时可在下一步创建覆盖。
               </Alert>
               <Box sx={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                 gap: 1.5,
               }}>
                 <TextField size="small" select label="腿1 合约" value={form.leg1}
-                  sx={{ gridColumn: 'span 6' }}
                   onChange={(e) => setForm({ ...form, leg1: e.target.value })}>
                   {instruments.filter((instrument) => instrument.active).map((instrument) => (
                     <MenuItem key={instrument.id} value={instrument.id}>{instrument.id}</MenuItem>
                   ))}
                 </TextField>
                 <TextField size="small" select label="腿2 合约" value={form.leg2}
-                  sx={{ gridColumn: 'span 6' }}
                   onChange={(e) => setForm({ ...form, leg2: e.target.value })}>
                   {instruments.filter((instrument) => instrument.active).map((instrument) => (
                     <MenuItem key={instrument.id} value={instrument.id}>{instrument.id}</MenuItem>
                   ))}
                 </TextField>
+                <TextField size="small" label="价格比例" value={form.pairRatio}
+                  onChange={(e) => setForm({ ...form, pairRatio: e.target.value })} />
 
                 <TextField size="small" label="入场价差" value={form.pairEntry}
-                  sx={{ gridColumn: 'span 4' }}
                   onChange={(e) => setForm({ ...form, pairEntry: e.target.value })} />
                 <TextField size="small" label="出场价差" value={form.pairExit}
-                  sx={{ gridColumn: 'span 4' }}
                   onChange={(e) => setForm({ ...form, pairExit: e.target.value })} />
                 <TextField size="small" label="撤单价差" value={form.pairRemove}
-                  sx={{ gridColumn: 'span 4' }}
                   onChange={(e) => setForm({ ...form, pairRemove: e.target.value })} />
 
                 <TextField size="small" label="AVG_SPREAD_AWAY" value={form.pairAvgAway}
-                  sx={{ gridColumn: 'span 3' }}
                   onChange={(e) => setForm({ ...form, pairAvgAway: e.target.value })} />
                 <TextField size="small" label="alpha" value={form.pairAlpha}
-                  sx={{ gridColumn: 'span 3' }}
                   onChange={(e) => setForm({ ...form, pairAlpha: e.target.value })} />
                 <TextField size="small" label="tick size" value={form.pairTick}
-                  sx={{ gridColumn: 'span 3' }}
                   onChange={(e) => setForm({ ...form, pairTick: e.target.value })} />
-                <TextField size="small" label="价格比例" value={form.pairRatio}
-                  sx={{ gridColumn: 'span 3' }}
-                  onChange={(e) => setForm({ ...form, pairRatio: e.target.value })} />
 
                 <TextField size="small" label="最大价差持仓" value={form.maxPosition}
-                  sx={{ gridColumn: 'span 4' }}
                   onChange={(e) => setForm({ ...form, maxPosition: e.target.value })} />
                 <TextField size="small" label="对冲超时 ms" value={form.pairAdvanced.hedgeTimeoutMillis ?? ''}
-                  sx={{ gridColumn: 'span 4' }}
                   onChange={(event) => setForm({
                     ...form,
                     pairAdvanced: { ...form.pairAdvanced, hedgeTimeoutMillis: event.target.value },
                   })} />
                 <TextField size="small" label="冷却 ms" value={form.pairAdvanced.cooldownMillis ?? ''}
-                  sx={{ gridColumn: 'span 4' }}
                   onChange={(event) => setForm({
                     ...form,
                     pairAdvanced: { ...form.pairAdvanced, cooldownMillis: event.target.value },
                   })} />
 
-                <Typography variant="subtitle2" sx={{ gridColumn: 'span 12' }}>
+                <Typography variant="subtitle2" sx={{ gridColumn: '1 / -1' }}>
                   PAIR 私有高级参数
                 </Typography>
                 {PAIR_ADVANCED_FIELDS.map(([key, label]) => (
                   <TextField key={key} size="small" label={label}
-                    sx={{ gridColumn: 'span 3' }}
                     value={form.pairAdvanced[key] ?? ''}
                     onChange={(event) => setForm({
                       ...form,
@@ -616,8 +627,8 @@ export default function Strategies() {
 
           {step === 1 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" select fullWidth label="品种" value={form.underlying}
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5 }}>
+                <TextField size="small" select label="品种" value={form.underlying}
                   onChange={(e) => setForm({ ...form, underlying: e.target.value })}>
                   {instruments.filter((instrument) => instrument.active).map((instrument) => (
                     <MenuItem key={instrument.id} value={instrument.id}>
@@ -628,17 +639,15 @@ export default function Strategies() {
                     <MenuItem value={form.underlying}>{form.underlying}</MenuItem>
                   )}
                 </TextField>
-                <TextField size="small" fullWidth label="到期 yyyymm" value={form.expiry}
+                <TextField size="small" label="到期 yyyymm" value={form.expiry}
                   onChange={(e) => setForm({ ...form, expiry: e.target.value })} />
-              </Stack>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="ATM 档数" value={form.atmWindow}
+                <TextField size="small" label="ATM 档数" value={form.atmWindow}
                   onChange={(e) => setForm({ ...form, atmWindow: e.target.value })} />
-                <TextField size="small" fullWidth label="最小行权价" value={form.strikeMin}
+                <TextField size="small" label="最小行权价" value={form.strikeMin}
                   onChange={(e) => setForm({ ...form, strikeMin: e.target.value })} />
-                <TextField size="small" fullWidth label="最大行权价" value={form.strikeMax}
+                <TextField size="small" label="最大行权价" value={form.strikeMax}
                   onChange={(e) => setForm({ ...form, strikeMax: e.target.value })} />
-              </Stack>
+              </Box>
               <Alert severity="info">
                 默认只显示有双边报价的档位；ATM 以标的价为中心，行权价范围用于限制报价和风险。
               </Alert>
@@ -647,20 +656,18 @@ export default function Strategies() {
 
           {step === 2 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="报价宽度 tick" value={form.widthTicks}
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5 }}>
+                <TextField size="small" label="报价宽度 tick" value={form.widthTicks}
                   onChange={(e) => setForm({ ...form, widthTicks: e.target.value })} />
-                <TextField size="small" fullWidth label="单笔数量" value={form.qty}
+                <TextField size="small" label="单笔数量" value={form.qty}
                   onChange={(e) => setForm({ ...form, qty: e.target.value })} />
-              </Stack>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="最大持仓" value={form.maxPosition}
+                <TextField size="small" label="最大持仓" value={form.maxPosition}
                   onChange={(e) => setForm({ ...form, maxPosition: e.target.value })} />
-                <TextField size="small" fullWidth label="最大挂单数" value={form.maxOpenOrders}
+                <TextField size="small" label="最大挂单数" value={form.maxOpenOrders}
                   onChange={(e) => setForm({ ...form, maxOpenOrders: e.target.value })} />
-                <TextField size="small" fullWidth label="库存偏置 tick/手" value={form.inventorySkew}
+                <TextField size="small" label="库存偏置 tick/手" value={form.inventorySkew}
                   onChange={(e) => setForm({ ...form, inventorySkew: e.target.value })} />
-              </Stack>
+              </Box>
               <Typography variant="subtitle2">引用指标</Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 {[
@@ -685,6 +692,40 @@ export default function Strategies() {
 
           {step === 2 && form.template === 'FUTURES_PAIR' && (
             <Stack spacing={2}>
+              <Alert severity="info">
+                策略覆盖是可选的。关闭时继承「通用配置 → 全局默认」；打开后保存该策略自己的通用执行/风控参数。
+              </Alert>
+              <FormControlLabel
+                control={<Switch checked={overrideEnabled}
+                  disabled={Object.keys(globalCommon).length === 0}
+                  onChange={(_, checked) => {
+                    setOverrideEnabled(checked)
+                    if (checked && Object.keys(overrideValues).length === 0) {
+                      setOverrideValues(globalCommon)
+                    }
+                  }} />}
+                label={Object.keys(globalCommon).length === 0 ? '正在加载全局默认…' : '覆盖全局通用配置'}
+              />
+              {overrideEnabled ? (
+                <CommonConfigFields
+                  values={overrideValues}
+                  onChange={(key, value) => setOverrideValues((current) => ({ ...current, [key]: value }))}
+                />
+              ) : (
+                <Alert severity="info">
+                  当前继承全局默认：
+                  SIZE {globalCommon.size || '—'} ·
+                  MAX_SIZE {globalCommon.maxSize || '—'} ·
+                  SLOP_TICKS {globalCommon.slopTicks || '—'} ·
+                  MAX_LOSS {globalCommon.maxLoss || '—'} ·
+                  收盘停止 {globalCommon.closeoutTime || '—'}
+                </Alert>
+              )}
+            </Stack>
+          )}
+
+          {step === 3 && form.template === 'FUTURES_PAIR' && (
+            <Stack spacing={2}>
               <Typography variant="subtitle2">部署</Typography>
               <TextField size="small" select label="部署模式" value={form.mode}
                 onChange={(e) => setForm({ ...form, mode: e.target.value })}>
@@ -694,21 +735,21 @@ export default function Strategies() {
                 <MenuItem value="ACTIVE">ACTIVE（需 ADMIN 审批）</MenuItem>
               </TextField>
               <Alert severity="warning">
-                PAIR 参数在上一步；这里只选择是否立即部署和激活。
+                PAIR 私有参数和策略覆盖在上一步；这里只选择是否立即部署和激活。
               </Alert>
             </Stack>
           )}
 
           {step === 3 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="Delta 限额" value={form.deltaLimit}
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5 }}>
+                <TextField size="small" label="Delta 限额" value={form.deltaLimit}
                   onChange={(e) => setForm({ ...form, deltaLimit: e.target.value })} />
-                <TextField size="small" fullWidth label="Vega 限额" value={form.vegaLimit}
+                <TextField size="small" label="Vega 限额" value={form.vegaLimit}
                   onChange={(e) => setForm({ ...form, vegaLimit: e.target.value })} />
-                <TextField size="small" fullWidth label="最大亏损" value={form.maxLoss}
+                <TextField size="small" label="最大亏损" value={form.maxLoss}
                   onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
-              </Stack>
+              </Box>
               <TextField size="small" select label="部署模式" value={form.mode}
                 onChange={(e) => setForm({ ...form, mode: e.target.value })}>
                 <MenuItem value="DRAFT">仅保存草稿</MenuItem>

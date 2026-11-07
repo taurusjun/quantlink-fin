@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: quantlink-fin-control-plane
+  autoconfigure:
+    exclude:
+      - org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration
   datasource:
     url: ${QF_PG_URL:jdbc:postgresql://127.0.0.1:5432/quantlink_fin_shadow}
     username: ${QF_PG_USER:wangjun}

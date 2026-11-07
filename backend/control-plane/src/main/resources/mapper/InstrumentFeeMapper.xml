@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.InstrumentFeeMapper">
+
+    <select id="listAll" resultType="java.util.Map">
+        SELECT account_id, instrument_id, exchange, fee_money_buy, fee_money_sell,
+               fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at
+        FROM instrument_fees
+        ORDER BY account_id, instrument_id
+    </select>
+
+    <select id="listForStrategy" resultType="java.util.Map">
+        SELECT f.account_id, f.instrument_id, f.exchange, f.fee_money_buy, f.fee_money_sell,
+               f.fee_volume_buy, f.fee_volume_sell, f.multiplier, f.prev_settle
+        FROM instrument_fees f
+        JOIN strategy_pair_configs c ON f.instrument_id IN (c.leg1, c.leg2)
+        WHERE c.strategy_id = #{strategyId} AND f.account_id = #{accountId}
+        ORDER BY f.instrument_id
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO instrument_fees
+            (account_id, instrument_id, exchange, fee_money_buy, fee_money_sell,
+             fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at)
+        VALUES (#{row.accountId}, #{row.instrumentId}, #{row.exchange},
+                #{row.feeMoneyBuy}, #{row.feeMoneySell}, #{row.feeVolumeBuy},
+                #{row.feeVolumeSell}, #{row.multiplier}, #{row.prevSettle}, now())
+        ON CONFLICT (account_id, instrument_id) DO UPDATE SET
+            exchange = EXCLUDED.exchange,
+            fee_money_buy = EXCLUDED.fee_money_buy,
+            fee_money_sell = EXCLUDED.fee_money_sell,
+            fee_volume_buy = EXCLUDED.fee_volume_buy,
+            fee_volume_sell = EXCLUDED.fee_volume_sell,
+            multiplier = EXCLUDED.multiplier, prev_settle = EXCLUDED.prev_settle,
+            updated_at = now()
+    </insert>
+
+    <select id="countInstrument" resultType="int">
+        SELECT count(*) FROM instruments WHERE id = #{instrumentId}
+    </select>
+
+    <select id="countAccount" resultType="int">
+        SELECT count(*) FROM accounts WHERE id = #{accountId}
+    </select>
+</mapper>
