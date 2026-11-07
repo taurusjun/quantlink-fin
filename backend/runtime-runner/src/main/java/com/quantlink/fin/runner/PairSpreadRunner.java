@@ -242,9 +242,9 @@ public final class PairSpreadRunner {
         List<ControlPlaneClient.Position> positions = client.positions();
         int leg1Net = net(positions, leg1);
         int leg2Net = net(positions, leg2);
-        int longPair = Math.min(leg1Net, -leg2Net);
-        int shortPair = Math.min(-leg1Net, leg2Net);
-        int pairPosition = longPair > 0 ? longPair : -shortPair;
+        int longPair = Math.max(0, Math.min(leg1Net, -leg2Net));
+        int shortPair = Math.max(0, Math.min(-leg1Net, leg2Net));
+        int pairPosition = pairPosition(leg1Net, leg2Net);
 
         double mid1 = (t1.bidPrice() + t1.askPrice()) / 2;
         double mid2 = (t2.bidPrice() + t2.askPrice()) / 2;
@@ -538,6 +538,12 @@ public final class PairSpreadRunner {
         state.put("alertLatched", alertLatched);
         state.put("openOrders", openOrders);
         client.updatePairState(state);
+    }
+
+    static int pairPosition(int leg1Net, int leg2Net) {
+        int longPair = Math.max(0, Math.min(leg1Net, -leg2Net));
+        int shortPair = Math.max(0, Math.min(-leg1Net, leg2Net));
+        return longPair > 0 ? longPair : -shortPair;
     }
 
     private static int net(List<ControlPlaneClient.Position> positions, String instrument) {

@@ -30,6 +30,22 @@ class PairSpreadRunnerTest {
     }
 
     @Test
+    void singleLegPositionIsNotAPairPosition() {
+        assertEquals(0, PairSpreadRunner.pairPosition(1, 0));
+        assertEquals(0, PairSpreadRunner.pairPosition(-1, 0));
+        assertEquals(0, PairSpreadRunner.pairPosition(0, 1));
+        assertEquals(0, PairSpreadRunner.pairPosition(0, -1));
+    }
+
+    @Test
+    void matchedLegsProducePairPosition() {
+        assertEquals(1, PairSpreadRunner.pairPosition(1, -1));
+        assertEquals(-1, PairSpreadRunner.pairPosition(-1, 1));
+        assertEquals(1, PairSpreadRunner.pairPosition(2, -1));
+        assertEquals(-1, PairSpreadRunner.pairPosition(-2, 1));
+    }
+
+    @Test
     void supportsHalfTickInstruments() {
         assertEquals(0.5, PairSpreadRunner.alignPrice(0.25, Side.BUY, 0.5));
         assertEquals(0.5, PairSpreadRunner.alignPrice(0.75, Side.SELL, 0.5));
