@@ -336,3 +336,12 @@ px1=11798 px2=11858
 ag2612 5.005e-05
 ag2706 0.00015
 ```
+
+
+## 15. 柜台账户与消息已读
+
+- MetaConfig 新增「柜台账户」配置，写入 accounts。
+- 策略详情打开后自动把该策略的 NEW 提醒置为 ACK/已读。
+- 详情页仍保留当天触发标记，用于展示和手动激活。
+- instrument_fees 改为 (account_id, instrument_id) 复合主键。
+- SimLocal 当前测试费率按 0 配置；TEST-001 已导入 CTP 实际费率。

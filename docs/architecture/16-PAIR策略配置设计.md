@@ -139,6 +139,7 @@ PnL / 风控
 
 ```text
 instrument_fees
+  account_id          ← 费率按柜台账户隔离
   instrument_id
   exchange
   fee_money_buy / fee_money_sell
@@ -147,7 +148,9 @@ instrument_fees
   prev_settle
 ```
 
-Runner 启动/刷新时校验两腿均存在，不再读取 `fee.csv`。
+`instrument_fees` 主键为 `(account_id, instrument_id)`。
+同一合约在不同柜台/账户可以有不同费率；Runner 使用 ORS 对应账户的费率。
+不再读取 `fee.csv`。
 
 ## 9. 配置页面
 
