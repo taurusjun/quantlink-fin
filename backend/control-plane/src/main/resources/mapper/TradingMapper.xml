@@ -49,14 +49,14 @@
     </select>
 
     <select id="nextClientOrderId" resultType="java.lang.Long">
-        SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders
+        SELECT nextval('client_order_id_seq')
     </select>
 
     <insert id="insertManualOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
-                            price, qty, filled_qty, status, source, venue)
+                            price, qty, filled_qty, status, source, venue, request_id)
         VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
-                #{price}, #{qty}, 0, 'NEW', 'manual', #{venue})
+                #{price}, #{qty}, 0, 'NEW', 'manual', #{venue}, #{requestId})
     </insert>
 
     <update id="updateOrderFill">

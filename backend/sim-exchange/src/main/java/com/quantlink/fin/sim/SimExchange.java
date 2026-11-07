@@ -93,7 +93,8 @@ public final class SimExchange {
                     book.askQtys[i] -= qty;
                     remaining -= qty;
                     fills.add(new SimFill(order.request.clientOrderId(), instrumentId,
-                        order.request.side(), price, qty, timestamp));
+                        order.request.side(), price, qty, timestamp,
+                        order.request.requestId(), order.request.strategyKey()));
                 }
             } else {
                 for (int i = 0; i < book.bidPrices.length && remaining > 0; i++) {
@@ -105,7 +106,8 @@ public final class SimExchange {
                     book.bidQtys[i] -= qty;
                     remaining -= qty;
                     fills.add(new SimFill(order.request.clientOrderId(), instrumentId,
-                        order.request.side(), price, qty, timestamp));
+                        order.request.side(), price, qty, timestamp,
+                        order.request.requestId(), order.request.strategyKey()));
                 }
             }
             if (fills.isEmpty()) {
@@ -124,7 +126,8 @@ public final class SimExchange {
             results.add(new SimResult(new SimOrderUpdate(order.request.clientOrderId(), instrumentId,
                 order.request.side(),
                 remaining == 0 ? SimOrderStatus.FILLED : SimOrderStatus.PARTIAL,
-                filled, remaining, avgPrice, ""), fills));
+                filled, remaining, avgPrice, "", order.request.requestId(),
+                order.request.strategyKey()), fills));
         }
         return results;
     }
@@ -138,7 +141,8 @@ public final class SimExchange {
         if (request.timeInForce() == SimTimeInForce.FOK
             && availableQty(book, request) < request.qty()) {
             SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), request.instrumentId(),
-                request.side(), SimOrderStatus.CANCELED, 0, request.qty(), 0.0, "FOK not fully fillable");
+                request.side(), SimOrderStatus.CANCELED, 0, request.qty(), 0.0,
+                "FOK not fully fillable", request.requestId(), request.strategyKey());
             return new SimResult(rejected, List.of());
         }
 
@@ -158,7 +162,8 @@ public final class SimExchange {
                 book.askQtys[i] -= qty;
                 remaining -= qty;
                 fills.add(new SimFill(request.clientOrderId(), request.instrumentId(),
-                    request.side(), price, qty, timestampNanos));
+                    request.side(), price, qty, timestampNanos,
+                    request.requestId(), request.strategyKey()));
             }
         } else {
             for (int i = 0; i < book.bidPrices.length && remaining > 0; i++) {
@@ -173,7 +178,8 @@ public final class SimExchange {
                 book.bidQtys[i] -= qty;
                 remaining -= qty;
                 fills.add(new SimFill(request.clientOrderId(), request.instrumentId(),
-                    request.side(), price, qty, timestampNanos));
+                    request.side(), price, qty, timestampNanos,
+                    request.requestId(), request.strategyKey()));
             }
         }
 
@@ -199,7 +205,8 @@ public final class SimExchange {
             reason = request.timeInForce() + " remainder canceled";
         }
         SimOrderUpdate update = new SimOrderUpdate(request.clientOrderId(), request.instrumentId(),
-            request.side(), status, filled, remaining, avgPrice, reason);
+            request.side(), status, filled, remaining, avgPrice, reason,
+            request.requestId(), request.strategyKey());
         return new SimResult(update, fills);
     }
 
@@ -228,7 +235,8 @@ public final class SimExchange {
                 SimOrderStatus.REJECTED, 0, 0, 0.0, "unknown order");
         }
         return new SimOrderUpdate(clientOrderId, order.request.instrumentId(), order.request.side(),
-            SimOrderStatus.CANCELED, 0, order.remaining, 0.0, "canceled");
+            SimOrderStatus.CANCELED, 0, order.remaining, 0.0, "canceled",
+            order.request.requestId(), order.request.strategyKey());
     }
 
     public SimPosition position(String instrumentId) {

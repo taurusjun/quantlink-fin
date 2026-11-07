@@ -10,7 +10,7 @@ import org.agrona.DirectBuffer;
 @SuppressWarnings("all")
 public final class CancelRequestDecoder
 {
-    public static final int BLOCK_LENGTH = 64;
+    public static final int BLOCK_LENGTH = 128;
     public static final int TEMPLATE_ID = 9;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -470,6 +470,124 @@ public final class CancelRequestDecoder
     }
 
 
+    public static int requestIdId()
+    {
+        return 5;
+    }
+
+    public static int requestIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int requestIdEncodingOffset()
+    {
+        return 64;
+    }
+
+    public static int requestIdEncodingLength()
+    {
+        return 64;
+    }
+
+    public static String requestIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte requestIdNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte requestIdMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte requestIdMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int requestIdLength()
+    {
+        return 64;
+    }
+
+
+    public byte requestId(final int index)
+    {
+        if (index < 0 || index >= 64)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 64 + (index * 1);
+
+        return buffer.getByte(pos);
+    }
+
+
+    public static String requestIdCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public int getRequestId(final byte[] dst, final int dstOffset)
+    {
+        final int length = 64;
+        if (dstOffset < 0 || dstOffset > (dst.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
+        }
+
+        buffer.getBytes(offset + 64, dst, dstOffset, length);
+
+        return length;
+    }
+
+    public String requestId()
+    {
+        final byte[] dst = new byte[64];
+        buffer.getBytes(offset + 64, dst, 0, 64);
+
+        int end = 0;
+        for (; end < 64 && dst[end] != 0; ++end);
+
+        return new String(dst, 0, end, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+
+    public int getRequestId(final Appendable value)
+    {
+        for (int i = 0; i < 64; ++i)
+        {
+            final int c = buffer.getByte(offset + 64 + i) & 0xFF;
+            if (c == 0)
+            {
+                return i;
+            }
+
+            try
+            {
+                value.append(c > 127 ? '?' : (char)c);
+            }
+            catch (final java.io.IOException ex)
+            {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        }
+
+        return 64;
+    }
+
+
     public String toString()
     {
         if (null == buffer)
@@ -528,6 +646,12 @@ public final class CancelRequestDecoder
         builder.append('|');
         builder.append("timestamp=");
         builder.append(this.timestamp());
+        builder.append('|');
+        builder.append("requestId=");
+        for (int i = 0; i < requestIdLength() && this.requestId(i) > 0; i++)
+        {
+            builder.append((char)this.requestId(i));
+        }
 
         limit(originalLimit);
 

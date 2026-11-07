@@ -72,7 +72,7 @@
     </select>
 
     <select id="nextOrderId" resultType="long">
-        SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders
+        SELECT nextval('client_order_id_seq')
     </select>
 
     <insert id="insertOrder">
@@ -108,6 +108,15 @@
     <select id="findOrder" resultType="java.util.Map">
         SELECT client_order_id, account_id, instrument_id, venue, status
         FROM orders WHERE client_order_id = #{clientOrderId}
+    </select>
+
+    <select id="findStrategyAccount" resultType="java.util.Map">
+        SELECT o.account_id, a.available
+        FROM agent_strategy_bindings b
+        JOIN ors_instances o ON o.ors_id = b.ors_id
+        JOIN accounts a ON a.id = o.account_id
+        WHERE b.strategy_id = #{strategyId}
+        LIMIT 1
     </select>
 
     <select id="configInt" resultType="int">

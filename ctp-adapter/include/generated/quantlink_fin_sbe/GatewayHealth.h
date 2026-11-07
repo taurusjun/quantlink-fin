@@ -119,7 +119,7 @@ private:
     }
 
 public:
-    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(161);
+    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(177);
     static constexpr std::uint16_t SBE_TEMPLATE_ID = static_cast<std::uint16_t>(8);
     static constexpr std::uint16_t SBE_SCHEMA_ID = static_cast<std::uint16_t>(1);
     static constexpr std::uint16_t SBE_SCHEMA_VERSION = static_cast<std::uint16_t>(0);
@@ -177,7 +177,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint16_t sbeBlockLength() SBE_NOEXCEPT
     {
-        return static_cast<std::uint16_t>(161);
+        return static_cast<std::uint16_t>(177);
     }
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t sbeBlockAndHeaderLength() SBE_NOEXCEPT
@@ -364,12 +364,12 @@ public:
 
     static SBE_CONSTEXPR std::size_t gatewayIdEncodingLength() SBE_NOEXCEPT
     {
-        return 16;
+        return 32;
     }
 
     static SBE_CONSTEXPR std::uint64_t gatewayIdLength() SBE_NOEXCEPT
     {
-        return 16;
+        return 32;
     }
 
     SBE_NODISCARD const char *gatewayId() const SBE_NOEXCEPT
@@ -384,7 +384,7 @@ public:
 
     SBE_NODISCARD char gatewayId(const std::uint64_t index) const
     {
-        if (index >= 16)
+        if (index >= 32)
         {
             throw std::runtime_error("index out of range for gatewayId [E104]");
         }
@@ -396,7 +396,7 @@ public:
 
     GatewayHealth &gatewayId(const std::uint64_t index, const char value)
     {
-        if (index >= 16)
+        if (index >= 32)
         {
             throw std::runtime_error("index out of range for gatewayId [E105]");
         }
@@ -408,7 +408,7 @@ public:
 
     std::uint64_t getGatewayId(char *const dst, const std::uint64_t length) const
     {
-        if (length > 16)
+        if (length > 32)
         {
             throw std::runtime_error("length too large for getGatewayId [E106]");
         }
@@ -421,7 +421,7 @@ public:
     SBE_NODISCARD std::span<const char> getGatewayIdAsSpan() const SBE_NOEXCEPT
     {
         const char *buffer = m_buffer + m_offset + 0;
-        return std::span<const char>(reinterpret_cast<const char*>(buffer), 16);
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 32);
     }
     #endif
 
@@ -429,10 +429,10 @@ public:
     template <std::size_t N>
     GatewayHealth &putGatewayId(std::span<const char, N> src) SBE_NOEXCEPT
     {
-        static_assert(N <= 16, "array too large for putGatewayId");
+        static_assert(N <= 32, "array too large for putGatewayId");
 
         std::memcpy(m_buffer + m_offset + 0, src.data(), sizeof(char) * N);
-        for (std::size_t start = N; start < 16; ++start)
+        for (std::size_t start = N; start < 32; ++start)
         {
             m_buffer[m_offset + 0 + start] = 0;
         }
@@ -450,7 +450,7 @@ public:
     GatewayHealth &putGatewayId(const char *const src) SBE_NOEXCEPT
     #endif
     {
-        std::memcpy(m_buffer + m_offset + 0, src, sizeof(char) * 16);
+        std::memcpy(m_buffer + m_offset + 0, src, sizeof(char) * 32);
         return *this;
     }
 
@@ -467,7 +467,7 @@ public:
         const char *buffer = m_buffer + m_offset + 0;
         std::size_t length = 0;
 
-        for (; length < 16 && *(buffer + length) != '\0'; ++length);
+        for (; length < 32 && *(buffer + length) != '\0'; ++length);
         std::string result(buffer, length);
 
         return result;
@@ -512,7 +512,7 @@ public:
         const char *buffer = m_buffer + m_offset + 0;
         std::size_t length = 0;
 
-        for (; length < 16 && *(buffer + length) != '\0'; ++length);
+        for (; length < 32 && *(buffer + length) != '\0'; ++length);
         std::string_view result(buffer, length);
 
         return result;
@@ -523,13 +523,13 @@ public:
     GatewayHealth &putGatewayId(const std::string_view str)
     {
         const std::size_t srcLength = str.length();
-        if (srcLength > 16)
+        if (srcLength > 32)
         {
             throw std::runtime_error("string too large for putGatewayId [E106]");
         }
 
         std::memcpy(m_buffer + m_offset + 0, str.data(), srcLength);
-        for (std::size_t start = srcLength; start < 16; ++start)
+        for (std::size_t start = srcLength; start < 32; ++start)
         {
             m_buffer[m_offset + 0 + start] = 0;
         }
@@ -540,13 +540,13 @@ public:
     GatewayHealth &putGatewayId(const std::string &str)
     {
         const std::size_t srcLength = str.length();
-        if (srcLength > 16)
+        if (srcLength > 32)
         {
             throw std::runtime_error("string too large for putGatewayId [E106]");
         }
 
         std::memcpy(m_buffer + m_offset + 0, str.c_str(), srcLength);
-        for (std::size_t start = srcLength; start < 16; ++start)
+        for (std::size_t start = srcLength; start < 32; ++start)
         {
             m_buffer[m_offset + 0 + start] = 0;
         }
@@ -581,7 +581,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::size_t stateEncodingOffset() SBE_NOEXCEPT
     {
-        return 16;
+        return 32;
     }
 
     SBE_NODISCARD static SBE_CONSTEXPR std::size_t stateEncodingLength() SBE_NOEXCEPT
@@ -592,21 +592,21 @@ public:
     SBE_NODISCARD std::uint8_t stateRaw() const SBE_NOEXCEPT
     {
         std::uint8_t val;
-        std::memcpy(&val, m_buffer + m_offset + 16, sizeof(std::uint8_t));
+        std::memcpy(&val, m_buffer + m_offset + 32, sizeof(std::uint8_t));
         return (val);
     }
 
     SBE_NODISCARD GatewayState::Value state() const
     {
         std::uint8_t val;
-        std::memcpy(&val, m_buffer + m_offset + 16, sizeof(std::uint8_t));
+        std::memcpy(&val, m_buffer + m_offset + 32, sizeof(std::uint8_t));
         return GatewayState::get((val));
     }
 
     GatewayHealth &state(const GatewayState::Value value) SBE_NOEXCEPT
     {
         std::uint8_t val = (value);
-        std::memcpy(m_buffer + m_offset + 16, &val, sizeof(std::uint8_t));
+        std::memcpy(m_buffer + m_offset + 32, &val, sizeof(std::uint8_t));
         return *this;
     }
 
@@ -636,7 +636,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::size_t lastTickAgeMsEncodingOffset() SBE_NOEXCEPT
     {
-        return 17;
+        return 33;
     }
 
     static SBE_CONSTEXPR std::uint32_t lastTickAgeMsNullValue() SBE_NOEXCEPT
@@ -662,14 +662,14 @@ public:
     SBE_NODISCARD std::uint32_t lastTickAgeMs() const SBE_NOEXCEPT
     {
         std::uint32_t val;
-        std::memcpy(&val, m_buffer + m_offset + 17, sizeof(std::uint32_t));
+        std::memcpy(&val, m_buffer + m_offset + 33, sizeof(std::uint32_t));
         return SBE_LITTLE_ENDIAN_ENCODE_32(val);
     }
 
     GatewayHealth &lastTickAgeMs(const std::uint32_t value) SBE_NOEXCEPT
     {
         std::uint32_t val = SBE_LITTLE_ENDIAN_ENCODE_32(value);
-        std::memcpy(m_buffer + m_offset + 17, &val, sizeof(std::uint32_t));
+        std::memcpy(m_buffer + m_offset + 33, &val, sizeof(std::uint32_t));
         return *this;
     }
 
@@ -699,7 +699,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::size_t queueDepthEncodingOffset() SBE_NOEXCEPT
     {
-        return 21;
+        return 37;
     }
 
     static SBE_CONSTEXPR std::uint32_t queueDepthNullValue() SBE_NOEXCEPT
@@ -725,14 +725,14 @@ public:
     SBE_NODISCARD std::uint32_t queueDepth() const SBE_NOEXCEPT
     {
         std::uint32_t val;
-        std::memcpy(&val, m_buffer + m_offset + 21, sizeof(std::uint32_t));
+        std::memcpy(&val, m_buffer + m_offset + 37, sizeof(std::uint32_t));
         return SBE_LITTLE_ENDIAN_ENCODE_32(val);
     }
 
     GatewayHealth &queueDepth(const std::uint32_t value) SBE_NOEXCEPT
     {
         std::uint32_t val = SBE_LITTLE_ENDIAN_ENCODE_32(value);
-        std::memcpy(m_buffer + m_offset + 21, &val, sizeof(std::uint32_t));
+        std::memcpy(m_buffer + m_offset + 37, &val, sizeof(std::uint32_t));
         return *this;
     }
 
@@ -762,7 +762,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::size_t messageEncodingOffset() SBE_NOEXCEPT
     {
-        return 25;
+        return 41;
     }
 
     static SBE_CONSTEXPR char messageNullValue() SBE_NOEXCEPT
@@ -792,12 +792,12 @@ public:
 
     SBE_NODISCARD const char *message() const SBE_NOEXCEPT
     {
-        return m_buffer + m_offset + 25;
+        return m_buffer + m_offset + 41;
     }
 
     SBE_NODISCARD char *message() SBE_NOEXCEPT
     {
-        return m_buffer + m_offset + 25;
+        return m_buffer + m_offset + 41;
     }
 
     SBE_NODISCARD char message(const std::uint64_t index) const
@@ -808,7 +808,7 @@ public:
         }
 
         char val;
-        std::memcpy(&val, m_buffer + m_offset + 25 + (index * 1), sizeof(char));
+        std::memcpy(&val, m_buffer + m_offset + 41 + (index * 1), sizeof(char));
         return (val);
     }
 
@@ -820,7 +820,7 @@ public:
         }
 
         char val = (value);
-        std::memcpy(m_buffer + m_offset + 25 + (index * 1), &val, sizeof(char));
+        std::memcpy(m_buffer + m_offset + 41 + (index * 1), &val, sizeof(char));
         return *this;
     }
 
@@ -831,14 +831,14 @@ public:
             throw std::runtime_error("length too large for getMessage [E106]");
         }
 
-        std::memcpy(dst, m_buffer + m_offset + 25, sizeof(char) * static_cast<std::size_t>(length));
+        std::memcpy(dst, m_buffer + m_offset + 41, sizeof(char) * static_cast<std::size_t>(length));
         return length;
     }
 
     #ifdef SBE_USE_SPAN
     SBE_NODISCARD std::span<const char> getMessageAsSpan() const SBE_NOEXCEPT
     {
-        const char *buffer = m_buffer + m_offset + 25;
+        const char *buffer = m_buffer + m_offset + 41;
         return std::span<const char>(reinterpret_cast<const char*>(buffer), 128);
     }
     #endif
@@ -849,10 +849,10 @@ public:
     {
         static_assert(N <= 128, "array too large for putMessage");
 
-        std::memcpy(m_buffer + m_offset + 25, src.data(), sizeof(char) * N);
+        std::memcpy(m_buffer + m_offset + 41, src.data(), sizeof(char) * N);
         for (std::size_t start = N; start < 128; ++start)
         {
-            m_buffer[m_offset + 25 + start] = 0;
+            m_buffer[m_offset + 41 + start] = 0;
         }
 
         return *this;
@@ -868,7 +868,7 @@ public:
     GatewayHealth &putMessage(const char *const src) SBE_NOEXCEPT
     #endif
     {
-        std::memcpy(m_buffer + m_offset + 25, src, sizeof(char) * 128);
+        std::memcpy(m_buffer + m_offset + 41, src, sizeof(char) * 128);
         return *this;
     }
 
@@ -882,7 +882,7 @@ public:
 
     SBE_NODISCARD std::string getMessageAsString() const
     {
-        const char *buffer = m_buffer + m_offset + 25;
+        const char *buffer = m_buffer + m_offset + 41;
         std::size_t length = 0;
 
         for (; length < 128 && *(buffer + length) != '\0'; ++length);
@@ -927,7 +927,7 @@ public:
     #ifdef SBE_USE_STRING_VIEW
     SBE_NODISCARD std::string_view getMessageAsStringView() const SBE_NOEXCEPT
     {
-        const char *buffer = m_buffer + m_offset + 25;
+        const char *buffer = m_buffer + m_offset + 41;
         std::size_t length = 0;
 
         for (; length < 128 && *(buffer + length) != '\0'; ++length);
@@ -946,10 +946,10 @@ public:
             throw std::runtime_error("string too large for putMessage [E106]");
         }
 
-        std::memcpy(m_buffer + m_offset + 25, str.data(), srcLength);
+        std::memcpy(m_buffer + m_offset + 41, str.data(), srcLength);
         for (std::size_t start = srcLength; start < 128; ++start)
         {
-            m_buffer[m_offset + 25 + start] = 0;
+            m_buffer[m_offset + 41 + start] = 0;
         }
 
         return *this;
@@ -963,10 +963,10 @@ public:
             throw std::runtime_error("string too large for putMessage [E106]");
         }
 
-        std::memcpy(m_buffer + m_offset + 25, str.c_str(), srcLength);
+        std::memcpy(m_buffer + m_offset + 41, str.c_str(), srcLength);
         for (std::size_t start = srcLength; start < 128; ++start)
         {
-            m_buffer[m_offset + 25 + start] = 0;
+            m_buffer[m_offset + 41 + start] = 0;
         }
 
         return *this;
@@ -999,7 +999,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::size_t timestampEncodingOffset() SBE_NOEXCEPT
     {
-        return 153;
+        return 169;
     }
 
     static SBE_CONSTEXPR std::uint64_t timestampNullValue() SBE_NOEXCEPT
@@ -1025,14 +1025,14 @@ public:
     SBE_NODISCARD std::uint64_t timestamp() const SBE_NOEXCEPT
     {
         std::uint64_t val;
-        std::memcpy(&val, m_buffer + m_offset + 153, sizeof(std::uint64_t));
+        std::memcpy(&val, m_buffer + m_offset + 169, sizeof(std::uint64_t));
         return SBE_LITTLE_ENDIAN_ENCODE_64(val);
     }
 
     GatewayHealth &timestamp(const std::uint64_t value) SBE_NOEXCEPT
     {
         std::uint64_t val = SBE_LITTLE_ENDIAN_ENCODE_64(value);
-        std::memcpy(m_buffer + m_offset + 153, &val, sizeof(std::uint64_t));
+        std::memcpy(m_buffer + m_offset + 169, &val, sizeof(std::uint64_t));
         return *this;
     }
 

@@ -11,25 +11,44 @@
         SELECT DISTINCT update_stream, trade_stream FROM ors_instances WHERE update_stream &gt; 0
     </select>
 
+    <select id="listActiveOrderStreams" resultType="int">
+        SELECT DISTINCT order_stream FROM ors_instances
+        WHERE order_stream &gt; 0 AND status IN ('RUNNING', 'STOPPED')
+    </select>
+
     <select id="findRunningRoute" resultType="java.util.Map">
-        SELECT order_stream, cancel_stream, agent_id, ors_id AS route_id, fencing_token
+        SELECT order_stream, cancel_stream, agent_id, ors_id AS route_id, venue_id,
+               fencing_token
         FROM ors_instances WHERE account_id = #{accountId} AND status = 'RUNNING'
     </select>
 
+    <insert id="insertOrderFromAeron">
+        INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
+                            price, qty, filled_qty, status, source, venue, strategy_id,
+                            request_id, ors_id)
+        VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
+                #{price}, #{qty}, 0, 'NEW', 'strategy', #{venue}, #{strategyId},
+                #{requestId}, #{orsId})
+        ON CONFLICT (client_order_id) DO NOTHING
+    </insert>
+
     <update id="applyOrderUpdate">
         UPDATE orders SET status = #{status}, filled_qty = #{filledQty},
+            request_id = CASE WHEN request_id IS NULL OR request_id = '' THEN #{requestId} ELSE request_id END,
             error_msg = CASE WHEN #{reason} = '' OR #{reason} = 'ACCEPTED' THEN error_msg ELSE #{reason} END
         WHERE client_order_id = #{clientOrderId}
     </update>
 
     <select id="findOrder" resultType="java.util.Map">
-        SELECT account_id, instrument_id, side, offset_flag
+        SELECT account_id, instrument_id, side, offset_flag, strategy_id, request_id
         FROM orders WHERE client_order_id = #{clientOrderId}
     </select>
 
     <insert id="insertTradeIfAbsent">
-        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
-        VALUES (#{tradeId}, #{clientOrderId}, #{instrumentId}, #{side}, #{price}, #{qty}, 0)
+        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee,
+                            request_id)
+        VALUES (#{tradeId}, #{clientOrderId}, #{instrumentId}, #{side}, #{price}, #{qty}, 0,
+                #{requestId})
         ON CONFLICT (trade_id) DO NOTHING
     </insert>
 

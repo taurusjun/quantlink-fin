@@ -132,7 +132,9 @@ class SbeRoundTripTest {
             .qty(2)
             .accountId("TEST-001")
             .strategyId(1)
-            .timestamp(1_760_000_000_000_000_000L);
+            .timestamp(1_760_000_000_000_000_000L)
+            .requestId("req-123456")
+            .strategyKey("TEST-STRAT-PAIR-01");
 
         OrderRequestDecoder decoder = new OrderRequestDecoder()
             .wrapAndApplyHeader(buf, 0, new MessageHeaderDecoder());
@@ -145,6 +147,8 @@ class SbeRoundTripTest {
         assertEquals(15.82, decoder.price(), 1e-9);
         assertEquals(2, decoder.qty());
         assertEquals("TEST-001", decoder.accountId());
+        assertEquals("req-123456", decoder.requestId());
+        assertEquals("TEST-STRAT-PAIR-01", decoder.strategyKey());
     }
 
     @Test
@@ -161,13 +165,17 @@ class SbeRoundTripTest {
             .remainingQty(0)
             .avgPrice(15.82)
             .reason("")
-            .timestamp(1_760_000_000_000_000_000L);
+            .timestamp(1_760_000_000_000_000_000L)
+            .requestId("req-update")
+            .strategyKey("TEST-STRAT-PAIR-01");
 
         OrderUpdateDecoder update = new OrderUpdateDecoder()
             .wrapAndApplyHeader(buf, 0, new MessageHeaderDecoder());
         assertEquals(OrderStatus.FILLED, update.status());
         assertEquals(2, update.filledQty());
         assertEquals("CFFEX200000001", update.exchangeOrderId());
+        assertEquals("req-update", update.requestId());
+        assertEquals("TEST-STRAT-PAIR-01", update.strategyKey());
 
         UnsafeBuffer tradeBuf = buffer();
         new TradeEncoder()
@@ -178,13 +186,17 @@ class SbeRoundTripTest {
             .side(Side.BUY)
             .price(15.82)
             .qty(2)
-            .timestamp(1_760_000_000_000_000_000L);
+            .timestamp(1_760_000_000_000_000_000L)
+            .requestId("req-trade")
+            .strategyKey("TEST-STRAT-PAIR-01");
 
         TradeDecoder trade = new TradeDecoder()
             .wrapAndApplyHeader(tradeBuf, 0, new MessageHeaderDecoder());
         assertEquals("TR0001", trade.tradeId());
         assertEquals(15.82, trade.price(), 1e-9);
         assertEquals(2, trade.qty());
+        assertEquals("req-trade", trade.requestId());
+        assertEquals("TEST-STRAT-PAIR-01", trade.strategyKey());
     }
 
     @Test

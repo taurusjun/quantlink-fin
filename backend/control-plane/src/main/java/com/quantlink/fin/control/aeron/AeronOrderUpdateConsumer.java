@@ -2,9 +2,11 @@ package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
+import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
+import com.quantlink.fin.sbe.OrderRequestDecoder;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
 import com.quantlink.fin.sbe.TradeDecoder;
 import io.aeron.Aeron;
@@ -17,6 +19,8 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Consumes ORS/CTP adapter order updates and trades and writes them back to
@@ -25,6 +29,7 @@ import java.util.Map;
 @Component
 public class AeronOrderUpdateConsumer {
     private final AeronOrderMapper orders;
+    private final AuditMapper auditMapper;
     private final StrategyPositionService strategyPositions;
     private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
@@ -32,17 +37,32 @@ public class AeronOrderUpdateConsumer {
     private Aeron aeron;
     private Subscription updates;
     private Subscription trades;
+    private final List<Subscription> orderSubscriptions = new ArrayList<>();
     private final List<Subscription> updateSubscriptions = new ArrayList<>();
     private final List<Subscription> tradeSubscriptions = new ArrayList<>();
     private Thread worker;
     private volatile boolean running;
 
+    private record PendingUpdate(String status, int filledQty, String reason,
+                                 String requestId) {
+    }
+
+    private record PendingTrade(String tradeId, long clientOrderId, String instrumentId,
+                                String side, double price, int qty, String requestId) {
+    }
+
+    private final Map<Long, PendingUpdate> pendingUpdates = new ConcurrentHashMap<>();
+    private final Map<Long, ConcurrentLinkedQueue<PendingTrade>> pendingTrades =
+        new ConcurrentHashMap<>();
+
     public AeronOrderUpdateConsumer(AeronOrderMapper orders,
+                                    AuditMapper auditMapper,
                                     StrategyPositionService strategyPositions,
                                     MarketDataBroadcaster broadcaster,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
         this.orders = orders;
+        this.auditMapper = auditMapper;
         this.strategyPositions = strategyPositions;
         this.broadcaster = broadcaster;
         this.enabled = enabled;
@@ -64,6 +84,13 @@ public class AeronOrderUpdateConsumer {
             trades = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.TRADE);
             updateSubscriptions.add(updates);
             tradeSubscriptions.add(trades);
+            orderSubscriptions.add(aeron.addSubscription(AeronStreams.CHANNEL,
+                AeronStreams.ORDER_REQUEST));
+            orders.listActiveOrderStreams().forEach(stream -> {
+                if (stream > 0 && stream != AeronStreams.ORDER_REQUEST) {
+                    orderSubscriptions.add(aeron.addSubscription(AeronStreams.CHANNEL, stream));
+                }
+            });
             orders.listActiveStreams().forEach(row -> {
                 int updateStream = ((Number) row.get("update_stream")).intValue();
                 int tradeStream = ((Number) row.get("trade_stream")).intValue();
@@ -85,6 +112,18 @@ public class AeronOrderUpdateConsumer {
 
     private void run() {
         while (running && !Thread.currentThread().isInterrupted()) {
+            for (Subscription orderSubscription : orderSubscriptions) {
+                orderSubscription.poll((buffer, offset, length, header) -> {
+                    try {
+                        OrderRequestDecoder decoder = new OrderRequestDecoder()
+                            .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                        applyOrderRequest(decoder);
+                    } catch (RuntimeException ex) {
+                        System.err.println("[order-request] failed: " + ex.getMessage());
+                        ex.printStackTrace(System.err);
+                    }
+                }, 10);
+            }
             for (Subscription update : updateSubscriptions) {
             update.poll((buffer, offset, length, header) -> {
                 try {
@@ -99,7 +138,13 @@ public class AeronOrderUpdateConsumer {
                         status = "CANCEL_FAILED";
                         reason = reason.substring("CANCEL_FAILED:".length());
                     }
-                    orders.applyOrderUpdate(status, decoder.filledQty(), reason, decoder.clientOrderId());
+                    int updated = orders.applyOrderUpdate(status, decoder.filledQty(), reason,
+                        decoder.clientOrderId(), decoder.requestId());
+                    if (updated == 0) {
+                        pendingUpdates.put(decoder.clientOrderId(),
+                            new PendingUpdate(status, decoder.filledQty(), reason,
+                                decoder.requestId()));
+                    }
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
                 } catch (RuntimeException ex) {
                     System.err.println("[order-update] failed: " + ex.getMessage());
@@ -112,7 +157,10 @@ public class AeronOrderUpdateConsumer {
                 try {
                     TradeDecoder decoder = new TradeDecoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                    applyTrade(decoder);
+                    applyTrade(decoder.tradeId(), decoder.clientOrderId(),
+                        decoder.instrumentId(), decoder.side() == com.quantlink.fin.sbe.Side.BUY
+                            ? "B" : "S",
+                        decoder.price(), decoder.qty(), decoder.requestId());
                 } catch (RuntimeException ex) {
                     System.err.println("[trade] failed: " + ex.getMessage());
                     ex.printStackTrace(System.err);
@@ -128,10 +176,68 @@ public class AeronOrderUpdateConsumer {
         }
     }
 
-    private void applyTrade(TradeDecoder trade) {
-        long clientOrderId = trade.clientOrderId();
+    private void applyOrderRequest(OrderRequestDecoder request) {
+        long clientOrderId = request.clientOrderId();
+        if (orders.findOrder(clientOrderId) != null) {
+            replayPending(clientOrderId);
+            return;
+        }
+        String accountId = request.accountId();
+        Map<String, Object> route = orders.findRunningRoute(accountId);
+        if (route == null) {
+            System.err.println("[order-request] no RUNNING ORS for account " + accountId
+                + " clientOrderId=" + clientOrderId);
+            return;
+        }
+        String strategyKey = request.strategyKey();
+        String strategyId = strategyKey == null || strategyKey.isBlank() ? null : strategyKey;
+        String side = request.side() == com.quantlink.fin.sbe.Side.BUY ? "B" : "S";
+        String offset = switch (request.offsetFlag()) {
+            case CLOSE -> "CLOSE";
+            case CLOSE_TODAY -> "CLOSE_TODAY";
+            case CLOSE_YESTERDAY -> "CLOSE_YESTERDAY";
+            default -> "OPEN";
+        };
+        String venue = route.get("venue_id") == null ? "SIM" : String.valueOf(route.get("venue_id"));
+        String orsId = route.get("route_id") == null ? null : String.valueOf(route.get("route_id"));
+        int inserted = orders.insertOrderFromAeron(clientOrderId, request.requestId(), strategyId,
+            accountId, request.instrumentId(), side, offset, request.price(), request.qty(),
+            venue, orsId);
+        if (inserted > 0 && request.requestId() != null && !request.requestId().isBlank()) {
+            auditMapper.insertWithRequest("runtime-runner", "STRATEGY_ORDER",
+                strategyId == null ? "" : strategyId, "{}", request.requestId());
+        }
+        replayPending(clientOrderId);
+        broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-request\"}");
+    }
+
+    private void replayPending(long clientOrderId) {
+        PendingUpdate update = pendingUpdates.remove(clientOrderId);
+        if (update != null) {
+            orders.applyOrderUpdate(update.status(), update.filledQty(), update.reason(),
+                clientOrderId, update.requestId());
+        }
+        ConcurrentLinkedQueue<PendingTrade> trades = pendingTrades.remove(clientOrderId);
+        if (trades != null) {
+            PendingTrade trade;
+            while ((trade = trades.poll()) != null) {
+                applyTrade(trade.tradeId(), trade.clientOrderId(), trade.instrumentId(),
+                    trade.side(), trade.price(), trade.qty(), trade.requestId());
+            }
+        }
+    }
+
+    private void applyTrade(String tradeId, long clientOrderId, String tradeInstrument,
+                            String tradeSide, double tradePrice, int tradeQty,
+                            String tradeRequestId) {
         Map<String, Object> order = orders.findOrder(clientOrderId);
         if (order == null) {
+            ConcurrentLinkedQueue<PendingTrade> pending =
+                pendingTrades.computeIfAbsent(clientOrderId, ignored -> new ConcurrentLinkedQueue<>());
+            if (pending.size() < 1000) {
+                pending.add(new PendingTrade(tradeId, clientOrderId, tradeInstrument,
+                    tradeSide, tradePrice, tradeQty, tradeRequestId));
+            }
             return;
         }
         String accountId = String.valueOf(order.get("account_id"));
@@ -140,9 +246,10 @@ public class AeronOrderUpdateConsumer {
         String offset = String.valueOf(order.get("offset_flag"));
         String strategyId = order.get("strategy_id") == null ? null
             : String.valueOf(order.get("strategy_id"));
-        int qty = trade.qty();
+        int qty = tradeQty;
         int inserted = orders.insertTradeIfAbsent(
-            trade.tradeId(), clientOrderId, instrumentId, side, trade.price(), qty);
+            tradeId, clientOrderId, instrumentId, side, tradePrice, qty,
+            tradeRequestId);
         if (inserted == 0) {
             // Replayed Aeron message: the trade is already in the ledger.
             // Do not apply it to the position a second time.
@@ -150,7 +257,7 @@ public class AeronOrderUpdateConsumer {
         }
         if (strategyId != null && !strategyId.isBlank()) {
             strategyPositions.applyFill(strategyId, accountId, instrumentId,
-                side, offset, qty, trade.price());
+                side, offset, qty, tradePrice);
         }
         Map<String, Object> position = orders.findPosition(accountId, instrumentId);
         int longQty = position == null ? 0 : ((Number) position.get("long_qty")).intValue();
@@ -165,8 +272,8 @@ public class AeronOrderUpdateConsumer {
             shortQty -= closed;
             int opened = qty - closed;
             if (opened > 0) {
-                avg = longQty == 0 ? trade.price()
-                    : (avg * longQty + trade.price() * opened) / (longQty + opened);
+                avg = longQty == 0 ? tradePrice
+                    : (avg * longQty + tradePrice * opened) / (longQty + opened);
                 longQty += opened;
             }
         } else {
@@ -174,8 +281,8 @@ public class AeronOrderUpdateConsumer {
             longQty -= closed;
             int opened = qty - closed;
             if (opened > 0) {
-                avg = shortQty == 0 ? trade.price()
-                    : (avg * shortQty + trade.price() * opened) / (shortQty + opened);
+                avg = shortQty == 0 ? tradePrice
+                    : (avg * shortQty + tradePrice * opened) / (shortQty + opened);
                 shortQty += opened;
             }
         }
@@ -220,6 +327,7 @@ public class AeronOrderUpdateConsumer {
         if (worker != null) {
             worker.interrupt();
         }
+        orderSubscriptions.forEach(Subscription::close);
         updateSubscriptions.forEach(Subscription::close);
         tradeSubscriptions.forEach(Subscription::close);
         if (aeron != null) aeron.close();

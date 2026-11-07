@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS strategies (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE SEQUENCE IF NOT EXISTS client_order_id_seq START WITH 900000000000;
+
 CREATE TABLE IF NOT EXISTS orders (
     id              BIGSERIAL PRIMARY KEY,
     client_order_id BIGINT NOT NULL UNIQUE,

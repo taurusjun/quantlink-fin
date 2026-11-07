@@ -6,8 +6,8 @@ INSERT INTO ors_instances
  (ors_id, agent_id, venue_id, account_id, adapter_kind, process_key, status, fencing_token,
   order_stream, cancel_stream, update_stream, trade_stream, md_stream, config_hash, last_heartbeat)
 VALUES
- ('ors-simlocal-001', 'agent-control-local', 'SIMLOCAL', 'SIMLOCAL-001', 'SIM', 'in-process',
-  'RUNNING', 2, 0, 0, 0, 0, 0, 'simlocal', now()),
+ ('ors-simlocal-001', 'agent-control-local', 'SIMLOCAL', 'SIMLOCAL-001', 'SIM', 'sim-exchange',
+  'RUNNING', 2, 2120, 2121, 2122, 2123, 1001, 'simlocal', now()),
  ('ors-simnow-test-001', 'agent-simnow-01', 'SIMNOW', 'TEST-001', 'CTP', 'runtime-agent:agent-simnow-01',
   'STOPPED', 1000, 2100, 2101, 2102, 2103, 1100, 'runtime-agent:agent-simnow-01', null),
  ('ors-shengli-test-shengli', 'agent-shengli-01', 'SIMSHENGLI', 'TEST-SHENGLI', 'CTP',

@@ -12,12 +12,15 @@ public interface AeronOrderMapper {
 
     List<Integer> listMdStreams();
 
+    List<Integer> listActiveOrderStreams();
+
     Map<String, Object> findRunningRoute(@Param("accountId") String accountId);
 
     int applyOrderUpdate(@Param("status") String status,
                          @Param("filledQty") int filledQty,
                          @Param("reason") String reason,
-                         @Param("clientOrderId") long clientOrderId);
+                         @Param("clientOrderId") long clientOrderId,
+                         @Param("requestId") String requestId);
 
     Map<String, Object> findOrder(@Param("clientOrderId") long clientOrderId);
 
@@ -26,7 +29,20 @@ public interface AeronOrderMapper {
                             @Param("instrumentId") String instrumentId,
                             @Param("side") String side,
                             @Param("price") double price,
-                            @Param("qty") int qty);
+                            @Param("qty") int qty,
+                            @Param("requestId") String requestId);
+
+    int insertOrderFromAeron(@Param("clientOrderId") long clientOrderId,
+                             @Param("requestId") String requestId,
+                             @Param("strategyId") String strategyId,
+                             @Param("accountId") String accountId,
+                             @Param("instrumentId") String instrumentId,
+                             @Param("side") String side,
+                             @Param("offsetFlag") String offsetFlag,
+                             @Param("price") double price,
+                             @Param("qty") int qty,
+                             @Param("venue") String venue,
+                             @Param("orsId") String orsId);
 
     Map<String, Object> findPosition(@Param("accountId") String accountId,
                                      @Param("instrumentId") String instrumentId);

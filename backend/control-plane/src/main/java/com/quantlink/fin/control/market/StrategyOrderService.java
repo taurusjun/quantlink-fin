@@ -9,6 +9,7 @@ import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -53,6 +54,7 @@ public class StrategyOrderService {
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
     private final StrategyPositionService strategyPositionService;
+    private final boolean simInprocess;
 
     public StrategyOrderService(StrategyOrderMapper mapper, AuditMapper auditMapper,
                                 InstrumentSessionMapper sessionMapper,
@@ -60,7 +62,8 @@ public class StrategyOrderService {
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore,
                                 StrategyPnlService strategyPnlService,
-                                StrategyPositionService strategyPositionService) {
+                                StrategyPositionService strategyPositionService,
+                                @Value("${qf.sim.inprocess:false}") boolean simInprocess) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.sessionMapper = sessionMapper;
@@ -69,6 +72,7 @@ public class StrategyOrderService {
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
         this.strategyPositionService = strategyPositionService;
+        this.simInprocess = simInprocess;
     }
 
     public Map<String, Object> submit(Request request, Principal principal) {
@@ -228,7 +232,7 @@ public class StrategyOrderService {
         out.put("offset", resolution.offset());
         out.put("requestId", requestId);
 
-        if (simVenue) {
+        if (simVenue && simInprocess) {
             SimExchangeService.Result result = simExchange.submit(
                 accountId, request.instrumentId(), side, request.price(), request.qty(),
                 request.timeInForce(), nextId);
@@ -262,7 +266,7 @@ public class StrategyOrderService {
             ManualOrderPublisher.Result published = orderPublisher.publish(
                 nextId, accountId, request.instrumentId(), side,
                 resolution.offset(), request.price(), request.qty(),
-                request.timeInForce());
+                request.timeInForce(), requestId, request.strategyId());
             String status = published.published() ? "NEW" : "SEND_FAILED";
             mapper.updateOrderStatus(nextId, status, null);
             out.put("status", status);

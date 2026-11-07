@@ -39,7 +39,9 @@ public final class RuntimeOrderCodec {
             .qty(intent.qty())
             .accountId("SIM")
             .strategyId(0)
-            .timestamp(System.nanoTime());
+            .timestamp(System.nanoTime())
+            .requestId(java.util.UUID.randomUUID().toString())
+            .strategyKey(intent.strategyId());
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 

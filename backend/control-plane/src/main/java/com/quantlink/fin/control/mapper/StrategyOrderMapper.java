@@ -51,4 +51,6 @@ public interface StrategyOrderMapper {
     Map<String, Object> findOrder(@Param("clientOrderId") long clientOrderId);
 
     Integer configInt(@Param("strategyId") String strategyId, @Param("key") String key);
+
+    Map<String, Object> findStrategyAccount(@Param("strategyId") String strategyId);
 }

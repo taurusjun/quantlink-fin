@@ -40,6 +40,8 @@ struct Tick {
 
 struct OrderRequest {
     std::uint64_t clientOrderId{};
+    std::string requestId;
+    std::string strategyKey;
     std::string instrumentId;
     Side side{Side::BUY};
     std::string offsetFlag{"OPEN"};
@@ -54,6 +56,8 @@ struct OrderRequest {
 
 struct OrderReport {
     std::uint64_t clientOrderId{};
+    std::string requestId;
+    std::string strategyKey;
     std::string instrumentId;
     std::string status;
     int filledQty{};
@@ -66,6 +70,8 @@ using ReportHandler = std::function<void(const OrderReport&)>;
 
 struct TradeReport {
     std::uint64_t clientOrderId{};
+    std::string requestId;
+    std::string strategyKey;
     std::string instrumentId;
     std::string tradeId;
     Side side{Side::BUY};

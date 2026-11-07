@@ -81,8 +81,12 @@ public final class SimMdPublisher {
     }
 
     private static final Random RANDOM = new Random(42);
-    private static final double[][] BASES = {{11800.0, 1.0}, {11850.0, 1.0}};
-    private static final String[] SYNTHETIC = {"ag2612", "ag2706"};
+    private static final double[][] BASES = {
+        {11800.0, 1.0}, {11850.0, 1.0}, {1.80, 0.01}, {6.80, 0.01}
+    };
+    private static final String[] SYNTHETIC = {
+        "ag2612", "ag2706", "au2612C920", "au2612P900"
+    };
 
     private static synchronized void synthetic(MarketDataPublisher publisher) {
         for (int index = 0; index < SYNTHETIC.length; index++) {

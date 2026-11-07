@@ -9,6 +9,7 @@ import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
 import com.quantlink.fin.control.market.SimExchangeService;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -63,14 +64,17 @@ public class TradingController {
     private final AuditMapper auditMapper;
     private final ManualOrderPublisher manualOrderPublisher;
     private final SimExchangeService simExchange;
+    private final boolean simInprocess;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
                              ManualOrderPublisher manualOrderPublisher,
-                             SimExchangeService simExchange) {
+                             SimExchangeService simExchange,
+                             @Value("${qf.sim.inprocess:false}") boolean simInprocess) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.manualOrderPublisher = manualOrderPublisher;
         this.simExchange = simExchange;
+        this.simInprocess = simInprocess;
     }
 
     @GetMapping("/deployments")
@@ -180,12 +184,13 @@ public class TradingController {
                 "C++ CTP Adapter Aeron bridge not connected");
         }
         Long nextId = mapper.nextClientOrderId();
+        String requestId = java.util.UUID.randomUUID().toString();
         mapper.insertManualOrder(nextId, request.accountId(), request.instrumentId(), side,
-            resolvedOffset, request.price(), request.qty(), venue);
+            resolvedOffset, request.price(), request.qty(), venue, requestId);
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "requestedOffset", offset,
                 "resolvedOffset", resolvedOffset, "price", request.price(), "qty", request.qty()));
-        boolean simVenue = "SIM".equals(venueType) || "REPLAY".equals(venue);
+        boolean simVenue = ("SIM".equals(venueType) || "REPLAY".equals(venue)) && simInprocess;
         SimExchangeService.Result simResult = simVenue
             ? simExchange.submit(request.accountId(), request.instrumentId(), side, request.price(), request.qty())
             : new SimExchangeService.Result(false, "SENT", 0, request.qty(), 0, List.of());
@@ -243,7 +248,8 @@ public class TradingController {
         ManualOrderPublisher.Result published = simResult.enabled()
             ? new ManualOrderPublisher.Result(false, 0)
             : manualOrderPublisher.publish(nextId, request.accountId(), request.instrumentId(),
-                side, resolvedOffset, request.price(), request.qty());
+                side, resolvedOffset, request.price(), request.qty(), "DAY",
+                requestId, "");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("clientOrderId", nextId);
         out.put("status", status);

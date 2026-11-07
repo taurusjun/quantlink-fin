@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Dedicated two-leg pair runner.
@@ -29,6 +30,7 @@ public final class PairSpreadRunner {
     private final RunnerConfig config;
     private final ControlPlaneClient client;
     private final MarketDataProvider marketData;
+    private final OrderGateway orderGateway;
     private String leg1;
     private String leg2;
     private double priceRatio;
@@ -67,7 +69,9 @@ public final class PairSpreadRunner {
 
     private double avg;
     private boolean initialized;
-    private String mode = "UNKNOWN";
+    private volatile String mode = "UNKNOWN";
+    private volatile boolean stateRunning = true;
+    private Thread stateThread;
     private String closedSessionKey = "";
     private String aggressiveClosedSessionKey = "";
     private final Map<Integer, Leg1Order> leg1Orders = new ConcurrentHashMap<>();
@@ -75,6 +79,11 @@ public final class PairSpreadRunner {
     private long lastActionAt;
     private long lastCloseAt;
     private boolean alertLatched;
+    private volatile Map<String, Object> pendingState = Map.of();
+    private final ConcurrentLinkedQueue<PendingAlert> pendingAlerts = new ConcurrentLinkedQueue<>();
+
+    private record PendingAlert(OrderIntent intent, String reason) {
+    }
 
     record TradingSession(String type, LocalTime start, LocalTime end) {
     }
@@ -90,6 +99,7 @@ public final class PairSpreadRunner {
         this.config = config;
         this.client = client;
         this.marketData = MarketDataProviderFactory.create(config, client);
+        this.orderGateway = OrderGatewayFactory.create(config, client);
         this.leg1 = config.get("leg1", "");
         this.leg2 = config.get("leg2", "");
         this.priceRatio = config.getDouble("priceRatio", 1);
@@ -123,22 +133,63 @@ public final class PairSpreadRunner {
         PairSpreadRunner runner = new PairSpreadRunner(config);
         try {
             runner.refreshConfig();
+            runner.mode = runner.client.deploymentState().status();
+            runner.startStatePoller();
             runner.loop();
         } finally {
+            runner.stopStatePoller();
             runner.marketData.close();
+            runner.orderGateway.close();
+        }
+    }
+
+    private void startStatePoller() {
+        long refreshMillis = config.getLong("deploymentRefreshMillis", 2000);
+        stateThread = new Thread(() -> {
+            long lastConfigRefresh = System.currentTimeMillis();
+            while (stateRunning && !Thread.currentThread().isInterrupted()) {
+                try {
+                    mode = client.deploymentState().status();
+                    Map<String, Object> state = pendingState;
+                    if (state != null && !state.isEmpty()) {
+                        client.updatePairState(state);
+                    }
+                    PendingAlert alert;
+                    while ((alert = pendingAlerts.poll()) != null) {
+                        client.alert(alert.intent(), alert.reason());
+                    }
+                    long now = System.currentTimeMillis();
+                    if (now - lastConfigRefresh > 30_000) {
+                        refreshConfig();
+                        lastConfigRefresh = now;
+                    }
+                } catch (Exception ex) {
+                    System.err.println("[pair] state refresh failed: " + ex.getMessage());
+                }
+                try {
+                    Thread.sleep(refreshMillis);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }, "qf-pair-state");
+        stateThread.setDaemon(true);
+        stateThread.start();
+    }
+
+    private void stopStatePoller() {
+        stateRunning = false;
+        if (stateThread != null) {
+            stateThread.interrupt();
         }
     }
 
     private void loop() throws Exception {
         System.out.println("[pair] strategy=" + config.strategyId() + " leg1=" + leg1
             + " leg2=" + leg2 + " ors=" + config.orsId());
-        long lastConfigRefresh = 0;
         while (!Thread.currentThread().isInterrupted()) {
             try {
-                if (System.currentTimeMillis() - lastConfigRefresh > 30_000) {
-                    refreshConfig();
-                    lastConfigRefresh = System.currentTimeMillis();
-                }
                 tick();
                 Thread.sleep(config.pollMillis());
             } catch (InterruptedException ex) {
@@ -281,8 +332,6 @@ public final class PairSpreadRunner {
     }
 
     private void tick() throws Exception {
-        ControlPlaneClient.DeploymentState deployment = client.deploymentState();
-        mode = deployment.status();
         List<ControlPlaneClient.Tick> ticks = marketData.ticks();
         Map<String, ControlPlaneClient.Tick> byInstrument = new HashMap<>();
         for (ControlPlaneClient.Tick tick : ticks) {
@@ -294,7 +343,7 @@ public final class PairSpreadRunner {
             || t2.bidPrice() <= 0 || t2.askPrice() <= 0) {
             return;
         }
-        List<ControlPlaneClient.Position> positions = client.positions();
+        List<ControlPlaneClient.Position> positions = orderGateway.positions();
         int leg1Net = net(positions, leg1);
         int leg2Net = net(positions, leg2);
         int longPair = Math.max(0, Math.min(leg1Net, -leg2Net));
@@ -314,7 +363,7 @@ public final class PairSpreadRunner {
             avg = (1 - alpha) * avg + alpha * spread;
         }
 
-        List<Map<String, Object>> openOrders = client.openOrders(config.strategyId());
+        List<Map<String, Object>> openOrders = orderGateway.openOrders();
         leg1Orders.entrySet().removeIf(entry ->
             openOrders.stream().noneMatch(order -> id(order) == entry.getValue().id()));
         if (hedgeOrderId != 0 && openOrders.stream().noneMatch(o -> id(o) == hedgeOrderId)) {
@@ -530,10 +579,8 @@ public final class PairSpreadRunner {
         try {
             double instrumentTick = instrument.equals(leg2) ? leg2TickSize : leg1TickSize;
             double alignedPrice = alignPrice(price, side, instrumentTick);
-            Map<String, Object> result = client.submit(new OrderIntent(
+            return orderGateway.submit(new OrderIntent(
                 config.strategyId(), instrument, side, alignedPrice, qty, false, tif, offset));
-            Object id = result.get("clientOrderId");
-            return id instanceof Number number ? number.longValue() : Long.parseLong(String.valueOf(id));
         } catch (Exception ex) {
             System.err.println("[pair] submit failed " + instrument + ": " + ex.getMessage());
             alert(instrument, side, price, "PAIR order rejected: " + ex.getMessage(), 0);
@@ -561,12 +608,8 @@ public final class PairSpreadRunner {
     }
 
     private void alert(String instrument, Side side, double price, String reason, int qty) {
-        try {
-            client.alert(new OrderIntent(config.strategyId(), instrument, side, price,
-                Math.max(1, qty), false, TimeInForce.DAY), reason);
-        } catch (Exception ex) {
-            System.err.println("[pair] alert failed: " + ex.getMessage());
-        }
+        pendingAlerts.add(new PendingAlert(new OrderIntent(config.strategyId(), instrument, side,
+            price, Math.max(1, qty), false, TimeInForce.DAY), reason));
     }
 
     private void cancelAll(List<Map<String, Object>> openOrders) {
@@ -580,7 +623,7 @@ public final class PairSpreadRunner {
 
     private void cancel(long id) {
         try {
-            client.cancelOrder(id);
+            orderGateway.cancel(id);
         } catch (Exception ex) {
             System.err.println("[pair] cancel failed " + id + ": " + ex.getMessage());
         }
@@ -613,7 +656,7 @@ public final class PairSpreadRunner {
             : "S".equals(entrySide) ? "SHORT" : "");
         state.put("alertLatched", alertLatched);
         state.put("openOrders", openOrders);
-        client.updatePairState(state);
+        pendingState = state;
     }
 
     static int pairPosition(int leg1Net, int leg2Net) {

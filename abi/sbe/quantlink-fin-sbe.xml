@@ -24,8 +24,10 @@
         <type name="AccountId" primitiveType="char" length="16" characterEncoding="US-ASCII"/>
         <type name="OrderId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
         <type name="TradeId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
+        <type name="RequestId" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
+        <type name="StrategyKey" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
         <type name="Reason" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
-        <type name="GatewayId" primitiveType="char" length="16" characterEncoding="US-ASCII"/>
+        <type name="GatewayId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
         <type name="HealthMessage" primitiveType="char" length="128" characterEncoding="US-ASCII"/>
 
         <enum name="InstrumentType" encodingType="uint8">
@@ -125,6 +127,8 @@
         <field name="targetAgentId" id="12" type="GatewayId"/>
         <field name="routeId" id="13" type="OrderId"/>
         <field name="fencingToken" id="14" type="uint64"/>
+        <field name="requestId" id="15" type="RequestId"/>
+        <field name="strategyKey" id="16" type="StrategyKey"/>
     </sbe:message>
 
     <sbe:message name="OrderUpdate" id="4" description="Order status update">
@@ -136,6 +140,8 @@
         <field name="avgPrice" id="6" type="double"/>
         <field name="reason" id="7" type="Reason"/>
         <field name="timestamp" id="8" type="uint64"/>
+        <field name="requestId" id="9" type="RequestId"/>
+        <field name="strategyKey" id="10" type="StrategyKey"/>
     </sbe:message>
 
     <sbe:message name="Trade" id="5" description="Trade/fill event">
@@ -146,6 +152,8 @@
         <field name="price" id="5" type="double"/>
         <field name="qty" id="6" type="int32"/>
         <field name="timestamp" id="7" type="uint64"/>
+        <field name="requestId" id="8" type="RequestId"/>
+        <field name="strategyKey" id="9" type="StrategyKey"/>
     </sbe:message>
 
     <sbe:message name="AccountSnapshot" id="6" description="Account funds snapshot">
@@ -178,6 +186,7 @@
         <field name="instrumentId" id="2" type="InstrumentId"/>
         <field name="accountId" id="3" type="AccountId"/>
         <field name="timestamp" id="4" type="uint64"/>
+        <field name="requestId" id="5" type="RequestId"/>
     </sbe:message>
 
     <sbe:message name="GatewayHealth" id="8" description="Gateway health and liveness">

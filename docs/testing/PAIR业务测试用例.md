@@ -308,3 +308,14 @@ orders / trades / positions / daily_state 一致
 跨交易所套利
 多策略共享账户的保证金优化
 ```
+
+## P0 直连链路补充用例
+
+| 编号 | 场景 | 预期 |
+|---|---|---|
+| P0-ORDER-01 | runner 直接发 OrderRequest，不调用 HTTP 下单 | 订单行由控制面 Aeron consumer 建立，`request_id` 一致 |
+| P0-ORDER-02 | SimLocal 订单经 2120/2121/2122/2123 | 窗口/成交/撤单均可在 UI 看到 |
+| P0-ORDER-03 | 控制面停止后 runner 撤单 | CancelRequest 仍发到 Aeron，恢复后状态对账 |
+| P0-ORDER-04 | 风险快照超过 riskMaxAgeMillis | OPEN 被拒绝，CLOSE 仍允许 |
+| P0-ORDER-05 | CTP OrderUpdate/Trade | `request_id`、`strategyKey` 与 OrderRequest 一致 |
+| P0-ORDER-06 | 127 订单号 | CTP OrderRef 不超过 12 位，回报可关联 |

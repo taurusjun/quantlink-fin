@@ -10,7 +10,7 @@ import org.agrona.DirectBuffer;
 @SuppressWarnings("all")
 public final class GatewayHealthDecoder
 {
-    public static final int BLOCK_LENGTH = 161;
+    public static final int BLOCK_LENGTH = 177;
     public static final int TEMPLATE_ID = 8;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -149,7 +149,7 @@ public final class GatewayHealthDecoder
 
     public static int gatewayIdEncodingLength()
     {
-        return 16;
+        return 32;
     }
 
     public static String gatewayIdMetaAttribute(final MetaAttribute metaAttribute)
@@ -179,13 +179,13 @@ public final class GatewayHealthDecoder
 
     public static int gatewayIdLength()
     {
-        return 16;
+        return 32;
     }
 
 
     public byte gatewayId(final int index)
     {
-        if (index < 0 || index >= 16)
+        if (index < 0 || index >= 32)
         {
             throw new IndexOutOfBoundsException("index out of range: index=" + index);
         }
@@ -203,7 +203,7 @@ public final class GatewayHealthDecoder
 
     public int getGatewayId(final byte[] dst, final int dstOffset)
     {
-        final int length = 16;
+        final int length = 32;
         if (dstOffset < 0 || dstOffset > (dst.length - length))
         {
             throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
@@ -216,11 +216,11 @@ public final class GatewayHealthDecoder
 
     public String gatewayId()
     {
-        final byte[] dst = new byte[16];
-        buffer.getBytes(offset + 0, dst, 0, 16);
+        final byte[] dst = new byte[32];
+        buffer.getBytes(offset + 0, dst, 0, 32);
 
         int end = 0;
-        for (; end < 16 && dst[end] != 0; ++end);
+        for (; end < 32 && dst[end] != 0; ++end);
 
         return new String(dst, 0, end, java.nio.charset.StandardCharsets.US_ASCII);
     }
@@ -228,7 +228,7 @@ public final class GatewayHealthDecoder
 
     public int getGatewayId(final Appendable value)
     {
-        for (int i = 0; i < 16; ++i)
+        for (int i = 0; i < 32; ++i)
         {
             final int c = buffer.getByte(offset + 0 + i) & 0xFF;
             if (c == 0)
@@ -246,7 +246,7 @@ public final class GatewayHealthDecoder
             }
         }
 
-        return 16;
+        return 32;
     }
 
 
@@ -262,7 +262,7 @@ public final class GatewayHealthDecoder
 
     public static int stateEncodingOffset()
     {
-        return 16;
+        return 32;
     }
 
     public static int stateEncodingLength()
@@ -282,12 +282,12 @@ public final class GatewayHealthDecoder
 
     public short stateRaw()
     {
-        return ((short)(buffer.getByte(offset + 16) & 0xFF));
+        return ((short)(buffer.getByte(offset + 32) & 0xFF));
     }
 
     public GatewayState state()
     {
-        return GatewayState.get(((short)(buffer.getByte(offset + 16) & 0xFF)));
+        return GatewayState.get(((short)(buffer.getByte(offset + 32) & 0xFF)));
     }
 
 
@@ -303,7 +303,7 @@ public final class GatewayHealthDecoder
 
     public static int lastTickAgeMsEncodingOffset()
     {
-        return 17;
+        return 33;
     }
 
     public static int lastTickAgeMsEncodingLength()
@@ -338,7 +338,7 @@ public final class GatewayHealthDecoder
 
     public long lastTickAgeMs()
     {
-        return (buffer.getInt(offset + 17, BYTE_ORDER) & 0xFFFF_FFFFL);
+        return (buffer.getInt(offset + 33, BYTE_ORDER) & 0xFFFF_FFFFL);
     }
 
 
@@ -354,7 +354,7 @@ public final class GatewayHealthDecoder
 
     public static int queueDepthEncodingOffset()
     {
-        return 21;
+        return 37;
     }
 
     public static int queueDepthEncodingLength()
@@ -389,7 +389,7 @@ public final class GatewayHealthDecoder
 
     public long queueDepth()
     {
-        return (buffer.getInt(offset + 21, BYTE_ORDER) & 0xFFFF_FFFFL);
+        return (buffer.getInt(offset + 37, BYTE_ORDER) & 0xFFFF_FFFFL);
     }
 
 
@@ -405,7 +405,7 @@ public final class GatewayHealthDecoder
 
     public static int messageEncodingOffset()
     {
-        return 25;
+        return 41;
     }
 
     public static int messageEncodingLength()
@@ -451,7 +451,7 @@ public final class GatewayHealthDecoder
             throw new IndexOutOfBoundsException("index out of range: index=" + index);
         }
 
-        final int pos = offset + 25 + (index * 1);
+        final int pos = offset + 41 + (index * 1);
 
         return buffer.getByte(pos);
     }
@@ -470,7 +470,7 @@ public final class GatewayHealthDecoder
             throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
         }
 
-        buffer.getBytes(offset + 25, dst, dstOffset, length);
+        buffer.getBytes(offset + 41, dst, dstOffset, length);
 
         return length;
     }
@@ -478,7 +478,7 @@ public final class GatewayHealthDecoder
     public String message()
     {
         final byte[] dst = new byte[128];
-        buffer.getBytes(offset + 25, dst, 0, 128);
+        buffer.getBytes(offset + 41, dst, 0, 128);
 
         int end = 0;
         for (; end < 128 && dst[end] != 0; ++end);
@@ -491,7 +491,7 @@ public final class GatewayHealthDecoder
     {
         for (int i = 0; i < 128; ++i)
         {
-            final int c = buffer.getByte(offset + 25 + i) & 0xFF;
+            final int c = buffer.getByte(offset + 41 + i) & 0xFF;
             if (c == 0)
             {
                 return i;
@@ -523,7 +523,7 @@ public final class GatewayHealthDecoder
 
     public static int timestampEncodingOffset()
     {
-        return 153;
+        return 169;
     }
 
     public static int timestampEncodingLength()
@@ -558,7 +558,7 @@ public final class GatewayHealthDecoder
 
     public long timestamp()
     {
-        return buffer.getLong(offset + 153, BYTE_ORDER);
+        return buffer.getLong(offset + 169, BYTE_ORDER);
     }
 
 

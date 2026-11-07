@@ -168,6 +168,24 @@ public final class ControlPlaneClient {
         }
     }
 
+    public List<Map<String, Object>> instruments() throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/instruments");
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("instruments HTTP " + response.statusCode() + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS);
+    }
+
+    public Map<String, Object> riskSnapshot() throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/strategy-runtime/risk?strategyId="
+            + encode(config.strategyId()));
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("risk snapshot HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS2);
+    }
+
     public Map<String, Object> commonRuntimeConfig() throws IOException, InterruptedException {
         HttpResponse<String> response = get("/api/v1/strategy-runtime/common?strategyId="
             + encode(config.strategyId()));
@@ -247,26 +265,34 @@ public final class ControlPlaneClient {
         }
     }
 
+    public Map<String, Object> executionContext() throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/execution/contexts");
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("execution contexts HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        List<Map<String, Object>> rows = mapper.readValue(response.body(), ROWS);
+        for (Map<String, Object> row : rows) {
+            if (config.orsId().equals(String.valueOf(row.get("ors_id")))) {
+                if (accountId == null) {
+                    accountId = String.valueOf(row.get("account_id"));
+                }
+                return row;
+            }
+        }
+        throw new IOException("no RUNNING execution context for " + config.orsId());
+    }
+
     public String accountId() {
         if (accountId != null) {
             return accountId;
         }
         try {
-            HttpResponse<String> response = get("/api/v1/execution/contexts");
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                return null;
-            }
-            List<Map<String, Object>> rows = mapper.readValue(response.body(), ROWS);
-            for (Map<String, Object> row : rows) {
-                if (config.orsId().equals(String.valueOf(row.get("ors_id")))) {
-                    accountId = String.valueOf(row.get("account_id"));
-                    return accountId;
-                }
-            }
-        } catch (Exception ignored) {
+            Map<String, Object> row = executionContext();
+            return row == null ? null : String.valueOf(row.get("account_id"));
+        } catch (Exception ex) {
             return null;
         }
-        return null;
     }
 
     private static String encode(String value) {

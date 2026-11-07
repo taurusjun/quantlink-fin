@@ -1,0 +1,16 @@
+[Unit]
+Description=quantlink-fin SimLocal Aeron matching gateway
+After=network.target quantlink-fin-aeron-driver.service
+
+[Service]
+Type=simple
+User=quantlink
+Group=quantlink
+WorkingDirectory=/opt/quantlink-fin
+ExecStart=/opt/quantlink-fin/sim-exchange/bin/sim-exchange --aeron-dir /var/lib/quantlink-fin/aeron --order-stream 2120 --cancel-stream 2121 --update-stream 2122 --trade-stream 2123
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

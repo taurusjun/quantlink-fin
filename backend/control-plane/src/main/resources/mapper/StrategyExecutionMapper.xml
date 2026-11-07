@@ -19,7 +19,7 @@
     </select>
 
     <select id="nextOrderId" resultType="long">
-        SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders
+        SELECT nextval('client_order_id_seq')
     </select>
 
     <insert id="insertOrder">

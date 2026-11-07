@@ -115,6 +115,8 @@ public:
     OrderReport placeOrder(const OrderRequest& request) override {
         OrderReport ack;
         ack.clientOrderId = request.clientOrderId;
+        ack.requestId = request.requestId;
+        ack.strategyKey = request.strategyKey;
         ack.instrumentId = request.instrumentId;
         ack.remainingQty = request.qty;
         if (state_ != SessionState::READY) {
@@ -505,6 +507,8 @@ private:
         } else {
             OrderReport partial;
             partial.clientOrderId = working.request.clientOrderId;
+            partial.requestId = working.request.requestId;
+            partial.strategyKey = working.request.strategyKey;
             partial.instrumentId = working.request.instrumentId;
             partial.status = "PARTIAL";
             partial.filledQty = working.filled;
@@ -523,6 +527,8 @@ private:
         working.active = false;
         OrderReport report;
         report.clientOrderId = working.request.clientOrderId;
+        report.requestId = working.request.requestId;
+        report.strategyKey = working.request.strategyKey;
         report.instrumentId = working.request.instrumentId;
         report.status = status;
         report.filledQty = working.filled;

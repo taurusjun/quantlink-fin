@@ -2,7 +2,6 @@ package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
-import com.quantlink.fin.control.market.SimExchangeService;
 import com.quantlink.fin.control.market.StrategyOrderService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,14 +22,12 @@ import java.util.Map;
 public class StrategyOrderController {
     private final StrategyOrderService orders;
     private final StrategyOrderMapper mapper;
-    private final SimExchangeService simExchange;
     private final ManualOrderPublisher publisher;
 
     public StrategyOrderController(StrategyOrderService orders, StrategyOrderMapper mapper,
-                                   SimExchangeService simExchange, ManualOrderPublisher publisher) {
+                                   ManualOrderPublisher publisher) {
         this.orders = orders;
         this.mapper = mapper;
-        this.simExchange = simExchange;
         this.publisher = publisher;
     }
 
@@ -56,16 +53,9 @@ public class StrategyOrderController {
             return Map.of("clientOrderId", id, "status", status, "canceled", false);
         }
         String venue = String.valueOf(order.get("venue"));
-        boolean sim = "SIM".equals(venue) || "SIMLOCAL".equals(venue);
-        boolean canceled;
-        if (sim) {
-            simExchange.cancel(String.valueOf(order.get("account_id")), id);
-            canceled = true;
-        } else {
-            canceled = publisher.publishCancel(id, String.valueOf(order.get("account_id")),
-                String.valueOf(order.get("instrument_id"))).published();
-        }
-        String next = sim ? "CANCELED" : canceled ? "CANCEL_REQUESTED" : "CANCEL_FAILED";
+        boolean canceled = publisher.publishCancel(id, String.valueOf(order.get("account_id")),
+            String.valueOf(order.get("instrument_id"))).published();
+        String next = canceled ? "CANCEL_REQUESTED" : "CANCEL_FAILED";
         mapper.updateOrderStatus(id, next, null);
         return Map.of("clientOrderId", id, "status", next, "canceled", canceled);
     }

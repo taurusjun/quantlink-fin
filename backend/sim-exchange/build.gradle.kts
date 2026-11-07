@@ -1,5 +1,16 @@
 plugins {
     java
+    application
+}
+
+application {
+    mainClass.set("com.quantlink.fin.sim.SimExchangeAeronMain")
+    applicationDefaultJvmArgs = listOf(
+        "--add-opens", "java.base/jdk.internal.misc=ALL-UNNAMED",
+        "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED",
+        "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED",
+        "--add-exports", "java.base/sun.nio.ch=ALL-UNNAMED",
+    )
 }
 
 description = "quantlink-fin-sim-exchange"

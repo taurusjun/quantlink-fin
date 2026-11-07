@@ -119,7 +119,7 @@ private:
     }
 
 public:
-    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(129);
+    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(257);
     static constexpr std::uint16_t SBE_TEMPLATE_ID = static_cast<std::uint16_t>(4);
     static constexpr std::uint16_t SBE_SCHEMA_ID = static_cast<std::uint16_t>(1);
     static constexpr std::uint16_t SBE_SCHEMA_VERSION = static_cast<std::uint16_t>(0);
@@ -177,7 +177,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint16_t sbeBlockLength() SBE_NOEXCEPT
     {
-        return static_cast<std::uint16_t>(129);
+        return static_cast<std::uint16_t>(257);
     }
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t sbeBlockAndHeaderLength() SBE_NOEXCEPT
@@ -1165,6 +1165,480 @@ public:
         return *this;
     }
 
+    SBE_NODISCARD static const char *requestIdMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t requestIdId() SBE_NOEXCEPT
+    {
+        return 9;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t requestIdSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool requestIdInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t requestIdEncodingOffset() SBE_NOEXCEPT
+    {
+        return 129;
+    }
+
+    static SBE_CONSTEXPR char requestIdNullValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(0);
+    }
+
+    static SBE_CONSTEXPR char requestIdMinValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(32);
+    }
+
+    static SBE_CONSTEXPR char requestIdMaxValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(126);
+    }
+
+    static SBE_CONSTEXPR std::size_t requestIdEncodingLength() SBE_NOEXCEPT
+    {
+        return 64;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t requestIdLength() SBE_NOEXCEPT
+    {
+        return 64;
+    }
+
+    SBE_NODISCARD const char *requestId() const SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 129;
+    }
+
+    SBE_NODISCARD char *requestId() SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 129;
+    }
+
+    SBE_NODISCARD char requestId(const std::uint64_t index) const
+    {
+        if (index >= 64)
+        {
+            throw std::runtime_error("index out of range for requestId [E104]");
+        }
+
+        char val;
+        std::memcpy(&val, m_buffer + m_offset + 129 + (index * 1), sizeof(char));
+        return (val);
+    }
+
+    OrderUpdate &requestId(const std::uint64_t index, const char value)
+    {
+        if (index >= 64)
+        {
+            throw std::runtime_error("index out of range for requestId [E105]");
+        }
+
+        char val = (value);
+        std::memcpy(m_buffer + m_offset + 129 + (index * 1), &val, sizeof(char));
+        return *this;
+    }
+
+    std::uint64_t getRequestId(char *const dst, const std::uint64_t length) const
+    {
+        if (length > 64)
+        {
+            throw std::runtime_error("length too large for getRequestId [E106]");
+        }
+
+        std::memcpy(dst, m_buffer + m_offset + 129, sizeof(char) * static_cast<std::size_t>(length));
+        return length;
+    }
+
+    #ifdef SBE_USE_SPAN
+    SBE_NODISCARD std::span<const char> getRequestIdAsSpan() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 129;
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 64);
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    OrderUpdate &putRequestId(std::span<const char, N> src) SBE_NOEXCEPT
+    {
+        static_assert(N <= 64, "array too large for putRequestId");
+
+        std::memcpy(m_buffer + m_offset + 129, src.data(), sizeof(char) * N);
+        for (std::size_t start = N; start < 64; ++start)
+        {
+            m_buffer[m_offset + 129 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <typename T>
+    OrderUpdate &putRequestId(T&& src)  SBE_NOEXCEPT requires
+        (std::is_pointer_v<std::remove_reference_t<T>> &&
+         !std::is_array_v<std::remove_reference_t<T>>)
+    #else
+    OrderUpdate &putRequestId(const char *const src) SBE_NOEXCEPT
+    #endif
+    {
+        std::memcpy(m_buffer + m_offset + 129, src, sizeof(char) * 64);
+        return *this;
+    }
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    OrderUpdate &putRequestId(const char (&src)[N]) SBE_NOEXCEPT
+    {
+        return putRequestId(std::span<const char, N>(src));
+    }
+    #endif
+
+    SBE_NODISCARD std::string getRequestIdAsString() const
+    {
+        const char *buffer = m_buffer + m_offset + 129;
+        std::size_t length = 0;
+
+        for (; length < 64 && *(buffer + length) != '\0'; ++length);
+        std::string result(buffer, length);
+
+        return result;
+    }
+
+    std::string getRequestIdAsJsonEscapedString()
+    {
+        std::ostringstream oss;
+        std::string s = getRequestIdAsString();
+
+        for (const auto c : s)
+        {
+            switch (c)
+            {
+                case '"': oss << "\\\""; break;
+                case '\\': oss << "\\\\"; break;
+                case '\b': oss << "\\b"; break;
+                case '\f': oss << "\\f"; break;
+                case '\n': oss << "\\n"; break;
+                case '\r': oss << "\\r"; break;
+                case '\t': oss << "\\t"; break;
+
+                default:
+                    if ('\x00' <= c && c <= '\x1f')
+                    {
+                        oss << "\\u" << std::hex << std::setw(4)
+                            << std::setfill('0') << (int)(c);
+                    }
+                    else
+                    {
+                        oss << c;
+                    }
+            }
+        }
+
+        return oss.str();
+    }
+
+    #ifdef SBE_USE_STRING_VIEW
+    SBE_NODISCARD std::string_view getRequestIdAsStringView() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 129;
+        std::size_t length = 0;
+
+        for (; length < 64 && *(buffer + length) != '\0'; ++length);
+        std::string_view result(buffer, length);
+
+        return result;
+    }
+    #endif
+
+    #ifdef SBE_USE_STRING_VIEW
+    OrderUpdate &putRequestId(const std::string_view str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 64)
+        {
+            throw std::runtime_error("string too large for putRequestId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 129, str.data(), srcLength);
+        for (std::size_t start = srcLength; start < 64; ++start)
+        {
+            m_buffer[m_offset + 129 + start] = 0;
+        }
+
+        return *this;
+    }
+    #else
+    OrderUpdate &putRequestId(const std::string &str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 64)
+        {
+            throw std::runtime_error("string too large for putRequestId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 129, str.c_str(), srcLength);
+        for (std::size_t start = srcLength; start < 64; ++start)
+        {
+            m_buffer[m_offset + 129 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    SBE_NODISCARD static const char *strategyKeyMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t strategyKeyId() SBE_NOEXCEPT
+    {
+        return 10;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t strategyKeySinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool strategyKeyInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t strategyKeyEncodingOffset() SBE_NOEXCEPT
+    {
+        return 193;
+    }
+
+    static SBE_CONSTEXPR char strategyKeyNullValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(0);
+    }
+
+    static SBE_CONSTEXPR char strategyKeyMinValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(32);
+    }
+
+    static SBE_CONSTEXPR char strategyKeyMaxValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(126);
+    }
+
+    static SBE_CONSTEXPR std::size_t strategyKeyEncodingLength() SBE_NOEXCEPT
+    {
+        return 64;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t strategyKeyLength() SBE_NOEXCEPT
+    {
+        return 64;
+    }
+
+    SBE_NODISCARD const char *strategyKey() const SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 193;
+    }
+
+    SBE_NODISCARD char *strategyKey() SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 193;
+    }
+
+    SBE_NODISCARD char strategyKey(const std::uint64_t index) const
+    {
+        if (index >= 64)
+        {
+            throw std::runtime_error("index out of range for strategyKey [E104]");
+        }
+
+        char val;
+        std::memcpy(&val, m_buffer + m_offset + 193 + (index * 1), sizeof(char));
+        return (val);
+    }
+
+    OrderUpdate &strategyKey(const std::uint64_t index, const char value)
+    {
+        if (index >= 64)
+        {
+            throw std::runtime_error("index out of range for strategyKey [E105]");
+        }
+
+        char val = (value);
+        std::memcpy(m_buffer + m_offset + 193 + (index * 1), &val, sizeof(char));
+        return *this;
+    }
+
+    std::uint64_t getStrategyKey(char *const dst, const std::uint64_t length) const
+    {
+        if (length > 64)
+        {
+            throw std::runtime_error("length too large for getStrategyKey [E106]");
+        }
+
+        std::memcpy(dst, m_buffer + m_offset + 193, sizeof(char) * static_cast<std::size_t>(length));
+        return length;
+    }
+
+    #ifdef SBE_USE_SPAN
+    SBE_NODISCARD std::span<const char> getStrategyKeyAsSpan() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 193;
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 64);
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    OrderUpdate &putStrategyKey(std::span<const char, N> src) SBE_NOEXCEPT
+    {
+        static_assert(N <= 64, "array too large for putStrategyKey");
+
+        std::memcpy(m_buffer + m_offset + 193, src.data(), sizeof(char) * N);
+        for (std::size_t start = N; start < 64; ++start)
+        {
+            m_buffer[m_offset + 193 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <typename T>
+    OrderUpdate &putStrategyKey(T&& src)  SBE_NOEXCEPT requires
+        (std::is_pointer_v<std::remove_reference_t<T>> &&
+         !std::is_array_v<std::remove_reference_t<T>>)
+    #else
+    OrderUpdate &putStrategyKey(const char *const src) SBE_NOEXCEPT
+    #endif
+    {
+        std::memcpy(m_buffer + m_offset + 193, src, sizeof(char) * 64);
+        return *this;
+    }
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    OrderUpdate &putStrategyKey(const char (&src)[N]) SBE_NOEXCEPT
+    {
+        return putStrategyKey(std::span<const char, N>(src));
+    }
+    #endif
+
+    SBE_NODISCARD std::string getStrategyKeyAsString() const
+    {
+        const char *buffer = m_buffer + m_offset + 193;
+        std::size_t length = 0;
+
+        for (; length < 64 && *(buffer + length) != '\0'; ++length);
+        std::string result(buffer, length);
+
+        return result;
+    }
+
+    std::string getStrategyKeyAsJsonEscapedString()
+    {
+        std::ostringstream oss;
+        std::string s = getStrategyKeyAsString();
+
+        for (const auto c : s)
+        {
+            switch (c)
+            {
+                case '"': oss << "\\\""; break;
+                case '\\': oss << "\\\\"; break;
+                case '\b': oss << "\\b"; break;
+                case '\f': oss << "\\f"; break;
+                case '\n': oss << "\\n"; break;
+                case '\r': oss << "\\r"; break;
+                case '\t': oss << "\\t"; break;
+
+                default:
+                    if ('\x00' <= c && c <= '\x1f')
+                    {
+                        oss << "\\u" << std::hex << std::setw(4)
+                            << std::setfill('0') << (int)(c);
+                    }
+                    else
+                    {
+                        oss << c;
+                    }
+            }
+        }
+
+        return oss.str();
+    }
+
+    #ifdef SBE_USE_STRING_VIEW
+    SBE_NODISCARD std::string_view getStrategyKeyAsStringView() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 193;
+        std::size_t length = 0;
+
+        for (; length < 64 && *(buffer + length) != '\0'; ++length);
+        std::string_view result(buffer, length);
+
+        return result;
+    }
+    #endif
+
+    #ifdef SBE_USE_STRING_VIEW
+    OrderUpdate &putStrategyKey(const std::string_view str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 64)
+        {
+            throw std::runtime_error("string too large for putStrategyKey [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 193, str.data(), srcLength);
+        for (std::size_t start = srcLength; start < 64; ++start)
+        {
+            m_buffer[m_offset + 193 + start] = 0;
+        }
+
+        return *this;
+    }
+    #else
+    OrderUpdate &putStrategyKey(const std::string &str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 64)
+        {
+            throw std::runtime_error("string too large for putStrategyKey [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 193, str.c_str(), srcLength);
+        for (std::size_t start = srcLength; start < 64; ++start)
+        {
+            m_buffer[m_offset + 193 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
 template<typename CharT, typename Traits>
 friend std::basic_ostream<CharT, Traits> & operator << (
     std::basic_ostream<CharT, Traits> &builder, const OrderUpdate &_writer)
@@ -1214,6 +1688,16 @@ friend std::basic_ostream<CharT, Traits> & operator << (
     builder << ", ";
     builder << R"("timestamp": )";
     builder << +writer.timestamp();
+
+    builder << ", ";
+    builder << R"("requestId": )";
+    builder << '"' <<
+        writer.getRequestIdAsJsonEscapedString().c_str() << '"';
+
+    builder << ", ";
+    builder << R"("strategyKey": )";
+    builder << '"' <<
+        writer.getStrategyKeyAsJsonEscapedString().c_str() << '"';
 
     builder << '}';
 

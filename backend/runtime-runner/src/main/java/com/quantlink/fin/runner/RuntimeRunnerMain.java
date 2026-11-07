@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -46,16 +47,36 @@ public final class RuntimeRunnerMain {
         }
         ControlPlaneClient controlPlane = new ControlPlaneClient(config);
         MarketDataProvider marketData = MarketDataProviderFactory.create(config, controlPlane);
+        OrderGateway orderGateway = OrderGatewayFactory.create(config, controlPlane);
         ControlPlaneClient.DeploymentState initial = controlPlane.deploymentState();
         AtomicReference<ControlPlaneClient.DeploymentState> deployment =
             new AtomicReference<>(initial);
         AtomicReference<Map<String, Object>> commonConfig =
             new AtomicReference<>(Map.of());
+        AtomicBoolean stateRunning = new AtomicBoolean(true);
+        Thread statePoller = new Thread(() -> {
+            while (stateRunning.get() && !Thread.currentThread().isInterrupted()) {
+                try {
+                    deployment.set(controlPlane.deploymentState());
+                    commonConfig.set(controlPlane.commonRuntimeConfig());
+                } catch (Exception ex) {
+                    System.err.println("[runner] state refresh failed: " + ex.getMessage());
+                }
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }, "qf-runner-state");
+        statePoller.setDaemon(true);
+        statePoller.start();
 
         Portfolio portfolio = new Portfolio(config.initialCash());
         Strategy strategy = StrategyFactory.create(config);
         RuntimeEngine engine = new RuntimeEngine(portfolio, List.of(), List.of(strategy),
-            new ModeAwareOrderSink(controlPlane, deployment, commonConfig,
+            new ModeAwareOrderSink(controlPlane, orderGateway, deployment, commonConfig,
                 config.orderThrottleMillis()));
         engine.start();
 
@@ -69,26 +90,12 @@ public final class RuntimeRunnerMain {
 
         Map<String, Long> lastTimestamp = new HashMap<>();
         long nextPositionRefresh = 0;
-        long nextDeploymentRefresh = 0;
-        long nextCommonRefresh = 0;
         long nextPairState = 0;
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 long now = System.currentTimeMillis();
-                if (now >= nextDeploymentRefresh) {
-                    deployment.set(controlPlane.deploymentState());
-                    nextDeploymentRefresh = now + 2000;
-                }
-                if (now >= nextCommonRefresh) {
-                    try {
-                        commonConfig.set(controlPlane.commonRuntimeConfig());
-                    } catch (Exception ex) {
-                        System.err.println("[runner] common config refresh failed: " + ex.getMessage());
-                    }
-                    nextCommonRefresh = now + 5000;
-                }
                 if (now >= nextPositionRefresh) {
-                    refreshPositions(portfolio, controlPlane);
+                    refreshPositions(portfolio, orderGateway);
                     nextPositionRefresh = now + config.positionRefreshMillis();
                 }
                 if (strategy instanceof FuturesPairStrategy pair && now >= nextPairState) {
@@ -116,13 +123,16 @@ public final class RuntimeRunnerMain {
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
         }
+        stateRunning.set(false);
+        statePoller.interrupt();
         engine.stop();
         marketData.close();
+        orderGateway.close();
     }
 
-    private static void refreshPositions(Portfolio portfolio, ControlPlaneClient controlPlane) {
+    private static void refreshPositions(Portfolio portfolio, OrderGateway orderGateway) {
         try {
-            List<ControlPlaneClient.Position> positions = controlPlane.positions();
+            List<ControlPlaneClient.Position> positions = orderGateway.positions();
             portfolio.clearPositions();
             for (ControlPlaneClient.Position position : positions) {
                 portfolio.replacePosition(position.instrumentId(), position.netQty(), position.avgPrice());
@@ -169,19 +179,36 @@ public final class RuntimeRunnerMain {
 
     private static final class ModeAwareOrderSink implements OrderSink {
         private final ControlPlaneClient client;
+        private final OrderGateway orderGateway;
         private final AtomicReference<ControlPlaneClient.DeploymentState> deployment;
         private final AtomicReference<Map<String, Object>> commonConfig;
         private final long throttleMillis;
         private final Map<String, Long> lastSent = new ConcurrentHashMap<>();
+        private final java.util.concurrent.BlockingQueue<Runnable> alerts =
+            new java.util.concurrent.LinkedBlockingQueue<>(1000);
 
         private ModeAwareOrderSink(ControlPlaneClient client,
+                                   OrderGateway orderGateway,
                                    AtomicReference<ControlPlaneClient.DeploymentState> deployment,
                                    AtomicReference<Map<String, Object>> commonConfig,
                                    long throttleMillis) {
             this.client = client;
+            this.orderGateway = orderGateway;
             this.deployment = deployment;
             this.commonConfig = commonConfig;
             this.throttleMillis = throttleMillis;
+            Thread alertThread = new Thread(() -> {
+                while (!Thread.currentThread().isInterrupted()) {
+                    try {
+                        alerts.take().run();
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }, "qf-runner-alerts");
+            alertThread.setDaemon(true);
+            alertThread.start();
         }
 
         @Override
@@ -191,7 +218,7 @@ public final class RuntimeRunnerMain {
             if ("ACTIVE".equals(status)) {
                 if (!throttled("ORDER:" + intent.instrumentId() + ":" + intent.side())) {
                     try {
-                        client.submit(sized);
+                        orderGateway.submit(sized);
                     } catch (Exception ex) {
                         System.err.println("[runner] order rejected: " + ex.getMessage());
                     }
@@ -202,11 +229,13 @@ public final class RuntimeRunnerMain {
                 String key = "ALERT:" + intent.instrumentId() + ":" + intent.side()
                     + ":" + intent.price();
                 if (!throttled(key)) {
-                    try {
-                        client.alert(sized, "INACTIVE strategy trigger");
-                    } catch (Exception ex) {
-                        System.err.println("[runner] alert rejected: " + ex.getMessage());
-                    }
+                    alerts.offer(() -> {
+                        try {
+                            client.alert(sized, "INACTIVE strategy trigger");
+                        } catch (Exception ex) {
+                            System.err.println("[runner] alert rejected: " + ex.getMessage());
+                        }
+                    });
                 }
                 return;
             }

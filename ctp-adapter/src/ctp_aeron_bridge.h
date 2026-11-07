@@ -61,8 +61,8 @@ public:
             aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
             quantlink_fin_sbe::PositionSnapshot message;
             message.wrapAndApplyHeader(storage, 0, sizeof(storage))
-                .putAccountId(accountId.c_str())
-                .putInstrumentId(position.instrumentId.c_str())
+                .putAccountId(accountId)
+                .putInstrumentId(position.instrumentId)
                 .longQty(position.longQty)
                 .shortQty(position.shortQty)
                 .todayLong(position.todayLong)
@@ -79,7 +79,7 @@ public:
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
         quantlink_fin_sbe::PositionSnapshot end;
         end.wrapAndApplyHeader(storage, 0, sizeof(storage))
-            .putAccountId(accountId.c_str())
+            .putAccountId(accountId)
             .putInstrumentId("")
             .timestamp(0);
         offer(*positionPub_, buffer, end.encodedLength() + 8);
@@ -90,13 +90,15 @@ public:
                               aeron::index_t length, const aeron::Header&) {
             quantlink_fin_sbe::OrderRequest request;
             request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
-            const std::string targetAgent = fixed(request.targetAgentId(), 16);
+            const std::string targetAgent = fixed(request.targetAgentId(), 32);
             const std::string account = fixed(request.accountId(), 16);
             if ((!agentId_.empty() && targetAgent != agentId_)
                 || (!boundAccount_.empty() && account != boundAccount_)
                 || (expectedFencingToken_ > 0 && request.fencingToken() != expectedFencingToken_)) {
                 OrderReport rejected;
                 rejected.clientOrderId = request.clientOrderId();
+                rejected.requestId = fixed(request.requestId(), 64);
+                rejected.strategyKey = fixed(request.strategyKey(), 64);
                 rejected.instrumentId = fixed(request.instrumentId(), 32);
                 rejected.status = "REJECTED";
                 rejected.reason = !agentId_.empty() && targetAgent != agentId_ ? "WRONG_AGENT"
@@ -108,6 +110,8 @@ public:
 
             OrderRequest order;
             order.clientOrderId = request.clientOrderId();
+            order.requestId = fixed(request.requestId(), 64);
+            order.strategyKey = fixed(request.strategyKey(), 64);
             order.instrumentId = fixed(request.instrumentId(), 32);
             order.side = request.side() == quantlink_fin_sbe::Side::BUY ? Side::BUY : Side::SELL;
             const auto offsetValue = request.offsetFlag();
@@ -122,7 +126,14 @@ public:
             order.timeInForce = tif == quantlink_fin_sbe::TimeInForce::FAK ? "FAK"
                 : tif == quantlink_fin_sbe::TimeInForce::FOK ? "FOK"
                 : tif == quantlink_fin_sbe::TimeInForce::IOC ? "IOC" : "DAY";
-            session_.placeOrder(order);
+            const OrderReport ack = session_.placeOrder(order);
+            if (ack.status == "SENT" || ack.status == "REJECTED") {
+                OrderReport immediate = ack;
+                if (immediate.status == "SENT") {
+                    immediate.status = "OPEN";
+                }
+                publishOrder(immediate);
+            }
         }, 10);
 
         cancelSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
@@ -188,7 +199,7 @@ private:
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
         quantlink_fin_sbe::MarketData message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
-            .putInstrumentId(tick.instrumentId.c_str())
+            .putInstrumentId(tick.instrumentId)
             .timestamp(tick.timestampNanos)
             .lastPrice(tick.lastPrice)
             .volume(tick.volume)
@@ -209,18 +220,21 @@ private:
         alignas(64) char storage[65536];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        std::string reason = report.status == "OPEN" ? "ACCEPTED"
+            : report.status == "CANCEL_FAILED" ? ("CANCEL_FAILED:" + report.reason)
+            : report.reason;
         quantlink_fin_sbe::OrderUpdate message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .clientOrderId(report.clientOrderId)
-            .putExchangeOrderId(report.instrumentId.c_str())
+            .putExchangeOrderId(report.instrumentId)
             .status(status(report.status))
             .filledQty(report.filledQty)
             .remainingQty(report.remainingQty)
             .avgPrice(report.avgPrice)
-            .putReason(report.status == "OPEN" ? "ACCEPTED"
-                : report.status == "CANCEL_FAILED" ? ("CANCEL_FAILED:" + report.reason).c_str()
-                : report.reason.c_str())
-            .timestamp(0);
+            .putReason(reason)
+            .timestamp(0)
+            .putRequestId(report.requestId)
+            .putStrategyKey(report.strategyKey);
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
 
@@ -233,14 +247,16 @@ private:
         if (tradeId.size() > 31) tradeId.resize(31);
         quantlink_fin_sbe::Trade message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
-            .putTradeId(tradeId.c_str())
+            .putTradeId(tradeId)
             .clientOrderId(trade.clientOrderId)
-            .putInstrumentId(trade.instrumentId.c_str())
+            .putInstrumentId(trade.instrumentId)
             .side(trade.side == Side::BUY ? quantlink_fin_sbe::Side::BUY
                 : quantlink_fin_sbe::Side::SELL)
             .price(trade.price)
             .qty(trade.qty)
-            .timestamp(trade.timestampNanos);
+            .timestamp(trade.timestampNanos)
+            .putRequestId(trade.requestId)
+            .putStrategyKey(trade.strategyKey);
         offer(*tradePub_, buffer, message.encodedLength() + 8);
     }
 

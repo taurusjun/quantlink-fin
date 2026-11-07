@@ -32,7 +32,9 @@ public final class SimOrderCodec {
             .qty(request.qty())
             .accountId("SIM")
             .strategyId(0)
-            .timestamp(System.nanoTime());
+            .timestamp(System.nanoTime())
+            .requestId(request.requestId())
+            .strategyKey(request.strategyKey());
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
@@ -46,7 +48,9 @@ public final class SimOrderCodec {
             decoder.price(),
             decoder.qty(),
             decoder.orderType() == OrderType.MARKET,
-            toTif(decoder.timeInForce())
+            toTif(decoder.timeInForce()),
+            decoder.requestId(),
+            decoder.strategyKey()
         );
     }
 
@@ -59,8 +63,10 @@ public final class SimOrderCodec {
             .filledQty(update.filledQty())
             .remainingQty(update.remainingQty())
             .avgPrice(update.avgPrice())
-            .reason(update.reason())
-            .timestamp(System.nanoTime());
+            .reason(update.status() == SimOrderStatus.OPEN ? "ACCEPTED" : update.reason())
+            .timestamp(System.nanoTime())
+            .requestId(update.requestId())
+            .strategyKey(update.strategyKey());
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
@@ -75,7 +81,9 @@ public final class SimOrderCodec {
             decoder.filledQty(),
             decoder.remainingQty(),
             decoder.avgPrice(),
-            decoder.reason()
+            decoder.reason(),
+            decoder.requestId(),
+            decoder.strategyKey()
         );
     }
 
@@ -88,7 +96,9 @@ public final class SimOrderCodec {
             .side(fill.side() == SimSide.BUY ? Side.BUY : Side.SELL)
             .price(fill.price())
             .qty(fill.qty())
-            .timestamp(fill.timestampNanos());
+            .timestamp(fill.timestampNanos())
+            .requestId(fill.requestId())
+            .strategyKey(fill.strategyKey());
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 

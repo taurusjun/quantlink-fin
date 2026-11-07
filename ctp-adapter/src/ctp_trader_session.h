@@ -100,6 +100,8 @@ public:
     OrderReport placeOrder(const OrderRequest& request) override {
         OrderReport report;
         report.clientOrderId = request.clientOrderId;
+        report.requestId = request.requestId;
+        report.strategyKey = request.strategyKey;
         report.instrumentId = request.instrumentId;
         if (state_ != SessionState::READY || trader_ == nullptr) {
             report.status = "REJECTED";
@@ -117,7 +119,8 @@ public:
             copy(field.ExchangeID, request.exchangeId);
         }
         copy(field.OrderRef, orderRef(request.clientOrderId));
-        orderMeta_[request.clientOrderId] = {request.instrumentId, request.exchangeId};
+        orderMeta_[request.clientOrderId] = OrderMeta{
+            request.instrumentId, request.exchangeId, request.requestId, request.strategyKey};
         field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
         field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
         if (request.offsetFlag == "CLOSE") {
@@ -151,6 +154,11 @@ public:
     OrderReport cancelOrder(std::uint64_t clientOrderId) override {
         OrderReport report;
         report.clientOrderId = clientOrderId;
+        auto cancelMeta = orderMeta_.find(clientOrderId);
+        if (cancelMeta != orderMeta_.end()) {
+            report.requestId = cancelMeta->second.requestId;
+            report.strategyKey = cancelMeta->second.strategyKey;
+        }
         if (state_ != SessionState::READY || trader_ == nullptr) {
             report.status = "REJECTED";
             report.reason = "session not ready";
@@ -164,8 +172,8 @@ public:
         copy(field.OrderRef, orderRef(clientOrderId));
         auto meta = orderMeta_.find(clientOrderId);
         if (meta != orderMeta_.end()) {
-            copy(field.InstrumentID, meta->second.first);
-            copy(field.ExchangeID, meta->second.second);
+            copy(field.InstrumentID, meta->second.instrumentId);
+            copy(field.ExchangeID, meta->second.exchangeId);
         }
         field.FrontID = frontId_;
         field.SessionID = sessionId_;
@@ -329,6 +337,14 @@ private:
             }
         }
 
+        void fillMeta(OrderReport& report) {
+            auto meta = owner_.orderMeta_.find(report.clientOrderId);
+            if (meta != owner_.orderMeta_.end()) {
+                report.requestId = meta->second.requestId;
+                report.strategyKey = meta->second.strategyKey;
+            }
+        }
+
         void OnRspOrderInsert(CThostFtdcInputOrderField* input, CThostFtdcRspInfoField* info,
                               int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
@@ -339,6 +355,7 @@ private:
                     report.instrumentId = input->InstrumentID;
                     report.status = "REJECTED";
                     report.reason = std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
+                    fillMeta(report);
                     owner_.orderHandler_(report);
                 }
             }
@@ -354,6 +371,7 @@ private:
                     report.instrumentId = input->InstrumentID;
                     report.status = "CANCEL_FAILED";
                     report.reason = std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
+                    fillMeta(report);
                     owner_.orderHandler_(report);
                 }
             }
@@ -375,6 +393,7 @@ private:
                 report.filledQty = order->VolumeTraded;
                 report.remainingQty = std::max(0, order->VolumeTotal - order->VolumeTraded);
                 report.avgPrice = order->LimitPrice;
+                fillMeta(report);
                 switch (order->OrderStatus) {
                     case '0': report.status = "FILLED"; break;
                     case '1': report.status = "PARTIAL"; break;
@@ -404,6 +423,11 @@ private:
                 report.side = trade->Direction == THOST_FTDC_D_Buy ? Side::BUY : Side::SELL;
                 report.price = trade->Price;
                 report.qty = trade->Volume;
+                auto meta = owner_.orderMeta_.find(report.clientOrderId);
+                if (meta != owner_.orderMeta_.end()) {
+                    report.requestId = meta->second.requestId;
+                    report.strategyKey = meta->second.strategyKey;
+                }
                 owner_.tradeHandler_(report);
             }
         }
@@ -573,7 +597,13 @@ private:
     ReportHandler orderHandler_;
     TickHandler tickHandler_;
     TradeHandler tradeHandler_;
-    std::map<std::uint64_t, std::pair<std::string, std::string>> orderMeta_;
+    struct OrderMeta {
+        std::string instrumentId;
+        std::string exchangeId;
+        std::string requestId;
+        std::string strategyKey;
+    };
+    std::map<std::uint64_t, OrderMeta> orderMeta_;
     mutable std::mutex mutex_;
     std::condition_variable cv_;
 };

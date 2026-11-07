@@ -45,7 +45,8 @@ public interface TradingMapper {
                           @Param("offsetFlag") String offsetFlag,
                           @Param("price") double price,
                           @Param("qty") int qty,
-                          @Param("venue") String venue);
+                          @Param("venue") String venue,
+                          @Param("requestId") String requestId);
 
     int updateOrderFill(@Param("clientOrderId") Long clientOrderId,
                         @Param("status") String status,

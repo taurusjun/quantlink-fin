@@ -1,0 +1,617 @@
+package com.quantlink.fin.runner;
+
+import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.runtime.order.OrderIntent;
+import com.quantlink.fin.runtime.order.Side;
+import com.quantlink.fin.runtime.order.TimeInForce;
+import com.quantlink.fin.sbe.CancelRequestEncoder;
+import com.quantlink.fin.sbe.MessageHeaderDecoder;
+import com.quantlink.fin.sbe.MessageHeaderEncoder;
+import com.quantlink.fin.sbe.Offset;
+import com.quantlink.fin.sbe.OrderRequestEncoder;
+import com.quantlink.fin.sbe.OrderType;
+import com.quantlink.fin.sbe.OrderUpdateDecoder;
+import com.quantlink.fin.sbe.TradeDecoder;
+import io.aeron.Aeron;
+import io.aeron.Publication;
+import io.aeron.Subscription;
+import org.agrona.concurrent.UnsafeBuffer;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Direct Aeron order path.
+ *
+ * <p>The strategy thread never calls the control plane to place or cancel an
+ * order. It publishes an SBE OrderRequest and maintains a local book from the
+ * order-update/trade streams. A small, periodically refreshed risk snapshot is
+ * required before opening risk; when it is stale the gateway fails closed for
+ * risk-increasing orders while still allowing reducing orders.
+ */
+public final class AeronOrderGateway implements OrderGateway {
+    private record LocalOrder(long id, String instrumentId, String side, String offset,
+                              double price, int qty, int filledQty, String status,
+                              String requestId, long createdAtMillis) {
+    }
+
+    private record LocalPosition(int netQty, double avgPrice) {
+    }
+
+    private record InstrumentRule(double tickSize, int lotSize) {
+    }
+
+    private final RunnerConfig config;
+    private final ControlPlaneClient client;
+    private final String strategyId;
+    private final String accountId;
+    private final String agentId;
+    private final String routeId;
+    private final long fencingToken;
+    private final long riskMaxAgeMillis;
+    private final long riskRefreshMillis;
+
+    private final Aeron aeron;
+    private final Publication orderPublication;
+    private final Publication cancelPublication;
+    private final Subscription updateSubscription;
+    private final Subscription tradeSubscription;
+    private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
+    private final Map<Long, LocalOrder> orders = new ConcurrentHashMap<>();
+    private final Map<String, LocalPosition> positions = new ConcurrentHashMap<>();
+    private final Map<String, InstrumentRule> instruments = new ConcurrentHashMap<>();
+    private final Set<String> seenTrades = ConcurrentHashMap.newKeySet();
+    private final AtomicLong sequence = new AtomicLong();
+    private final Thread pollThread;
+    private final Thread riskThread;
+    private volatile boolean running = true;
+
+    private volatile boolean riskLoaded;
+    private volatile long lastRiskRefreshMs;
+    private volatile Map<String, Object> risk = Map.of();
+    private volatile long tradedQtyAtSnapshot;
+    private volatile long tradedQtySinceSnapshot;
+
+    public AeronOrderGateway(RunnerConfig config, ControlPlaneClient client) {
+        this.config = config;
+        this.client = client;
+        this.strategyId = config.strategyId();
+        Map<String, Object> context;
+        try {
+            context = client.executionContext();
+        } catch (Exception ex) {
+            throw new IllegalStateException("execution context unavailable: " + ex.getMessage(), ex);
+        }
+        String configuredAccount = config.get("accountId", "");
+        this.accountId = configuredAccount.isBlank()
+            ? string(context.get("account_id")) : configuredAccount;
+        if (accountId.isBlank()) {
+            throw new IllegalStateException("accountId is required for Aeron orders");
+        }
+        int orderStream = config.getInt("orderStream", integer(context.get("order_stream"), 0));
+        int cancelStream = config.getInt("cancelStream", integer(context.get("cancel_stream"), 0));
+        int updateStream = config.getInt("updateStream", integer(context.get("update_stream"), 0));
+        int tradeStream = config.getInt("tradeStream", integer(context.get("trade_stream"), 0));
+        if (orderStream <= 0 || cancelStream <= 0 || updateStream <= 0 || tradeStream <= 0) {
+            throw new IllegalStateException("ORS execution streams are not configured for "
+                + config.orsId());
+        }
+        this.agentId = firstNonBlank(config.get("agentId", ""),
+            string(context.get("agent_id")), "legacy");
+        this.routeId = firstNonBlank(config.get("routeId", ""), config.orsId(), "legacy");
+        this.fencingToken = config.getLong("fencingToken",
+            longValue(context.get("fencing_token"), 0));
+        this.riskMaxAgeMillis = config.getLong("riskMaxAgeMillis", 15_000);
+        this.riskRefreshMillis = config.getLong("riskRefreshMillis", 5_000);
+
+        Aeron.Context aeronContext = new Aeron.Context();
+        if (!config.aeronDir().isBlank()) {
+            aeronContext.aeronDirectoryName(config.aeronDir());
+        }
+        aeron = Aeron.connect(aeronContext);
+        orderPublication = aeron.addPublication(AeronStreams.CHANNEL, orderStream);
+        cancelPublication = aeron.addPublication(AeronStreams.CHANNEL, cancelStream);
+        updateSubscription = aeron.addSubscription(AeronStreams.CHANNEL, updateStream);
+        tradeSubscription = aeron.addSubscription(AeronStreams.CHANNEL, tradeStream);
+
+        loadInstruments();
+        seedOpenOrders();
+        pollThread = new Thread(this::poll, "qf-order-events");
+        pollThread.setDaemon(true);
+        pollThread.start();
+        riskThread = new Thread(this::refreshRisk, "qf-local-risk");
+        riskThread.setDaemon(true);
+        riskThread.start();
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (!riskLoaded && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        if (!riskLoaded) {
+            throw new IllegalStateException("local risk snapshot unavailable; fail-closed");
+        }
+        System.out.println("[order] direct Aeron enabled account=" + accountId
+            + " orderStream=" + orderStream + " updateStream=" + updateStream
+            + " tradeStream=" + tradeStream + " agent=" + agentId);
+    }
+
+    @Override
+    public Long submit(OrderIntent intent) throws Exception {
+        ensureRisk(intent);
+        for (LocalOrder existing : orders.values()) {
+            if (!isTerminal(existing.status())
+                && !"CANCEL_REQUESTED".equals(existing.status())
+                && existing.instrumentId().equals(intent.instrumentId())
+                && existing.side().equals(intent.side() == Side.BUY ? "B" : "S")
+                && Math.abs(existing.price() - intent.price()) < 1e-9) {
+                return existing.id();
+            }
+        }
+        long clientOrderId = nextClientOrderId();
+        String requestId = UUID.randomUUID().toString();
+        OrderRequestEncoder encoder = new OrderRequestEncoder()
+            .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
+            .clientOrderId(clientOrderId)
+            .instrumentId(intent.instrumentId())
+            .side(intent.side() == Side.BUY ? com.quantlink.fin.sbe.Side.BUY
+                : com.quantlink.fin.sbe.Side.SELL)
+            .offsetFlag(offset(intent.offset()))
+            .orderType(intent.market() ? OrderType.MARKET : OrderType.LIMIT)
+            .timeInForce(tif(intent.timeInForce()))
+            .price(intent.price())
+            .qty(intent.qty())
+            .accountId(accountId)
+            .strategyId(0)
+            .timestamp(System.nanoTime())
+            .targetAgentId(agentId)
+            .routeId(routeId)
+            .fencingToken(fencingToken)
+            .requestId(requestId)
+            .strategyKey(strategyId);
+        long result = orderPublication.offer(buffer, 0,
+            encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
+        if (result < 0) {
+            throw new IllegalStateException("Aeron order backpressure/not connected: " + result);
+        }
+        orders.put(clientOrderId, new LocalOrder(clientOrderId, intent.instrumentId(),
+            intent.side() == Side.BUY ? "B" : "S", intent.offset(), intent.price(),
+            intent.qty(), 0, "NEW", requestId, System.currentTimeMillis()));
+        return clientOrderId;
+    }
+
+    @Override
+    public boolean cancel(long clientOrderId) {
+        LocalOrder order = orders.get(clientOrderId);
+        if (order == null) {
+            return false;
+        }
+        CancelRequestEncoder encoder = new CancelRequestEncoder()
+            .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
+            .clientOrderId(clientOrderId)
+            .instrumentId(order.instrumentId())
+            .accountId(accountId)
+            .timestamp(System.nanoTime())
+            .requestId(UUID.randomUUID().toString());
+        long result = cancelPublication.offer(buffer, 0,
+            encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
+        if (result < 0) {
+            System.err.println("[order] cancel publish failed id=" + clientOrderId
+                + " result=" + result);
+            return false;
+        }
+        orders.computeIfPresent(clientOrderId, (id, current) ->
+            new LocalOrder(current.id(), current.instrumentId(), current.side(),
+                current.offset(), current.price(), current.qty(), current.filledQty(),
+                "CANCEL_REQUESTED", current.requestId(), current.createdAtMillis()));
+        return true;
+    }
+
+    @Override
+    public List<Map<String, Object>> openOrders() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (LocalOrder order : orders.values()) {
+            if (isTerminal(order.status()) || "CANCEL_REQUESTED".equals(order.status())) {
+                continue;
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("client_order_id", order.id());
+            row.put("instrument_id", order.instrumentId());
+            row.put("side", order.side());
+            row.put("offset_flag", order.offset());
+            row.put("price", order.price());
+            row.put("qty", order.qty());
+            row.put("filled_qty", order.filledQty());
+            row.put("status", order.status());
+            out.add(row);
+        }
+        return out;
+    }
+
+    @Override
+    public List<ControlPlaneClient.Position> positions() {
+        List<ControlPlaneClient.Position> out = new ArrayList<>();
+        positions.forEach((instrument, position) ->
+            out.add(new ControlPlaneClient.Position(instrument, position.netQty(),
+                position.avgPrice())));
+        return out;
+    }
+
+    @Override
+    public boolean ready() {
+        return riskLoaded && System.currentTimeMillis() - lastRiskRefreshMs <= riskMaxAgeMillis;
+    }
+
+    private void ensureRisk(OrderIntent intent) {
+        InstrumentRule rule = instruments.get(intent.instrumentId());
+        if (rule == null) {
+            throw new IllegalStateException("unknown instrument for local risk: "
+                + intent.instrumentId());
+        }
+        if (rule.lotSize() > 0 && intent.qty() % rule.lotSize() != 0) {
+            throw new IllegalStateException("qty is not a multiple of lot size " + rule.lotSize());
+        }
+        if (rule.tickSize() > 0 && !intent.market()) {
+            double remainder = Math.abs(intent.price()
+                - Math.round(intent.price() / rule.tickSize()) * rule.tickSize());
+            if (remainder > rule.tickSize() / 100.0) {
+                throw new IllegalStateException("price is not aligned to tick " + rule.tickSize());
+            }
+        }
+        boolean opening = "OPEN".equalsIgnoreCase(intent.offset());
+        boolean fresh = ready();
+        if (opening && !fresh) {
+            throw new IllegalStateException("local risk snapshot is stale; loaded="
+                + riskLoaded + " ageMs=" + (System.currentTimeMillis() - lastRiskRefreshMs)
+                + " maxAgeMs=" + riskMaxAgeMillis);
+        }
+        Map<String, Object> limits = map(risk.get("limits"));
+        int maxSize = integer(limits.get("max_size"), 0);
+        if (maxSize > 0 && intent.qty() > maxSize) {
+            throw new IllegalStateException("order qty exceeds MAX_SIZE: " + intent.qty());
+        }
+        if (!opening) {
+            return;
+        }
+        if (Boolean.TRUE.equals(risk.get("reduceOnly"))) {
+            throw new IllegalStateException("system is in reduce-only mode");
+        }
+        double available = number(risk.get("available"), -1);
+        if (available >= 0 && available <= 0) {
+            throw new IllegalStateException("account has no available funds");
+        }
+        int maxOpen = integer(limits.get("max_open_orders"), 20);
+        int maxOrders = integer(limits.get("max_orders"), 0);
+        int openCap = maxOpen;
+        if (maxOrders > 0 && (openCap <= 0 || maxOrders < openCap)) {
+            openCap = maxOrders;
+        }
+        if (openCap > 0 && openOrderCount() >= openCap) {
+            throw new IllegalStateException("strategy max open orders reached: " + openCap);
+        }
+        int maxPosition = integer(risk.get("maxPosition"),
+            integer(limits.get("max_position"), 0));
+        if (maxPosition > 0) {
+            int current = positions.getOrDefault(intent.instrumentId(), new LocalPosition(0, 0))
+                .netQty();
+            int signed = intent.side() == Side.BUY ? intent.qty() : -intent.qty();
+            if (Math.abs(current + signed) > maxPosition) {
+                throw new IllegalStateException("strategy max position reached: "
+                    + (current + signed) + " > " + maxPosition);
+            }
+        }
+        int maxTraded = integer(limits.get("max_traded_qty"), 0);
+        if (maxTraded > 0
+            && tradedQtyAtSnapshot + tradedQtySinceSnapshot + intent.qty() > maxTraded) {
+            throw new IllegalStateException("strategy max traded qty reached: " + maxTraded);
+        }
+        double lossLimit = Math.max(Math.max(
+            number(limits.get("max_loss"), 0),
+            number(limits.get("stop_loss"), 0)),
+            number(limits.get("upnl_loss"), 0));
+        if (lossLimit > 0 && number(risk.get("pnl"), 0) <= -lossLimit) {
+            throw new IllegalStateException("strategy loss limit reached: "
+                + number(risk.get("pnl"), 0));
+        }
+    }
+
+    private int openOrderCount() {
+        int count = 0;
+        for (LocalOrder order : orders.values()) {
+            if (!isTerminal(order.status()) && !"CANCEL_REQUESTED".equals(order.status())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void loadInstruments() {
+        try {
+            for (Map<String, Object> row : client.instruments()) {
+                String id = string(row.get("id"));
+                if (id.isBlank()) continue;
+                instruments.put(id, new InstrumentRule(
+                    number(row.get("tick_size"), 0),
+                    integer(row.get("lot_size"), 0)));
+            }
+        } catch (Exception ex) {
+            throw new IllegalStateException("instrument metadata unavailable: " + ex.getMessage(), ex);
+        }
+        if (instruments.isEmpty()) {
+            throw new IllegalStateException("instrument metadata is empty");
+        }
+    }
+
+    private void seedOpenOrders() {
+        try {
+            for (Map<String, Object> row : client.openOrders(strategyId)) {
+                long id = longValue(row.get("client_order_id"), 0);
+                if (id == 0) continue;
+                orders.put(id, new LocalOrder(id, string(row.get("instrument_id")),
+                    string(row.get("side")), string(row.get("offset_flag")),
+                    number(row.get("price"), 0), integer(row.get("qty"), 0),
+                    integer(row.get("filled_qty"), 0), string(row.get("status")), "",
+                    System.currentTimeMillis()));
+            }
+        } catch (Exception ex) {
+            System.err.println("[order] open-order seed failed: " + ex.getMessage());
+        }
+    }
+
+    private void poll() {
+        while (running && !Thread.currentThread().isInterrupted()) {
+            try {
+                updateSubscription.poll(this::onOrderUpdate, 20);
+                tradeSubscription.poll(this::onTrade, 20);
+                Thread.sleep(1);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (RuntimeException ex) {
+                System.err.println("[order] event poll failed: " + ex.getMessage());
+            }
+        }
+    }
+
+    private void onOrderUpdate(org.agrona.DirectBuffer data, int offset, int length,
+                               io.aeron.logbuffer.Header header) {
+        OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+            .wrapAndApplyHeader(data, offset, new MessageHeaderDecoder());
+        long id = decoder.clientOrderId();
+        LocalOrder current = orders.get(id);
+        if (current == null) {
+            return;
+        }
+        String status = decoder.status().name();
+        String reason = decoder.reason();
+        if ("NEW".equals(status) && "ACCEPTED".equals(reason)) {
+            status = "OPEN";
+        }
+        if (reason != null && reason.startsWith("CANCEL_FAILED:")) {
+            status = "OPEN";
+        }
+        int filled = decoder.filledQty() > 0 ? decoder.filledQty() : current.filledQty();
+        LocalOrder updated = new LocalOrder(current.id(), current.instrumentId(),
+            current.side(), current.offset(), current.price(), current.qty(), filled,
+            status, firstNonBlank(decoder.requestId(), current.requestId(), ""),
+            current.createdAtMillis());
+        if (isTerminal(status)) {
+            orders.remove(id);
+        } else {
+            orders.put(id, updated);
+        }
+    }
+
+    private void onTrade(org.agrona.DirectBuffer data, int offset, int length,
+                         io.aeron.logbuffer.Header header) {
+        TradeDecoder trade = new TradeDecoder()
+            .wrapAndApplyHeader(data, offset, new MessageHeaderDecoder());
+        String tradeId = trade.tradeId();
+        if (tradeId != null && !tradeId.isBlank() && !seenTrades.add(tradeId)) {
+            return;
+        }
+        if (seenTrades.size() > 50_000) {
+            seenTrades.clear();
+        }
+        LocalOrder order = orders.get(trade.clientOrderId());
+        String strategyKey = trade.strategyKey();
+        if (strategyKey != null && !strategyKey.isBlank()
+            && !strategyId.equals(strategyKey)) {
+            return;
+        }
+        if (order == null && (strategyKey == null || strategyKey.isBlank())) {
+            // Legacy/manual trade with no attribution: do not let it mutate
+            // the strategy-owned local position.
+            return;
+        }
+        int qty = trade.qty();
+        boolean buy = trade.side() == com.quantlink.fin.sbe.Side.BUY;
+        applyPosition(trade.instrumentId(), buy, qty, trade.price());
+        tradedQtySinceSnapshot += qty;
+        if (order != null) {
+            orders.computeIfPresent(order.id(), (id, current) -> new LocalOrder(
+                current.id(), current.instrumentId(), current.side(), current.offset(),
+                current.price(), current.qty(), current.filledQty() + qty,
+                current.status(), current.requestId(), current.createdAtMillis()));
+        }
+    }
+
+    private void applyPosition(String instrumentId, boolean buy, int qty, double price) {
+        positions.compute(instrumentId, (key, current) -> {
+            LocalPosition position = current == null ? new LocalPosition(0, 0) : current;
+            int net = position.netQty();
+            double avg = position.avgPrice();
+            if (net == 0) {
+                return new LocalPosition(buy ? qty : -qty, price);
+            }
+            boolean sameDirection = (net > 0) == buy;
+            if (sameDirection) {
+                int absolute = Math.abs(net);
+                double nextAvg = (avg * absolute + price * qty) / (absolute + qty);
+                return new LocalPosition(net + (buy ? qty : -qty), nextAvg);
+            }
+            int next = net + (buy ? qty : -qty);
+            double nextAvg = next == 0 ? 0
+                : Integer.signum(next) != Integer.signum(net) ? price : avg;
+            return new LocalPosition(next, nextAvg);
+        });
+    }
+
+    private void refreshRisk() {
+        while (running && !Thread.currentThread().isInterrupted()) {
+            try {
+                Map<String, Object> snapshot = client.riskSnapshot();
+                risk = snapshot;
+                tradedQtyAtSnapshot = longValue(snapshot.get("tradedQty"), 0);
+                tradedQtySinceSnapshot = 0;
+                Object rows = snapshot.get("positions");
+                if (!riskLoaded && rows instanceof List<?> list) {
+                    Map<String, LocalPosition> next = new LinkedHashMap<>();
+                    for (Object item : list) {
+                        if (!(item instanceof Map<?, ?> row)) continue;
+                        String instrument = string(row.get("instrument_id"));
+                        if (instrument.isBlank()) continue;
+                        int longQty = integer(row.get("long_qty"), 0);
+                        int shortQty = integer(row.get("short_qty"), 0);
+                        next.put(instrument, new LocalPosition(longQty - shortQty,
+                            number(row.get("avg_price"), 0)));
+                    }
+                    positions.putAll(next);
+                }
+                reconcileOpenOrders();
+                lastRiskRefreshMs = System.currentTimeMillis();
+                if (!riskLoaded) {
+                    System.out.println("[risk] snapshot loaded: positions=" + positions.size()
+                        + " openOrders=" + risk.get("openOrders") + " pnl=" + risk.get("pnl"));
+                }
+                riskLoaded = true;
+            } catch (Exception ex) {
+                System.err.println("[risk] snapshot refresh failed (fail-closed for opens): "
+                    + ex.getMessage());
+            }
+            try {
+                Thread.sleep(riskRefreshMillis);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private void reconcileOpenOrders() {
+        try {
+            java.util.Set<Long> active = new java.util.HashSet<>();
+            for (Map<String, Object> row : client.openOrders(strategyId)) {
+                active.add(longValue(row.get("client_order_id"), 0));
+            }
+            long now = System.currentTimeMillis();
+            orders.entrySet().removeIf(entry -> {
+                LocalOrder order = entry.getValue();
+                return !isTerminal(order.status())
+                    && !"CANCEL_REQUESTED".equals(order.status())
+                    && now - order.createdAtMillis() > 10_000
+                    && !active.contains(order.id());
+            });
+        } catch (Exception ex) {
+            System.err.println("[order] open-order reconcile failed: " + ex.getMessage());
+        }
+    }
+
+    private long nextClientOrderId() {
+        // CTP OrderRef is char[13], so keep the numeric id within 12 digits.
+        long base = System.currentTimeMillis() % 900_000_000L;
+        long suffix = sequence.incrementAndGet() % 1_000;
+        return base * 1_000 + suffix;
+    }
+
+    @Override
+    public void close() {
+        running = false;
+        if (pollThread != null) pollThread.interrupt();
+        if (riskThread != null) riskThread.interrupt();
+        try {
+            if (pollThread != null) pollThread.join(1000);
+            if (riskThread != null) riskThread.join(1000);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        updateSubscription.close();
+        tradeSubscription.close();
+        orderPublication.close();
+        cancelPublication.close();
+        aeron.close();
+    }
+
+    private static boolean isTerminal(String status) {
+        return List.of("FILLED", "CANCELED", "REJECTED", "SEND_FAILED").contains(status);
+    }
+
+    private static Offset offset(String value) {
+        if ("CLOSE".equalsIgnoreCase(value)) return Offset.CLOSE;
+        if ("CLOSE_TODAY".equalsIgnoreCase(value)) return Offset.CLOSE_TODAY;
+        if ("CLOSE_YESTERDAY".equalsIgnoreCase(value)) return Offset.CLOSE_YESTERDAY;
+        return Offset.OPEN;
+    }
+
+    private static com.quantlink.fin.sbe.TimeInForce tif(TimeInForce tif) {
+        return switch (tif) {
+            case DAY -> com.quantlink.fin.sbe.TimeInForce.DAY;
+            case FAK -> com.quantlink.fin.sbe.TimeInForce.FAK;
+            case FOK -> com.quantlink.fin.sbe.TimeInForce.FOK;
+            case IOC -> com.quantlink.fin.sbe.TimeInForce.IOC;
+        };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(Object value) {
+        return value instanceof Map<?, ?> raw ? (Map<String, Object>) raw : Map.of();
+    }
+
+    private static String string(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) return value;
+        }
+        return "";
+    }
+
+    private static int integer(Object value, int fallback) {
+        if (value instanceof Number number) return number.intValue();
+        try {
+            return value == null ? fallback : Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static long longValue(Object value, long fallback) {
+        if (value instanceof Number number) return number.longValue();
+        try {
+            return value == null ? fallback : Long.parseLong(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static double number(Object value, double fallback) {
+        if (value instanceof Number number) return number.doubleValue();
+        try {
+            return value == null ? fallback : Double.parseDouble(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+}
