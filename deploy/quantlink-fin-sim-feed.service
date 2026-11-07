@@ -1,16 +1,13 @@
 [Unit]
-Description=quantlink-fin simulated exchange 1h runner + market bridge
-After=network.target quantlink-fin-control.service
+Description=quantlink-fin simulated exchange 1h runner + Aeron market publisher
+After=network.target quantlink-fin-control.service quantlink-fin-aeron-driver.service
 
 [Service]
 Type=simple
 User=quantlink
 Group=quantlink
 WorkingDirectory=/opt/quantlink-fin/sim
-Environment=QF_MARKET_URL=http://127.0.0.1:18081/api/v1/market/ticks
-Environment=QF_CONTROL_USER=test_admin
-Environment=QF_CONTROL_PASSWORD=test
-ExecStart=/bin/bash -c "/opt/quantlink-fin/sim/qf-sim-long --seconds 3600 --interval-ms 100 --order-interval 5 --emit-ticks | python3 /opt/quantlink-fin/tools/ctp_tick_bridge.py"
+ExecStart=/bin/bash -c "/opt/quantlink-fin/sim/qf-sim-long --seconds 3600 --interval-ms 100 --order-interval 5 --emit-ticks | /usr/lib/jvm/java-25-openjdk/bin/java --add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED -cp '/opt/quantlink-fin/runtime-runner/lib/*' com.quantlink.fin.runner.SimMdPublisher --aeron-dir /var/lib/quantlink-fin/aeron"
 Restart=always
 RestartSec=3
 LimitNOFILE=65536
