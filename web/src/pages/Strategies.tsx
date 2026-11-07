@@ -112,6 +112,10 @@ const PAIR_ADVANCED_FIELDS = [
   ['cross', 'CROSS'],
   ['pilFactor', 'PIL_FACTOR'],
   ['absposThres', 'ABSPOS_THRES'],
+  ['upnlLoss', 'UPNL_LOSS'],
+  ['stopLoss', 'STOP_LOSS'],
+  ['closeoutTime', '收盘停止时间'],
+  ['aggressiveFlatTime', '强制平仓时间'],
 ] as const
 
 const DEFAULT_PAIR_ADVANCED: Record<string, string> = {
@@ -122,6 +126,8 @@ const DEFAULT_PAIR_ADVANCED: Record<string, string> = {
   maxQuoteLevel: '3', supportingOrders: '2', fixSize: '1',
   oppQty: '1000', maxOrders: '2', maxTradedQty: '0',
   cross: '3', pilFactor: '0', absposThres: '0',
+  upnlLoss: '0', stopLoss: '0',
+  closeoutTime: '14:57', aggressiveFlatTime: '14:59',
 }
 
 const EMPTY_FORM = {
@@ -298,12 +304,39 @@ export default function Strategies() {
           hedgeTimeoutMillis: 60000,
           cooldownMillis: 60000,
           maxOpenOrders: Number(form.maxOpenOrders),
-          closeoutTime: '14:57',
-          aggressiveFlatTime: '14:59',
+          closeoutTime: form.pairAdvanced.closeoutTime || '14:57',
+          aggressiveFlatTime: form.pairAdvanced.aggressiveFlatTime || '14:59',
           maxLoss: Number(form.maxLoss),
+          upnlLoss: Number(form.pairAdvanced.upnlLoss) || 0,
+          stopLoss: Number(form.pairAdvanced.stopLoss) || 0,
           advanced: Object.fromEntries(Object.entries(form.pairAdvanced).map(([key, value]) => [
             key, value === '' ? null : Number(value),
           ])),
+        })
+        const advancedCommon: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(form.pairAdvanced)) {
+          advancedCommon[key] = value === '' ? null : Number(value)
+        }
+        await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/common-config`, {
+          size: Number(form.qty) || 1,
+          maxSize: Number(form.pairAdvanced.maxSize) || 16,
+          bidSize: Number(form.pairAdvanced.bidSize) || 4,
+          askSize: Number(form.pairAdvanced.askSize) || 4,
+          bidMaxSize: Number(form.pairAdvanced.bidMaxSize) || 32,
+          askMaxSize: Number(form.pairAdvanced.askMaxSize) || 32,
+          maxQuoteLevel: Number(form.pairAdvanced.maxQuoteLevel) || 3,
+          supportingOrders: Number(form.pairAdvanced.supportingOrders) || 2,
+          maxOrders: Number(form.pairAdvanced.maxOrders) || 2,
+          maxTradedQty: Number(form.pairAdvanced.maxTradedQty) || 0,
+          crossValue: Number(form.pairAdvanced.cross) || 3,
+          slopTicks: 0.5,
+          maxOpenOrders: Number(form.maxOpenOrders) || 2,
+          maxLoss: Number(form.maxLoss) || 0,
+          upnlLoss: Number(form.pairAdvanced.upnlLoss) || 0,
+          stopLoss: Number(form.pairAdvanced.stopLoss) || 0,
+          closeoutTime: form.pairAdvanced.closeoutTime || '14:57',
+          aggressiveFlatTime: form.pairAdvanced.aggressiveFlatTime || '14:59',
+          advanced: advancedCommon,
         })
       }
       let deployWarning = ''
