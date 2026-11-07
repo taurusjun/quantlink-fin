@@ -80,10 +80,16 @@ public class AgentRegistrationController {
                 "type", "STARTING".equals(String.valueOf(row.get("status"))) ? "START_ORS"
                     : "DRAINING".equals(String.valueOf(row.get("status"))) ? "DRAIN_ORS" : "STOP_ORS",
                 "orsId", row.get("ors_id"))).toList();
+        List<Map<String, Object>> strategies = jdbc.queryForList("""
+            SELECT strategy_id, strategy_version, ors_id, status
+            FROM agent_strategy_bindings WHERE agent_id = ?
+            ORDER BY strategy_id
+            """, agentId);
         return Map.of(
             "agentId", agentId,
             "serverTime", Instant.now().toString(),
             "actions", actions,
+            "strategies", strategies,
             "revokedLeases", List.of()
         );
     }
