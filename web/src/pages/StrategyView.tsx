@@ -154,6 +154,7 @@ type PairSnapshot = {
   mode?: string
   entryPending?: boolean
   entrySide?: string
+  openOrders?: number
 }
 
 function parsePairState(value: string | undefined): PairSnapshot {
@@ -491,6 +492,7 @@ export default function StrategyView() {
                   <Typography variant="caption">entry {num(pair.entrySpread)}</Typography>
                   <Typography variant="caption">exit {num(pair.exitSpread)}</Typography>
                   <Typography variant="caption">tick {num(pair.tickSize)}</Typography>
+                  <Typography variant="caption">挂单 {pair.openOrders ?? 0}</Typography>
                   <Typography variant="caption" color="text.secondary">
                     状态更新 {data.pair?.updated_at ? new Date(data.pair.updated_at).toLocaleTimeString('zh-CN') : '—'}
                   </Typography>
