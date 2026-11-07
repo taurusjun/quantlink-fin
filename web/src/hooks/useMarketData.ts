@@ -88,7 +88,7 @@ export function useMarketData() {
           } else if (payload.type === 'strategy' && payload.strategyId) {
             const signal = payload as never as StrategySignal
             setSignals((current) => ({ ...current, [signal.strategyId]: signal }))
-          } else if (payload.instrumentId) {
+          } else if (payload.type === 'tick' && payload.instrumentId) {
             const tick = payload as never as MarketTick
             setTicks((current) => ({ ...current, [tick.instrumentId]: tick }))
           }

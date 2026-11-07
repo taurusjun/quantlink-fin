@@ -21,6 +21,14 @@ export default function MarketTicker() {
             </Typography>
           )
         }
+        if (!Number.isFinite(tick.lastPrice) || !Number.isFinite(tick.bidPrice)
+          || !Number.isFinite(tick.askPrice) || !Number.isFinite(tick.changePct)) {
+          return (
+            <Typography key={instrument} variant="caption" color="text.secondary">
+              {instrument} —
+            </Typography>
+          )
+        }
         const up = tick.changePct >= 0
         return (
           <Stack key={instrument} direction="row" spacing={0.5} alignItems="baseline">

@@ -89,6 +89,16 @@ public class StrategyAlertController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown ORS: " + request.orsId());
         }
         String accountId = String.valueOf(ors.get(0).get("account_id"));
+        List<Map<String, Object>> existing = jdbc.queryForList("""
+            SELECT alert_id, status FROM strategy_alerts
+            WHERE strategy_id = ? AND instrument_id = ? AND side = ? AND status = 'NEW'
+            ORDER BY alert_id DESC LIMIT 1
+            """, request.strategyId(), request.instrumentId(),
+            request.side() == null ? "" : request.side().toUpperCase());
+        if (!existing.isEmpty()) {
+            return Map.of("alertId", existing.get(0).get("alert_id"),
+                "status", "NEW", "duplicate", true);
+        }
         Long alertId = jdbc.queryForObject("""
             INSERT INTO strategy_alerts
                 (strategy_id, ors_id, account_id, instrument_id, side, price, qty, reason)
