@@ -162,6 +162,10 @@ export default function AppShell() {
   }
   const location = useLocation()
 
+  useEffect(() => {
+    setMessage('')
+  }, [location.pathname])
+
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh' }} data-testid="app-shell">
       <AppBar
@@ -368,7 +372,10 @@ export default function AppShell() {
         onClose={() => setMessage('')}
         message={message}
         action={count > 0 ? (
-          <Button color="inherit" size="small" onClick={() => navigate('/strategy-view')}>
+          <Button color="inherit" size="small" onClick={() => {
+            setMessage('')
+            navigate('/strategy-view')
+          }}>
             查看策略
           </Button>
         ) : undefined}

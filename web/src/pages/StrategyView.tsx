@@ -117,7 +117,7 @@ type StrategyViewData = {
   pair?: {
     strategyId: string
     orsId: string | null
-    stateJson: string
+    state_json: string
     updated_at: string
   }
 }
@@ -315,7 +315,7 @@ export default function StrategyView() {
     }
   }, [selected, load])
 
-  const pair = parsePairState(data?.pair?.stateJson)
+  const pair = parsePairState(data?.pair?.state_json)
   const selectedAlerts = alerts.filter((alert) => alert.strategy_id === selected)
   const triggered = selectedAlerts.length > 0
   const latestAlert = selectedAlerts[0]
