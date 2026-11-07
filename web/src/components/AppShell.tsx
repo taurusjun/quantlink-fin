@@ -60,6 +60,12 @@ const NAV_GROUPS = [
     ],
   },
   {
+    label: '执行管理',
+    items: [
+      { to: '/execution', label: '执行拓扑', icon: <MonitorHeartIcon fontSize="small" /> },
+    ],
+  },
+  {
     label: '系统',
     items: [
       { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },

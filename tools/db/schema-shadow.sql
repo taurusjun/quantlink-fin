@@ -180,3 +180,131 @@ CREATE TABLE IF NOT EXISTS venue_configs (
     sort_order      INTEGER NOT NULL DEFAULT 100,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS runtime_agents (
+    agent_id        TEXT PRIMARY KEY,
+    display_name    TEXT NOT NULL,
+    hostname        TEXT NOT NULL,
+    endpoint        TEXT NOT NULL DEFAULT '',
+    agent_version   TEXT NOT NULL DEFAULT '0.1.0',
+    capabilities    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status          TEXT NOT NULL DEFAULT 'REGISTERED',
+    boot_id         UUID,
+    last_heartbeat  TIMESTAMPTZ,
+    load_json       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS agent_account_bindings (
+    binding_id      BIGSERIAL PRIMARY KEY,
+    agent_id        TEXT NOT NULL REFERENCES runtime_agents(agent_id),
+    venue_id        TEXT NOT NULL REFERENCES venue_configs(id),
+    account_id      TEXT NOT NULL REFERENCES accounts(id),
+    adapter_kind    TEXT NOT NULL DEFAULT 'CTP',
+    process_key     TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'PENDING',
+    lease_epoch     BIGINT NOT NULL DEFAULT 0,
+    order_stream    INTEGER NOT NULL,
+    cancel_stream   INTEGER NOT NULL,
+    update_stream   INTEGER NOT NULL,
+    trade_stream    INTEGER NOT NULL,
+    md_stream       INTEGER,
+    config_hash     TEXT NOT NULL DEFAULT '',
+    activated_at    TIMESTAMPTZ,
+    released_at     TIMESTAMPTZ,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_account_single_active_binding
+ON agent_account_bindings(account_id)
+WHERE status IN ('STARTING', 'ACTIVE', 'DRAINING');
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_account_active
+ON agent_account_bindings(agent_id, account_id)
+WHERE status IN ('STARTING', 'ACTIVE', 'DRAINING');
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_active_order_stream
+ON agent_account_bindings(order_stream)
+WHERE status IN ('STARTING', 'ACTIVE', 'DRAINING');
+
+CREATE SEQUENCE IF NOT EXISTS fencing_token_seq START 1;
+
+CREATE TABLE IF NOT EXISTS agent_leases (
+    lease_id        UUID PRIMARY KEY,
+    resource_type   TEXT NOT NULL,
+    resource_id     TEXT NOT NULL,
+    agent_id        TEXT NOT NULL REFERENCES runtime_agents(agent_id),
+    binding_id      BIGINT NOT NULL REFERENCES agent_account_bindings(binding_id),
+    fencing_token   BIGINT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'ACTIVE',
+    acquired_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at      TIMESTAMPTZ NOT NULL,
+    heartbeat_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_account_single_active_lease
+ON agent_leases(resource_type, resource_id)
+WHERE status = 'ACTIVE';
+
+CREATE TABLE IF NOT EXISTS order_routes (
+    route_id        TEXT PRIMARY KEY,
+    account_id      TEXT NOT NULL REFERENCES accounts(id),
+    venue_id        TEXT NOT NULL REFERENCES venue_configs(id),
+    binding_id      BIGINT NOT NULL REFERENCES agent_account_bindings(binding_id),
+    agent_id        TEXT NOT NULL REFERENCES runtime_agents(agent_id),
+    fencing_token   BIGINT NOT NULL,
+    aeron_channel   TEXT NOT NULL DEFAULT 'aeron:ipc',
+    order_stream    INTEGER NOT NULL,
+    cancel_stream   INTEGER NOT NULL,
+    update_stream   INTEGER NOT NULL,
+    trade_stream    INTEGER NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'ACTIVE',
+    valid_from      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    valid_to        TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_order_route_active_account
+ON order_routes(account_id)
+WHERE status = 'ACTIVE';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_order_route_active_order_stream
+ON order_routes(order_stream)
+WHERE status = 'ACTIVE';
+
+CREATE TABLE IF NOT EXISTS strategy_deployments (
+    deployment_id   BIGSERIAL PRIMARY KEY,
+    strategy_id     TEXT NOT NULL REFERENCES strategies(id),
+    strategy_version TEXT NOT NULL,
+    config_hash     TEXT NOT NULL DEFAULT '',
+    target_binding_id BIGINT NOT NULL REFERENCES agent_account_bindings(binding_id),
+    target_agent_id TEXT NOT NULL REFERENCES runtime_agents(agent_id),
+    account_id      TEXT NOT NULL REFERENCES accounts(id),
+    generation      BIGINT NOT NULL DEFAULT 1,
+    desired_state   TEXT NOT NULL DEFAULT 'RUNNING',
+    actual_state    TEXT NOT NULL DEFAULT 'UNKNOWN',
+    status          TEXT NOT NULL DEFAULT 'PENDING',
+    ack_at          TIMESTAMPTZ,
+    error           TEXT NOT NULL DEFAULT '',
+    rollback_of     BIGINT,
+    requested_by    TEXT NOT NULL DEFAULT 'system',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_active_deployment_per_strategy_account
+ON strategy_deployments(strategy_id, account_id)
+WHERE status IN ('PENDING', 'PUSHED', 'ACKED', 'ACTIVE');
+
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS venue_id TEXT REFERENCES venue_configs(id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS investor_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS broker_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ACTIVE';
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS venue_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS binding_id BIGINT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS agent_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS route_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS fencing_token BIGINT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS exchange_order_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
