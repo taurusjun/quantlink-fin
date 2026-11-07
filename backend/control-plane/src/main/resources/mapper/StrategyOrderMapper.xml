@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyOrderMapper">
+
+    <select id="strategyActive" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM strategies WHERE id = #{strategyId} AND status = 'ACTIVE')
+    </select>
+
+    <select id="findRunningOrsById" resultType="java.util.Map">
+        SELECT o.ors_id, o.account_id, o.venue_id, v.venue_type
+        FROM ors_instances o LEFT JOIN venue_configs v ON v.id = o.venue_id
+        WHERE o.ors_id = #{orsId} AND o.status = 'RUNNING'
+    </select>
+
+    <select id="findRunningOrsByAccount" resultType="java.util.Map">
+        SELECT o.ors_id, o.account_id, o.venue_id, v.venue_type
+        FROM ors_instances o LEFT JOIN venue_configs v ON v.id = o.venue_id
+        WHERE o.account_id = #{accountId} AND o.status = 'RUNNING'
+    </select>
+
+    <select id="findInstrument" resultType="java.util.Map">
+        SELECT id, exchange, tick_size, lot_size, active
+        FROM instruments WHERE id = #{instrumentId}
+    </select>
+
+    <select id="findPosition" resultType="java.util.Map">
+        SELECT COALESCE(today_long, 0) AS today_long, COALESCE(today_short, 0) AS today_short,
+               COALESCE(yesterday_long, 0) AS yesterday_long,
+               COALESCE(yesterday_short, 0) AS yesterday_short
+        FROM positions WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
+    </select>
+
+    <select id="countOpenOrders" resultType="int">
+        SELECT count(*) FROM orders
+        WHERE strategy_id = #{strategyId}
+          AND status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT')
+    </select>
+
+    <select id="netTradedQty" resultType="int">
+        SELECT COALESCE(SUM(CASE WHEN t.side = 'B' THEN t.qty ELSE -t.qty END), 0)
+        FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
+        WHERE o.strategy_id = #{strategyId}
+    </select>
+
+    <select id="countOrders" resultType="int">
+        SELECT count(*) FROM orders WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="tradedQty" resultType="int">
+        SELECT COALESCE(SUM(t.qty), 0)
+        FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
+        WHERE o.strategy_id = #{strategyId}
+    </select>
+
+    <select id="findDailyPnl" resultType="double">
+        SELECT pnl FROM strategy_daily_state WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="findSystemState" resultType="string">
+        SELECT value FROM system_state WHERE key = #{key}
+    </select>
+
+    <select id="findDuplicateOrder" resultType="java.util.Map">
+        SELECT client_order_id, status, filled_qty
+        FROM orders
+        WHERE strategy_id = #{strategyId} AND instrument_id = #{instrumentId}
+          AND side = #{side} AND price = #{price}
+          AND status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT')
+        ORDER BY client_order_id DESC LIMIT 1
+    </select>
+
+    <select id="nextOrderId" resultType="long">
+        SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders
+    </select>
+
+    <insert id="insertOrder">
+        INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
+                            price, qty, filled_qty, status, source, venue, strategy_id)
+        VALUES (#{row.clientOrderId}, #{row.accountId}, #{row.instrumentId}, #{row.side},
+                #{row.offsetFlag}, #{row.price}, #{row.qty}, 0, 'NEW', 'strategy',
+                #{row.venue}, #{row.strategyId})
+    </insert>
+
+    <update id="updateOrderStatus">
+        UPDATE orders SET status = #{status}
+        <if test="filledQty != null">, filled_qty = #{filledQty}</if>
+        WHERE client_order_id = #{clientOrderId}
+    </update>
+
+    <insert id="insertTrade">
+        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
+        VALUES (#{row.tradeId}, #{row.clientOrderId}, #{row.instrumentId},
+                #{row.side}, #{row.price}, #{row.qty}, 0)
+    </insert>
+
+    <select id="listOpenOrders" resultType="java.util.Map">
+        SELECT client_order_id, instrument_id, side, offset_flag, price, qty, filled_qty,
+               status, venue, created_at
+        FROM orders
+        WHERE strategy_id = #{strategyId}
+          AND status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT')
+        ORDER BY client_order_id
+    </select>
+
+    <select id="findOrder" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id, venue, status
+        FROM orders WHERE client_order_id = #{clientOrderId}
+    </select>
+
+    <select id="configInt" resultType="int">
+        SELECT (config_json->'quoting'->>#{key})::int FROM strategies WHERE id = #{strategyId}
+    </select>
+</mapper>

@@ -7,16 +7,37 @@ if ! echo "$STATUS" | grep -q '"todayTradingDay":true'; then
   logger -t quantlink-fin-fee-refresh "non-trading day, skip"
   exit 0
 fi
+
 BIN=/root/quantlink-trading/deploy_cpp/bin/fee_refresh
-CONFIG=/etc/quantlink-fin/ctp/ors_server_simnow.cfg
-OUT=/tmp/quantlink-fee.csv
+IMPORT=/opt/quantlink-fin/tools/fee/import_fee_csv.py
+LOG=/var/log/quantlink-fin/fee_refresh.log
 if [ ! -x "$BIN" ]; then
   logger -t quantlink-fin-fee-refresh "fee_refresh binary missing: $BIN"
   exit 1
 fi
-"$BIN" --config "$CONFIG" --out "$OUT" --timeout 600 >>/var/log/quantlink-fin/fee_refresh.log 2>&1 || {
-  logger -t quantlink-fin-fee-refresh "fee_refresh failed"
-  exit 1
+
+failed=0
+refresh_account() {
+  local name="$1"
+  local account="$2"
+  local config="$3"
+  local out="/tmp/quantlink-fee-${name}.csv"
+  if [ ! -r "$config" ]; then
+    logger -t quantlink-fin-fee-refresh "$name config missing: $config"
+    return 1
+  fi
+  "$BIN" --config "$config" --out "$out" --timeout 600 >>"$LOG" 2>&1 || {
+    logger -t quantlink-fin-fee-refresh "$name fee_refresh failed"
+    return 1
+  }
+  python3 "$IMPORT" --file "$out" --account "$account" >>"$LOG" 2>&1 || {
+    logger -t quantlink-fin-fee-refresh "$name fee import failed"
+    return 1
+  }
+  logger -t quantlink-fin-fee-refresh "$name fee refresh imported for $account"
 }
-python3 /opt/quantlink-fin/tools/fee/import_fee_csv.py --file "$OUT" --account TEST-001 \
-  >>/var/log/quantlink-fin/fee_refresh.log 2>&1
+
+refresh_account simnow TEST-001 /etc/quantlink-fin/ctp/ors_server_simnow.cfg || failed=1
+refresh_account shengli TEST-SHENGLI /etc/quantlink-fin/ctp/ors_server_shengli.cfg || failed=1
+
+exit "$failed"

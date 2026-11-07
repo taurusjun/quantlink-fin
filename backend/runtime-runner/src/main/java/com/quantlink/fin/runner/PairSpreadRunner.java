@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
@@ -21,6 +22,7 @@ import java.util.Map;
  */
 public final class PairSpreadRunner {
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final RunnerConfig config;
     private final ControlPlaneClient client;
@@ -39,6 +41,7 @@ public final class PairSpreadRunner {
     private int maxSize = 16;
     private int maxPairPosition;
     private double slopTicks;
+    private double hedgeSizeRatio = 1;
     private long cooldownMillis;
     private int closeoutBeforeEndMinutes = 3;
     private int aggressiveBeforeEndMinutes = 1;
@@ -58,7 +61,7 @@ public final class PairSpreadRunner {
     private long lastCloseAt;
     private boolean alertLatched;
 
-    private record TradingSession(String type, LocalTime start, LocalTime end) {
+    record TradingSession(String type, LocalTime start, LocalTime end) {
     }
 
     private PairSpreadRunner(RunnerConfig config) {
@@ -137,6 +140,17 @@ public final class PairSpreadRunner {
             }
             maxPairPosition = integer(remote.get("max_pair_position"), maxPairPosition);
             slopTicks = num(remote.get("slop_ticks"), slopTicks);
+            hedgeSizeRatio = num(remote.get("hedge_size_ratio"), hedgeSizeRatio);
+            Object advancedJson = remote.get("advanced_json");
+            if (advancedJson instanceof String text && !text.isBlank()) {
+                try {
+                    Map<?, ?> advanced = JSON.readValue(text, Map.class);
+                    hedgeSizeRatio = num(advanced.get("hedgeSizeRatio"), hedgeSizeRatio);
+                } catch (Exception ignored) {
+                    // keep previous value on malformed legacy JSON
+                }
+            }
+            if (hedgeSizeRatio <= 0) hedgeSizeRatio = 1;
             cooldownMillis = (long) num(remote.get("cooldown_millis"), cooldownMillis);
             closeoutBeforeEndMinutes = integer(remote.get("closeout_before_end_minutes"),
                 closeoutBeforeEndMinutes);
@@ -265,7 +279,7 @@ public final class PairSpreadRunner {
             return;
         }
         java.time.LocalDateTime nowDateTime = java.time.LocalDateTime.now(ZONE);
-        LocalDate sessionDate = sessionStartDate(session, nowTime);
+        LocalDate sessionDate = sessionStartDate(session, nowTime, LocalDate.now(ZONE));
         java.time.LocalDateTime sessionEnd = java.time.LocalDateTime.of(
             sessionDate.plusDays(session.end().isAfter(session.start()) ? 0 : 1),
             session.end());
@@ -338,7 +352,9 @@ public final class PairSpreadRunner {
             double price = longEntry
                 ? t2.bidPrice() - slopTicks * leg2TickSize
                 : t2.askPrice() + slopTicks * leg2TickSize;
-            Long id = submit(leg2, side, price, Math.abs(leg1Net), "OPEN", TimeInForce.FAK);
+            int hedgeQty = Math.min(Math.abs(leg1Net),
+                Math.max(1, (int) Math.round(Math.abs(leg1Net) * hedgeSizeRatio)));
+            Long id = submit(leg2, side, price, hedgeQty, "OPEN", TimeInForce.FAK);
             if (id != null) {
                 hedgeOrderId = id;
                 lastActionAt = now + cooldownMillis;
@@ -412,7 +428,7 @@ public final class PairSpreadRunner {
         return firstActive(leg2Sessions, now);
     }
 
-    private static TradingSession firstActive(List<TradingSession> sessions, LocalTime now) {
+    static TradingSession firstActive(List<TradingSession> sessions, LocalTime now) {
         for (TradingSession session : sessions) {
             boolean overnight = !session.end().isAfter(session.start());
             boolean active = overnight
@@ -423,8 +439,7 @@ public final class PairSpreadRunner {
         return null;
     }
 
-    private static LocalDate sessionStartDate(TradingSession session, LocalTime now) {
-        LocalDate today = LocalDate.now(ZONE);
+    static LocalDate sessionStartDate(TradingSession session, LocalTime now, LocalDate today) {
         boolean overnight = !session.end().isAfter(session.start());
         if (overnight && !now.isAfter(session.end())) {
             return today.minusDays(1);
@@ -452,7 +467,7 @@ public final class PairSpreadRunner {
      * Keep generated prices on a valid instrument tick. A slop such as 0.5
      * ticks is valid for 0.5-tick instruments but not for 1-tick futures.
      */
-    private static double alignPrice(double price, Side side, double tick) {
+    static double alignPrice(double price, Side side, double tick) {
         if (tick <= 0) return price;
         double steps = price / tick;
         double aligned = side == Side.BUY

@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Converts API body into mapper row values. */
-final class CommonConfigPayload {
+public final class CommonConfigPayload {
     private CommonConfigPayload() {
     }
 
@@ -60,7 +60,7 @@ final class CommonConfigPayload {
         return value == null || String.valueOf(value).isBlank() ? null : String.valueOf(value);
     }
 
-    static String toJson(Object value) {
+    public static String toJson(Object value) {
         if (!(value instanceof Map<?, ?> map) || map.isEmpty()) return "{}";
         StringBuilder sb = new StringBuilder("{");
         boolean first = true;
