@@ -71,6 +71,9 @@ const ADVANCED_FIELDS = [
   ['oppQty', 'OPP_QTY'],
   ['maxOrderCount', 'MAX_ORDER_COUNT'],
   ['maxTradedQty', 'MAX_TRADED_QTY'],
+  ['cross', 'CROSS'],
+  ['pilFactor', 'PIL_FACTOR'],
+  ['absposThres', 'ABSPOS_THRES'],
 ] as const
 
 const API_KEYS: Record<string, string> = {
