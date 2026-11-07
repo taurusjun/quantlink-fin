@@ -90,7 +90,7 @@ public final class RunnerConfig {
         return properties;
     }
 
-    private long getLong(String key, long fallback) {
+    public long getLong(String key, long fallback) {
         String value = properties.getProperty(key);
         return value == null || value.isBlank() ? fallback : Long.parseLong(value.trim());
     }

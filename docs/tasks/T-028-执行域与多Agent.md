@@ -50,7 +50,8 @@
 - [x] strategy_alerts 保留 7 天
 - [x] 交易日历页面与下一交易日提醒
 - [x] 交易日历逻辑从 quantlink-trading 搬运
-- [ ] PAIR 专用策略 runner（见 docs/architecture/15）
+- [x] PAIR Java 第一版 FuturesPairStrategy（只读信号/提醒）
+- [ ] PAIR 完整两腿执行状态机（daily_init/FAK/强平）
 - [ ] 策略进程滚动升级 / 版本哈希校验
 
 ## Phase 3

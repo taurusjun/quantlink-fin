@@ -89,7 +89,7 @@ public final class ControlPlaneClient {
         body.put("side", intent.side() == Side.BUY ? "B" : "S");
         body.put("price", intent.price());
         body.put("qty", intent.qty());
-        body.put("offset", "OPEN");
+        body.put("offset", intent.offset());
         body.put("timeInForce", intent.timeInForce().name());
         body.put("signal", "runtime-runner");
         HttpResponse<String> response = post("/api/v1/strategy/orders",

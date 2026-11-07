@@ -7,8 +7,14 @@ public record OrderIntent(
     double price,
     int qty,
     boolean market,
-    TimeInForce timeInForce
+    TimeInForce timeInForce,
+    String offset
 ) {
+    public OrderIntent(String strategyId, String instrumentId, Side side, double price,
+                       int qty, boolean market, TimeInForce timeInForce) {
+        this(strategyId, instrumentId, side, price, qty, market, timeInForce, "OPEN");
+    }
+
     public OrderIntent {
         if (strategyId == null || strategyId.isBlank()) {
             throw new IllegalArgumentException("strategyId is required");
@@ -24,6 +30,9 @@ public record OrderIntent(
         }
         if (timeInForce == null) {
             timeInForce = TimeInForce.DAY;
+        }
+        if (offset == null || offset.isBlank()) {
+            offset = "OPEN";
         }
     }
 }

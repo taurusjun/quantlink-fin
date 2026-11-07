@@ -1,0 +1,6 @@
+[Unit]
+Description=quantlink-fin trading calendar coverage check
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '/usr/bin/python3 /opt/quantlink-fin/tools/trading_calendar/update_trading_days.py --check --file /etc/quantlink-fin/trading_days.txt >> /var/log/quantlink-fin/trading_calendar_check.log 2>&1'

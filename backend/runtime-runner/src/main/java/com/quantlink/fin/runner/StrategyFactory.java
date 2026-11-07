@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.fin.runtime.strategy.FuturesPairStrategy;
 import com.quantlink.fin.runtime.strategy.OptionQuotingStrategy;
 import com.quantlink.fin.runtime.strategy.SimpleHedgingStrategy;
 import com.quantlink.fin.runtime.strategy.Strategy;
@@ -16,6 +17,7 @@ public final class StrategyFactory {
         return switch (config.strategyType()) {
             case "option_quoting" -> optionQuoting(config);
             case "simple_hedging" -> simpleHedging(config);
+            case "futures_pair" -> futuresPair(config);
             default -> throw new IllegalArgumentException(
                 "unsupported strategyType: " + config.strategyType());
         };
@@ -35,6 +37,24 @@ public final class StrategyFactory {
             config.getInt("quoteWidthTicks", 2),
             config.getInt("maxPosition", 5),
             config.getDouble("positionSkewTicks", 0.5)
+        ));
+    }
+
+    private static Strategy futuresPair(RunnerConfig config) {
+        return new FuturesPairStrategy(new FuturesPairStrategy.Config(
+            config.strategyId(),
+            config.get("leg1", ""),
+            config.get("leg2", ""),
+            config.getDouble("priceRatio", 1),
+            config.getDouble("tickSize", 1),
+            config.getDouble("dailyInitAvg", 0),
+            config.getDouble("alpha", 0.0000240672),
+            config.getDouble("avgSpreadAway", 60),
+            config.getDouble("entrySpread", 0.2),
+            config.getDouble("exitSpread", 0.1),
+            config.getInt("orderQty", 1),
+            config.getInt("maxPairPosition", 1),
+            config.getLong("cooldownMillis", 3000)
         ));
     }
 

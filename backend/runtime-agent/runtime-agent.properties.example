@@ -6,7 +6,7 @@ controlPlaneUser=test_admin
 controlPlanePassword=test
 heartbeatSeconds=5
 
-instances=sim-local-opt,sim-local-hedge
+instances=sim-local-opt,sim-local-hedge,sim-local-pair
 
 instance.sim-local-opt.strategyId=TEST-STRAT-OPT-01
 instance.sim-local-opt.version=v0.1.0
@@ -25,3 +25,9 @@ ors.id=
 ors.command=
 ors.workDir=/opt/quantlink-fin/ctp
 ors.autostart=true
+
+instance.sim-local-pair.strategyId=TEST-STRAT-PAIR-01
+instance.sim-local-pair.version=v0.1.0
+instance.sim-local-pair.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-local-pair.properties
+instance.sim-local-pair.workDir=/opt/quantlink-fin
+instance.sim-local-pair.autostart=true

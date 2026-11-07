@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily trading calendar coverage check
+
+[Timer]
+OnCalendar=*-*-* 06:15:00
+Persistent=true
+Unit=quantlink-fin-calendar-check.service
+
+[Install]
+WantedBy=timers.target

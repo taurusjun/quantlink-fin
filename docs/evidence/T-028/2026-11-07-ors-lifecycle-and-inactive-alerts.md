@@ -167,3 +167,58 @@ GET /api/v1/strategy/alerts?status=NEW&today=true
   "totalDays": 5298
 }
 ```
+
+
+## 9. 交易日历爬虫/检查
+
+已迁移：
+
+```text
+tools/trading_calendar/update_trading_days.py
+```
+
+支持：
+
+```text
+--check
+--year
+--file
+```
+
+生产文件：
+
+```text
+/etc/quantlink-fin/trading_days.txt
+QF_CALENDAR_FILE=/etc/quantlink-fin/trading_days.txt
+```
+
+定时检查：
+
+```text
+quantlink-fin-calendar-check.timer
+每天 06:15
+只检查覆盖范围/内部缺口，不自动改文件
+```
+
+手动更新：
+
+```bash
+python3 /opt/quantlink-fin/tools/trading_calendar/update_trading_days.py   --file /etc/quantlink-fin/trading_days.txt
+```
+
+## 10. PAIR Java 第一版
+
+新增：
+
+```text
+FuturesPairStrategy
+```
+
+当前：
+
+```text
+sim-local-pair runner UP
+deployment 2 INACTIVE
+```
+
+只读价差信号模式，不自动下单。

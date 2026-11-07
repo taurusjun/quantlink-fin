@@ -214,16 +214,51 @@ Phase 2：执行
 - 需要把 C++ 策略的报单/回报接到当前 ORS/Aeron
 - 两腿状态和当前 RuntimeAgent 的 deployment/alert 体系需要适配
 
-### 当前建议
+### 当前选择：Java
+
+已选择 Java 路线，并实现第一版：
 
 ```text
-PAIR 保持 INACTIVE
-先按 Phase 1 做只读价差信号和提醒
-确认两腿行情、价差、daily_init 后
-再决定 Java 重写还是复用 C++ PairwiseArbStrategy
+backend/runtime/.../FuturesPairStrategy.java
 ```
 
-不建议现在直接激活 `TEST-STRAT-PAIR-01`。
+已实现：
+
+```text
+两腿中间价
+spread = mid1 - priceRatio * mid2
+EWMA avg
+entrySpread / exitSpread
+AVG_SPREAD_AWAY 触发平仓
+腿1 + 腿2 两条 OrderIntent
+OPEN / CLOSE offset
+INACTIVE 只产生 alerts
+ACTIVE 才发单
+```
+
+当前部署：
+
+```text
+sim-local-pair  runner UP
+deployment TEST-STRAT-PAIR-01 = INACTIVE
+leg1=ag2612 / leg2=ag2706
+```
+
+仍需 Phase 2：
+
+```text
+daily_init 读取
+fee.csv 校验
+腿1 被动 DAY 挂单
+腿2 FAK 对冲
+两腿订单状态机
+两腿撤单/追单
+收盘前强平
+联合敞口与风控
+```
+
+所以当前 PAIR 只能作为 Java 只读信号/提醒版本，不建议直接当作
+生产 PAIR 自动交易策略。
 
 ## 4. 当前配置不足
 
