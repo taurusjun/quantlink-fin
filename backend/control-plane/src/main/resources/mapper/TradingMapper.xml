@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.TradingMapper">
+
+    <select id="listDeployments" resultType="java.util.Map">
+        SELECT id, strategy_id, version, target, mode, status, created_at
+        FROM deployments ORDER BY id DESC LIMIT 100
+    </select>
+
+    <select id="insertDeployment" resultType="java.lang.Long" flushCache="true">
+        INSERT INTO deployments (strategy_id, version, target, mode, status)
+        VALUES (#{strategyId}, #{version}, #{target}, #{mode}, #{status})
+        RETURNING id
+    </select>
+
+    <select id="findStrategy" resultType="java.util.Map">
+        SELECT id, name, strategy_type, status, version, config_json::text AS config_json, created_at
+        FROM strategies WHERE id = #{id}
+    </select>
+
+    <insert id="insertStrategy">
+        INSERT INTO strategies (id, name, strategy_type, status, version, config_json)
+        VALUES (#{name}, #{name}, #{strategyType}, #{status}, #{version}, #{configJson}::jsonb)
+    </insert>
+
+    <update id="updateStrategy">
+        UPDATE strategies
+        <set>
+            <if test="name != null">name = #{name},</if>
+            <if test="strategyType != null">strategy_type = #{strategyType},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="version != null">version = #{version},</if>
+            <if test="configJson != null">config_json = #{configJson}::jsonb,</if>
+            <if test="name == null and strategyType == null and status == null
+                      and version == null and configJson == null">
+                id = id,
+            </if>
+        </set>
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateStrategyStatus">
+        UPDATE strategies SET status = #{status} WHERE id = #{id}
+    </update>
+
+    <select id="findVenue" resultType="java.util.Map">
+        SELECT venue_type, enabled FROM venue_configs WHERE id = #{venue}
+    </select>
+
+    <select id="nextClientOrderId" resultType="java.lang.Long">
+        SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders
+    </select>
+
+    <insert id="insertManualOrder">
+        INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
+                            price, qty, filled_qty, status, source, venue)
+        VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
+                #{price}, #{qty}, 0, 'NEW', 'manual', #{venue})
+    </insert>
+
+    <update id="updateOrderFill">
+        UPDATE orders SET status = #{status}, filled_qty = #{filledQty}
+        WHERE client_order_id = #{clientOrderId}
+    </update>
+
+    <insert id="insertTrade">
+        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
+        VALUES (#{tradeId}, #{clientOrderId}, #{instrumentId}, #{side}, #{price}, #{qty}, 0)
+    </insert>
+
+    <select id="findPositionState" resultType="java.util.Map">
+        SELECT COALESCE(today_long, 0) AS today_long, COALESCE(today_short, 0) AS today_short,
+               COALESCE(yesterday_long, 0) AS yesterday_long,
+               COALESCE(yesterday_short, 0) AS yesterday_short
+        FROM positions WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
+    </select>
+
+    <insert id="upsertPosition">
+        INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
+                               today_long, today_short, yesterday_long, yesterday_short,
+                               avg_price, updated_at)
+        VALUES (#{accountId}, #{instrumentId}, #{longQty}, #{shortQty},
+                #{todayLong}, #{todayShort}, #{yesterdayLong}, #{yesterdayShort},
+                #{avgPrice}, now())
+        ON CONFLICT (account_id, instrument_id) DO UPDATE SET
+            long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
+            today_long = EXCLUDED.today_long, today_short = EXCLUDED.today_short,
+            yesterday_long = EXCLUDED.yesterday_long,
+            yesterday_short = EXCLUDED.yesterday_short,
+            avg_price = EXCLUDED.avg_price, updated_at = now()
+    </insert>
+
+    <select id="findInstrument" resultType="java.util.Map">
+        SELECT id, exchange, tick_size, lot_size, multiplier, instrument_type, active
+        FROM instruments WHERE id = #{instrumentId}
+    </select>
+
+    <select id="findAccount" resultType="java.util.Map">
+        SELECT id, available, active FROM accounts WHERE id = #{accountId}
+    </select>
+
+    <select id="findSystemState" resultType="java.lang.String">
+        SELECT value FROM system_state WHERE key = #{key}
+    </select>
+</mapper>

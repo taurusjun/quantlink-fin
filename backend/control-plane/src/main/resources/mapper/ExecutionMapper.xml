@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.ExecutionMapper">
+
+    <select id="listAgents" resultType="java.util.Map">
+        SELECT agent_id, display_name, hostname, endpoint, agent_version, status,
+               boot_id, last_heartbeat, load_json::text AS load_json,
+               capabilities::text AS capabilities
+        FROM runtime_agents ORDER BY agent_id
+    </select>
+
+    <select id="listOrsInstances" resultType="java.util.Map">
+        SELECT o.ors_id, o.agent_id, o.venue_id, v.name AS venue_name,
+               o.account_id, a.name AS account_name, o.adapter_kind, o.process_key,
+               o.status, o.pid, o.started_at, o.error, o.fencing_token, o.order_stream, o.cancel_stream,
+               o.update_stream, o.trade_stream, o.md_stream,
+               o.last_heartbeat, o.updated_at
+        FROM ors_instances o
+        LEFT JOIN venue_configs v ON v.id = o.venue_id
+        LEFT JOIN accounts a ON a.id = o.account_id
+        ORDER BY o.ors_id
+    </select>
+
+    <select id="listStrategyBindings" resultType="java.util.Map">
+        SELECT b.binding_id, b.agent_id, b.ors_id, b.strategy_id,
+               s.name AS strategy_name, b.strategy_version, b.status,
+               b.process_key
+        FROM agent_strategy_bindings b
+        LEFT JOIN strategies s ON s.id = b.strategy_id
+        ORDER BY b.agent_id, b.strategy_id
+    </select>
+
+    <select id="listRuntimeInstances" resultType="java.util.Map">
+        SELECT instance_id, strategy_id, actual_version, status, pid,
+               last_heartbeat, updated_at
+        FROM runtime_instances
+        WHERE last_heartbeat &gt; now() - interval '2 minutes'
+        ORDER BY instance_id
+    </select>
+
+    <select id="listDeployments" resultType="java.util.Map">
+        SELECT d.deployment_id, d.strategy_id, s.name AS strategy_name,
+               d.strategy_version, d.target_ors_id, d.target_agent_id,
+               d.account_id, d.generation, d.desired_state, d.actual_state,
+               d.status, d.ack_at, d.error, d.created_at, d.updated_at
+        FROM strategy_deployments d
+        LEFT JOIN strategies s ON s.id = d.strategy_id
+        ORDER BY d.deployment_id DESC
+    </select>
+
+    <select id="countDuplicateActiveAccounts" resultType="int">
+        SELECT count(*) FROM (
+            SELECT account_id FROM ors_instances
+            GROUP BY account_id HAVING count(*) &gt; 1
+        ) t
+    </select>
+
+    <select id="countDuplicateActiveAgents" resultType="int">
+        SELECT count(*) FROM (
+            SELECT agent_id FROM ors_instances
+            GROUP BY agent_id HAVING count(*) &gt; 1
+        ) t
+    </select>
+
+    <select id="countDuplicateActiveOrderStreams" resultType="int">
+        SELECT count(*) FROM (
+            SELECT order_stream FROM ors_instances
+            WHERE status = 'RUNNING' AND order_stream &gt; 0
+            GROUP BY order_stream HAVING count(*) &gt; 1
+        ) t
+    </select>
+
+    <select id="findOrs" resultType="java.util.Map">
+        SELECT ors_id, agent_id, account_id, status FROM ors_instances WHERE ors_id = #{orsId}
+    </select>
+
+    <insert id="insertPositionHistory">
+        INSERT INTO position_history (account_id, ors_id, snapshot_json)
+        SELECT #{accountId}, #{orsId}, COALESCE(jsonb_agg(to_jsonb(p)), '[]'::jsonb)
+        FROM positions p WHERE p.account_id = #{accountId}
+    </insert>
+
+    <delete id="deletePositions">
+        DELETE FROM positions WHERE account_id = #{accountId}
+    </delete>
+
+    <insert id="upsertPosition">
+        INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
+                               today_long, today_short, yesterday_long, yesterday_short,
+                               avg_price, updated_at)
+        VALUES (#{accountId}, #{instrumentId}, #{longQty}, #{shortQty},
+                #{todayLong}, #{todayShort}, #{yesterdayLong}, #{yesterdayShort},
+                #{avgPrice}, now())
+        ON CONFLICT (account_id, instrument_id) DO UPDATE SET
+            long_qty=EXCLUDED.long_qty, short_qty=EXCLUDED.short_qty,
+            today_long=EXCLUDED.today_long, today_short=EXCLUDED.today_short,
+            yesterday_long=EXCLUDED.yesterday_long,
+            yesterday_short=EXCLUDED.yesterday_short,
+            avg_price=EXCLUDED.avg_price, updated_at=now()
+    </insert>
+
+    <select id="listContexts" resultType="java.util.Map">
+        SELECT o.ors_id, o.account_id, a.name AS account_name, o.venue_id,
+               v.name AS venue_name, o.agent_id, o.status, o.fencing_token,
+               o.order_stream, o.cancel_stream, o.update_stream, o.trade_stream
+        FROM ors_instances o
+        LEFT JOIN accounts a ON a.id = o.account_id
+        LEFT JOIN venue_configs v ON v.id = o.venue_id
+        WHERE o.status = 'RUNNING'
+        ORDER BY o.account_id, o.ors_id
+    </select>
+
+    <select id="listAgentSummaries" resultType="java.util.Map">
+        SELECT agent_id, display_name, hostname, status, last_heartbeat, agent_version
+        FROM runtime_agents ORDER BY agent_id
+    </select>
+</mapper>

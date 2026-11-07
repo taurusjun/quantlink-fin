@@ -1,0 +1,24 @@
+package com.quantlink.fin.control.mapper;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+import java.util.Map;
+
+@Mapper
+public interface RuntimeMapper {
+    List<Map<String, Object>> listInstances();
+
+    int markStaleInstancesDown();
+
+    int markStaleAgentsOffline();
+
+    int stopOrsForOfflineAgents();
+
+    int upsertInstance(@Param("instanceId") String instanceId,
+                       @Param("strategyId") String strategyId,
+                       @Param("actualVersion") String actualVersion,
+                       @Param("status") String status,
+                       @Param("pid") Integer pid);
+}

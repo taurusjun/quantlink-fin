@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyViewMapper">
+
+    <select id="findStrategy" resultType="java.util.Map">
+        SELECT s.id, s.name, s.strategy_type, s.status, s.version,
+               s.config_json::text AS config_json,
+               s.config_json->>'underlying' AS target,
+               COALESCE(d.status, 'UNDEPLOYED') AS deployment_status,
+               d.deployment_id, d.target_ors_id,
+               s.created_at
+        FROM strategies s
+        LEFT JOIN LATERAL (
+            SELECT deployment_id, status, target_ors_id
+            FROM strategy_deployments
+            WHERE strategy_id = s.id
+            ORDER BY deployment_id DESC LIMIT 1
+        ) d ON TRUE
+        WHERE s.id = #{id}
+    </select>
+
+    <select id="listIndicators" resultType="java.util.Map">
+        SELECT d.id, d.name, d.indicator_type, d.symbol, d.unit, d.color,
+               d.warning_threshold, d.critical_threshold,
+               v.value, v.status, v.message,
+               to_char(v.ts AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS value_ts
+        FROM indicator_defs d
+        LEFT JOIN LATERAL (
+            SELECT value, status, message, ts
+            FROM indicator_values
+            WHERE indicator_id = d.id
+            ORDER BY ts DESC LIMIT 1
+        ) v ON TRUE
+        WHERE d.strategy_id = #{strategyId}
+        ORDER BY d.id
+    </select>
+
+    <select id="pageOrders" resultType="java.util.Map">
+        SELECT client_order_id, instrument_id, side, price, qty, filled_qty, status, venue,
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM orders
+        WHERE strategy_id = #{strategyId}
+        ORDER BY created_at DESC, client_order_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="pageTrades" resultType="java.util.Map">
+        SELECT btrim(t.trade_id) AS trade_id, t.client_order_id, t.instrument_id,
+               t.side, t.price, t.qty,
+               to_char(t.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM trades t
+        JOIN orders o ON o.client_order_id = t.client_order_id
+        WHERE o.strategy_id = #{strategyId}
+        ORDER BY t.created_at DESC, t.trade_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="latestShadowOrders" resultType="java.util.Map">
+        SELECT id, instrument_id, side, price, qty, signal, status,
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM shadow_orders
+        WHERE strategy_id = #{strategyId}
+        ORDER BY id DESC
+        LIMIT 20
+    </select>
+
+    <select id="findPairState" resultType="java.util.Map">
+        SELECT strategy_id, ors_id, state_json::text AS state_json, updated_at
+        FROM pair_state WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="listTradesForStats" resultType="java.util.Map">
+        SELECT t.instrument_id, t.side, t.price, t.qty, t.fee, i.multiplier
+        FROM trades t
+        JOIN orders o ON o.client_order_id = t.client_order_id
+        JOIN instruments i ON i.id = t.instrument_id
+        WHERE o.strategy_id = #{strategyId}
+        ORDER BY t.created_at, t.trade_id
+    </select>
+
+    <select id="statsCounts" resultType="java.util.Map">
+        SELECT
+            (SELECT count(*) FROM orders WHERE strategy_id = #{strategyId}) AS order_count,
+            (SELECT count(*) FROM orders WHERE strategy_id = #{strategyId} AND status = 'FILLED') AS filled_order_count,
+            (SELECT count(*) FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
+             WHERE o.strategy_id = #{strategyId}) AS trade_count,
+            (SELECT count(*) FROM shadow_orders WHERE strategy_id = #{strategyId}) AS shadow_count
+    </select>
+</mapper>

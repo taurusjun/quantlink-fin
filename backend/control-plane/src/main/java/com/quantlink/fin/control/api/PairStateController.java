@@ -1,22 +1,27 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.mapper.PairStateMapper;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/strategy/pair-state")
 public class PairStateController {
-    private final JdbcTemplate jdbc;
+    private static final String[] PAIR_STATE_COLUMNS = {
+        "strategy_id", "ors_id", "state_json", "updated_at"
+    };
+
+    private final PairStateMapper mapper;
     private final MarketDataBroadcaster broadcaster;
 
-    public PairStateController(JdbcTemplate jdbc, MarketDataBroadcaster broadcaster) {
-        this.jdbc = jdbc;
+    public PairStateController(PairStateMapper mapper, MarketDataBroadcaster broadcaster) {
+        this.mapper = mapper;
         this.broadcaster = broadcaster;
     }
 
@@ -28,14 +33,7 @@ public class PairStateController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "strategyId and orsId are required");
         }
         try {
-            jdbc.update("""
-                INSERT INTO pair_state (strategy_id, ors_id, state_json, updated_at)
-                VALUES (?, ?, ?::jsonb, now())
-                ON CONFLICT (strategy_id) DO UPDATE SET
-                    ors_id = EXCLUDED.ors_id,
-                    state_json = EXCLUDED.state_json,
-                    updated_at = now()
-                """, String.valueOf(strategyId), String.valueOf(orsId),
+            mapper.upsertPairState(String.valueOf(strategyId), String.valueOf(orsId),
                 toJson(state));
         } catch (Exception ex) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -49,14 +47,24 @@ public class PairStateController {
 
     @GetMapping("/{strategyId}")
     public Map<String, Object> get(@PathVariable String strategyId) {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT strategy_id, ors_id, state_json::text AS state_json, updated_at
-            FROM pair_state WHERE strategy_id = ?
-            """, strategyId);
+        List<Map<String, Object>> rows = mapper.findPairState(strategyId);
         if (rows.isEmpty()) {
             return Map.of("strategyId", strategyId, "stateJson", "{}", "updatedAt", "");
         }
-        return rows.get(0);
+        return withResponseColumns(rows.get(0));
+    }
+
+    /**
+     * MyBatis omits columns whose value is NULL from Map results, while the previous
+     * JDBC row mapping included them. Rebuild each row with the complete column set so
+     * the JSON shape stays identical.
+     */
+    private static Map<String, Object> withResponseColumns(Map<String, Object> row) {
+        Map<String, Object> ordered = new LinkedHashMap<>();
+        for (String column : PAIR_STATE_COLUMNS) {
+            ordered.put(column, row.get(column));
+        }
+        return ordered;
     }
 
     private static String toJson(Map<String, Object> map) {

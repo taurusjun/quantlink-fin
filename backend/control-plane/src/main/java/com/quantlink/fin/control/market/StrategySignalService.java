@@ -1,6 +1,6 @@
 package com.quantlink.fin.control.market;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.quantlink.fin.control.mapper.StrategySignalMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -23,17 +23,17 @@ public class StrategySignalService {
     private final MarketDataBroadcaster broadcaster;
     private final ShadowOrderService shadowOrders;
     private final StrategyExecutionService execution;
-    private final JdbcTemplate jdbc;
+    private final StrategySignalMapper strategyMapper;
     private final Map<String, Signal> signals = new LinkedHashMap<>();
     private final Map<String, Long> lastShadowMs = new LinkedHashMap<>();
     private long lastBroadcast;
 
     public StrategySignalService(MarketDataBroadcaster broadcaster, ShadowOrderService shadowOrders,
-                                 StrategyExecutionService execution, JdbcTemplate jdbc) {
+                                 StrategyExecutionService execution, StrategySignalMapper strategyMapper) {
         this.broadcaster = broadcaster;
         this.shadowOrders = shadowOrders;
         this.execution = execution;
-        this.jdbc = jdbc;
+        this.strategyMapper = strategyMapper;
     }
 
     /**
@@ -41,12 +41,7 @@ public class StrategySignalService {
      * configured underlying matches the tick. No strategy id is hard-coded.
      */
     public synchronized void onIndicator(String id, double value, MarketDataService.Tick tick) {
-        List<Map<String, Object>> strategies = jdbc.queryForList("""
-            SELECT id, strategy_type, config_json->>'underlying' AS target
-            FROM strategies
-            WHERE status = 'ACTIVE'
-            ORDER BY id
-            """);
+        List<Map<String, Object>> strategies = strategyMapper.listActiveStrategies();
 
         double spread = 0;
         double emaDelta = 0;

@@ -1,9 +1,9 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.fin.control.mapper.IndicatorMapper;
 import com.quantlink.fin.control.portfolio.PortfolioController;
 import org.springframework.context.annotation.Lazy;
 import com.quantlink.fin.runtime.option.OptionPricing;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  */
 @Service
 public class IndicatorEngine {
-    private final JdbcTemplate jdbc;
+    private final IndicatorMapper indicatorMapper;
     private final MarketDataBroadcaster broadcaster;
     private final StrategySignalService signals;
     private final PortfolioController portfolio;
@@ -34,9 +34,9 @@ public class IndicatorEngine {
     private final Map<String, Double> optionIv = new HashMap<>();
     private static final Pattern OPTION = Pattern.compile("^au(\\d{4})([CP])([0-9.]+)$");
 
-    public IndicatorEngine(JdbcTemplate jdbc, MarketDataBroadcaster broadcaster,
+    public IndicatorEngine(IndicatorMapper indicatorMapper, MarketDataBroadcaster broadcaster,
                            StrategySignalService signals, @Lazy PortfolioController portfolio) {
-        this.jdbc = jdbc;
+        this.indicatorMapper = indicatorMapper;
         this.broadcaster = broadcaster;
         this.signals = signals;
         this.portfolio = portfolio;
@@ -120,10 +120,7 @@ public class IndicatorEngine {
         }
         lastWrite.put(id, now);
         try {
-            jdbc.update("""
-                INSERT INTO indicator_values (indicator_id, value, status, message)
-                VALUES (?, ?, 'OK', '')
-                """, id, value);
+            indicatorMapper.insertValue(id, value, "OK", "");
         } catch (RuntimeException ignored) {
             // indicator definition may not be seeded yet; UI still gets the WS value
         }

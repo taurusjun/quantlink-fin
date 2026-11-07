@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.EmergencyMapper">
+
+    <select id="listSystemState" resultType="java.util.Map">
+        SELECT key, value FROM system_state ORDER BY key
+    </select>
+
+    <insert id="upsertState">
+        INSERT INTO system_state (key, value, updated_at) VALUES (#{key}, #{value}, now())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+    </insert>
+
+    <update id="pauseActiveStrategies">
+        UPDATE strategies SET status = 'PAUSED' WHERE status = 'ACTIVE'
+    </update>
+
+    <update id="requestStopActiveInstances">
+        UPDATE runtime_instances SET status = 'STOP_REQUESTED', updated_at = now()
+        WHERE status IN ('UP', 'DEGRADED')
+    </update>
+
+    <select id="listCancelableOrders" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id
+        FROM orders
+        <where>
+            <choose>
+                <when test="scopeType == 'account'">
+                    <if test="scopeValue != null">AND account_id = #{scopeValue}</if>
+                </when>
+                <when test="scopeType == 'instrument'">
+                    <if test="scopeValue != null">AND instrument_id = #{scopeValue}</if>
+                </when>
+                <when test="scopeType != null">
+                    AND 1 = 0
+                </when>
+            </choose>
+            AND status IN ('NEW', 'OPEN', 'PARTIAL', 'CANCEL_REQUESTED')
+        </where>
+        ORDER BY client_order_id
+    </select>
+
+    <update id="updateOrderStatus">
+        UPDATE orders SET status = #{status} WHERE client_order_id = #{clientOrderId}
+    </update>
+</mapper>

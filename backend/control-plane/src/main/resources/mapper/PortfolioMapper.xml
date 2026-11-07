@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.PortfolioMapper">
+
+    <select id="listPositionRows" resultType="java.util.Map">
+        SELECT p.account_id, p.instrument_id, p.long_qty, p.short_qty, p.avg_price,
+               i.instrument_type, i.multiplier, i.strike, i.expiry, i.call_put, i.underlying_id
+        FROM positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        ORDER BY p.instrument_id
+    </select>
+
+    <select id="accountSummary" resultType="java.util.Map">
+        SELECT COALESCE(SUM(balance), 1000000) AS balance,
+               COALESCE(SUM(available), 1000000) AS available
+        FROM accounts WHERE active = TRUE AND account_type = 'TRADING'
+    </select>
+</mapper>

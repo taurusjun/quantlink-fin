@@ -1,6 +1,6 @@
 package com.quantlink.fin.control.api;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.quantlink.fin.control.mapper.ExecutionMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -18,76 +18,64 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/execution")
 public class ExecutionController {
-    private final JdbcTemplate jdbc;
+    private static final String[] AGENT_COLUMNS = {
+        "agent_id", "display_name", "hostname", "endpoint", "agent_version", "status",
+        "boot_id", "last_heartbeat", "load_json", "capabilities"
+    };
+    private static final String[] ORS_INSTANCE_COLUMNS = {
+        "ors_id", "agent_id", "venue_id", "venue_name", "account_id", "account_name",
+        "adapter_kind", "process_key", "status", "pid", "started_at", "error",
+        "fencing_token", "order_stream", "cancel_stream", "update_stream", "trade_stream",
+        "md_stream", "last_heartbeat", "updated_at"
+    };
+    private static final String[] STRATEGY_BINDING_COLUMNS = {
+        "binding_id", "agent_id", "ors_id", "strategy_id", "strategy_name",
+        "strategy_version", "status", "process_key"
+    };
+    private static final String[] RUNTIME_INSTANCE_COLUMNS = {
+        "instance_id", "strategy_id", "actual_version", "status", "pid",
+        "last_heartbeat", "updated_at"
+    };
+    private static final String[] DEPLOYMENT_COLUMNS = {
+        "deployment_id", "strategy_id", "strategy_name", "strategy_version",
+        "target_ors_id", "target_agent_id", "account_id", "generation",
+        "desired_state", "actual_state", "status", "ack_at", "error",
+        "created_at", "updated_at"
+    };
+    private static final String[] CONTEXT_COLUMNS = {
+        "ors_id", "account_id", "account_name", "venue_id", "venue_name", "agent_id",
+        "status", "fencing_token", "order_stream", "cancel_stream", "update_stream", "trade_stream"
+    };
+    private static final String[] AGENT_SUMMARY_COLUMNS = {
+        "agent_id", "display_name", "hostname", "status", "last_heartbeat", "agent_version"
+    };
 
-    public ExecutionController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    private final ExecutionMapper mapper;
+
+    public ExecutionController(ExecutionMapper mapper) {
+        this.mapper = mapper;
     }
 
     @GetMapping("/topology")
     public Map<String, Object> topology() {
-        List<Map<String, Object>> agents = jdbc.queryForList("""
-            SELECT agent_id, display_name, hostname, endpoint, agent_version, status,
-                   boot_id, last_heartbeat, load_json::text AS load_json,
-                   capabilities::text AS capabilities
-            FROM runtime_agents ORDER BY agent_id
-            """);
-        List<Map<String, Object>> orsInstances = jdbc.queryForList("""
-            SELECT o.ors_id, o.agent_id, o.venue_id, v.name AS venue_name,
-                   o.account_id, a.name AS account_name, o.adapter_kind, o.process_key,
-                   o.status, o.pid, o.started_at, o.error, o.fencing_token, o.order_stream, o.cancel_stream,
-                   o.update_stream, o.trade_stream, o.md_stream,
-                   o.last_heartbeat, o.updated_at
-            FROM ors_instances o
-            LEFT JOIN venue_configs v ON v.id = o.venue_id
-            LEFT JOIN accounts a ON a.id = o.account_id
-            ORDER BY o.ors_id
-            """);
-        List<Map<String, Object>> strategyBindings = jdbc.queryForList("""
-            SELECT b.binding_id, b.agent_id, b.ors_id, b.strategy_id,
-                   s.name AS strategy_name, b.strategy_version, b.status,
-                   b.process_key
-            FROM agent_strategy_bindings b
-            LEFT JOIN strategies s ON s.id = b.strategy_id
-            ORDER BY b.agent_id, b.strategy_id
-            """);
-        List<Map<String, Object>> runtimeInstances = jdbc.queryForList("""
-            SELECT instance_id, strategy_id, actual_version, status, pid,
-                   last_heartbeat, updated_at
-            FROM runtime_instances
-            WHERE last_heartbeat > now() - interval '2 minutes'
-            ORDER BY instance_id
-            """);
-        List<Map<String, Object>> deployments = jdbc.queryForList("""
-            SELECT d.deployment_id, d.strategy_id, s.name AS strategy_name,
-                   d.strategy_version, d.target_ors_id, d.target_agent_id,
-                   d.account_id, d.generation, d.desired_state, d.actual_state,
-                   d.status, d.ack_at, d.error, d.created_at, d.updated_at
-            FROM strategy_deployments d
-            LEFT JOIN strategies s ON s.id = d.strategy_id
-            ORDER BY d.deployment_id DESC
-            """);
+        List<Map<String, Object>> agents = withResponseColumns(
+            mapper.listAgents(), AGENT_COLUMNS);
+        List<Map<String, Object>> orsInstances = withResponseColumns(
+            mapper.listOrsInstances(), ORS_INSTANCE_COLUMNS);
+        List<Map<String, Object>> strategyBindings = withResponseColumns(
+            mapper.listStrategyBindings(), STRATEGY_BINDING_COLUMNS);
+        List<Map<String, Object>> runtimeInstances = withResponseColumns(
+            mapper.listRuntimeInstances(), RUNTIME_INSTANCE_COLUMNS);
+        List<Map<String, Object>> deployments = withResponseColumns(
+            mapper.listDeployments(), DEPLOYMENT_COLUMNS);
 
         Map<String, Object> invariants = new LinkedHashMap<>();
-        invariants.put("duplicateActiveAccounts", count("""
-            SELECT count(*) FROM (
-                SELECT account_id FROM ors_instances
-                GROUP BY account_id HAVING count(*) > 1
-            ) t
-            """));
-        invariants.put("duplicateActiveAgents", count("""
-            SELECT count(*) FROM (
-                SELECT agent_id FROM ors_instances
-                GROUP BY agent_id HAVING count(*) > 1
-            ) t
-            """));
-        invariants.put("duplicateActiveOrderStreams", count("""
-            SELECT count(*) FROM (
-                SELECT order_stream FROM ors_instances
-                WHERE status = 'RUNNING' AND order_stream > 0
-                GROUP BY order_stream HAVING count(*) > 1
-            ) t
-            """));
+        invariants.put("duplicateActiveAccounts",
+            count(mapper.countDuplicateActiveAccounts()));
+        invariants.put("duplicateActiveAgents",
+            count(mapper.countDuplicateActiveAgents()));
+        invariants.put("duplicateActiveOrderStreams",
+            count(mapper.countDuplicateActiveOrderStreams()));
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("generatedAt", Instant.now().toString());
@@ -101,19 +89,16 @@ public class ExecutionController {
         return out;
     }
 
-    private int count(String sql) {
-        Integer value = jdbc.queryForObject(sql, Integer.class);
+    private static int count(Integer value) {
         return value == null ? 0 : value;
     }
 
-    private List<Map<String, Object>> requireOrs(String orsId) {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT ors_id, agent_id, account_id, status FROM ors_instances WHERE ors_id = ?
-            """, orsId);
-        if (rows.isEmpty()) {
+    private Map<String, Object> requireOrs(String orsId) {
+        Map<String, Object> row = mapper.findOrs(orsId);
+        if (row == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown ORS: " + orsId);
         }
-        return rows;
+        return row;
     }
 
     public record PositionRow(String instrumentId, int longQty, int shortQty,
@@ -128,29 +113,14 @@ public class ExecutionController {
     @Transactional
     public Map<String, Object> replacePositions(@PathVariable String orsId,
                                                 @RequestBody PositionSnapshotRequest request) {
-        List<Map<String, Object>> rows = requireOrs(orsId);
-        String accountId = String.valueOf(rows.get(0).get("account_id"));
-        jdbc.update("""
-            INSERT INTO position_history (account_id, ors_id, snapshot_json)
-            SELECT ?, ?, COALESCE(jsonb_agg(to_jsonb(p)), '[]'::jsonb)
-            FROM positions p WHERE p.account_id = ?
-            """, accountId, orsId, accountId);
-        jdbc.update("DELETE FROM positions WHERE account_id = ?", accountId);
+        Map<String, Object> row = requireOrs(orsId);
+        String accountId = String.valueOf(row.get("account_id"));
+        mapper.insertPositionHistory(accountId, orsId);
+        mapper.deletePositions(accountId);
         int count = 0;
         for (PositionRow position : request.positions() == null ? List.<PositionRow>of() : request.positions()) {
-            jdbc.update("""
-                INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
-                                       today_long, today_short, yesterday_long, yesterday_short,
-                                       avg_price, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
-                ON CONFLICT (account_id, instrument_id) DO UPDATE SET
-                    long_qty=EXCLUDED.long_qty, short_qty=EXCLUDED.short_qty,
-                    today_long=EXCLUDED.today_long, today_short=EXCLUDED.today_short,
-                    yesterday_long=EXCLUDED.yesterday_long,
-                    yesterday_short=EXCLUDED.yesterday_short,
-                    avg_price=EXCLUDED.avg_price, updated_at=now()
-                """, accountId, position.instrumentId(), position.longQty(), position.shortQty(),
-                position.todayLong(), position.todayShort(),
+            mapper.upsertPosition(accountId, position.instrumentId(), position.longQty(),
+                position.shortQty(), position.todayLong(), position.todayShort(),
                 position.yesterdayLong(), position.yesterdayShort(), position.avgPrice());
             count++;
         }
@@ -159,23 +129,27 @@ public class ExecutionController {
 
     @GetMapping("/contexts")
     public List<Map<String, Object>> contexts() {
-        return jdbc.queryForList("""
-            SELECT o.ors_id, o.account_id, a.name AS account_name, o.venue_id,
-                   v.name AS venue_name, o.agent_id, o.status, o.fencing_token,
-                   o.order_stream, o.cancel_stream, o.update_stream, o.trade_stream
-            FROM ors_instances o
-            LEFT JOIN accounts a ON a.id = o.account_id
-            LEFT JOIN venue_configs v ON v.id = o.venue_id
-            WHERE o.status = 'RUNNING'
-            ORDER BY o.account_id, o.ors_id
-            """);
+        return withResponseColumns(mapper.listContexts(), CONTEXT_COLUMNS);
     }
 
     @GetMapping("/agents")
     public List<Map<String, Object>> agents() {
-        return jdbc.queryForList("""
-            SELECT agent_id, display_name, hostname, status, last_heartbeat, agent_version
-            FROM runtime_agents ORDER BY agent_id
-            """);
+        return withResponseColumns(mapper.listAgentSummaries(), AGENT_SUMMARY_COLUMNS);
+    }
+
+    /**
+     * MyBatis omits columns whose value is NULL from Map results, while the previous
+     * JDBC row mapping included them. Rebuild each row with the complete column set so
+     * the JSON shape stays identical.
+     */
+    private static List<Map<String, Object>> withResponseColumns(List<Map<String, Object>> rows,
+                                                                 String... columns) {
+        return rows.stream().map(row -> {
+            Map<String, Object> ordered = new LinkedHashMap<>();
+            for (String column : columns) {
+                ordered.put(column, row.get(column));
+            }
+            return ordered;
+        }).toList();
     }
 }

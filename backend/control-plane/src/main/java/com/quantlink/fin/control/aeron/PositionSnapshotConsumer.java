@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.control.mapper.PositionSnapshotMapper;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.PositionSnapshotDecoder;
 import io.aeron.Aeron;
@@ -8,7 +9,6 @@ import io.aeron.Subscription;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -22,7 +22,7 @@ import java.util.Map;
  */
 @Component
 public class PositionSnapshotConsumer {
-    private final JdbcTemplate jdbc;
+    private final PositionSnapshotMapper positions;
     private final boolean enabled;
     private final String aeronDir;
     private record Row(String instrument, int longQty, int shortQty, int todayLong,
@@ -35,10 +35,10 @@ public class PositionSnapshotConsumer {
     private Thread worker;
     private volatile boolean running;
 
-    public PositionSnapshotConsumer(JdbcTemplate jdbc,
+    public PositionSnapshotConsumer(PositionSnapshotMapper positions,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
-        this.jdbc = jdbc;
+        this.positions = positions;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
     }
@@ -92,25 +92,10 @@ public class PositionSnapshotConsumer {
     private void apply(String account) {
         List<Row> rows = buffers.remove(account);
         if (rows == null) return;
-        jdbc.update("""
-            INSERT INTO position_history (account_id, ors_id, snapshot_json)
-            SELECT ?, NULL, COALESCE(jsonb_agg(to_jsonb(p)), '[]'::jsonb)
-            FROM positions p WHERE p.account_id = ?
-            """, account, account);
-        jdbc.update("DELETE FROM positions WHERE account_id = ?", account);
+        positions.insertHistory(account);
+        positions.deletePositions(account);
         for (Row row : rows) {
-            jdbc.update("""
-                INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
-                                       today_long, today_short, yesterday_long, yesterday_short,
-                                       avg_price, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
-                ON CONFLICT (account_id, instrument_id) DO UPDATE SET
-                    long_qty=EXCLUDED.long_qty, short_qty=EXCLUDED.short_qty,
-                    today_long=EXCLUDED.today_long, today_short=EXCLUDED.today_short,
-                    yesterday_long=EXCLUDED.yesterday_long,
-                    yesterday_short=EXCLUDED.yesterday_short,
-                    avg_price=EXCLUDED.avg_price, updated_at=now()
-                """, account, row.instrument(), row.longQty(), row.shortQty(),
+            positions.upsertPosition(account, row.instrument(), row.longQty(), row.shortQty(),
                 row.todayLong(), row.todayShort(), row.yesterdayLong(), row.yesterdayShort(),
                 row.avgPrice());
         }

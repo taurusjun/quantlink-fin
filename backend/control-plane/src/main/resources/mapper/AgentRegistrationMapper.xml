@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.AgentRegistrationMapper">
+
+    <insert id="register">
+        INSERT INTO runtime_agents
+            (agent_id, display_name, hostname, endpoint, agent_version,
+             capabilities, status, boot_id, last_heartbeat, load_json, updated_at)
+        VALUES (#{agentId}, #{agentId}, #{hostname}, '', #{agentVersion},
+                '{}'::jsonb, 'ONLINE', #{bootId}::uuid, now(), '{}'::jsonb, now())
+        ON CONFLICT (agent_id) DO UPDATE SET
+            hostname = EXCLUDED.hostname,
+            agent_version = EXCLUDED.agent_version,
+            capabilities = EXCLUDED.capabilities,
+            status = 'ONLINE',
+            boot_id = EXCLUDED.boot_id,
+            last_heartbeat = now(),
+            updated_at = now()
+    </insert>
+
+    <update id="heartbeat">
+        UPDATE runtime_agents
+        SET status = 'ONLINE', last_heartbeat = now(),
+            boot_id = COALESCE(#{bootId}::uuid, boot_id),
+            load_json = #{loadJson}::jsonb, updated_at = now()
+        WHERE agent_id = #{agentId}
+    </update>
+
+    <update id="updateOrsStatus">
+        UPDATE ors_instances
+        SET status = #{status}, pid = #{pid}, error = #{error},
+            started_at = CASE WHEN #{startedAt} = '' THEN NULL ELSE #{startedAt}::timestamptz END,
+            last_heartbeat = now(), updated_at = now()
+        WHERE ors_id = #{orsId} AND agent_id = #{agentId}
+    </update>
+
+    <select id="listStrategyBindings" resultType="java.util.Map">
+        SELECT strategy_id, strategy_version, ors_id, status
+        FROM agent_strategy_bindings WHERE agent_id = #{agentId}
+        ORDER BY strategy_id
+    </select>
+</mapper>

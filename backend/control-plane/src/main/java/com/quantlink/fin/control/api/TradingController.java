@@ -2,9 +2,11 @@ package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
+import com.quantlink.fin.control.mapper.AuditMapper;
+import com.quantlink.fin.control.mapper.TradingMapper;
 import com.quantlink.fin.control.market.SimExchangeService;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -46,51 +49,54 @@ public class TradingController {
     public record StrategyStatusRequest(String status) {
     }
 
-    private final JdbcTemplate jdbc;
+    private static final String[] DEPLOYMENT_COLUMNS = {
+        "id", "strategy_id", "version", "target", "mode", "status", "created_at"
+    };
+    private static final String[] STRATEGY_COLUMNS = {
+        "id", "name", "strategy_type", "status", "version", "config_json", "created_at"
+    };
+
+    private final TradingMapper mapper;
+    private final AuditMapper auditMapper;
     private final ManualOrderPublisher manualOrderPublisher;
     private final SimExchangeService simExchange;
 
-    public TradingController(JdbcTemplate jdbc, ManualOrderPublisher manualOrderPublisher,
+    public TradingController(TradingMapper mapper, AuditMapper auditMapper,
+                             ManualOrderPublisher manualOrderPublisher,
                              SimExchangeService simExchange) {
-        this.jdbc = jdbc;
+        this.mapper = mapper;
+        this.auditMapper = auditMapper;
         this.manualOrderPublisher = manualOrderPublisher;
         this.simExchange = simExchange;
     }
 
     @GetMapping("/deployments")
     public List<Map<String, Object>> deployments() {
-        return jdbc.queryForList("""
-            SELECT id, strategy_id, version, target, mode, status, created_at
-            FROM deployments ORDER BY id DESC LIMIT 100
-            """);
+        return withResponseColumns(mapper.listDeployments(), DEPLOYMENT_COLUMNS);
     }
 
     @PostMapping("/deployments")
     public Map<String, Object> deploy(@RequestBody DeploymentRequest request, Principal principal) {
         String mode = request.mode() == null || request.mode().isBlank() ? "SHADOW" : request.mode();
         String status = "ACTIVE".equalsIgnoreCase(mode) ? "ACTIVE" : "SHADOW";
-        Long id = jdbc.queryForObject("""
-            INSERT INTO deployments (strategy_id, version, target, mode, status)
-            VALUES (?, ?, ?, ?, ?) RETURNING id
-            """, Long.class, request.strategyId(), request.version(), request.target(), mode, status);
+        Long id = mapper.insertDeployment(request.strategyId(), request.version(),
+            request.target(), mode, status);
         audit(principal, "DEPLOY", request.strategyId(), Map.of("deploymentId", id, "mode", mode));
         return Map.of("id", id, "status", status, "strategyId", request.strategyId());
     }
 
     @GetMapping("/strategies/{id}")
     public Map<String, Object> strategy(@org.springframework.web.bind.annotation.PathVariable String id) {
-        return jdbc.queryForMap("""
-            SELECT id, name, strategy_type, status, version, config_json::text AS config_json, created_at
-            FROM strategies WHERE id = ?
-            """, id);
+        Map<String, Object> row = mapper.findStrategy(id);
+        if (row == null) {
+            throw new EmptyResultDataAccessException(1);
+        }
+        return withResponseColumns(row, STRATEGY_COLUMNS);
     }
 
     @PostMapping("/strategies")
     public Map<String, Object> createStrategy(@RequestBody StrategyRequest request, Principal principal) {
-        jdbc.update("""
-            INSERT INTO strategies (id, name, strategy_type, status, version, config_json)
-            VALUES (?, ?, ?, ?, ?, ?::jsonb)
-            """, request.name(), request.name(), request.strategyType(),
+        mapper.insertStrategy(request.name(), request.strategyType(),
             request.status() == null ? "DRAFT" : request.status(),
             request.version() == null ? "v0.1.0" : request.version(),
             request.configJson() == null ? "{}" : request.configJson());
@@ -101,14 +107,8 @@ public class TradingController {
     @org.springframework.web.bind.annotation.PutMapping("/strategies/{id}")
     public Map<String, Object> updateStrategy(@org.springframework.web.bind.annotation.PathVariable String id,
                                                @RequestBody StrategyRequest request, Principal principal) {
-        int updated = jdbc.update("""
-            UPDATE strategies
-            SET name = COALESCE(?, name), strategy_type = COALESCE(?, strategy_type),
-                status = COALESCE(?, status), version = COALESCE(?, version),
-                config_json = COALESCE(?::jsonb, config_json)
-            WHERE id = ?
-            """, request.name(), request.strategyType(), request.status(), request.version(),
-            request.configJson(), id);
+        int updated = mapper.updateStrategy(id, request.name(), request.strategyType(),
+            request.status(), request.version(), request.configJson());
         if (updated == 0) {
             throw new IllegalArgumentException("unknown strategy: " + id);
         }
@@ -124,7 +124,7 @@ public class TradingController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "status must be DRAFT, SHADOW, ACTIVE, PAUSED or STOPPED");
         }
-        int updated = jdbc.update("UPDATE strategies SET status = ? WHERE id = ?", status, id);
+        int updated = mapper.updateStrategyStatus(id, status);
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
         }
@@ -161,9 +161,7 @@ public class TradingController {
         } else if ("SHENGLI".equals(venue)) {
             venue = "SIMSHENGLI";
         }
-        List<Map<String, Object>> venueRows = jdbc.queryForList("""
-            SELECT venue_type, enabled FROM venue_configs WHERE id = ?
-            """, venue);
+        List<Map<String, Object>> venueRows = mapper.findVenue(venue);
         if (venueRows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "unknown venue: " + venue);
@@ -178,14 +176,9 @@ public class TradingController {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "C++ CTP Adapter Aeron bridge not connected");
         }
-        Long nextId = jdbc.queryForObject(
-            "SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders", Long.class);
-        jdbc.update("""
-            INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
-                                price, qty, filled_qty, status, source, venue)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'NEW', 'manual', ?)
-            """, nextId, request.accountId(), request.instrumentId(), side, resolvedOffset,
-            request.price(), request.qty(), venue);
+        Long nextId = mapper.nextClientOrderId();
+        mapper.insertManualOrder(nextId, request.accountId(), request.instrumentId(), side,
+            resolvedOffset, request.price(), request.qty(), venue);
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "requestedOffset", offset,
                 "resolvedOffset", resolvedOffset, "price", request.price(), "qty", request.qty()));
@@ -198,23 +191,15 @@ public class TradingController {
         if (simResult.enabled()) {
             status = simResult.status();
             filledQty = simResult.filledQty();
-            jdbc.update("UPDATE orders SET status = ?, filled_qty = ? WHERE client_order_id = ?",
-                status, filledQty, nextId);
+            mapper.updateOrderFill(nextId, status, filledQty);
             int fillIndex = 0;
             for (SimExchangeService.FillView fill : simResult.fills()) {
-                jdbc.update("""
-                    INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
-                    VALUES (?, ?, ?, ?, ?, ?, 0)
-                    """, "SIM-" + nextId + "-" + (++fillIndex), nextId,
+                mapper.insertTrade("SIM-" + nextId + "-" + (++fillIndex), nextId,
                     request.instrumentId(), fill.side(), fill.price(), fill.qty());
             }
             var position = simExchange.position(request.accountId(), request.instrumentId());
-            List<Map<String, Object>> existing = jdbc.queryForList("""
-                SELECT COALESCE(today_long, 0) AS today_long, COALESCE(today_short, 0) AS today_short,
-                       COALESCE(yesterday_long, 0) AS yesterday_long,
-                       COALESCE(yesterday_short, 0) AS yesterday_short
-                FROM positions WHERE account_id = ? AND instrument_id = ?
-                """, request.accountId(), request.instrumentId());
+            List<Map<String, Object>> existing = mapper.findPositionState(
+                request.accountId(), request.instrumentId());
             int todayLong = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("today_long")).intValue();
             int todayShort = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("today_short")).intValue();
             int yesterdayLong = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("yesterday_long")).intValue();
@@ -249,18 +234,7 @@ public class TradingController {
             }
             int longQty = todayLong + yesterdayLong;
             int shortQty = todayShort + yesterdayShort;
-            jdbc.update("""
-                INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
-                                       today_long, today_short, yesterday_long, yesterday_short,
-                                       avg_price, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
-                ON CONFLICT (account_id, instrument_id) DO UPDATE SET
-                    long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
-                    today_long = EXCLUDED.today_long, today_short = EXCLUDED.today_short,
-                    yesterday_long = EXCLUDED.yesterday_long,
-                    yesterday_short = EXCLUDED.yesterday_short,
-                    avg_price = EXCLUDED.avg_price, updated_at = now()
-                """, request.accountId(), request.instrumentId(), longQty, shortQty,
+            mapper.upsertPosition(request.accountId(), request.instrumentId(), longQty, shortQty,
                 todayLong, todayShort, yesterdayLong, yesterdayShort, position.avgPrice());
         }
         ManualOrderPublisher.Result published = simResult.enabled()
@@ -303,10 +277,7 @@ public class TradingController {
         if ("INVALID".equals(offset)) {
             reasons.add("开平必须是 OPEN/CLOSE/CLOSE_TODAY/CLOSE_YESTERDAY");
         }
-        List<Map<String, Object>> instruments = jdbc.queryForList("""
-            SELECT id, exchange, tick_size, lot_size, multiplier, instrument_type, active
-            FROM instruments WHERE id = ?
-            """, request.instrumentId());
+        List<Map<String, Object>> instruments = mapper.findInstrument(request.instrumentId());
         if (instruments.isEmpty()) {
             reasons.add("合约不存在: " + request.instrumentId());
         }
@@ -331,13 +302,8 @@ public class TradingController {
         int yesterdayLong = 0;
         int yesterdayShort = 0;
         if (!instruments.isEmpty()) {
-            List<Map<String, Object>> posRows = jdbc.queryForList("""
-                SELECT COALESCE(today_long, 0) AS today_long,
-                       COALESCE(today_short, 0) AS today_short,
-                       COALESCE(yesterday_long, 0) AS yesterday_long,
-                       COALESCE(yesterday_short, 0) AS yesterday_short
-                FROM positions WHERE account_id = ? AND instrument_id = ?
-                """, request.accountId(), request.instrumentId());
+            List<Map<String, Object>> posRows = mapper.findPositionState(
+                request.accountId(), request.instrumentId());
             if (!posRows.isEmpty()) {
                 Map<String, Object> pos = posRows.get(0);
                 todayLong = ((Number) pos.get("today_long")).intValue();
@@ -364,8 +330,7 @@ public class TradingController {
         if (request.qty() > 100) {
             reasons.add("单笔数量超过 100 手上限");
         }
-        List<Map<String, Object>> accounts = jdbc.queryForList(
-            "SELECT id, available, active FROM accounts WHERE id = ?", request.accountId());
+        List<Map<String, Object>> accounts = mapper.findAccount(request.accountId());
         double available = 0;
         if (accounts.isEmpty()) {
             reasons.add("账户不存在: " + request.accountId());
@@ -376,8 +341,10 @@ public class TradingController {
             }
             available = ((Number) account.get("available")).doubleValue();
         }
-        String reduceOnly = jdbc.queryForObject(
-            "SELECT value FROM system_state WHERE key = 'reduce_only'", String.class);
+        String reduceOnly = mapper.findSystemState("reduce_only");
+        if (reduceOnly == null) {
+            throw new EmptyResultDataAccessException(1);
+        }
         if ("true".equalsIgnoreCase(reduceOnly) && "OPEN".equals(resolvedOffset)) {
             reasons.add("系统处于只减仓模式，禁止开仓");
         }
@@ -413,11 +380,27 @@ public class TradingController {
     }
 
     private void audit(Principal principal, String action, String target, Map<String, Object> payload) {
-        jdbc.update("""
-            INSERT INTO audit_log (actor, action, target, payload_json)
-            VALUES (?, ?, ?, ?::jsonb)
-            """, principal == null ? "anonymous" : principal.getName(), action, target,
+        auditMapper.insert(principal == null ? "anonymous" : principal.getName(), action, target,
             toJson(payload));
+    }
+
+    /**
+     * MyBatis omits columns whose value is NULL from Map results, while the previous
+     * JDBC row mapping included them. Rebuild each row with the complete column set so
+     * the JSON shape stays identical.
+     */
+    private static List<Map<String, Object>> withResponseColumns(List<Map<String, Object>> rows,
+                                                                 String... columns) {
+        return rows.stream().map(row -> withResponseColumns(row, columns)).toList();
+    }
+
+    private static Map<String, Object> withResponseColumns(Map<String, Object> row,
+                                                           String... columns) {
+        Map<String, Object> ordered = new LinkedHashMap<>();
+        for (String column : columns) {
+            ordered.put(column, row.get(column));
+        }
+        return ordered;
     }
 
     private static String toJson(Map<String, Object> payload) {

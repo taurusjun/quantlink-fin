@@ -1,7 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.mapper.InstrumentMapper;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -37,27 +38,31 @@ public class InstrumentController {
     ) {
     }
 
-    private final JdbcTemplate jdbc;
+    private final InstrumentMapper mapper;
 
-    public InstrumentController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public InstrumentController(InstrumentMapper mapper) {
+        this.mapper = mapper;
     }
 
     @PostMapping
     public Map<String, Object> create(@RequestBody InstrumentRequest request) {
         String id = requireId(request.id());
         String type = normalizeType(request.instrumentType());
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id);
+        row.put("exchange", value(request.exchange(), "SHFE"));
+        row.put("product", value(request.product(), id));
+        row.put("instrumentType", type);
+        row.put("underlyingId", request.underlyingId());
+        row.put("expiry", request.expiry());
+        row.put("strike", request.strike());
+        row.put("callPut", normalizeCallPut(request.callPut()));
+        row.put("multiplier", intValue(request.multiplier(), 1));
+        row.put("tickSize", doubleValue(request.tickSize(), 0.01));
+        row.put("lotSize", intValue(request.lotSize(), 1));
+        row.put("active", request.active() == null || request.active());
         try {
-            jdbc.update("""
-                INSERT INTO instruments
-                    (id, exchange, product, instrument_type, underlying_id, expiry, strike,
-                     call_put, multiplier, tick_size, lot_size, active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, value(request.exchange(), "SHFE"), value(request.product(), id),
-                type, request.underlyingId(), request.expiry(), request.strike(),
-                normalizeCallPut(request.callPut()), intValue(request.multiplier(), 1),
-                doubleValue(request.tickSize(), 0.01), intValue(request.lotSize(), 1),
-                request.active() == null || request.active());
+            mapper.insert(row);
         } catch (org.springframework.dao.DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "instrument already exists: " + id);
         }
@@ -66,25 +71,20 @@ public class InstrumentController {
 
     @PutMapping("/{id}")
     public Map<String, Object> update(@PathVariable String id, @RequestBody InstrumentRequest request) {
-        int updated = jdbc.update("""
-            UPDATE instruments SET
-                exchange = COALESCE(?, exchange),
-                product = COALESCE(?, product),
-                instrument_type = COALESCE(?, instrument_type),
-                underlying_id = COALESCE(?, underlying_id),
-                expiry = COALESCE(?, expiry),
-                strike = COALESCE(?, strike),
-                call_put = COALESCE(?, call_put),
-                multiplier = COALESCE(?, multiplier),
-                tick_size = COALESCE(?, tick_size),
-                lot_size = COALESCE(?, lot_size),
-                active = COALESCE(?, active)
-            WHERE id = ?
-            """, request.exchange(), request.product(),
-            request.instrumentType() == null ? null : normalizeType(request.instrumentType()),
-            request.underlyingId(), request.expiry(), request.strike(),
-            request.callPut() == null ? null : normalizeCallPut(request.callPut()),
-            request.multiplier(), request.tickSize(), request.lotSize(), request.active(), id);
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id);
+        row.put("exchange", request.exchange());
+        row.put("product", request.product());
+        row.put("instrumentType", request.instrumentType() == null ? null : normalizeType(request.instrumentType()));
+        row.put("underlyingId", request.underlyingId());
+        row.put("expiry", request.expiry());
+        row.put("strike", request.strike());
+        row.put("callPut", request.callPut() == null ? null : normalizeCallPut(request.callPut()));
+        row.put("multiplier", request.multiplier());
+        row.put("tickSize", request.tickSize());
+        row.put("lotSize", request.lotSize());
+        row.put("active", request.active());
+        int updated = mapper.update(row);
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown instrument: " + id);
         }

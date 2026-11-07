@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.AccountConfigMapper">
+
+    <select id="listTradingAccounts" resultType="java.util.Map">
+        SELECT a.id, a.name, a.broker, a.venue_id, v.name AS venue_name,
+               a.investor_id, a.broker_id, a.account_type, a.active,
+               a.balance, a.available, a.margin, a.status, a.updated_at
+        FROM accounts a
+        LEFT JOIN venue_configs v ON v.id = a.venue_id
+        WHERE a.account_type = 'TRADING'
+        ORDER BY a.id
+    </select>
+
+    <select id="countVenue" resultType="int">
+        SELECT count(*) FROM venue_configs WHERE id = #{venueId}
+    </select>
+
+    <insert id="upsertAccount">
+        INSERT INTO accounts
+            (id, name, broker, balance, available, margin, account_type,
+             venue_id, investor_id, broker_id, active, status, updated_at)
+        VALUES (#{id}, #{name}, #{broker}, #{balance}, #{available}, #{margin}, #{accountType},
+                #{venueId}, #{investorId}, #{brokerId}, #{active}, #{status}, now())
+        ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name, broker = EXCLUDED.broker,
+            balance = EXCLUDED.balance, available = EXCLUDED.available,
+            margin = EXCLUDED.margin, account_type = EXCLUDED.account_type,
+            venue_id = EXCLUDED.venue_id, investor_id = EXCLUDED.investor_id,
+            broker_id = EXCLUDED.broker_id, active = EXCLUDED.active,
+            status = EXCLUDED.status, updated_at = now()
+    </insert>
+</mapper>

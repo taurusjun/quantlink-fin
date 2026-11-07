@@ -1,9 +1,9 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
+import com.quantlink.fin.control.mapper.VenueMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,22 +34,17 @@ public class ExchangeController {
     ) {
     }
 
-    private final JdbcTemplate jdbc;
+    private final VenueMapper mapper;
     private final ManualOrderPublisher publisher;
 
-    public ExchangeController(JdbcTemplate jdbc, ManualOrderPublisher publisher) {
-        this.jdbc = jdbc;
+    public ExchangeController(VenueMapper mapper, ManualOrderPublisher publisher) {
+        this.mapper = mapper;
         this.publisher = publisher;
     }
 
     @GetMapping
     public List<Map<String, Object>> venues() {
-        return jdbc.queryForList("""
-            SELECT id, name, venue_type, enabled, front_address, md_address,
-                   broker_id, investor_id, sort_order
-            FROM venue_configs
-            ORDER BY sort_order, id
-            """).stream().map(row -> {
+        return mapper.listAll().stream().map(row -> {
             String type = String.valueOf(row.get("venue_type"));
             boolean configured = Boolean.TRUE.equals(row.get("enabled"));
             boolean ready = configured && (!"CTP".equals(type) || publisher.connected());
@@ -83,17 +78,18 @@ public class ExchangeController {
     public Map<String, Object> create(@RequestBody VenueRequest request) {
         String id = requireId(request.id());
         String type = normalizeType(request.venueType());
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id);
+        row.put("name", value(request.name(), id));
+        row.put("venueType", type);
+        row.put("enabled", request.enabled() == null || request.enabled());
+        row.put("frontAddress", value(request.frontAddress(), ""));
+        row.put("mdAddress", value(request.mdAddress(), ""));
+        row.put("brokerId", value(request.brokerId(), ""));
+        row.put("investorId", value(request.investorId(), ""));
+        row.put("sortOrder", request.sortOrder() == null ? 100 : request.sortOrder());
         try {
-            jdbc.update("""
-                INSERT INTO venue_configs
-                    (id, name, venue_type, enabled, front_address, md_address,
-                     broker_id, investor_id, sort_order)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, value(request.name(), id), type,
-                request.enabled() == null || request.enabled(),
-                value(request.frontAddress(), ""), value(request.mdAddress(), ""),
-                value(request.brokerId(), ""), value(request.investorId(), ""),
-                request.sortOrder() == null ? 100 : request.sortOrder());
+            mapper.insert(row);
         } catch (DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "venue already exists: " + id);
         }
@@ -102,21 +98,17 @@ public class ExchangeController {
 
     @PutMapping("/{id}")
     public Map<String, Object> update(@PathVariable String id, @RequestBody VenueRequest request) {
-        int updated = jdbc.update("""
-            UPDATE venue_configs SET
-                name = COALESCE(?, name),
-                venue_type = COALESCE(?, venue_type),
-                enabled = COALESCE(?, enabled),
-                front_address = COALESCE(?, front_address),
-                md_address = COALESCE(?, md_address),
-                broker_id = COALESCE(?, broker_id),
-                investor_id = COALESCE(?, investor_id),
-                sort_order = COALESCE(?, sort_order),
-                updated_at = now()
-            WHERE id = ?
-            """, request.name(), request.venueType() == null ? null : normalizeType(request.venueType()),
-            request.enabled(), request.frontAddress(), request.mdAddress(),
-            request.brokerId(), request.investorId(), request.sortOrder(), id);
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id);
+        row.put("name", request.name());
+        row.put("venueType", request.venueType() == null ? null : normalizeType(request.venueType()));
+        row.put("enabled", request.enabled());
+        row.put("frontAddress", request.frontAddress());
+        row.put("mdAddress", request.mdAddress());
+        row.put("brokerId", request.brokerId());
+        row.put("investorId", request.investorId());
+        row.put("sortOrder", request.sortOrder());
+        int updated = mapper.update(row);
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown venue: " + id);
         }

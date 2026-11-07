@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.PairStateMapper">
+
+    <insert id="upsertPairState">
+        INSERT INTO pair_state (strategy_id, ors_id, state_json, updated_at)
+        VALUES (#{strategyId}, #{orsId}, #{stateJson}::jsonb, now())
+        ON CONFLICT (strategy_id) DO UPDATE SET
+            ors_id = EXCLUDED.ors_id,
+            state_json = EXCLUDED.state_json,
+            updated_at = now()
+    </insert>
+
+    <select id="findPairState" resultType="java.util.Map">
+        SELECT strategy_id, ors_id, state_json::text AS state_json, updated_at
+        FROM pair_state WHERE strategy_id = #{strategyId}
+    </select>
+</mapper>

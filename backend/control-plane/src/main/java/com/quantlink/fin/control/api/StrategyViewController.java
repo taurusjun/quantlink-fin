@@ -1,8 +1,7 @@
 package com.quantlink.fin.control.api;
 
-import org.springframework.dao.EmptyResultDataAccessException;
+import com.quantlink.fin.control.mapper.StrategyViewMapper;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,10 +22,32 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/strategies")
 public class StrategyViewController {
-    private final JdbcTemplate jdbc;
+    private static final String[] STRATEGY_COLUMNS = {
+        "id", "name", "strategy_type", "status", "version", "config_json", "target",
+        "deployment_status", "deployment_id", "target_ors_id", "created_at"
+    };
+    private static final String[] INDICATOR_COLUMNS = {
+        "id", "name", "indicator_type", "symbol", "unit", "color",
+        "warning_threshold", "critical_threshold", "value", "status", "message", "value_ts"
+    };
+    private static final String[] ORDER_COLUMNS = {
+        "client_order_id", "instrument_id", "side", "price", "qty", "filled_qty", "status",
+        "venue", "created_at"
+    };
+    private static final String[] TRADE_COLUMNS = {
+        "trade_id", "client_order_id", "instrument_id", "side", "price", "qty", "created_at"
+    };
+    private static final String[] SHADOW_ORDER_COLUMNS = {
+        "id", "instrument_id", "side", "price", "qty", "signal", "status", "created_at"
+    };
+    private static final String[] PAIR_COLUMNS = {
+        "strategy_id", "ors_id", "state_json", "updated_at"
+    };
 
-    public StrategyViewController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    private final StrategyViewMapper mapper;
+
+    public StrategyViewController(StrategyViewMapper mapper) {
+        this.mapper = mapper;
     }
 
     @GetMapping("/{id}/view")
@@ -35,74 +56,27 @@ public class StrategyViewController {
                                     @RequestParam(defaultValue = "20") int orderSize,
                                     @RequestParam(defaultValue = "1") int tradePage,
                                     @RequestParam(defaultValue = "20") int tradeSize) {
-        Map<String, Object> strategy;
-        try {
-            strategy = jdbc.queryForMap("""
-                SELECT s.id, s.name, s.strategy_type, s.status, s.version,
-                       s.config_json::text AS config_json,
-                       s.config_json->>'underlying' AS target,
-                       COALESCE(d.status, 'UNDEPLOYED') AS deployment_status,
-                       d.deployment_id, d.target_ors_id,
-                       s.created_at
-                FROM strategies s
-                LEFT JOIN LATERAL (
-                    SELECT deployment_id, status, target_ors_id
-                    FROM strategy_deployments
-                    WHERE strategy_id = s.id
-                    ORDER BY deployment_id DESC LIMIT 1
-                ) d ON TRUE
-                WHERE s.id = ?
-                """, id);
-        } catch (EmptyResultDataAccessException ex) {
+        Map<String, Object> strategy = mapper.findStrategy(id);
+        if (strategy == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
         }
+        strategy = withResponseColumns(strategy, STRATEGY_COLUMNS);
 
-        List<Map<String, Object>> indicators = jdbc.queryForList("""
-            SELECT d.id, d.name, d.indicator_type, d.symbol, d.unit, d.color,
-                   d.warning_threshold, d.critical_threshold,
-                   v.value, v.status, v.message,
-                   to_char(v.ts AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS value_ts
-            FROM indicator_defs d
-            LEFT JOIN LATERAL (
-                SELECT value, status, message, ts
-                FROM indicator_values
-                WHERE indicator_id = d.id
-                ORDER BY ts DESC LIMIT 1
-            ) v ON TRUE
-            WHERE d.strategy_id = ?
-            ORDER BY d.id
-            """, id);
+        List<Map<String, Object>> indicators = withResponseColumns(
+            mapper.listIndicators(id), INDICATOR_COLUMNS);
 
-        List<Map<String, Object>> orders = jdbc.queryForList("""
-            SELECT client_order_id, instrument_id, side, price, qty, filled_qty, status, venue,
-                   to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
-            FROM orders
-            WHERE strategy_id = ?
-            ORDER BY created_at DESC, client_order_id DESC
-            LIMIT ? OFFSET ?
-            """, id, Math.max(1, Math.min(orderSize, 100)),
-            (Math.max(1, orderPage) - 1) * Math.max(1, Math.min(orderSize, 100)));
+        List<Map<String, Object>> orders = withResponseColumns(
+            mapper.pageOrders(id, Math.max(1, Math.min(orderSize, 100)),
+                (Math.max(1, orderPage) - 1) * Math.max(1, Math.min(orderSize, 100))),
+            ORDER_COLUMNS);
 
-        List<Map<String, Object>> trades = jdbc.queryForList("""
-            SELECT btrim(t.trade_id) AS trade_id, t.client_order_id, t.instrument_id,
-                   t.side, t.price, t.qty,
-                   to_char(t.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
-            FROM trades t
-            JOIN orders o ON o.client_order_id = t.client_order_id
-            WHERE o.strategy_id = ?
-            ORDER BY t.created_at DESC, t.trade_id DESC
-            LIMIT ? OFFSET ?
-            """, id, Math.max(1, Math.min(tradeSize, 100)),
-            (Math.max(1, tradePage) - 1) * Math.max(1, Math.min(tradeSize, 100)));
+        List<Map<String, Object>> trades = withResponseColumns(
+            mapper.pageTrades(id, Math.max(1, Math.min(tradeSize, 100)),
+                (Math.max(1, tradePage) - 1) * Math.max(1, Math.min(tradeSize, 100))),
+            TRADE_COLUMNS);
 
-        List<Map<String, Object>> shadowOrders = jdbc.queryForList("""
-            SELECT id, instrument_id, side, price, qty, signal, status,
-                   to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
-            FROM shadow_orders
-            WHERE strategy_id = ?
-            ORDER BY id DESC
-            LIMIT 20
-            """, id);
+        List<Map<String, Object>> shadowOrders = withResponseColumns(
+            mapper.latestShadowOrders(id), SHADOW_ORDER_COLUMNS);
 
         Map<String, Object> stats = stats(id, indicators.size());
 
@@ -114,10 +88,8 @@ public class StrategyViewController {
         result.put("trades", trades);
         result.put("shadowOrders", shadowOrders);
         if ("futures_pair".equals(String.valueOf(strategy.get("strategy_type")))) {
-            List<Map<String, Object>> pair = jdbc.queryForList("""
-                SELECT strategy_id, ors_id, state_json::text AS state_json, updated_at
-                FROM pair_state WHERE strategy_id = ?
-                """, id);
+            List<Map<String, Object>> pair = withResponseColumns(
+                mapper.findPairState(id), PAIR_COLUMNS);
             result.put("pair", pair.isEmpty()
                 ? Map.of("strategyId", id, "stateJson", "{}", "updatedAt", "")
                 : pair.get(0));
@@ -130,14 +102,7 @@ public class StrategyViewController {
     }
 
     private Map<String, Object> stats(String strategyId, int indicatorCount) {
-        List<Map<String, Object>> allTrades = jdbc.queryForList("""
-            SELECT t.instrument_id, t.side, t.price, t.qty, t.fee, i.multiplier
-            FROM trades t
-            JOIN orders o ON o.client_order_id = t.client_order_id
-            JOIN instruments i ON i.id = t.instrument_id
-            WHERE o.strategy_id = ?
-            ORDER BY t.created_at, t.trade_id
-            """, strategyId);
+        List<Map<String, Object>> allTrades = mapper.listTradesForStats(strategyId);
 
         Map<String, PositionState> positions = new LinkedHashMap<>();
         double realized = 0;
@@ -192,17 +157,11 @@ public class StrategyViewController {
             ));
         }
 
-        long orderCount = jdbc.queryForObject(
-            "SELECT count(*) FROM orders WHERE strategy_id = ?", Long.class, strategyId);
-        long filledOrders = jdbc.queryForObject(
-            "SELECT count(*) FROM orders WHERE strategy_id = ? AND status = 'FILLED'",
-            Long.class, strategyId);
-        long tradeCount = jdbc.queryForObject("""
-            SELECT count(*) FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
-            WHERE o.strategy_id = ?
-            """, Long.class, strategyId);
-        long shadowCount = jdbc.queryForObject(
-            "SELECT count(*) FROM shadow_orders WHERE strategy_id = ?", Long.class, strategyId);
+        Map<String, Object> counts = mapper.statsCounts(strategyId);
+        long orderCount = ((Number) counts.get("order_count")).longValue();
+        long filledOrders = ((Number) counts.get("filled_order_count")).longValue();
+        long tradeCount = ((Number) counts.get("trade_count")).longValue();
+        long shadowCount = ((Number) counts.get("shadow_count")).longValue();
         Map<String, Object> stats = new LinkedHashMap<>();
         stats.put("orderCount", orderCount);
         stats.put("filledOrderCount", filledOrders);
@@ -213,6 +172,25 @@ public class StrategyViewController {
         stats.put("fees", Math.round(fees * 100.0) / 100.0);
         stats.put("netPositions", netPositions);
         return stats;
+    }
+
+    /**
+     * MyBatis omits columns whose value is NULL from Map results, while the previous
+     * JDBC row mapping included them. Rebuild each row with the complete column set so
+     * the JSON shape stays identical.
+     */
+    private static List<Map<String, Object>> withResponseColumns(List<Map<String, Object>> rows,
+                                                                 String... columns) {
+        return rows.stream().map(row -> withResponseColumns(row, columns)).toList();
+    }
+
+    private static Map<String, Object> withResponseColumns(Map<String, Object> row,
+                                                           String... columns) {
+        Map<String, Object> ordered = new LinkedHashMap<>();
+        for (String column : columns) {
+            ordered.put(column, row.get(column));
+        }
+        return ordered;
     }
 
     private static final class PositionState {

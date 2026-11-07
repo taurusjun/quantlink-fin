@@ -1,7 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.mapper.ReconciliationMapper;
 import com.quantlink.fin.recon.ReconciliationService;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,11 +24,11 @@ public class ReconciliationController {
     ) {
     }
 
-    private final JdbcTemplate jdbc;
+    private final ReconciliationMapper mapper;
     private final ReconciliationService service = new ReconciliationService();
 
-    public ReconciliationController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public ReconciliationController(ReconciliationMapper mapper) {
+        this.mapper = mapper;
     }
 
     @GetMapping("/local")
@@ -57,17 +57,12 @@ public class ReconciliationController {
     public Map<String, Object> consistency() {
         List<Map<String, Object>> issues = new ArrayList<>();
 
-        List<Map<String, Object>> positions = jdbc.queryForList("""
-            SELECT instrument_id, long_qty, short_qty FROM positions ORDER BY instrument_id
-            """);
+        List<Map<String, Object>> positions = mapper.listPositionNets();
         for (Map<String, Object> position : positions) {
             String instrument = String.valueOf(position.get("instrument_id"));
             int positionNet = ((Number) position.get("long_qty")).intValue()
                 - ((Number) position.get("short_qty")).intValue();
-            Integer tradeNet = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(CASE WHEN side = 'B' THEN qty ELSE -qty END), 0)
-                FROM trades WHERE instrument_id = ?
-                """, Integer.class, instrument);
+            Integer tradeNet = mapper.sumTradeNet(instrument);
             int net = tradeNet == null ? 0 : tradeNet;
             if (positionNet != net) {
                 Map<String, Object> issue = new LinkedHashMap<>();
@@ -79,13 +74,7 @@ public class ReconciliationController {
             }
         }
 
-        List<Map<String, Object>> untraded = jdbc.queryForList("""
-            SELECT o.client_order_id, o.instrument_id, o.filled_qty
-            FROM orders o
-            WHERE o.status = 'FILLED' AND o.filled_qty > 0
-              AND NOT EXISTS (SELECT 1 FROM trades t WHERE t.client_order_id = o.client_order_id)
-            ORDER BY o.client_order_id
-            """);
+        List<Map<String, Object>> untraded = mapper.listFilledWithoutTrade();
         for (Map<String, Object> order : untraded) {
             Map<String, Object> issue = new LinkedHashMap<>();
             issue.put("type", "FILLED_WITHOUT_TRADE");
@@ -103,10 +92,7 @@ public class ReconciliationController {
     }
 
     private List<ReconciliationService.OrderRecord> localOrders() {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT client_order_id, instrument_id, side, qty, filled_qty, status, price
-            FROM orders ORDER BY client_order_id
-            """);
+        List<Map<String, Object>> rows = mapper.listOrders();
         List<ReconciliationService.OrderRecord> out = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             out.add(new ReconciliationService.OrderRecord(
@@ -123,10 +109,7 @@ public class ReconciliationController {
     }
 
     private List<ReconciliationService.TradeRecord> localTrades() {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT trade_id, client_order_id, instrument_id, side, price, qty, fee
-            FROM trades ORDER BY trade_id
-            """);
+        List<Map<String, Object>> rows = mapper.listTrades();
         List<ReconciliationService.TradeRecord> out = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             out.add(new ReconciliationService.TradeRecord(
@@ -143,10 +126,7 @@ public class ReconciliationController {
     }
 
     private List<ReconciliationService.AccountRecord> localAccounts() {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT id, balance, available, margin
-            FROM accounts WHERE account_type = 'TRADING' ORDER BY id
-            """);
+        List<Map<String, Object>> rows = mapper.listAccounts();
         List<ReconciliationService.AccountRecord> out = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             out.add(new ReconciliationService.AccountRecord(
@@ -161,10 +141,7 @@ public class ReconciliationController {
     }
 
     private List<ReconciliationService.PositionRecord> localPositions() {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT instrument_id, long_qty, short_qty, avg_price
-            FROM positions ORDER BY instrument_id
-            """);
+        List<Map<String, Object>> rows = mapper.listPositions();
         List<ReconciliationService.PositionRecord> out = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             out.add(new ReconciliationService.PositionRecord(

@@ -1,0 +1,25 @@
+package com.quantlink.fin.control.mapper;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+import java.util.Map;
+
+@Mapper
+public interface IndicatorMapper {
+    List<Map<String, Object>> listAll();
+
+    Map<String, Object> findById(@Param("id") String id);
+
+    List<Map<String, Object>> history(@Param("id") String id, @Param("limit") int limit);
+
+    int insert(@Param("row") Map<String, Object> row);
+
+    int update(@Param("row") Map<String, Object> row);
+
+    int insertValue(@Param("indicatorId") String indicatorId,
+                    @Param("value") Double value,
+                    @Param("status") String status,
+                    @Param("message") String message);
+}

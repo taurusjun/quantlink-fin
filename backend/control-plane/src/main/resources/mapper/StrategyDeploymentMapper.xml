@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyDeploymentMapper">
+
+    <select id="list" resultType="java.util.Map">
+        SELECT d.deployment_id, d.strategy_id, s.name AS strategy_name,
+               d.strategy_version, d.target_ors_id, d.target_agent_id,
+               d.account_id, d.generation, d.desired_state, d.actual_state,
+               d.status, d.ack_at, d.error, d.requested_by,
+               d.created_at, d.updated_at
+        FROM strategy_deployments d
+        LEFT JOIN strategies s ON s.id = d.strategy_id
+        ORDER BY d.deployment_id DESC
+    </select>
+
+    <select id="forAgent" resultType="java.util.Map">
+        SELECT deployment_id, strategy_id, strategy_version, generation,
+               target_ors_id, status, actual_state, desired_state
+        FROM strategy_deployments
+        WHERE target_agent_id = #{agentId} AND status IN ('INACTIVE', 'ACTIVE', 'FAILED')
+        ORDER BY deployment_id
+    </select>
+
+    <select id="findState" resultType="java.util.Map">
+        SELECT deployment_id, strategy_id, strategy_version, generation,
+               status, actual_state, target_ors_id
+        FROM strategy_deployments
+        WHERE strategy_id = #{strategyId} AND target_ors_id = #{orsId}
+        ORDER BY deployment_id DESC LIMIT 1
+    </select>
+
+    <select id="findRunningOrs" resultType="java.util.Map">
+        SELECT ors_id, agent_id, account_id FROM ors_instances
+        WHERE ors_id = #{orsId} AND status = 'RUNNING'
+    </select>
+
+    <select id="countBindings" resultType="int">
+        SELECT count(*) FROM agent_strategy_bindings
+        WHERE agent_id = #{agentId} AND ors_id = #{orsId} AND strategy_id = #{strategyId}
+    </select>
+
+    <select id="findExisting" resultType="java.util.Map">
+        SELECT deployment_id, generation FROM strategy_deployments
+        WHERE strategy_id = #{strategyId} AND account_id = #{accountId}
+    </select>
+
+    <select id="insert" resultType="long" flushCache="true">
+        INSERT INTO strategy_deployments
+            (strategy_id, strategy_version, target_agent_id, account_id,
+             generation, desired_state, actual_state, status,
+             error, requested_by, target_ors_id)
+        VALUES (#{strategyId}, #{strategyVersion}, #{agentId}, #{accountId}, 1, 'STOPPED', 'STOPPED', 'INACTIVE', '',
+                #{requestedBy}, #{orsId})
+        RETURNING deployment_id
+    </select>
+
+    <update id="updateExisting">
+        UPDATE strategy_deployments
+        SET strategy_version = #{strategyVersion}, target_agent_id = #{agentId},
+            target_ors_id = #{orsId}, account_id = #{accountId}, generation = #{generation},
+            desired_state = 'STOPPED', actual_state = 'STOPPED', status = 'INACTIVE', error = '',
+            requested_by = #{requestedBy}, updated_at = now()
+        WHERE deployment_id = #{deploymentId}
+    </update>
+
+    <update id="activate">
+        UPDATE strategy_deployments
+        SET status = 'ACTIVE', desired_state = 'RUNNING', actual_state = 'UNKNOWN',
+            generation = generation + 1, error = '', requested_by = #{requestedBy}, updated_at = now()
+        WHERE deployment_id = #{deploymentId}
+    </update>
+
+    <update id="markStrategyActive">
+        UPDATE strategies SET status = 'ACTIVE'
+        WHERE id = (SELECT strategy_id FROM strategy_deployments WHERE deployment_id = #{deploymentId})
+    </update>
+
+    <update id="deactivate">
+        UPDATE strategy_deployments
+        SET status = 'INACTIVE', desired_state = 'STOPPED', actual_state = 'UNKNOWN',
+            generation = generation + 1, error = '', requested_by = #{requestedBy}, updated_at = now()
+        WHERE deployment_id = #{deploymentId}
+    </update>
+
+    <update id="pauseStrategyIfNoActiveDeployments">
+        UPDATE strategies s SET status = 'PAUSED'
+        WHERE s.id = (SELECT strategy_id FROM strategy_deployments WHERE deployment_id = #{deploymentId})
+          AND NOT EXISTS (
+              SELECT 1 FROM strategy_deployments d
+              WHERE d.strategy_id = s.id AND d.status = 'ACTIVE'
+          )
+    </update>
+
+    <update id="ack">
+        UPDATE strategy_deployments
+        SET actual_state = #{actualState}, status = COALESCE(#{forcedStatus}, status),
+            error = #{error}, ack_at = now(), updated_at = now()
+        WHERE deployment_id = #{deploymentId} AND generation = #{generation}
+    </update>
+</mapper>

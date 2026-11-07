@@ -1,0 +1,36 @@
+package com.quantlink.fin.control.mapper;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+import java.util.Map;
+
+@Mapper
+public interface StrategyAlertMapper {
+    List<Map<String, Object>> list(@Param("status") String status,
+                                   @Param("today") boolean today,
+                                   @Param("limit") int limit);
+
+    int purgeOld();
+
+    Map<String, Object> findOrs(@Param("orsId") String orsId);
+
+    Map<String, Object> findLatest(@Param("strategyId") String strategyId,
+                                   @Param("instrumentId") String instrumentId,
+                                   @Param("side") String side);
+
+    Boolean ackedWithin30Minutes(@Param("ackedAt") Object ackedAt);
+
+    Long insertAlert(@Param("strategyId") String strategyId,
+                     @Param("orsId") String orsId,
+                     @Param("accountId") String accountId,
+                     @Param("instrumentId") String instrumentId,
+                     @Param("side") String side,
+                     @Param("price") double price,
+                     @Param("qty") int qty,
+                     @Param("reason") String reason);
+
+    int ackAlert(@Param("alertId") long alertId,
+                 @Param("ackedBy") String ackedBy);
+}

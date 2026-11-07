@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.OrderLifecycleMapper">
+
+    <update id="markStaleNewOrders">
+        UPDATE orders SET status = 'ACK_TIMEOUT'
+        WHERE status = 'NEW' AND source = 'manual'
+          AND created_at &lt; now() - (#{ackTimeoutSeconds} * interval '1 second')
+    </update>
+
+    <select id="listFailedCancels" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id
+        FROM orders
+        WHERE status = 'CANCEL_FAILED' AND cancel_attempts &lt; 3
+          AND created_at &lt; now() - interval '10 seconds'
+        ORDER BY client_order_id
+        LIMIT 50
+    </select>
+
+    <update id="updateCancelAttempt">
+        UPDATE orders SET status = #{status}, cancel_attempts = cancel_attempts + 1
+        WHERE client_order_id = #{clientOrderId}
+    </update>
+</mapper>

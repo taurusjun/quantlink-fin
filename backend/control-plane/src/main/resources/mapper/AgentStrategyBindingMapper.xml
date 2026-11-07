@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.AgentStrategyBindingMapper">
+
+    <select id="list" resultType="java.util.Map">
+        SELECT b.binding_id, b.agent_id, b.ors_id, b.strategy_id,
+               s.name AS strategy_name, b.strategy_version, b.status,
+               b.process_key, b.created_at, b.updated_at
+        FROM agent_strategy_bindings b
+        LEFT JOIN strategies s ON s.id = b.strategy_id
+        WHERE b.agent_id = #{agentId}
+        ORDER BY b.strategy_id
+    </select>
+
+    <select id="countOrs" resultType="int">
+        SELECT count(*) FROM ors_instances WHERE ors_id = #{orsId} AND agent_id = #{agentId}
+    </select>
+
+    <insert id="bind">
+        INSERT INTO agent_strategy_bindings
+            (agent_id, ors_id, strategy_id, strategy_version, status, process_key)
+        VALUES (#{agentId}, #{orsId}, #{strategyId}, #{strategyVersion}, 'ACTIVE', #{processKey})
+        ON CONFLICT (agent_id, strategy_id) DO UPDATE SET
+            ors_id = EXCLUDED.ors_id,
+            strategy_version = EXCLUDED.strategy_version,
+            status = 'ACTIVE',
+            process_key = EXCLUDED.process_key,
+            updated_at = now()
+    </insert>
+
+    <delete id="unbind">
+        DELETE FROM agent_strategy_bindings WHERE agent_id = #{agentId} AND strategy_id = #{strategyId}
+    </delete>
+</mapper>

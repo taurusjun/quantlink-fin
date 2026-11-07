@@ -1,8 +1,9 @@
 package com.quantlink.fin.control.portfolio;
 
+import com.quantlink.fin.control.mapper.PortfolioMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.runtime.option.OptionPricing;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -47,23 +48,17 @@ public class PortfolioController {
     ) {
     }
 
-    private final JdbcTemplate jdbc;
+    private final PortfolioMapper mapper;
     private final MarketDataService marketData;
 
-    public PortfolioController(JdbcTemplate jdbc, MarketDataService marketData) {
-        this.jdbc = jdbc;
+    public PortfolioController(PortfolioMapper mapper, MarketDataService marketData) {
+        this.mapper = mapper;
         this.marketData = marketData;
     }
 
     @GetMapping("/live")
     public PortfolioView live() {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT p.account_id, p.instrument_id, p.long_qty, p.short_qty, p.avg_price,
-                   i.instrument_type, i.multiplier, i.strike, i.expiry, i.call_put, i.underlying_id
-            FROM positions p
-            LEFT JOIN instruments i ON i.id = p.instrument_id
-            ORDER BY p.instrument_id
-            """);
+        List<Map<String, Object>> rows = mapper.listPositionRows();
         List<PositionView> positions = new ArrayList<>();
         double totalPnl = 0;
         double totalMargin = 0;
@@ -119,11 +114,10 @@ public class PortfolioController {
                 String.valueOf(row.get("account_id")), instrumentId, type, net, avg, last,
                 multiplier, pnl, delta, gamma, vega, theta));
         }
-        Map<String, Object> accounts = jdbc.queryForMap("""
-            SELECT COALESCE(SUM(balance), 1000000) AS balance,
-                   COALESCE(SUM(available), 1000000) AS available
-            FROM accounts WHERE active = TRUE AND account_type = 'TRADING'
-            """);
+        Map<String, Object> accounts = mapper.accountSummary();
+        if (accounts == null) {
+            throw new EmptyResultDataAccessException(1);
+        }
         double cash = ((Number) accounts.get("balance")).doubleValue();
         double accountAvailable = ((Number) accounts.get("available")).doubleValue();
         double balance = cash + totalPnl;

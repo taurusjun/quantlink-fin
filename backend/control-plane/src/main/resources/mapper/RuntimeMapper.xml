@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.RuntimeMapper">
+
+    <select id="listInstances" resultType="java.util.Map">
+        SELECT instance_id, strategy_id, actual_version, status, pid,
+               last_heartbeat, updated_at
+        FROM runtime_instances ORDER BY instance_id
+    </select>
+
+    <update id="markStaleInstancesDown">
+        UPDATE runtime_instances
+        SET status = 'DOWN', updated_at = now()
+        WHERE status = 'UP' AND last_heartbeat &lt; now() - interval '30 seconds'
+    </update>
+
+    <update id="markStaleAgentsOffline">
+        UPDATE runtime_agents
+        SET status = 'OFFLINE', updated_at = now()
+        WHERE status = 'ONLINE' AND last_heartbeat &lt; now() - interval '30 seconds'
+    </update>
+
+    <update id="stopOrsForOfflineAgents">
+        UPDATE ors_instances o
+        SET status = 'STOPPED', pid = 0, error = 'agent offline', updated_at = now()
+        WHERE o.adapter_kind &lt;&gt; 'SIM'
+          AND o.status IN ('RUNNING', 'ERROR', 'HALTED')
+          AND NOT EXISTS (
+              SELECT 1 FROM runtime_agents a
+              WHERE a.agent_id = o.agent_id
+                AND a.status = 'ONLINE'
+                AND a.last_heartbeat &gt; now() - interval '30 seconds'
+          )
+    </update>
+
+    <insert id="upsertInstance">
+        INSERT INTO runtime_instances
+            (instance_id, strategy_id, actual_version, status, pid, last_heartbeat, updated_at)
+        VALUES (#{instanceId}, #{strategyId}, #{actualVersion}, #{status}, #{pid}, now(), now())
+        ON CONFLICT (instance_id) DO UPDATE SET
+            strategy_id = COALESCE(EXCLUDED.strategy_id, runtime_instances.strategy_id),
+            actual_version = EXCLUDED.actual_version,
+            status = EXCLUDED.status,
+            pid = EXCLUDED.pid,
+            last_heartbeat = now(),
+            updated_at = now()
+    </insert>
+</mapper>

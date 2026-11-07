@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyAlertMapper">
+
+    <select id="list" resultType="java.util.Map">
+        SELECT a.alert_id, a.strategy_id, a.ors_id, a.account_id,
+               a.instrument_id, a.side, a.price, a.qty, a.reason,
+               a.status, a.created_at, a.acked_at, a.acked_by
+        FROM strategy_alerts a
+        <where>
+            <if test="status != null">AND a.status = #{status}</if>
+            <if test="today">
+                AND a.created_at &gt;= date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai')
+                    AT TIME ZONE 'Asia/Shanghai'
+            </if>
+        </where>
+        ORDER BY a.alert_id DESC LIMIT #{limit}
+    </select>
+
+    <delete id="purgeOld">
+        DELETE FROM strategy_alerts WHERE created_at &lt; now() - interval '7 days'
+    </delete>
+
+    <select id="findOrs" resultType="java.util.Map">
+        SELECT ors_id, account_id FROM ors_instances WHERE ors_id = #{orsId}
+    </select>
+
+    <select id="findLatest" resultType="java.util.Map">
+        SELECT alert_id, status, acked_at FROM strategy_alerts
+        WHERE strategy_id = #{strategyId} AND instrument_id = #{instrumentId} AND side = #{side}
+        ORDER BY alert_id DESC LIMIT 1
+    </select>
+
+    <select id="ackedWithin30Minutes" resultType="boolean" flushCache="true">
+        SELECT #{ackedAt}::timestamptz &gt; now() - interval '30 minutes'
+    </select>
+
+    <select id="insertAlert" resultType="long" flushCache="true">
+        INSERT INTO strategy_alerts
+            (strategy_id, ors_id, account_id, instrument_id, side, price, qty, reason)
+        VALUES (#{strategyId}, #{orsId}, #{accountId}, #{instrumentId}, #{side},
+                #{price}, #{qty}, #{reason})
+        RETURNING alert_id
+    </select>
+
+    <update id="ackAlert">
+        UPDATE strategy_alerts
+        SET status = 'ACK', acked_at = now(), acked_by = #{ackedBy}
+        WHERE alert_id = #{alertId} AND status = 'NEW'
+    </update>
+</mapper>

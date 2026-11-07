@@ -1,15 +1,14 @@
 package com.quantlink.fin.control.config;
 
+import com.quantlink.fin.control.mapper.UserMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -20,6 +19,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
+import java.util.Map;
 
 @Configuration
 public class SecurityConfig {
@@ -48,24 +48,18 @@ public class SecurityConfig {
     }
 
     @Bean
-    UserDetailsService userDetailsService(JdbcTemplate jdbc) {
+    UserDetailsService userDetailsService(UserMapper userMapper) {
         return username -> {
-            List<UserDetails> users = jdbc.query("""
-                SELECT username, password_hash, role
-                FROM users
-                WHERE username = ? AND active = TRUE
-                """, (rs, rowNum) -> {
-                String role = rs.getString("role");
-                String normalized = role.startsWith("ROLE_") ? role.substring(5) : role;
-                return User.withUsername(rs.getString("username"))
-                    .password(rs.getString("password_hash"))
-                    .roles(normalized.toUpperCase())
-                    .build();
-            }, username);
-            if (users.isEmpty()) {
+            Map<String, Object> user = userMapper.findActiveUser(username);
+            if (user == null) {
                 throw new UsernameNotFoundException("unknown user: " + username);
             }
-            return users.get(0);
+            String role = String.valueOf(user.get("role"));
+            String normalized = role.startsWith("ROLE_") ? role.substring(5) : role;
+            return User.withUsername(String.valueOf(user.get("username")))
+                .password(String.valueOf(user.get("password_hash")))
+                .roles(normalized.toUpperCase())
+                .build();
         };
     }
 

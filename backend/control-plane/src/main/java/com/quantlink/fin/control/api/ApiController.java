@@ -1,6 +1,6 @@
 package com.quantlink.fin.control.api;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.quantlink.fin.control.mapper.ApiMapper;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -11,17 +11,29 @@ import org.springframework.web.bind.annotation.RestController;
 import java.sql.Timestamp;
 import java.security.Principal;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1")
 public class ApiController {
-    private final JdbcTemplate jdbc;
+    private static final String[] INSTRUMENT_COLUMNS = {
+        "id", "exchange", "product", "instrument_type", "underlying_id", "expiry", "strike", "call_put",
+        "multiplier", "tick_size", "lot_size", "active"
+    };
+    private static final String[] STRATEGY_COLUMNS = {
+        "id", "name", "strategy_type", "status", "version", "config_json", "target",
+        "deployment_status", "deployment_id", "target_ors_id", "actual_state", "last_mode", "created_at"
+    };
+    private static final String[] AUDIT_COLUMNS = {
+        "actor", "action", "target", "payload_json", "created_at"
+    };
 
-    public ApiController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    private final ApiMapper mapper;
+
+    public ApiController(ApiMapper mapper) {
+        this.mapper = mapper;
     }
 
     @GetMapping("/health")
@@ -38,13 +50,11 @@ public class ApiController {
         if (principal == null) {
             return Map.of("username", "anonymous", "role", "VIEWER", "canTrade", false);
         }
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT username, role FROM users WHERE username = ? AND active = TRUE
-            """, principal.getName());
-        if (rows.isEmpty()) {
+        Map<String, Object> row = mapper.findActiveUser(principal.getName());
+        if (row == null) {
             return Map.of("username", principal.getName(), "role", "VIEWER", "canTrade", false);
         }
-        String role = String.valueOf(rows.get(0).get("role")).replace("ROLE_", "").toUpperCase();
+        String role = String.valueOf(row.get("role")).replace("ROLE_", "").toUpperCase();
         boolean canTrade = "ADMIN".equals(role) || "TRADER".equals(role);
         return Map.of("username", principal.getName(), "role", role, "canTrade", canTrade);
     }
@@ -55,21 +65,18 @@ public class ApiController {
     @GetMapping("/me/preferences")
     public Map<String, Object> preferences(Principal principal) {
         if (principal == null) return Map.of("preferredOrsId", "");
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT preferred_ors_id, preferred_account_id FROM users WHERE username = ?
-            """, principal.getName());
-        String preferred = rows.isEmpty() || rows.get(0).get("preferred_ors_id") == null
-            ? "" : String.valueOf(rows.get(0).get("preferred_ors_id"));
-        String account = rows.isEmpty() || rows.get(0).get("preferred_account_id") == null
-            ? "" : String.valueOf(rows.get(0).get("preferred_account_id"));
+        Map<String, Object> row = mapper.findPreferences(principal.getName());
+        String preferred = row == null || row.get("preferred_ors_id") == null
+            ? "" : String.valueOf(row.get("preferred_ors_id"));
+        String account = row == null || row.get("preferred_account_id") == null
+            ? "" : String.valueOf(row.get("preferred_account_id"));
         return Map.of("preferredOrsId", preferred, "preferredAccountId", account);
     }
 
     @PutMapping("/me/preferences")
     public Map<String, Object> updatePreferences(@RequestBody PreferencesRequest request, Principal principal) {
         if (principal != null) {
-            jdbc.update("UPDATE users SET preferred_ors_id = ?, preferred_account_id = ? WHERE username = ?",
-                request.preferredOrsId(), request.preferredAccountId(), principal.getName());
+            mapper.updatePreferences(principal.getName(), request.preferredOrsId(), request.preferredAccountId());
         }
         return Map.of("preferredOrsId", request.preferredOrsId() == null ? "" : request.preferredOrsId(),
             "preferredAccountId", request.preferredAccountId() == null ? "" : request.preferredAccountId());
@@ -77,33 +84,22 @@ public class ApiController {
 
     @GetMapping("/instruments")
     public List<Map<String, Object>> instruments() {
-        return jdbc.queryForList("""
-            SELECT id, exchange, product, instrument_type, underlying_id, expiry, strike, call_put,
-                   multiplier, tick_size, lot_size, active
-            FROM instruments ORDER BY id
-            """);
+        return withResponseColumns(mapper.listInstruments(), INSTRUMENT_COLUMNS);
     }
 
     @GetMapping("/accounts")
     public List<Map<String, Object>> accounts() {
-        return jdbc.queryForList("SELECT id, name, broker, balance, available, margin, active FROM accounts WHERE account_type = 'TRADING' ORDER BY id");
+        return mapper.listAccounts();
     }
 
     @GetMapping("/positions")
     public List<Map<String, Object>> positions() {
-        return jdbc.queryForList("""
-            SELECT p.account_id, p.instrument_id, p.long_qty, p.short_qty, p.avg_price, p.updated_at
-            FROM positions p ORDER BY p.account_id, p.instrument_id
-            """);
+        return mapper.listPositions();
     }
 
     @GetMapping("/orders")
     public List<Map<String, Object>> orders() {
-        return jdbc.queryForList("""
-            SELECT client_order_id, account_id, instrument_id, side, offset_flag, price, qty,
-                   filled_qty, status, source, venue, created_at
-            FROM orders ORDER BY client_order_id
-            """);
+        return mapper.listOrders();
     }
 
 
@@ -117,47 +113,14 @@ public class ApiController {
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(1, page);
         String normalized = status == null ? "ALL" : status.toUpperCase();
+        String accountFilter = accountId == null || accountId.isBlank() ? null : accountId;
+        Timestamp startTs = startMs == null ? null : new Timestamp(startMs);
+        Timestamp endTs = endMs == null ? null : new Timestamp(endMs);
 
-        List<String> timeConditions = new ArrayList<>();
-        List<Object> timeArgs = new ArrayList<>();
-        addTimeRange(timeConditions, timeArgs, startMs, endMs);
-        if (accountId != null && !accountId.isBlank()) {
-            timeConditions.add("account_id = ?");
-            timeArgs.add(accountId);
-        }
-        String timeWhere = timeConditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", timeConditions);
-
-        Map<String, Object> counts = jdbc.queryForMap("""
-            SELECT count(*) AS total,
-                   count(*) FILTER (WHERE status IN ('OPEN', 'NEW', 'PARTIAL', 'ACK_TIMEOUT', 'CANCEL_REQUESTED', 'CANCEL_FAILED')) AS open,
-                   count(*) FILTER (WHERE status = 'FILLED') AS filled,
-                   count(*) FILTER (WHERE status = 'CANCELED') AS canceled
-            FROM orders
-            """ + timeWhere, timeArgs.toArray());
-
-        List<String> conditions = new ArrayList<>();
-        switch (normalized) {
-            case "OPEN" -> conditions.add("status IN ('OPEN', 'NEW', 'PARTIAL', 'ACK_TIMEOUT', 'CANCEL_REQUESTED', 'CANCEL_FAILED')");
-            case "FILLED" -> conditions.add("status = 'FILLED'");
-            case "CANCELED" -> conditions.add("status = 'CANCELED'");
-            case "REJECTED" -> conditions.add("status = 'REJECTED'");
-            default -> { }
-        }
-        conditions.addAll(timeConditions);
-        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
-
-        List<Object> args = new ArrayList<>(timeArgs);
-        long total = jdbc.queryForObject("SELECT count(*) FROM orders" + where, Long.class, args.toArray());
-
-        args.add(safeSize);
-        args.add((safePage - 1) * safeSize);
-        List<Map<String, Object>> items = jdbc.queryForList("""
-            SELECT client_order_id, account_id, instrument_id, side, offset_flag, price, qty,
-                   filled_qty, status, source, venue,
-                   to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
-            FROM orders
-            """ + where + " ORDER BY created_at DESC, client_order_id DESC LIMIT ? OFFSET ?",
-            args.toArray());
+        Map<String, Object> counts = mapper.orderCounts(startTs, endTs, accountFilter);
+        long total = mapper.countOrders(normalized, startTs, endTs, accountFilter);
+        List<Map<String, Object>> items = mapper.pageOrders(normalized, startTs, endTs, accountFilter,
+            safeSize, (safePage - 1) * safeSize);
         return Map.of("items", items, "total", total, "page", safePage,
             "size", safeSize, "status", normalized, "counts", counts);
     }
@@ -169,61 +132,37 @@ public class ApiController {
                                           @RequestParam(required = false) Long endMs) {
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(1, page);
-        List<String> conditions = new ArrayList<>();
-        List<Object> args = new ArrayList<>();
-        addTimeRange(conditions, args, startMs, endMs);
-        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
-        long total = jdbc.queryForObject("SELECT count(*) FROM trades" + where, Long.class, args.toArray());
-        args.add(safeSize);
-        args.add((safePage - 1) * safeSize);
-        List<Map<String, Object>> items = jdbc.queryForList("""
-            SELECT btrim(trade_id) AS trade_id, client_order_id, instrument_id, side, price, qty, fee,
-                   to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
-            FROM trades
-            """ + where + " ORDER BY created_at DESC, trade_id DESC LIMIT ? OFFSET ?",
-            args.toArray());
+        Timestamp startTs = startMs == null ? null : new Timestamp(startMs);
+        Timestamp endTs = endMs == null ? null : new Timestamp(endMs);
+        long total = mapper.countTrades(startTs, endTs);
+        List<Map<String, Object>> items = mapper.pageTrades(startTs, endTs,
+            safeSize, (safePage - 1) * safeSize);
         return Map.of("items", items, "total", total, "page", safePage, "size", safeSize);
-    }
-
-    private static void addTimeRange(List<String> conditions, List<Object> args,
-                                     Long startMs, Long endMs) {
-        if (startMs != null) {
-            conditions.add("created_at >= ?");
-            args.add(new Timestamp(startMs));
-        }
-        if (endMs != null) {
-            conditions.add("created_at <= ?");
-            args.add(new Timestamp(endMs));
-        }
     }
 
     @GetMapping("/strategies")
     public List<Map<String, Object>> strategies() {
-        return jdbc.queryForList("""
-            SELECT s.id, s.name, s.strategy_type, s.status, s.version,
-                   s.config_json::text AS config_json,
-                   s.config_json->>'underlying' AS target,
-                   COALESCE(d.status, 'UNDEPLOYED') AS deployment_status,
-                   d.deployment_id, d.target_ors_id, d.actual_state,
-                   d.mode AS last_mode,
-                   s.created_at
-            FROM strategies s
-            LEFT JOIN LATERAL (
-                SELECT deployment_id, status, target_ors_id, actual_state,
-                       desired_state AS mode
-                FROM strategy_deployments
-                WHERE strategy_id = s.id
-                ORDER BY deployment_id DESC LIMIT 1
-            ) d ON TRUE
-            ORDER BY s.id
-            """);
+        return withResponseColumns(mapper.listStrategies(), STRATEGY_COLUMNS);
     }
 
     @GetMapping("/audit")
     public List<Map<String, Object>> audit() {
-        return jdbc.queryForList("""
-            SELECT actor, action, target, payload_json::text AS payload_json, created_at
-            FROM audit_log ORDER BY id DESC LIMIT 100
-            """);
+        return withResponseColumns(mapper.recentAudit(), AUDIT_COLUMNS);
+    }
+
+    /**
+     * MyBatis omits columns whose value is NULL from Map results, while the previous
+     * JDBC row mapping included them. Rebuild each row with the complete column set so
+     * the JSON shape stays identical.
+     */
+    private static List<Map<String, Object>> withResponseColumns(List<Map<String, Object>> rows,
+                                                                 String... columns) {
+        return rows.stream().map(row -> {
+            Map<String, Object> ordered = new LinkedHashMap<>();
+            for (String column : columns) {
+                ordered.put(column, row.get(column));
+            }
+            return ordered;
+        }).toList();
     }
 }

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.ApiMapper">
+
+    <sql id="timeRange">
+        <if test="startTs != null">AND created_at &gt;= #{startTs}</if>
+        <if test="endTs != null">AND created_at &lt;= #{endTs}</if>
+    </sql>
+
+    <sql id="orderStatusFilter">
+        <choose>
+            <when test="status == 'OPEN'">
+                AND status IN ('OPEN', 'NEW', 'PARTIAL', 'ACK_TIMEOUT', 'CANCEL_REQUESTED', 'CANCEL_FAILED')
+            </when>
+            <when test="status == 'FILLED'">AND status = 'FILLED'</when>
+            <when test="status == 'CANCELED'">AND status = 'CANCELED'</when>
+            <when test="status == 'REJECTED'">AND status = 'REJECTED'</when>
+        </choose>
+    </sql>
+
+    <select id="findActiveUser" resultType="java.util.Map">
+        SELECT username, role FROM users WHERE username = #{username} AND active = TRUE
+    </select>
+
+    <select id="findPreferences" resultType="java.util.Map">
+        SELECT preferred_ors_id, preferred_account_id FROM users WHERE username = #{username}
+    </select>
+
+    <update id="updatePreferences">
+        UPDATE users SET preferred_ors_id = #{preferredOrsId}, preferred_account_id = #{preferredAccountId}
+        WHERE username = #{username}
+    </update>
+
+    <select id="listInstruments" resultType="java.util.Map">
+        SELECT id, exchange, product, instrument_type, underlying_id, expiry, strike, call_put,
+               multiplier, tick_size, lot_size, active
+        FROM instruments ORDER BY id
+    </select>
+
+    <select id="listAccounts" resultType="java.util.Map">
+        SELECT id, name, broker, balance, available, margin, active
+        FROM accounts WHERE account_type = 'TRADING' ORDER BY id
+    </select>
+
+    <select id="listPositions" resultType="java.util.Map">
+        SELECT p.account_id, p.instrument_id, p.long_qty, p.short_qty, p.avg_price, p.updated_at
+        FROM positions p ORDER BY p.account_id, p.instrument_id
+    </select>
+
+    <select id="listOrders" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id, side, offset_flag, price, qty,
+               filled_qty, status, source, venue, created_at
+        FROM orders ORDER BY client_order_id
+    </select>
+
+    <select id="orderCounts" resultType="java.util.Map">
+        SELECT count(*) AS total,
+               count(*) FILTER (WHERE status IN ('OPEN', 'NEW', 'PARTIAL', 'ACK_TIMEOUT', 'CANCEL_REQUESTED', 'CANCEL_FAILED')) AS open,
+               count(*) FILTER (WHERE status = 'FILLED') AS filled,
+               count(*) FILTER (WHERE status = 'CANCELED') AS canceled
+        FROM orders
+        <where>
+            <include refid="timeRange"/>
+            <if test="accountId != null">AND account_id = #{accountId}</if>
+        </where>
+    </select>
+
+    <select id="countOrders" resultType="long">
+        SELECT count(*) FROM orders
+        <where>
+            <include refid="timeRange"/>
+            <if test="accountId != null">AND account_id = #{accountId}</if>
+            <include refid="orderStatusFilter"/>
+        </where>
+    </select>
+
+    <select id="pageOrders" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id, side, offset_flag, price, qty,
+               filled_qty, status, source, venue,
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM orders
+        <where>
+            <include refid="timeRange"/>
+            <if test="accountId != null">AND account_id = #{accountId}</if>
+            <include refid="orderStatusFilter"/>
+        </where>
+        ORDER BY created_at DESC, client_order_id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countTrades" resultType="long">
+        SELECT count(*) FROM trades
+        <where>
+            <include refid="timeRange"/>
+        </where>
+    </select>
+
+    <select id="pageTrades" resultType="java.util.Map">
+        SELECT btrim(trade_id) AS trade_id, client_order_id, instrument_id, side, price, qty, fee,
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM trades
+        <where>
+            <include refid="timeRange"/>
+        </where>
+        ORDER BY created_at DESC, trade_id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="listStrategies" resultType="java.util.Map">
+        SELECT s.id, s.name, s.strategy_type, s.status, s.version,
+               s.config_json::text AS config_json,
+               s.config_json->>'underlying' AS target,
+               COALESCE(d.status, 'UNDEPLOYED') AS deployment_status,
+               d.deployment_id, d.target_ors_id, d.actual_state,
+               d.mode AS last_mode,
+               s.created_at
+        FROM strategies s
+        LEFT JOIN LATERAL (
+            SELECT deployment_id, status, target_ors_id, actual_state,
+                   desired_state AS mode
+            FROM strategy_deployments
+            WHERE strategy_id = s.id
+            ORDER BY deployment_id DESC LIMIT 1
+        ) d ON TRUE
+        ORDER BY s.id
+    </select>
+
+    <select id="recentAudit" resultType="java.util.Map">
+        SELECT actor, action, target, payload_json::text AS payload_json, created_at
+        FROM audit_log ORDER BY id DESC LIMIT 100
+    </select>
+</mapper>

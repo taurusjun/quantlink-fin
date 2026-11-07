@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.fin.control.mapper.SimExchangeMapper;
 import com.quantlink.fin.sim.SimExchange;
 import com.quantlink.fin.sim.SimFill;
 import com.quantlink.fin.sim.SimMarketData;
@@ -8,10 +9,8 @@ import com.quantlink.fin.sim.SimOrderUpdate;
 import com.quantlink.fin.sim.SimSide;
 import com.quantlink.fin.sim.SimTimeInForce;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,12 +30,12 @@ public class SimExchangeService {
     }
 
     private final boolean enabled;
-    private final JdbcTemplate jdbc;
+    private final SimExchangeMapper orders;
     private final Map<String, SimExchange> exchanges = new ConcurrentHashMap<>();
 
-    public SimExchangeService(@Value("${qf.sim.enabled:true}") boolean enabled, JdbcTemplate jdbc) {
+    public SimExchangeService(@Value("${qf.sim.enabled:true}") boolean enabled, SimExchangeMapper orders) {
         this.enabled = enabled;
-        this.jdbc = jdbc;
+        this.orders = orders;
     }
 
     public void onTick(MarketDataService.Tick tick) {
@@ -66,28 +65,18 @@ public class SimExchangeService {
             return;
         }
         long clientOrderId = result.update().clientOrderId();
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT account_id, instrument_id, side, offset_flag
-            FROM orders WHERE client_order_id = ?
-            """, clientOrderId);
-        if (rows.isEmpty()) {
+        Map<String, Object> order = orders.findOrder(clientOrderId);
+        if (order == null) {
             return;
         }
-        String accountId = String.valueOf(rows.get(0).get("account_id"));
-        String instrumentId = String.valueOf(rows.get(0).get("instrument_id"));
-        String side = String.valueOf(rows.get(0).get("side"));
-        String offset = String.valueOf(rows.get(0).get("offset_flag"));
-        jdbc.update("""
-            UPDATE orders SET status = ?, filled_qty = filled_qty + ?
-            WHERE client_order_id = ?
-            """, result.update().status().name(), result.update().filledQty(), clientOrderId);
+        String accountId = String.valueOf(order.get("account_id"));
+        String instrumentId = String.valueOf(order.get("instrument_id"));
+        String side = String.valueOf(order.get("side"));
+        String offset = String.valueOf(order.get("offset_flag"));
+        orders.incrementFill(result.update().status().name(), result.update().filledQty(), clientOrderId);
         int index = 0;
         for (SimFill fill : result.fills()) {
-            jdbc.update("""
-                INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
-                VALUES (?, ?, ?, ?, ?, ?, 0)
-                ON CONFLICT (trade_id) DO NOTHING
-                """, "SIM-" + clientOrderId + "-T" + (++index) + "-" + System.nanoTime(),
+            orders.insertTradeIfAbsent("SIM-" + clientOrderId + "-T" + (++index) + "-" + System.nanoTime(),
                 clientOrderId, instrumentId, fill.side() == SimSide.BUY ? "B" : "S",
                 fill.price(), fill.qty());
             applyPosition(accountId, instrumentId, side, offset, fill.qty());
@@ -96,16 +85,11 @@ public class SimExchangeService {
 
     private void applyPosition(String accountId, String instrumentId, String side,
                                String offset, int qty) {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT COALESCE(today_long, 0) AS today_long, COALESCE(today_short, 0) AS today_short,
-                   COALESCE(yesterday_long, 0) AS yesterday_long,
-                   COALESCE(yesterday_short, 0) AS yesterday_short
-            FROM positions WHERE account_id = ? AND instrument_id = ?
-            """, accountId, instrumentId);
-        int todayLong = rows.isEmpty() ? 0 : ((Number) rows.get(0).get("today_long")).intValue();
-        int todayShort = rows.isEmpty() ? 0 : ((Number) rows.get(0).get("today_short")).intValue();
-        int yesterdayLong = rows.isEmpty() ? 0 : ((Number) rows.get(0).get("yesterday_long")).intValue();
-        int yesterdayShort = rows.isEmpty() ? 0 : ((Number) rows.get(0).get("yesterday_short")).intValue();
+        Map<String, Object> position = orders.findPositionState(accountId, instrumentId);
+        int todayLong = position == null ? 0 : ((Number) position.get("today_long")).intValue();
+        int todayShort = position == null ? 0 : ((Number) position.get("today_short")).intValue();
+        int yesterdayLong = position == null ? 0 : ((Number) position.get("yesterday_long")).intValue();
+        int yesterdayShort = position == null ? 0 : ((Number) position.get("yesterday_short")).intValue();
         int remaining = qty;
         if ("B".equals(side)) {
             if ("OPEN".equals(offset)) {
@@ -137,17 +121,7 @@ public class SimExchangeService {
         int longQty = todayLong + yesterdayLong;
         int shortQty = todayShort + yesterdayShort;
         double avg = exchange(accountId).position(instrumentId).avgPrice();
-        jdbc.update("""
-            INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
-                                   today_long, today_short, yesterday_long, yesterday_short,
-                                   avg_price, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
-            ON CONFLICT (account_id, instrument_id) DO UPDATE SET
-                long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
-                today_long = EXCLUDED.today_long, today_short = EXCLUDED.today_short,
-                yesterday_long = EXCLUDED.yesterday_long, yesterday_short = EXCLUDED.yesterday_short,
-                avg_price = EXCLUDED.avg_price, updated_at = now()
-            """, accountId, instrumentId, longQty, shortQty,
+        orders.upsertPosition(accountId, instrumentId, longQty, shortQty,
             todayLong, todayShort, yesterdayLong, yesterdayShort, avg);
     }
 

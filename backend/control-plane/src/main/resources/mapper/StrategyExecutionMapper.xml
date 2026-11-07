@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyExecutionMapper">
+
+    <select id="strategyActive" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM strategies WHERE id = #{strategyId} AND status = 'ACTIVE')
+    </select>
+
+    <select id="countOpenOrders" resultType="int">
+        SELECT count(*) FROM orders
+        WHERE strategy_id = #{strategyId} AND status IN ('NEW', 'OPEN', 'PARTIAL', 'CANCEL_REQUESTED')
+    </select>
+
+    <select id="netTradedQty" resultType="int">
+        SELECT COALESCE(SUM(CASE WHEN t.side = 'B' THEN t.qty ELSE -t.qty END), 0)
+        FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
+        WHERE o.strategy_id = #{strategyId}
+    </select>
+
+    <select id="nextOrderId" resultType="long">
+        SELECT COALESCE(MAX(client_order_id), 900000000) + 1 FROM orders
+    </select>
+
+    <insert id="insertOrder">
+        INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
+                            price, qty, filled_qty, status, source, venue, strategy_id)
+        VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, 'OPEN', #{price}, #{qty},
+                0, 'NEW', 'strategy', 'SIM', #{strategyId})
+    </insert>
+
+    <update id="updateOrderFill">
+        UPDATE orders SET status = #{status}, filled_qty = #{filledQty}
+        WHERE client_order_id = #{clientOrderId}
+    </update>
+
+    <insert id="insertTrade">
+        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
+        VALUES (#{tradeId}, #{clientOrderId}, #{instrumentId}, #{side}, #{price}, #{qty}, 0)
+    </insert>
+
+    <insert id="upsertPositionNet">
+        INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price, updated_at)
+        VALUES (#{accountId}, #{instrumentId}, #{longQty}, #{shortQty}, #{avgPrice}, now())
+        ON CONFLICT (account_id, instrument_id) DO UPDATE SET
+            long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
+            avg_price = EXCLUDED.avg_price, updated_at = now()
+    </insert>
+
+    <select id="configInt" resultType="java.lang.Integer">
+        SELECT (config_json-&gt;'quoting'-&gt;&gt;#{key})::int
+        FROM strategies WHERE id = #{strategyId}
+    </select>
+
+    <select id="listStaleOrders" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id, venue
+        FROM orders
+        WHERE strategy_id IS NOT NULL
+          AND status IN ('NEW', 'OPEN', 'PARTIAL')
+          AND created_at &lt; now() - (#{orderTtlSeconds} * interval '1 second')
+        ORDER BY client_order_id
+        LIMIT 100
+    </select>
+
+    <update id="cancelOrder">
+        UPDATE orders SET status = 'CANCELED' WHERE client_order_id = #{clientOrderId}
+    </update>
+
+    <update id="updateOrderStatus">
+        UPDATE orders SET status = #{status} WHERE client_order_id = #{clientOrderId}
+    </update>
+</mapper>

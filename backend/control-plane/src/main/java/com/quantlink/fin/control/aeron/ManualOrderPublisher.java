@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.sbe.CancelRequestEncoder;
 import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import com.quantlink.fin.sbe.Offset;
@@ -17,7 +18,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -46,7 +46,7 @@ public class ManualOrderPublisher {
     private final Map<Integer, Publication> cancelPublications = new ConcurrentHashMap<>();
 
     @Autowired(required = false)
-    private JdbcTemplate jdbc;
+    private AeronOrderMapper routeMapper;
 
     public ManualOrderPublisher(
         @Value("${qf.aeron.enabled:false}") boolean enabled,
@@ -166,20 +166,16 @@ public class ManualOrderPublisher {
     }
 
     private RouteInfo routeInfo(String accountId) {
-        if (jdbc == null || accountId == null || accountId.isBlank() || aeron == null) {
+        if (routeMapper == null || accountId == null || accountId.isBlank() || aeron == null) {
             return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
                 "legacy", "legacy", 0L);
         }
         try {
-            var rows = jdbc.queryForList("""
-                SELECT order_stream, cancel_stream, agent_id, ors_id AS route_id, fencing_token
-                FROM ors_instances WHERE account_id = ? AND status = 'RUNNING'
-                """, accountId);
-            if (rows.isEmpty()) {
+            var row = routeMapper.findRunningRoute(accountId);
+            if (row == null) {
                 return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
                     "legacy", "legacy", 0L);
             }
-            var row = rows.get(0);
             int order = ((Number) row.get("order_stream")).intValue();
             int cancel = ((Number) row.get("cancel_stream")).intValue();
             return new RouteInfo(order > 0 ? order : AeronStreams.ORDER_REQUEST,

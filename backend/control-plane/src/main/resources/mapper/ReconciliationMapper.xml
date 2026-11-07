@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.ReconciliationMapper">
+
+    <select id="listPositionNets" resultType="java.util.Map">
+        SELECT instrument_id, long_qty, short_qty FROM positions ORDER BY instrument_id
+    </select>
+
+    <select id="sumTradeNet" resultType="java.lang.Integer">
+        SELECT COALESCE(SUM(CASE WHEN side = 'B' THEN qty ELSE -qty END), 0)
+        FROM trades WHERE instrument_id = #{instrumentId}
+    </select>
+
+    <select id="listFilledWithoutTrade" resultType="java.util.Map">
+        SELECT o.client_order_id, o.instrument_id, o.filled_qty
+        FROM orders o
+        WHERE o.status = 'FILLED' AND o.filled_qty &gt; 0
+          AND NOT EXISTS (SELECT 1 FROM trades t WHERE t.client_order_id = o.client_order_id)
+        ORDER BY o.client_order_id
+    </select>
+
+    <select id="listOrders" resultType="java.util.Map">
+        SELECT client_order_id, instrument_id, side, qty, filled_qty, status, price
+        FROM orders ORDER BY client_order_id
+    </select>
+
+    <select id="listTrades" resultType="java.util.Map">
+        SELECT trade_id, client_order_id, instrument_id, side, price, qty, fee
+        FROM trades ORDER BY trade_id
+    </select>
+
+    <select id="listAccounts" resultType="java.util.Map">
+        SELECT id, balance, available, margin
+        FROM accounts WHERE account_type = 'TRADING' ORDER BY id
+    </select>
+
+    <select id="listPositions" resultType="java.util.Map">
+        SELECT instrument_id, long_qty, short_qty, avg_price
+        FROM positions ORDER BY instrument_id
+    </select>
+</mapper>

@@ -1,11 +1,13 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.mapper.AccountConfigMapper;
+import com.quantlink.fin.control.mapper.AuditMapper;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,23 +29,23 @@ public class AccountConfigController {
     ) {
     }
 
-    private final JdbcTemplate jdbc;
+    private static final String[] ACCOUNT_COLUMNS = {
+        "id", "name", "broker", "venue_id", "venue_name", "investor_id",
+        "broker_id", "account_type", "active", "balance", "available",
+        "margin", "status", "updated_at"
+    };
 
-    public AccountConfigController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    private final AccountConfigMapper mapper;
+    private final AuditMapper auditMapper;
+
+    public AccountConfigController(AccountConfigMapper mapper, AuditMapper auditMapper) {
+        this.mapper = mapper;
+        this.auditMapper = auditMapper;
     }
 
     @GetMapping
     public List<Map<String, Object>> list() {
-        return jdbc.queryForList("""
-            SELECT a.id, a.name, a.broker, a.venue_id, v.name AS venue_name,
-                   a.investor_id, a.broker_id, a.account_type, a.active,
-                   a.balance, a.available, a.margin, a.status, a.updated_at
-            FROM accounts a
-            LEFT JOIN venue_configs v ON v.id = a.venue_id
-            WHERE a.account_type = 'TRADING'
-            ORDER BY a.id
-            """);
+        return withResponseColumns(mapper.listTradingAccounts(), ACCOUNT_COLUMNS);
     }
 
     @PostMapping
@@ -55,26 +57,14 @@ public class AccountConfigController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "account name is required");
         }
         if (request.venueId() != null && !request.venueId().isBlank()) {
-            Integer venue = jdbc.queryForObject(
-                "SELECT count(*) FROM venue_configs WHERE id = ?", Integer.class, request.venueId());
+            Integer venue = mapper.countVenue(request.venueId());
             if (venue == null || venue == 0) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "unknown venue: " + request.venueId());
             }
         }
-        jdbc.update("""
-            INSERT INTO accounts
-                (id, name, broker, balance, available, margin, account_type,
-                 venue_id, investor_id, broker_id, active, status, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
-            ON CONFLICT (id) DO UPDATE SET
-                name = EXCLUDED.name, broker = EXCLUDED.broker,
-                balance = EXCLUDED.balance, available = EXCLUDED.available,
-                margin = EXCLUDED.margin, account_type = EXCLUDED.account_type,
-                venue_id = EXCLUDED.venue_id, investor_id = EXCLUDED.investor_id,
-                broker_id = EXCLUDED.broker_id, active = EXCLUDED.active,
-                status = EXCLUDED.status, updated_at = now()
-            """, request.id(), request.name(),
+        mapper.upsertAccount(
+            request.id(), request.name(),
             request.broker() == null ? "SIM" : request.broker(),
             request.balance() == null ? 0 : request.balance(),
             request.available() == null ? 0 : request.available(),
@@ -84,10 +74,24 @@ public class AccountConfigController {
             request.brokerId() == null ? "" : request.brokerId(),
             request.active() == null || request.active(),
             request.active() != null && request.active() ? "ACTIVE" : "DISABLED");
-        jdbc.update("""
-            INSERT INTO audit_log (actor, action, target, payload_json)
-            VALUES (?, 'ACCOUNT_CONFIG', ?, '{}'::jsonb)
-            """, principal == null ? "system" : principal.getName(), request.id());
+        auditMapper.insert(principal == null ? "system" : principal.getName(),
+            "ACCOUNT_CONFIG", request.id(), "{}");
         return Map.of("id", request.id(), "saved", true);
+    }
+
+    /**
+     * MyBatis omits columns whose value is NULL from Map results, while the previous
+     * JDBC row mapping included them. Rebuild each row with the complete column set so
+     * the JSON shape stays identical.
+     */
+    private static List<Map<String, Object>> withResponseColumns(List<Map<String, Object>> rows,
+                                                                 String... columns) {
+        return rows.stream().map(row -> {
+            Map<String, Object> ordered = new LinkedHashMap<>();
+            for (String column : columns) {
+                ordered.put(column, row.get(column));
+            }
+            return ordered;
+        }).toList();
     }
 }

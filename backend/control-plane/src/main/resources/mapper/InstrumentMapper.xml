@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.InstrumentMapper">
+
+    <insert id="insert">
+        INSERT INTO instruments
+            (id, exchange, product, instrument_type, underlying_id, expiry, strike,
+             call_put, multiplier, tick_size, lot_size, active)
+        VALUES (#{row.id}, #{row.exchange}, #{row.product}, #{row.instrumentType},
+                #{row.underlyingId}, #{row.expiry}, #{row.strike}, #{row.callPut},
+                #{row.multiplier}, #{row.tickSize}, #{row.lotSize}, #{row.active})
+    </insert>
+
+    <update id="update">
+        UPDATE instruments SET
+            exchange = COALESCE(#{row.exchange}, exchange),
+            product = COALESCE(#{row.product}, product),
+            instrument_type = COALESCE(#{row.instrumentType}, instrument_type),
+            underlying_id = COALESCE(#{row.underlyingId}, underlying_id),
+            expiry = COALESCE(#{row.expiry}, expiry),
+            strike = COALESCE(#{row.strike}, strike),
+            call_put = COALESCE(#{row.callPut}, call_put),
+            multiplier = COALESCE(#{row.multiplier}, multiplier),
+            tick_size = COALESCE(#{row.tickSize}, tick_size),
+            lot_size = COALESCE(#{row.lotSize}, lot_size),
+            active = COALESCE(#{row.active}, active)
+        WHERE id = #{row.id}
+    </update>
+</mapper>

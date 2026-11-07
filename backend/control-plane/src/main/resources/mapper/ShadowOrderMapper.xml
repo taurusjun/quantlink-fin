@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.ShadowOrderMapper">
+
+    <insert id="insert">
+        INSERT INTO shadow_orders (strategy_id, instrument_id, side, price, qty, signal, status)
+        VALUES (#{strategyId}, #{instrumentId}, #{side}, #{price}, #{qty}, #{signal}, 'SHADOW_RECORDED')
+    </insert>
+
+    <select id="recent" resultType="java.util.Map">
+        SELECT id, strategy_id, instrument_id, side, price, qty, signal, status, created_at
+        FROM shadow_orders ORDER BY id DESC LIMIT #{limit}
+    </select>
+</mapper>

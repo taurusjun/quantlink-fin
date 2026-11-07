@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
@@ -10,11 +11,11 @@ import io.aeron.Subscription;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Consumes ORS/CTP adapter order updates and trades and writes them back to
@@ -22,7 +23,7 @@ import java.util.List;
  */
 @Component
 public class AeronOrderUpdateConsumer {
-    private final JdbcTemplate jdbc;
+    private final AeronOrderMapper orders;
     private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
     private final String aeronDir;
@@ -34,10 +35,10 @@ public class AeronOrderUpdateConsumer {
     private Thread worker;
     private volatile boolean running;
 
-    public AeronOrderUpdateConsumer(JdbcTemplate jdbc, MarketDataBroadcaster broadcaster,
+    public AeronOrderUpdateConsumer(AeronOrderMapper orders, MarketDataBroadcaster broadcaster,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
-        this.jdbc = jdbc;
+        this.orders = orders;
         this.broadcaster = broadcaster;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
@@ -58,9 +59,7 @@ public class AeronOrderUpdateConsumer {
             trades = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.TRADE);
             updateSubscriptions.add(updates);
             tradeSubscriptions.add(trades);
-            jdbc.queryForList("""
-                SELECT DISTINCT update_stream, trade_stream FROM ors_instances WHERE update_stream > 0
-                """).forEach(row -> {
+            orders.listActiveStreams().forEach(row -> {
                 int updateStream = ((Number) row.get("update_stream")).intValue();
                 int tradeStream = ((Number) row.get("trade_stream")).intValue();
                 if (updateStream > 0 && updateStream != AeronStreams.ORDER_UPDATE) {
@@ -95,12 +94,7 @@ public class AeronOrderUpdateConsumer {
                         status = "CANCEL_FAILED";
                         reason = reason.substring("CANCEL_FAILED:".length());
                     }
-                    jdbc.update("""
-                        UPDATE orders SET status = ?, filled_qty = ?,
-                            error_msg = CASE WHEN ? = '' OR ? = 'ACCEPTED' THEN error_msg ELSE ? END
-                        WHERE client_order_id = ?
-                        """, status, decoder.filledQty(),
-                        reason, reason, reason, decoder.clientOrderId());
+                    orders.applyOrderUpdate(status, decoder.filledQty(), reason, decoder.clientOrderId());
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
                 } catch (RuntimeException ex) {
                     System.err.println("[order-update] failed: " + ex.getMessage());
@@ -131,38 +125,30 @@ public class AeronOrderUpdateConsumer {
 
     private void applyTrade(TradeDecoder trade) {
         long clientOrderId = trade.clientOrderId();
-        var orderRows = jdbc.queryForList(
-            "SELECT account_id, instrument_id, side, offset_flag FROM orders WHERE client_order_id = ?", clientOrderId);
-        if (orderRows.isEmpty()) {
+        Map<String, Object> order = orders.findOrder(clientOrderId);
+        if (order == null) {
             return;
         }
-        String accountId = String.valueOf(orderRows.get(0).get("account_id"));
-        String instrumentId = String.valueOf(orderRows.get(0).get("instrument_id"));
-        String side = String.valueOf(orderRows.get(0).get("side"));
-        String offset = String.valueOf(orderRows.get(0).get("offset_flag"));
+        String accountId = String.valueOf(order.get("account_id"));
+        String instrumentId = String.valueOf(order.get("instrument_id"));
+        String side = String.valueOf(order.get("side"));
+        String offset = String.valueOf(order.get("offset_flag"));
         int qty = trade.qty();
-        int inserted = jdbc.update("""
-            INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
-            VALUES (?, ?, ?, ?, ?, ?, 0)
-            ON CONFLICT (trade_id) DO NOTHING
-            """, trade.tradeId(), clientOrderId, instrumentId, side, trade.price(), qty);
+        int inserted = orders.insertTradeIfAbsent(
+            trade.tradeId(), clientOrderId, instrumentId, side, trade.price(), qty);
         if (inserted == 0) {
             // Replayed Aeron message: the trade is already in the ledger.
             // Do not apply it to the position a second time.
             return;
         }
-        var positionRows = jdbc.queryForList("""
-            SELECT long_qty, short_qty, today_long, today_short,
-                   yesterday_long, yesterday_short, avg_price FROM positions
-            WHERE account_id = ? AND instrument_id = ?
-            """, accountId, instrumentId);
-        int longQty = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("long_qty")).intValue();
-        int shortQty = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("short_qty")).intValue();
-        int todayLong = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("today_long")).intValue();
-        int todayShort = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("today_short")).intValue();
-        int yesterdayLong = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("yesterday_long")).intValue();
-        int yesterdayShort = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("yesterday_short")).intValue();
-        double avg = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("avg_price")).doubleValue();
+        Map<String, Object> position = orders.findPosition(accountId, instrumentId);
+        int longQty = position == null ? 0 : ((Number) position.get("long_qty")).intValue();
+        int shortQty = position == null ? 0 : ((Number) position.get("short_qty")).intValue();
+        int todayLong = position == null ? 0 : ((Number) position.get("today_long")).intValue();
+        int todayShort = position == null ? 0 : ((Number) position.get("today_short")).intValue();
+        int yesterdayLong = position == null ? 0 : ((Number) position.get("yesterday_long")).intValue();
+        int yesterdayShort = position == null ? 0 : ((Number) position.get("yesterday_short")).intValue();
+        double avg = position == null ? 0 : ((Number) position.get("avg_price")).doubleValue();
         if ("B".equals(side)) {
             int closed = Math.min(qty, shortQty);
             shortQty -= closed;
@@ -212,17 +198,7 @@ public class AeronOrderUpdateConsumer {
         }
         longQty = todayLong + yesterdayLong;
         shortQty = todayShort + yesterdayShort;
-        jdbc.update("""
-            INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
-                                   today_long, today_short, yesterday_long, yesterday_short,
-                                   avg_price, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
-            ON CONFLICT (account_id, instrument_id) DO UPDATE SET
-                long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
-                today_long = EXCLUDED.today_long, today_short = EXCLUDED.today_short,
-                yesterday_long = EXCLUDED.yesterday_long, yesterday_short = EXCLUDED.yesterday_short,
-                avg_price = EXCLUDED.avg_price, updated_at = now()
-            """, accountId, instrumentId, longQty, shortQty,
+        orders.upsertPosition(accountId, instrumentId, longQty, shortQty,
             todayLong, todayShort, yesterdayLong, yesterdayShort, avg);
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"trade\"}");
     }
