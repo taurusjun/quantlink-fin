@@ -53,14 +53,14 @@ SET advanced_json = advanced_json
     - 'maxOrders' - 'maxTradedQty' - 'cross' - 'pilFactor' - 'absposThres'
     - 'upnlLoss' - 'stopLoss' - 'closeoutTime' - 'aggressiveFlatTime';
 
--- Common config keeps only common advanced keys.
+-- Common config advanced_json keeps only keys without a dedicated column.
 UPDATE strategy_common_configs
-SET advanced_json = advanced_json
-    - 'beginPlace' - 'longPlace' - 'shortPlace'
-    - 'beginRemove' - 'longRemove' - 'shortRemove'
-    - 'hedgeThres' - 'hedgeSizeRatio'
-    - 'hedgeTimeoutMillis' - 'cooldownMillis'
-    - 'maxPairPosition' - 'maxOrderCount';
+SET advanced_json = jsonb_strip_nulls(jsonb_build_object(
+    'fixSize', advanced_json->'fixSize',
+    'oppQty', advanced_json->'oppQty',
+    'pilFactor', advanced_json->'pilFactor',
+    'absposThres', advanced_json->'absposThres'
+));
 
 ALTER TABLE strategy_pair_configs
     DROP COLUMN IF EXISTS order_qty,
