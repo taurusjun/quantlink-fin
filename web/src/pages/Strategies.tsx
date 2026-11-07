@@ -181,6 +181,9 @@ export default function Strategies() {
   const { venues } = useVenues()
   const [deployOrs, setDeployOrs] = useState('')
   const [pairTarget, setPairTarget] = useState<string | null>(null)
+  const steps = form.template === 'FUTURES_PAIR'
+    ? ['模板', '两腿定义', '完整参数', '部署']
+    : STEPS
 
   const reload = useCallback(async () => {
     try {
@@ -551,7 +554,7 @@ export default function Strategies() {
         <DialogTitle>新建策略 · 4 步向导</DialogTitle>
         <DialogContent>
           <Stepper activeStep={step} sx={{ my: 2 }}>
-            {STEPS.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
+            {steps.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
           </Stepper>
 
           {step === 0 && (
@@ -659,6 +662,17 @@ export default function Strategies() {
                     })} />
                 ))}
               </Box>
+              <Typography variant="subtitle2">数量与风控</Typography>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="下单数量" value={form.qty}
+                  onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+                <TextField size="small" fullWidth label="最大价差持仓" value={form.maxPosition}
+                  onChange={(e) => setForm({ ...form, maxPosition: e.target.value })} />
+                <TextField size="small" fullWidth label="最大挂单" value={form.maxOpenOrders}
+                  onChange={(e) => setForm({ ...form, maxOpenOrders: e.target.value })} />
+                <TextField size="small" fullWidth label="MAX_LOSS" value={form.maxLoss}
+                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
+              </Stack>
             </Stack>
           )}
 
@@ -700,7 +714,23 @@ export default function Strategies() {
             </Stack>
           )}
 
-          {step === 3 && (
+          {step === 3 && form.template === 'FUTURES_PAIR' && (
+            <Stack spacing={2}>
+              <Typography variant="subtitle2">部署</Typography>
+              <TextField size="small" select label="部署模式" value={form.mode}
+                onChange={(e) => setForm({ ...form, mode: e.target.value })}>
+                <MenuItem value="DRAFT">仅保存草稿</MenuItem>
+                <MenuItem value="SHADOW">SHADOW（只算不发）</MenuItem>
+                <MenuItem value="CANARY">CANARY（小限额）</MenuItem>
+                <MenuItem value="ACTIVE">ACTIVE（需 ADMIN 审批）</MenuItem>
+              </TextField>
+              <Alert severity="warning">
+                PAIR 参数已经在完整参数页配置；这里只选择是否立即部署和激活。
+              </Alert>
+            </Stack>
+          )}
+
+          {step === 3 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
               <Stack direction="row" spacing={2}>
                 <TextField size="small" fullWidth label="Delta 限额" value={form.deltaLimit}
