@@ -12,6 +12,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class HeartbeatClient implements AutoCloseable {
     private final AgentConfig.Config config;
@@ -46,6 +48,7 @@ public final class HeartbeatClient implements AutoCloseable {
             return;
         }
         beatAgent();
+        ackDeployments();
         for (ProcessManager.Snapshot snapshot : processes.snapshots()) {
             String json = "{\"strategyId\":\"" + snapshot.strategyId()
                 + "\",\"version\":\"" + snapshot.version()
@@ -68,6 +71,47 @@ public final class HeartbeatClient implements AutoCloseable {
             } catch (Exception ignored) {
                 // control plane may be down; next heartbeat retries
             }
+        }
+    }
+
+    private void ackDeployments() {
+        String body = get("/api/v1/strategy-deployments/pending?agentId=" + agentId);
+        if (body == null || body.isBlank()) return;
+        Matcher objects = Pattern.compile("\\{([^}]*)\\}").matcher(body);
+        while (objects.find()) {
+            String item = objects.group(1);
+            Matcher id = Pattern.compile("\"deployment_id\"\\s*:\\s*(\\d+)").matcher(item);
+            Matcher strategy = Pattern.compile("\"strategy_id\"\\s*:\\s*\"([^\"]+)\"").matcher(item);
+            Matcher version = Pattern.compile("\"strategy_version\"\\s*:\\s*\"([^\"]+)\"").matcher(item);
+            Matcher generation = Pattern.compile("\"generation\"\\s*:\\s*(\\d+)").matcher(item);
+            if (!id.find() || !strategy.find() || !version.find() || !generation.find()) continue;
+            boolean running = processes.snapshots().stream().anyMatch(s ->
+                s.strategyId().equals(strategy.group(1)) && s.version().equals(version.group(1))
+                    && "UP".equals(s.status()));
+            String actual = running ? "RUNNING" : "FAILED";
+            String error = running ? "" : "strategy process not running";
+            String json = "{\"generation\":" + generation.group(1)
+                + ",\"actualState\":\"" + actual + "\",\"error\":\"" + escape(error) + "\"}";
+            send("/api/v1/strategy-deployments/" + id.group(1) + "/ack", json);
+        }
+    }
+
+    private String get(String path) {
+        String url = trimSlash(config.controlPlaneUrl()) + path;
+        HttpRequest.Builder request = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(3))
+            .GET();
+        if (!config.controlPlanePassword().isEmpty()) {
+            String auth = config.controlPlaneUser() + ":" + config.controlPlanePassword();
+            request.header("Authorization", "Basic "
+                + Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8)));
+        }
+        try {
+            HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            return response.statusCode() >= 200 && response.statusCode() < 300 ? response.body() : null;
+        } catch (Exception ignored) {
+            return null;
         }
     }
 

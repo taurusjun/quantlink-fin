@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.sql.Timestamp;
@@ -45,6 +47,29 @@ public class ApiController {
         String role = String.valueOf(rows.get(0).get("role")).replace("ROLE_", "").toUpperCase();
         boolean canTrade = "ADMIN".equals(role) || "TRADER".equals(role);
         return Map.of("username", principal.getName(), "role", role, "canTrade", canTrade);
+    }
+
+    public record PreferencesRequest(String preferredOrsId) {
+    }
+
+    @GetMapping("/me/preferences")
+    public Map<String, Object> preferences(Principal principal) {
+        if (principal == null) return Map.of("preferredOrsId", "");
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT preferred_ors_id FROM users WHERE username = ?
+            """, principal.getName());
+        String preferred = rows.isEmpty() || rows.get(0).get("preferred_ors_id") == null
+            ? "" : String.valueOf(rows.get(0).get("preferred_ors_id"));
+        return Map.of("preferredOrsId", preferred);
+    }
+
+    @PutMapping("/me/preferences")
+    public Map<String, Object> updatePreferences(@RequestBody PreferencesRequest request, Principal principal) {
+        if (principal != null) {
+            jdbc.update("UPDATE users SET preferred_ors_id = ? WHERE username = ?",
+                request.preferredOrsId(), principal.getName());
+        }
+        return Map.of("preferredOrsId", request.preferredOrsId() == null ? "" : request.preferredOrsId());
     }
 
     @GetMapping("/instruments")

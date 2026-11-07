@@ -38,6 +38,16 @@ public class StrategyDeploymentController {
             """);
     }
 
+    @GetMapping("/pending")
+    public List<Map<String, Object>> pending(@RequestParam String agentId) {
+        return jdbc.queryForList("""
+            SELECT deployment_id, strategy_id, strategy_version, generation
+            FROM strategy_deployments
+            WHERE target_agent_id = ? AND status IN ('PENDING','PUSHED')
+            ORDER BY deployment_id
+            """, agentId);
+    }
+
     @PostMapping
     public Map<String, Object> create(@RequestBody CreateRequest request, Principal principal) {
         if (request.strategyId() == null || request.orsId() == null) {

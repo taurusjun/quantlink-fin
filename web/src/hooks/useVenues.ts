@@ -27,9 +27,11 @@ export function useVenues() {
     const load = () => {
       const token = localStorage.getItem('qf_basic_auth')
       const headers: Record<string, string> = token ? { Authorization: `Basic ${token}` } : {}
-      fetch('/api/v1/execution/contexts', { headers })
-        .then((response) => (response.ok ? response.json() : null))
-        .then((rows: Array<Record<string, unknown>> | null) => {
+      Promise.all([
+        fetch('/api/v1/execution/contexts', { headers }).then((response) => response.ok ? response.json() : null),
+        fetch('/api/v1/me/preferences', { headers }).then((response) => response.ok ? response.json() : null),
+      ])
+        .then(([rows, prefs]: [Array<Record<string, unknown>> | null, { preferredOrsId?: string } | null]) => {
           if (cancelled) return
           const contexts = (rows ?? []).map((row) => ({
             id: String(row.ors_id),
@@ -43,7 +45,7 @@ export function useVenues() {
           }))
           if (contexts.length > 0) {
             setVenues(contexts)
-            const current = localStorage.getItem('qf_venue') ?? ''
+            const current = prefs?.preferredOrsId || localStorage.getItem('qf_venue') || ''
             const selected = contexts.find((item) => item.id === current)
             if (!selected || !selected.enabled) {
               const fallback = contexts.find((item) => item.enabled)
@@ -94,6 +96,15 @@ export function useVenues() {
     localStorage.setItem('qf_venue', id)
     setVenueState(id)
     window.dispatchEvent(new CustomEvent('qf-venue-changed', { detail: id }))
+    const token = localStorage.getItem('qf_basic_auth')
+    void fetch('/api/v1/me/preferences', {
+      method: 'PUT',
+      headers: {
+        ...(token ? { Authorization: `Basic ${token}` } : {}),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ preferredOrsId: id }),
+    }).catch(() => { /* localStorage remains fallback */ })
   }
 
   return { venues, venue, setVenue }

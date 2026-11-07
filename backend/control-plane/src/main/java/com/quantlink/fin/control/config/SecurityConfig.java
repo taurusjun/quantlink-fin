@@ -31,6 +31,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/v1/health", "/actuator/health", "/ws/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/**").hasAnyRole("ADMIN", "TRADER", "RISK", "VIEWER")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/me/**").hasAnyRole("ADMIN", "TRADER", "RISK", "VIEWER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/**").hasAnyRole("ADMIN", "TRADER")
                 .anyRequest().authenticated())
             .httpBasic(Customizer.withDefaults())

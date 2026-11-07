@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash   TEXT NOT NULL,
     role            TEXT NOT NULL DEFAULT 'viewer',
     active          BOOLEAN NOT NULL DEFAULT TRUE,
+    preferred_ors_id TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

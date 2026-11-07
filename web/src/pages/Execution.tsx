@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { apiGet } from '../api/client'
+import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -88,6 +88,16 @@ export default function Execution() {
   const [data, setData] = useState<Topology | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  const act = async (orsId: string, action: 'activate' | 'drain' | 'release') => {
+    setError('')
+    try {
+      await apiPost(`/api/v1/execution/ors/${orsId}/${action}`, {})
+      await load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : 'ORS 操作失败')
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -200,6 +210,7 @@ export default function Execution() {
                     <TableCell align="right">Fencing</TableCell>
                     <TableCell>Order / Cancel</TableCell>
                     <TableCell>Update / Trade</TableCell>
+                    <TableCell align="right">操作</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -214,10 +225,21 @@ export default function Execution() {
                       <TableCell align="right">{ors.fencing_token}</TableCell>
                       <TableCell>{ors.order_stream} / {ors.cancel_stream}</TableCell>
                       <TableCell>{ors.update_stream} / {ors.trade_stream}</TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        {ors.status !== 'ACTIVE' && (
+                          <Button size="small" color="success" onClick={() => void act(ors.ors_id, 'activate')}>激活</Button>
+                        )}
+                        {ors.status === 'ACTIVE' && (
+                          <Button size="small" color="warning" onClick={() => void act(ors.ors_id, 'drain')}>Drain</Button>
+                        )}
+                        {ors.status !== 'RELEASED' && (
+                          <Button size="small" color="error" onClick={() => void act(ors.ors_id, 'release')}>释放</Button>
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
                   {data.orsInstances.length === 0 && (
-                    <TableRow><TableCell colSpan={9} align="center">暂无 ORS 实例</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={10} align="center">暂无 ORS 实例</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
