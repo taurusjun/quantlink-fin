@@ -6,6 +6,7 @@ import { useRole } from '../hooks/useRole'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
 import PairConfigDialog from '../components/PairConfigDialog'
+import CommonConfigDialog from '../components/CommonConfigDialog'
 import {
   Alert,
   Box,
@@ -89,6 +90,7 @@ const TEMPLATES = [
 
 const STEPS = ['模板', '标的与期权链', '报价参数', '风险与部署']
 
+// PAIR-private keys only (strategy_pair_configs.advanced_json).
 const PAIR_ADVANCED_FIELDS = [
   ['beginPlace', 'BEGIN_PLACE'],
   ['longPlace', 'LONG_PLACE'],
@@ -98,9 +100,11 @@ const PAIR_ADVANCED_FIELDS = [
   ['shortRemove', 'SHORT_REMOVE'],
   ['hedgeThres', 'HEDGE_THRES'],
   ['hedgeSizeRatio', 'HEDGE_SIZE_RATIO'],
+] as const
+
+// Common keys only (strategy_common_configs).
+const COMMON_WIZARD_FIELDS = [
   ['slopTicks', 'SLOP_TICKS'],
-  ['hedgeTimeoutMillis', 'HEDGE_TIMEOUT_MS'],
-  ['cooldownMillis', 'COOLDOWN_MS'],
   ['maxSize', 'MAX_SIZE'],
   ['bidSize', 'BID_SIZE'],
   ['askSize', 'ASK_SIZE'],
@@ -182,8 +186,9 @@ export default function Strategies() {
   const { venues } = useVenues()
   const [deployOrs, setDeployOrs] = useState('')
   const [pairTarget, setPairTarget] = useState<string | null>(null)
+  const [commonTarget, setCommonTarget] = useState<string | null>(null)
   const steps = form.template === 'FUTURES_PAIR'
-    ? ['模板', '两腿定义', '完整参数', '部署']
+    ? ['模板', '两腿与价差', '通用参数', '部署']
     : STEPS
 
   const reload = useCallback(async () => {
@@ -296,6 +301,11 @@ export default function Strategies() {
         configJson: JSON.stringify(config),
       })
       if (form.template === 'FUTURES_PAIR') {
+        // PAIR-private only.
+        const pairAdvanced: Record<string, number> = {}
+        for (const [key] of PAIR_ADVANCED_FIELDS) {
+          pairAdvanced[key] = Number(form.pairAdvanced[key]) || 0
+        }
         await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/pair-config`, {
           leg1: form.leg1,
           leg2: form.leg2,
@@ -306,25 +316,12 @@ export default function Strategies() {
           entrySpread: Number(form.pairEntry),
           exitSpread: Number(form.pairExit),
           removeSpread: Number(form.pairRemove),
-          orderQty: Number(form.qty),
           maxPairPosition: Number(form.maxPosition),
-          slopTicks: Number(form.pairAdvanced.slopTicks) || 0.5,
           hedgeTimeoutMillis: Number(form.pairAdvanced.hedgeTimeoutMillis) || 60000,
           cooldownMillis: Number(form.pairAdvanced.cooldownMillis) || 60000,
-          maxOpenOrders: Number(form.maxOpenOrders),
-          closeoutTime: form.pairAdvanced.closeoutTime || '14:57',
-          aggressiveFlatTime: form.pairAdvanced.aggressiveFlatTime || '14:59',
-          maxLoss: Number(form.maxLoss),
-          upnlLoss: Number(form.pairAdvanced.upnlLoss) || 0,
-          stopLoss: Number(form.pairAdvanced.stopLoss) || 0,
-          advanced: Object.fromEntries(Object.entries(form.pairAdvanced).map(([key, value]) => [
-            key, value === '' ? null : Number(value),
-          ])),
+          advanced: pairAdvanced,
         })
-        const advancedCommon: Record<string, unknown> = {}
-        for (const [key, value] of Object.entries(form.pairAdvanced)) {
-          advancedCommon[key] = value === '' ? null : Number(value)
-        }
+        // Common execution/risk only.
         await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/common-config`, {
           size: Number(form.qty) || 1,
           maxSize: Number(form.pairAdvanced.maxSize) || 16,
@@ -344,7 +341,12 @@ export default function Strategies() {
           stopLoss: Number(form.pairAdvanced.stopLoss) || 0,
           closeoutTime: form.pairAdvanced.closeoutTime || '14:57',
           aggressiveFlatTime: form.pairAdvanced.aggressiveFlatTime || '14:59',
-          advanced: advancedCommon,
+          advanced: {
+            fixSize: Number(form.pairAdvanced.fixSize) || 1,
+            oppQty: Number(form.pairAdvanced.oppQty) || 1000,
+            pilFactor: Number(form.pairAdvanced.pilFactor) || 0,
+            absposThres: Number(form.pairAdvanced.absposThres) || 0,
+          },
         })
       }
       let deployWarning = ''
@@ -509,6 +511,7 @@ export default function Strategies() {
                     {s.type === 'futures_pair' && (
                       <Button size="small" onClick={() => setPairTarget(s.id)}>PAIR参数</Button>
                     )}
+                    <Button size="small" onClick={() => setCommonTarget(s.id)}>通用参数</Button>
                     <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade}>部署</Button>
                     {s.deploymentStatus === 'ACTIVE' ? (
                       <Button size="small" color="error"
@@ -653,8 +656,25 @@ export default function Strategies() {
                 <TextField size="small" fullWidth label="价格比例" value={form.pairRatio}
                   onChange={(e) => setForm({ ...form, pairRatio: e.target.value })} />
               </Stack>
-              <Alert severity="info">以下是 trading PAIR 的完整阈值；核心参数和高级参数都会写入数据库。</Alert>
-              <Typography variant="subtitle2">完整 PAIR 参数</Typography>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="最大价差持仓" value={form.maxPosition}
+                  onChange={(e) => setForm({ ...form, maxPosition: e.target.value })} />
+                <TextField size="small" fullWidth label="对冲超时 ms" value={form.pairAdvanced.hedgeTimeoutMillis ?? ''}
+                  onChange={(event) => setForm({
+                    ...form,
+                    pairAdvanced: { ...form.pairAdvanced, hedgeTimeoutMillis: event.target.value },
+                  })} />
+                <TextField size="small" fullWidth label="冷却 ms" value={form.pairAdvanced.cooldownMillis ?? ''}
+                  onChange={(event) => setForm({
+                    ...form,
+                    pairAdvanced: { ...form.pairAdvanced, cooldownMillis: event.target.value },
+                  })} />
+              </Stack>
+              <Alert severity="info">
+                这里只保存 PAIR 私有参数到 strategy_pair_configs。
+                通用执行/风控参数在下一步，保存到 strategy_common_configs。
+              </Alert>
+              <Typography variant="subtitle2">PAIR 私有高级参数</Typography>
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
                 {PAIR_ADVANCED_FIELDS.map(([key, label]) => (
                   <TextField key={key} size="small" label={label}
@@ -665,17 +685,6 @@ export default function Strategies() {
                     })} />
                 ))}
               </Box>
-              <Typography variant="subtitle2">数量与风控</Typography>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="下单数量" value={form.qty}
-                  onChange={(e) => setForm({ ...form, qty: e.target.value })} />
-                <TextField size="small" fullWidth label="最大价差持仓" value={form.maxPosition}
-                  onChange={(e) => setForm({ ...form, maxPosition: e.target.value })} />
-                <TextField size="small" fullWidth label="最大挂单" value={form.maxOpenOrders}
-                  onChange={(e) => setForm({ ...form, maxOpenOrders: e.target.value })} />
-                <TextField size="small" fullWidth label="MAX_LOSS" value={form.maxLoss}
-                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
-              </Stack>
             </Stack>
           )}
 
@@ -719,6 +728,42 @@ export default function Strategies() {
 
           {step === 3 && form.template === 'FUTURES_PAIR' && (
             <Stack spacing={2}>
+              <Alert severity="info">
+                以下参数保存到 strategy_common_configs，适用于所有策略，不属于 PAIR 私有配置。
+              </Alert>
+              <Typography variant="subtitle2">通用执行参数</Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
+                <TextField size="small" label="SIZE 下单数量" value={form.qty}
+                  onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+                {COMMON_WIZARD_FIELDS
+                  .filter(([key]) => !['upnlLoss', 'stopLoss', 'closeoutTime', 'aggressiveFlatTime'].includes(key))
+                  .map(([key, label]) => (
+                    <TextField key={key} size="small" label={label}
+                      value={form.pairAdvanced[key] ?? ''}
+                      onChange={(event) => setForm({
+                        ...form,
+                        pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
+                      })} />
+                  ))}
+              </Box>
+              <Typography variant="subtitle2">通用风控参数</Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
+                <TextField size="small" label="最大挂单" value={form.maxOpenOrders}
+                  onChange={(e) => setForm({ ...form, maxOpenOrders: e.target.value })} />
+                <TextField size="small" label="MAX_LOSS" value={form.maxLoss}
+                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
+                {['upnlLoss', 'stopLoss', 'closeoutTime', 'aggressiveFlatTime'].map((key) => {
+                  const label = COMMON_WIZARD_FIELDS.find(([field]) => field === key)?.[1] ?? key
+                  return (
+                    <TextField key={key} size="small" label={label}
+                      value={form.pairAdvanced[key] ?? ''}
+                      onChange={(event) => setForm({
+                        ...form,
+                        pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
+                      })} />
+                  )
+                })}
+              </Box>
               <Typography variant="subtitle2">部署</Typography>
               <TextField size="small" select label="部署模式" value={form.mode}
                 onChange={(e) => setForm({ ...form, mode: e.target.value })}>
@@ -727,9 +772,6 @@ export default function Strategies() {
                 <MenuItem value="CANARY">CANARY（小限额）</MenuItem>
                 <MenuItem value="ACTIVE">ACTIVE（需 ADMIN 审批）</MenuItem>
               </TextField>
-              <Alert severity="warning">
-                PAIR 参数已经在完整参数页配置；这里只选择是否立即部署和激活。
-              </Alert>
             </Stack>
           )}
 
@@ -803,6 +845,15 @@ export default function Strategies() {
           strategyId={pairTarget}
           open={pairTarget !== null}
           onClose={() => setPairTarget(null)}
+          onSaved={() => void reload()}
+        />
+      )}
+
+      {commonTarget && (
+        <CommonConfigDialog
+          strategyId={commonTarget}
+          open={commonTarget !== null}
+          onClose={() => setCommonTarget(null)}
           onSaved={() => void reload()}
         />
       )}

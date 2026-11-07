@@ -28,11 +28,7 @@ public class PairConfigController {
         List<Map<String, Object>> rows = jdbc.queryForList("""
             SELECT c.strategy_id, c.leg1, c.leg2, c.price_ratio, c.tick_size, c.alpha,
                    c.avg_spread_away, c.entry_spread, c.exit_spread, c.remove_spread,
-                   c.order_qty, c.max_pair_position, c.slop_ticks,
-                   c.hedge_timeout_millis, c.cooldown_millis, c.max_open_orders,
-                   to_char(c.closeout_time, 'HH24:MI') AS closeout_time,
-                   to_char(c.aggressive_flat_time, 'HH24:MI') AS aggressive_flat_time,
-                   c.max_loss, c.upnl_loss, c.stop_loss,
+                   c.max_pair_position, c.hedge_timeout_millis, c.cooldown_millis,
                    c.advanced_json::text AS advanced_json, c.updated_at
             FROM strategy_pair_configs c WHERE c.strategy_id = ?
             """, id);
@@ -40,6 +36,7 @@ public class PairConfigController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "pair config not found: " + id);
         }
         Map<String, Object> out = new LinkedHashMap<>(rows.get(0));
+        out.put("common", commonConfig(id));
         out.put("dailyState", dailyState(id));
         out.put("fees", feesForStrategy(id, strategyAccount(id)));
         return out;
@@ -59,38 +56,30 @@ public class PairConfigController {
         if (ratio <= 0 || tick <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "priceRatio/tickSize must be positive");
         }
+        // strategy_pair_configs only stores PAIR-private fields.
+        // Common execution/risk fields belong to strategy_common_configs.
         jdbc.update("""
             INSERT INTO strategy_pair_configs
                 (strategy_id, leg1, leg2, price_ratio, tick_size, alpha, avg_spread_away,
-                 entry_spread, exit_spread, remove_spread, order_qty, max_pair_position,
-                 slop_ticks, hedge_timeout_millis, cooldown_millis, max_open_orders,
-                 closeout_time, aggressive_flat_time, max_loss, upnl_loss, stop_loss,
-                 advanced_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::time, ?::time, ?, ?, ?, ?::jsonb, now())
+                 entry_spread, exit_spread, remove_spread, max_pair_position,
+                 hedge_timeout_millis, cooldown_millis, advanced_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, now())
             ON CONFLICT (strategy_id) DO UPDATE SET
                 leg1 = EXCLUDED.leg1, leg2 = EXCLUDED.leg2,
                 price_ratio = EXCLUDED.price_ratio, tick_size = EXCLUDED.tick_size,
                 alpha = EXCLUDED.alpha, avg_spread_away = EXCLUDED.avg_spread_away,
                 entry_spread = EXCLUDED.entry_spread, exit_spread = EXCLUDED.exit_spread,
-                remove_spread = EXCLUDED.remove_spread, order_qty = EXCLUDED.order_qty,
-                max_pair_position = EXCLUDED.max_pair_position, slop_ticks = EXCLUDED.slop_ticks,
+                remove_spread = EXCLUDED.remove_spread,
+                max_pair_position = EXCLUDED.max_pair_position,
                 hedge_timeout_millis = EXCLUDED.hedge_timeout_millis,
                 cooldown_millis = EXCLUDED.cooldown_millis,
-                max_open_orders = EXCLUDED.max_open_orders,
-                closeout_time = EXCLUDED.closeout_time,
-                aggressive_flat_time = EXCLUDED.aggressive_flat_time,
-                max_loss = EXCLUDED.max_loss, upnl_loss = EXCLUDED.upnl_loss,
-                stop_loss = EXCLUDED.stop_loss, advanced_json = EXCLUDED.advanced_json,
+                advanced_json = EXCLUDED.advanced_json,
                 updated_at = now()
             """, id, leg1, leg2, ratio, tick,
             number(body, "alpha", 0.0000240672), number(body, "avgSpreadAway", 60),
             number(body, "entrySpread", 0.2), number(body, "exitSpread", 0.1),
-            number(body, "removeSpread", 0.1), integer(body, "orderQty", 1),
-            integer(body, "maxPairPosition", 1), number(body, "slopTicks", 0.5),
+            number(body, "removeSpread", 0.1), integer(body, "maxPairPosition", 1),
             integer(body, "hedgeTimeoutMillis", 5000), integer(body, "cooldownMillis", 3000),
-            integer(body, "maxOpenOrders", 2), time(body, "closeoutTime"),
-            time(body, "aggressiveFlatTime"), number(body, "maxLoss", 0),
-            number(body, "upnlLoss", 0), number(body, "stopLoss", 0),
             toJson(body.get("advanced")));
         jdbc.update("""
             UPDATE strategies
@@ -220,11 +209,33 @@ public class PairConfigController {
         List<Map<String, Object>> ors = jdbc.queryForList("""
             SELECT ors_id, account_id FROM ors_instances WHERE ors_id = ?
             """, orsId);
-        Map<String, Object> out = new LinkedHashMap<>(config);
+        Map<String, Object> out = new LinkedHashMap<>();
+        Object common = config.get("common");
+        if (common instanceof Map<?, ?> commonMap) {
+            commonMap.forEach((key, value) -> out.put(String.valueOf(key), value));
+            // Runner consumes the common size under its legacy name.
+            out.put("order_qty", commonMap.get("size"));
+        }
+        out.putAll(config);
+        out.remove("common");
         out.put("strategyId", strategyId);
         out.put("orsId", orsId);
         out.put("accountId", ors.isEmpty() ? "" : ors.get(0).get("account_id"));
         return out;
+    }
+
+    private Map<String, Object> commonConfig(String strategyId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT strategy_id, size, max_size, bid_size, ask_size, bid_max_size,
+                   ask_max_size, max_quote_level, supporting_orders, max_orders,
+                   max_traded_qty, cross_value, slop_ticks, max_open_orders,
+                   max_loss, upnl_loss, stop_loss,
+                   to_char(closeout_time, 'HH24:MI') AS closeout_time,
+                   to_char(aggressive_flat_time, 'HH24:MI') AS aggressive_flat_time,
+                   advanced_json::text AS advanced_json, updated_at
+            FROM strategy_common_configs WHERE strategy_id = ?
+            """, strategyId);
+        return rows.isEmpty() ? Map.of() : rows.get(0);
     }
 
     private List<Map<String, Object>> feesForStrategy(String strategyId, String accountId) {
