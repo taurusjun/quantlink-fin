@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -29,7 +30,11 @@ public class StrategyViewController {
     }
 
     @GetMapping("/{id}/view")
-    public Map<String, Object> view(@PathVariable String id) {
+    public Map<String, Object> view(@PathVariable String id,
+                                    @RequestParam(defaultValue = "1") int orderPage,
+                                    @RequestParam(defaultValue = "20") int orderSize,
+                                    @RequestParam(defaultValue = "1") int tradePage,
+                                    @RequestParam(defaultValue = "20") int tradeSize) {
         Map<String, Object> strategy;
         try {
             strategy = jdbc.queryForMap("""
@@ -65,8 +70,9 @@ public class StrategyViewController {
             FROM orders
             WHERE strategy_id = ?
             ORDER BY created_at DESC, client_order_id DESC
-            LIMIT 50
-            """, id);
+            LIMIT ? OFFSET ?
+            """, id, Math.max(1, Math.min(orderSize, 100)),
+            (Math.max(1, orderPage) - 1) * Math.max(1, Math.min(orderSize, 100)));
 
         List<Map<String, Object>> trades = jdbc.queryForList("""
             SELECT btrim(t.trade_id) AS trade_id, t.client_order_id, t.instrument_id,
@@ -76,8 +82,9 @@ public class StrategyViewController {
             JOIN orders o ON o.client_order_id = t.client_order_id
             WHERE o.strategy_id = ?
             ORDER BY t.created_at DESC, t.trade_id DESC
-            LIMIT 50
-            """, id);
+            LIMIT ? OFFSET ?
+            """, id, Math.max(1, Math.min(tradeSize, 100)),
+            (Math.max(1, tradePage) - 1) * Math.max(1, Math.min(tradeSize, 100)));
 
         List<Map<String, Object>> shadowOrders = jdbc.queryForList("""
             SELECT id, instrument_id, side, price, qty, signal, status,
@@ -97,6 +104,10 @@ public class StrategyViewController {
         result.put("orders", orders);
         result.put("trades", trades);
         result.put("shadowOrders", shadowOrders);
+        result.put("orderPage", Math.max(1, orderPage));
+        result.put("orderSize", Math.max(1, Math.min(orderSize, 100)));
+        result.put("tradePage", Math.max(1, tradePage));
+        result.put("tradeSize", Math.max(1, Math.min(tradeSize, 100)));
         return result;
     }
 

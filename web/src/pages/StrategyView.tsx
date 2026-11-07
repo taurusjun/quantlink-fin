@@ -20,6 +20,7 @@ import {
   TableBody,
   TableCell,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Typography,
@@ -134,6 +135,10 @@ export default function StrategyView() {
   const [lastUpdated, setLastUpdated] = useState('')
   const [statusOpen, setStatusOpen] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
+  const [orderPage, setOrderPage] = useState(0)
+  const [tradePage, setTradePage] = useState(0)
+  const [orderSize, setOrderSize] = useState(20)
+  const [tradeSize, setTradeSize] = useState(20)
   const [wsConnected, setWsConnected] = useState(false)
   const requestRef = useRef(0)
 
@@ -151,7 +156,8 @@ export default function StrategyView() {
     const requestId = ++requestRef.current
     try {
       const result = await apiGet<StrategyViewData>(
-        `/api/v1/strategies/${encodeURIComponent(selected)}/view`)
+        `/api/v1/strategies/${encodeURIComponent(selected)}/view?orderPage=${orderPage + 1}`
+        + `&orderSize=${orderSize}&tradePage=${tradePage + 1}&tradeSize=${tradeSize}`)
       if (requestId !== requestRef.current) return
       setData(result)
       setLastUpdated(new Date().toLocaleTimeString('zh-CN', { hour12: false }))
@@ -163,6 +169,11 @@ export default function StrategyView() {
     } finally {
       if (initial && requestId === requestRef.current) setLoading(false)
     }
+  }, [selected, orderPage, orderSize, tradePage, tradeSize])
+
+  useEffect(() => {
+    setOrderPage(0)
+    setTradePage(0)
   }, [selected])
 
   useEffect(() => {
@@ -400,7 +411,7 @@ export default function StrategyView() {
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
             <Card variant="outlined">
               <CardContent>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近订单（最多 50 条）</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近订单</Typography>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
@@ -428,12 +439,23 @@ export default function StrategyView() {
                     ))}
                   </TableBody>
                 </Table>
+                <TablePagination
+                  component="div"
+                  count={data.stats.orderCount}
+                  page={orderPage}
+                  onPageChange={(_, page) => setOrderPage(page)}
+                  rowsPerPage={orderSize}
+                  onRowsPerPageChange={(event) => { setOrderSize(Number(event.target.value)); setOrderPage(0) }}
+                  rowsPerPageOptions={[10, 20, 50]}
+                  labelRowsPerPage="每页"
+                  labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count}`}
+                />
               </CardContent>
             </Card>
 
             <Card variant="outlined">
               <CardContent>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近成交（最多 50 条）</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>最近成交</Typography>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
@@ -459,6 +481,17 @@ export default function StrategyView() {
                     ))}
                   </TableBody>
                 </Table>
+                <TablePagination
+                  component="div"
+                  count={data.stats.tradeCount}
+                  page={tradePage}
+                  onPageChange={(_, page) => setTradePage(page)}
+                  rowsPerPage={tradeSize}
+                  onRowsPerPageChange={(event) => { setTradeSize(Number(event.target.value)); setTradePage(0) }}
+                  rowsPerPageOptions={[10, 20, 50]}
+                  labelRowsPerPage="每页"
+                  labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count}`}
+                />
               </CardContent>
             </Card>
           </Box>
