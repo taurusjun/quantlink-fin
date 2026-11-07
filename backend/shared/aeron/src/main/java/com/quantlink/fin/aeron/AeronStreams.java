@@ -9,6 +9,21 @@ public final class AeronStreams {
     public static final int CANCEL_REQUEST = 2004;
     public static final int GATEWAY_HEALTH = 2005;
 
+    /**
+     * Stream allocation plan:
+     *   1000-1099  market data
+     *   2001-2005  legacy execution streams (Phase 0 compatibility)
+     *   2100-2999  Sim/Test execution slots (10 streams per slot)
+     *   3000-3999  Prod execution slots (10 streams per slot)
+     *   4000-4999  telemetry / control / reconciliation
+     *
+     * A slot uses: order, cancel, update, trade, health, then 5 reserved IDs.
+     */
+    public static final int TEST_EXECUTION_STREAM_BASE = 2100;
+    public static final int PROD_EXECUTION_STREAM_BASE = 3000;
+    public static final int TELEMETRY_STREAM_BASE = 4000;
+    public static final int STREAMS_PER_SLOT = 10;
+
     private AeronStreams() {
     }
 }

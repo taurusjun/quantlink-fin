@@ -148,6 +148,27 @@ Phase 0 新增：
 
 ### Phase 1：流隔离
 
+流区间规划：
+
+```text
+1000-1099 行情 MD
+2001-2005 Phase 0 遗留执行流
+2100-2999 Sim/Test 执行槽位（每个槽位 10 个 stream）
+3000-3999 Prod 正式账户执行槽位（每个槽位 10 个 stream）
+4000-4999 遥测 / 控制 / 对账
+```
+
+每个槽位：
+
+```text
++0 order
++1 cancel
++2 update
++3 trade
++4 health
++5..+9 reserved
+```
+
 - 每账户独立 Aeron stream
 - OrderRequest 增加 targetAgentId / routeId / fencingToken
 - Adapter ownership guard
