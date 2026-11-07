@@ -90,14 +90,25 @@ public class StrategyAlertController {
         }
         String accountId = String.valueOf(ors.get(0).get("account_id"));
         List<Map<String, Object>> existing = jdbc.queryForList("""
-            SELECT alert_id, status FROM strategy_alerts
-            WHERE strategy_id = ? AND instrument_id = ? AND side = ? AND status = 'NEW'
+            SELECT alert_id, status, acked_at FROM strategy_alerts
+            WHERE strategy_id = ? AND instrument_id = ? AND side = ?
             ORDER BY alert_id DESC LIMIT 1
             """, request.strategyId(), request.instrumentId(),
             request.side() == null ? "" : request.side().toUpperCase());
         if (!existing.isEmpty()) {
-            return Map.of("alertId", existing.get(0).get("alert_id"),
-                "status", "NEW", "duplicate", true);
+            Map<String, Object> latest = existing.get(0);
+            if ("NEW".equals(String.valueOf(latest.get("status")))) {
+                return Map.of("alertId", latest.get("alert_id"),
+                    "status", "NEW", "duplicate", true);
+            }
+            if ("ACK".equals(String.valueOf(latest.get("status")))
+                && latest.get("acked_at") != null
+                && jdbc.queryForObject("""
+                    SELECT ?::timestamptz > now() - interval '30 minutes'
+                    """, Boolean.class, latest.get("acked_at"))) {
+                return Map.of("alertId", latest.get("alert_id"),
+                    "status", "ACK", "duplicate", true, "muted", true);
+            }
         }
         Long alertId = jdbc.queryForObject("""
             INSERT INTO strategy_alerts

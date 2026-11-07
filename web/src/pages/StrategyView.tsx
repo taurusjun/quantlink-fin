@@ -413,7 +413,12 @@ export default function StrategyView() {
     <Stack spacing={2} data-testid="strategy-view-page">
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" spacing={1.5}>
         <Box>
-          <Typography variant="h5">策略详情</Typography>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="h5">策略详情</Typography>
+            {selectedAlerts.length > 0 && (
+              <Chip size="small" variant="outlined" label={`今日已触发 ${selectedAlerts.length}`} />
+            )}
+          </Stack>
           <Stack direction="row" spacing={1} alignItems="center">
             <Typography variant="caption" color="text.secondary">
               以策略为主体：关联指标、订单、成交、净头寸与已实现盈亏
