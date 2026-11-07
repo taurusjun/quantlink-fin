@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Dedicated two-leg pair runner.
@@ -69,15 +70,16 @@ public final class PairSpreadRunner {
     private String mode = "UNKNOWN";
     private String closedSessionKey = "";
     private String aggressiveClosedSessionKey = "";
-    private long leg1OrderId;
-    private String leg1OrderSide = "";
-    private double leg1OrderPrice;
+    private final Map<Integer, Leg1Order> leg1Orders = new ConcurrentHashMap<>();
     private long hedgeOrderId;
     private long lastActionAt;
     private long lastCloseAt;
     private boolean alertLatched;
 
     record TradingSession(String type, LocalTime start, LocalTime end) {
+    }
+
+    record Leg1Order(long id, String side, double price) {
     }
 
     private PairSpreadRunner(RunnerConfig config) {
@@ -313,10 +315,8 @@ public final class PairSpreadRunner {
         }
 
         List<Map<String, Object>> openOrders = client.openOrders(config.strategyId());
-        if (leg1OrderId != 0 && openOrders.stream().noneMatch(o -> id(o) == leg1OrderId)) {
-            leg1OrderId = 0;
-            leg1OrderSide = "";
-        }
+        leg1Orders.entrySet().removeIf(entry ->
+            openOrders.stream().noneMatch(order -> id(order) == entry.getValue().id()));
         if (hedgeOrderId != 0 && openOrders.stream().noneMatch(o -> id(o) == hedgeOrderId)) {
             hedgeOrderId = 0;
         }
@@ -383,7 +383,7 @@ public final class PairSpreadRunner {
 
         if ("INACTIVE".equals(mode)) {
             boolean trigger = pairPosition == 0 && leg1Net == 0 && leg2Net == 0
-                && leg1OrderId == 0
+                && leg1Orders.isEmpty()
                 && (longSpread < avg - beginPlace || shortSpread > avg + beginPlace);
             if (!trigger) {
                 // Re-arm only after the spread returns inside the entry band.
@@ -438,42 +438,50 @@ public final class PairSpreadRunner {
             return;
         }
 
-        // Passive leg1 only; leg2 waits for leg1 fill.
-        if (leg1Net == 0 && leg2Net == 0 && leg1OrderId == 0 && pairPosition == 0) {
-            if (longSpread < avg - thresholds.bidPlace() && leg1Net < bidMaxSize
-                && (absPosThres <= 0 || Math.abs(leg1Net) < absPosThres)) {
-                double price = alignPrice(t1.bidPrice(), Side.BUY, leg1TickSize);
-                Long id = submit(leg1, Side.BUY, price, entrySize(bidSize), "OPEN", TimeInForce.DAY);
-                if (id != null) {
-                    leg1OrderId = id;
-                    leg1OrderSide = "B";
-                    leg1OrderPrice = price;
-                    lastActionAt = now + cooldownMillis;
+        // Passive leg1 multi-level quoting; leg2 waits for leg1 fill.
+        if (leg1Net == 0 && leg2Net == 0 && pairPosition == 0
+            && leg1Orders.size() < Math.max(1, supportingOrders)) {
+            int levels = Math.max(1, maxQuoteLevel);
+            for (int level = 0; level < levels; level++) {
+                if (leg1Orders.containsKey(level)) continue;
+                double levelLongSpread = t1.askPrice(level) - priceRatio * t2.bidPrice();
+                double levelShortSpread = t1.bidPrice(level) - priceRatio * t2.askPrice();
+                if (levelLongSpread < avg - thresholds.bidPlace() && leg1Net < bidMaxSize
+                    && (absPosThres <= 0 || Math.abs(leg1Net) < absPosThres)) {
+                    double price = alignPrice(t1.bidPrice(level), Side.BUY, leg1TickSize);
+                    Long id = submit(leg1, Side.BUY, price, entrySize(bidSize), "OPEN", TimeInForce.DAY);
+                    if (id != null) {
+                        leg1Orders.put(level, new Leg1Order(id, "B", price));
+                        lastActionAt = now + cooldownMillis;
+                    }
+                    break;
                 }
-            } else if (shortSpread > avg + thresholds.askPlace() && -leg1Net < askMaxSize
-                && (absPosThres <= 0 || Math.abs(leg1Net) < absPosThres)) {
-                double price = alignPrice(t1.askPrice(), Side.SELL, leg1TickSize);
-                Long id = submit(leg1, Side.SELL, price, entrySize(askSize), "OPEN", TimeInForce.DAY);
-                if (id != null) {
-                    leg1OrderId = id;
-                    leg1OrderSide = "S";
-                    leg1OrderPrice = price;
-                    lastActionAt = now + cooldownMillis;
+                if (levelShortSpread > avg + thresholds.askPlace() && -leg1Net < askMaxSize
+                    && (absPosThres <= 0 || Math.abs(leg1Net) < absPosThres)) {
+                    double price = alignPrice(t1.askPrice(level), Side.SELL, leg1TickSize);
+                    Long id = submit(leg1, Side.SELL, price, entrySize(askSize), "OPEN", TimeInForce.DAY);
+                    if (id != null) {
+                        leg1Orders.put(level, new Leg1Order(id, "S", price));
+                        lastActionAt = now + cooldownMillis;
+                    }
+                    break;
                 }
             }
             return;
         }
 
         // Cancel/replace passive leg1 when the spread is no longer attractive.
-        if (leg1OrderId != 0) {
-            boolean longOrder = "B".equals(leg1OrderSide);
-            boolean remove = longOrder
-                ? longSpread > avg - thresholds.bidRemove()
-                : shortSpread < avg + thresholds.askRemove();
+        for (Map.Entry<Integer, Leg1Order> entry : new ArrayList<>(leg1Orders.entrySet())) {
+            int level = entry.getKey();
+            Leg1Order order = entry.getValue();
+            double levelLongSpread = t1.askPrice(level) - priceRatio * t2.bidPrice();
+            double levelShortSpread = t1.bidPrice(level) - priceRatio * t2.askPrice();
+            boolean remove = "B".equals(order.side())
+                ? levelLongSpread > avg - thresholds.bidRemove()
+                : levelShortSpread < avg + thresholds.askRemove();
             if (remove) {
-                cancel(leg1OrderId);
-                leg1OrderId = 0;
-                leg1OrderSide = "";
+                cancel(order.id());
+                leg1Orders.remove(level);
                 lastActionAt = now + cooldownMillis;
             }
         }
@@ -566,8 +574,7 @@ public final class PairSpreadRunner {
             long id = id(order);
             if (id != 0) cancel(id);
         }
-        leg1OrderId = 0;
-        leg1OrderSide = "";
+        leg1Orders.clear();
         hedgeOrderId = 0;
     }
 
@@ -600,9 +607,10 @@ public final class PairSpreadRunner {
         state.put("avgSpreadAway", avgSpreadAway);
         state.put("tickSize", tickSize);
         state.put("mode", mode);
-        state.put("entryPending", leg1OrderId != 0);
-        state.put("entrySide", "B".equals(leg1OrderSide) ? "LONG"
-            : "S".equals(leg1OrderSide) ? "SHORT" : "");
+        state.put("entryPending", !leg1Orders.isEmpty());
+        String entrySide = leg1Orders.values().stream().map(Leg1Order::side).findFirst().orElse("");
+        state.put("entrySide", "B".equals(entrySide) ? "LONG"
+            : "S".equals(entrySide) ? "SHORT" : "");
         state.put("alertLatched", alertLatched);
         state.put("openOrders", openOrders);
         client.updatePairState(state);
