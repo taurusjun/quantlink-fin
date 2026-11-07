@@ -129,9 +129,19 @@ public class MarketDataService {
             double bid = Math.round((last - tick) / tick) * tick;
             double ask = Math.round((last + tick) / tick) * tick;
             double changePct = (last - entry.getValue()) / entry.getValue() * 100.0;
+            double[] bidPrices = new double[5];
+            int[] bidQtys = new int[5];
+            double[] askPrices = new double[5];
+            int[] askQtys = new int[5];
+            for (int level = 0; level < 5; level++) {
+                bidPrices[level] = Math.round((bid - tick * level) / tick) * tick;
+                askPrices[level] = Math.round((ask + tick * level) / tick) * tick;
+                bidQtys[level] = 5 + random.nextInt(20);
+                askQtys[level] = 5 + random.nextInt(20);
+            }
             Tick tickValue = new Tick(instrument, last, bid, ask,
-                5 + random.nextInt(20), 5 + random.nextInt(20),
-                now, "simulated", changePct);
+                bidQtys[0], askQtys[0], now, "simulated", changePct,
+                bidPrices, bidQtys, askPrices, askQtys);
             accept(tickValue);
         }
     }
