@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
-import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
+import { useStrategyAlerts, type StrategyAlert } from '../hooks/useStrategyAlerts'
 import {
   Alert,
   Box,
@@ -164,6 +164,254 @@ function parsePairState(value: string | undefined): PairSnapshot {
   } catch {
     return {}
   }
+}
+
+function PairStrategyPage({
+  data,
+  pair,
+  alerts,
+  onStatus,
+  onAck,
+  statusBusy,
+  lastUpdated,
+  wsConnected,
+}: {
+  data: StrategyViewData
+  pair: PairSnapshot
+  alerts: StrategyAlert[]
+  onStatus: () => void
+  onAck: () => void
+  statusBusy: boolean
+  lastUpdated: string
+  wsConnected: boolean
+}) {
+  const longPair = Math.min(pair.leg1Net ?? 0, -(pair.leg2Net ?? 0))
+  const shortPair = Math.min(-(pair.leg1Net ?? 0), pair.leg2Net ?? 0)
+  const pairPosition = pair.pairPosition ?? (longPair > 0 ? longPair : -shortPair)
+  const deviation = (pair.spread ?? 0) - (pair.avgSpread ?? 0)
+  const deviationTicks = deviation / (pair.tickSize || 1)
+  const unread = alerts.filter((alert) => alert.status === 'NEW')
+  const instrument1 = pair.leg1 ?? '腿1'
+  const instrument2 = pair.leg2 ?? '腿2'
+  const mid = (bid?: number, ask?: number) => num(((bid ?? 0) + (ask ?? 0)) / 2)
+
+  return (
+    <Stack spacing={2}>
+      <Card variant="outlined" sx={{
+        background: 'linear-gradient(135deg, rgba(91,76,255,0.10), rgba(38,166,154,0.05))',
+      }}>
+        <CardContent>
+          <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" spacing={1.5}>
+            <Box>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="h5">{data.strategy.id}</Typography>
+                <Chip size="small" color={statusColor[data.strategy.deployment_status] ?? 'default'}
+                  label={data.strategy.deployment_status} />
+                <Chip size="small" variant="outlined" label="PAIR" />
+                <Chip size="small" variant="outlined" label={data.strategy.version} />
+              </Stack>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                {instrument1} / {instrument2} · 两腿价差均值回归 · {pair.mode ?? data.strategy.deployment_status}
+              </Typography>
+            </Box>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Chip size="small" color={wsConnected ? 'success' : 'warning'} variant="outlined"
+                label={`${wsConnected ? 'WS 实时' : 'WS 重连中'} · ${lastUpdated || '等待'}`} />
+              <Button size="small" variant="outlined" onClick={onStatus} disabled={statusBusy}>
+                {data.strategy.deployment_status === 'ACTIVE' ? '停止自动交易' : '激活策略'}
+              </Button>
+            </Stack>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 1.2fr 1fr' }, gap: 1.5 }}>
+        <Card variant="outlined">
+          <CardContent>
+            <Stack direction="row" justifyContent="space-between">
+              <Typography variant="subtitle2">腿1 · {instrument1}</Typography>
+              <Chip size="small" variant="outlined" label={`净 ${pair.leg1Net ?? 0}`} />
+            </Stack>
+            <Typography variant="h5" sx={{ mt: 1 }}>{mid(pair.leg1Bid, pair.leg1Ask)}</Typography>
+            <Stack direction="row" spacing={2} sx={{ mt: 0.5 }}>
+              <Typography variant="body2" color="text.secondary">Bid {num(pair.leg1Bid)}</Typography>
+              <Typography variant="body2" color="text.secondary">Ask {num(pair.leg1Ask)}</Typography>
+            </Stack>
+          </CardContent>
+        </Card>
+
+        <Card variant="outlined" sx={{ borderColor: 'primary.main' }}>
+          <CardContent>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography variant="subtitle2">价差 · {instrument1} − {instrument2}</Typography>
+              <Chip size="small" color={Math.abs(deviationTicks) >= (pair.entrySpread ?? 0) ? 'warning' : 'default'}
+                label={`${deviation >= 0 ? '+' : ''}${num(deviation)}`} />
+            </Stack>
+            <Typography sx={{ fontSize: 34, fontWeight: 800, mt: 0.5 }}>
+              {num(pair.spread)}
+            </Typography>
+            <Stack direction="row" spacing={2} sx={{ mt: 0.5 }}>
+              <Typography variant="body2" color="text.secondary">均值 {num(pair.avgSpread)}</Typography>
+              <Typography variant="body2" color="text.secondary">偏离 {num(deviationTicks)} tick</Typography>
+            </Stack>
+            <Divider sx={{ my: 1.25 }} />
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              <Chip size="small" variant="outlined" label={`entry ${num(pair.entrySpread)}`} />
+              <Chip size="small" variant="outlined" label={`exit ${num(pair.exitSpread)}`} />
+              <Chip size="small" variant="outlined" label={`away ${num(pair.avgSpreadAway, 0)}`} />
+              <Chip size="small" variant="outlined" label={`tick ${num(pair.tickSize)}`} />
+            </Stack>
+          </CardContent>
+        </Card>
+
+        <Card variant="outlined">
+          <CardContent>
+            <Stack direction="row" justifyContent="space-between">
+              <Typography variant="subtitle2">腿2 · {instrument2}</Typography>
+              <Chip size="small" variant="outlined" label={`净 ${pair.leg2Net ?? 0}`} />
+            </Stack>
+            <Typography variant="h5" sx={{ mt: 1 }}>{mid(pair.leg2Bid, pair.leg2Ask)}</Typography>
+            <Stack direction="row" spacing={2} sx={{ mt: 0.5 }}>
+              <Typography variant="body2" color="text.secondary">Bid {num(pair.leg2Bid)}</Typography>
+              <Typography variant="body2" color="text.secondary">Ask {num(pair.leg2Ask)}</Typography>
+            </Stack>
+          </CardContent>
+        </Card>
+      </Box>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(5, 1fr)' }, gap: 1.5 }}>
+        {[
+          ['价差持仓', String(pairPosition)],
+          ['挂单数', String(pair.openOrders ?? 0)],
+          ['成交/订单', `${data.stats.filledOrderCount}/${data.stats.orderCount}`],
+          ['已实现盈亏', num(data.stats.realizedPnl)],
+          ['手续费', num(data.stats.fees)],
+        ].map(([label, value]) => (
+          <Card key={label} variant="outlined">
+            <CardContent sx={{ py: 1.2, '&:last-child': { pb: 1.2 } }}>
+              <Typography variant="caption" color="text.secondary">{label}</Typography>
+              <Typography sx={{ fontSize: 22, fontWeight: 700 }}>{value}</Typography>
+            </CardContent>
+          </Card>
+        ))}
+      </Box>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.4fr 0.6fr' }, gap: 2 }}>
+        <Card variant="outlined">
+          <CardContent>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+              <Typography variant="subtitle2">PAIR 指标</Typography>
+              <Chip size="small" color={unread.length ? 'warning' : 'default'} label={`${alerts.length} 条今日触发`} />
+            </Stack>
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1 }}>
+              {[
+                ['价差偏离', num(deviation)],
+                ['偏离 tick', num(deviationTicks)],
+                ['腿1 中间价', mid(pair.leg1Bid, pair.leg1Ask)],
+                ['腿2 中间价', mid(pair.leg2Bid, pair.leg2Ask)],
+              ].map(([label, value]) => (
+                <Box key={label} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
+                  <Typography variant="caption" color="text.secondary">{label}</Typography>
+                  <Typography sx={{ fontWeight: 700 }}>{value}</Typography>
+                </Box>
+              ))}
+            </Box>
+            <Divider sx={{ my: 1.5 }} />
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography variant="subtitle2">触发提醒</Typography>
+              {unread.length > 0 && (
+                <Button size="small" onClick={onAck} disabled={statusBusy}>确认提醒</Button>
+              )}
+            </Stack>
+            {alerts.length === 0 && (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>今日无触发</Typography>
+            )}
+            {alerts.slice(0, 3).map((alert) => (
+              <Stack key={alert.alert_id} direction="row" justifyContent="space-between" sx={{ mt: 1 }}>
+                <Typography variant="body2">
+                  {alert.instrument_id} {alert.side} {alert.qty}@{alert.price.toFixed(2)} · {alert.reason}
+                </Typography>
+                <Chip size="small" color={alert.status === 'NEW' ? 'warning' : 'default'} label={alert.status} />
+              </Stack>
+            ))}
+          </CardContent>
+        </Card>
+
+        <Card variant="outlined">
+          <CardContent>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>PAIR 配置摘要</Typography>
+            {[
+              ['腿1', instrument1],
+              ['腿2', instrument2],
+              ['价差方向', `${instrument1} − ${instrument2}`],
+              ['状态', pair.mode ?? data.strategy.deployment_status],
+              ['更新时间', data.pair?.updated_at
+                ? new Date(data.pair.updated_at).toLocaleTimeString('zh-CN') : '—'],
+            ].map(([label, value]) => (
+              <Stack key={label} direction="row" justifyContent="space-between" sx={{ mb: 1 }}>
+                <Typography variant="body2" color="text.secondary">{label}</Typography>
+                <Typography variant="body2">{value}</Typography>
+              </Stack>
+            ))}
+            <Button size="small" href="/strategies" sx={{ mt: 1, px: 0 }}>编辑 PAIR 参数</Button>
+          </CardContent>
+        </Card>
+      </Box>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
+        <Card variant="outlined">
+          <CardContent>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>最近订单</Typography>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>合约</TableCell><TableCell>方向</TableCell>
+                  <TableCell align="right">价格</TableCell><TableCell align="right">成交</TableCell>
+                  <TableCell>状态</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {data.orders.slice(0, 6).map((order) => (
+                  <TableRow key={order.client_order_id} hover>
+                    <TableCell>{order.instrument_id}</TableCell>
+                    <TableCell>{order.side}</TableCell>
+                    <TableCell align="right">{order.price.toFixed(2)}</TableCell>
+                    <TableCell align="right">{order.filled_qty}/{order.qty}</TableCell>
+                    <TableCell><Chip size="small" label={order.status} /></TableCell>
+                  </TableRow>
+                ))}
+                {data.orders.length === 0 && <TableRow><TableCell colSpan={5} align="center">暂无订单</TableCell></TableRow>}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+        <Card variant="outlined">
+          <CardContent>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>最近成交</Typography>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>合约</TableCell><TableCell>方向</TableCell>
+                  <TableCell align="right">价格</TableCell><TableCell align="right">数量</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {data.trades.slice(0, 6).map((trade) => (
+                  <TableRow key={trade.trade_id} hover>
+                    <TableCell>{trade.instrument_id}</TableCell>
+                    <TableCell>{trade.side}</TableCell>
+                    <TableCell align="right">{trade.price.toFixed(2)}</TableCell>
+                    <TableCell align="right">{trade.qty}</TableCell>
+                  </TableRow>
+                ))}
+                {data.trades.length === 0 && <TableRow><TableCell colSpan={4} align="center">暂无成交</TableCell></TableRow>}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      </Box>
+    </Stack>
+  )
 }
 
 function num(value: number | null | undefined, digits = 2) {
@@ -475,7 +723,20 @@ export default function StrategyView() {
         </Alert>
       )}
 
-      {data && (
+      {data && data.strategy.strategy_type === 'futures_pair' && (
+        <PairStrategyPage
+          data={data}
+          pair={pair}
+          alerts={selectedAlerts}
+          onStatus={() => setStatusOpen(true)}
+          onAck={() => void ackTriggered()}
+          statusBusy={statusBusy}
+          lastUpdated={lastUpdated}
+          wsConnected={wsConnected}
+        />
+      )}
+
+      {data && data.strategy.strategy_type !== 'futures_pair' && (
         <>
           {data.strategy.strategy_type === 'futures_pair' && (
             <Card variant="outlined" sx={{ borderColor: 'warning.main' }}>
@@ -562,7 +823,10 @@ export default function StrategyView() {
                 <Chip size="small" color={statusColor[data.strategy.deployment_status] ?? 'default'} label={data.strategy.deployment_status} />
                 <Chip size="small" variant="outlined" label={data.strategy.strategy_type} />
                 <Chip size="small" variant="outlined" label={data.strategy.version} />
-                <Chip size="small" variant="outlined" label={`标的 ${data.strategy.target ?? '—'}`} />
+                <Chip size="small" variant="outlined"
+                  label={data.strategy.strategy_type === 'futures_pair'
+                    ? `${pair.leg1 ?? '—'} / ${pair.leg2 ?? '—'}`
+                    : `标的 ${data.strategy.target ?? '—'}`} />
                 <Box sx={{ flex: 1 }} />
                 {data.strategy.deployment_status === 'ACTIVE' ? (
                   <Button size="small" variant="outlined" color="error" onClick={() => setStatusOpen(true)}>
@@ -577,7 +841,8 @@ export default function StrategyView() {
               <Divider sx={{ my: 1.5 }} />
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 1.5 }}>
                 {[
-                  ['关联指标', String(data.stats.indicatorCount)],
+                  [data.strategy.strategy_type === 'futures_pair' ? 'PAIR 指标' : '关联指标',
+                    data.strategy.strategy_type === 'futures_pair' ? '4' : String(data.stats.indicatorCount)],
                   ['已成交/订单', `${data.stats.filledOrderCount}/${data.stats.orderCount}`],
                   ['成交', String(data.stats.tradeCount)],
                   ['影子信号', String(data.stats.shadowCount)],
@@ -608,6 +873,7 @@ export default function StrategyView() {
             </CardContent>
           </Card>
 
+          {data.strategy.strategy_type !== 'futures_pair' && (
           <Card variant="outlined">
             <CardContent>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>关联指标</Typography>
@@ -640,6 +906,7 @@ export default function StrategyView() {
               </Table>
             </CardContent>
           </Card>
+          )}
 
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
             <Card variant="outlined">
