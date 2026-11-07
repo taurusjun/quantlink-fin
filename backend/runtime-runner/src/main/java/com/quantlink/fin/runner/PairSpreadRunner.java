@@ -38,11 +38,24 @@ public final class PairSpreadRunner {
     private double exitSpread;
     private double removeSpread;
     private double avgSpreadAway;
+    private double beginPlace;
+    private double longPlace;
+    private double shortPlace;
+    private double beginRemove;
+    private double longRemove;
+    private double shortRemove;
     private int orderQty;
+    private int bidSize;
+    private int askSize;
     private int maxSize = 16;
+    private int bidMaxSize;
+    private int askMaxSize;
     private int maxPairPosition;
+    private int maxQuoteLevel = 1;
+    private int supportingOrders = 1;
     private double slopTicks;
     private double hedgeSizeRatio = 1;
+    private double hedgeThres;
     private long cooldownMillis;
     private int closeoutBeforeEndMinutes = 3;
     private int aggressiveBeforeEndMinutes = 1;
@@ -79,8 +92,18 @@ public final class PairSpreadRunner {
         this.exitSpread = config.getDouble("exitSpread", 0.1);
         this.removeSpread = config.getDouble("removeSpread", Math.max(exitSpread, entrySpread / 2));
         this.avgSpreadAway = config.getDouble("avgSpreadAway", 60);
+        this.beginPlace = this.entrySpread;
+        this.longPlace = this.entrySpread;
+        this.shortPlace = this.entrySpread;
+        this.beginRemove = this.removeSpread;
+        this.longRemove = this.removeSpread;
+        this.shortRemove = this.removeSpread;
         this.orderQty = config.getInt("orderQty", 1);
+        this.bidSize = this.orderQty;
+        this.askSize = this.orderQty;
         this.maxPairPosition = config.getInt("maxPairPosition", 1);
+        this.bidMaxSize = this.maxPairPosition;
+        this.askMaxSize = this.maxPairPosition;
         this.slopTicks = config.getDouble("slopTicks", 0.5);
         this.cooldownMillis = config.getLong("cooldownMillis", 3000);
         this.avg = config.getDouble("dailyInitAvg", 0);
@@ -136,17 +159,34 @@ public final class PairSpreadRunner {
             removeSpread = num(remote.get("remove_spread"), removeSpread);
             orderQty = integer(remote.get("order_qty"), orderQty);
             maxSize = integer(remote.get("max_size"), maxSize);
+            bidSize = integer(remote.get("bid_size"), bidSize);
+            askSize = integer(remote.get("ask_size"), askSize);
+            bidMaxSize = integer(remote.get("bid_max_size"), bidMaxSize);
+            askMaxSize = integer(remote.get("ask_max_size"), askMaxSize);
+            maxQuoteLevel = integer(remote.get("max_quote_level"), maxQuoteLevel);
+            supportingOrders = integer(remote.get("supporting_orders"), supportingOrders);
             if (maxSize > 0 && orderQty > maxSize) {
                 orderQty = maxSize;
             }
+            if (bidSize <= 0) bidSize = orderQty;
+            if (askSize <= 0) askSize = orderQty;
             maxPairPosition = integer(remote.get("max_pair_position"), maxPairPosition);
+            if (bidMaxSize <= 0) bidMaxSize = maxPairPosition;
+            if (askMaxSize <= 0) askMaxSize = maxPairPosition;
             slopTicks = num(remote.get("slop_ticks"), slopTicks);
             hedgeSizeRatio = num(remote.get("hedge_size_ratio"), hedgeSizeRatio);
             Object advancedJson = remote.get("advanced_json");
             if (advancedJson instanceof String text && !text.isBlank()) {
                 try {
                     Map<?, ?> advanced = JSON.readValue(text, Map.class);
+                    beginPlace = num(advanced.get("beginPlace"), beginPlace);
+                    longPlace = num(advanced.get("longPlace"), longPlace);
+                    shortPlace = num(advanced.get("shortPlace"), shortPlace);
+                    beginRemove = num(advanced.get("beginRemove"), beginRemove);
+                    longRemove = num(advanced.get("longRemove"), longRemove);
+                    shortRemove = num(advanced.get("shortRemove"), shortRemove);
                     hedgeSizeRatio = num(advanced.get("hedgeSizeRatio"), hedgeSizeRatio);
+                    hedgeThres = num(advanced.get("hedgeThres"), hedgeThres);
                 } catch (Exception ignored) {
                     // keep previous value on malformed legacy JSON
                 }
@@ -250,6 +290,9 @@ public final class PairSpreadRunner {
         double mid1 = (t1.bidPrice() + t1.askPrice()) / 2;
         double mid2 = (t2.bidPrice() + t2.askPrice()) / 2;
         double spread = mid1 - priceRatio * mid2;
+        double longSpread = t1.askPrice() - priceRatio * t2.bidPrice();
+        double shortSpread = t1.bidPrice() - priceRatio * t2.askPrice();
+        Thresholds thresholds = thresholds(leg1Net);
         if (!initialized) {
             avg = spread;
             initialized = true;
@@ -328,7 +371,8 @@ public final class PairSpreadRunner {
 
         if ("INACTIVE".equals(mode)) {
             boolean trigger = pairPosition == 0 && leg1Net == 0 && leg2Net == 0
-                && leg1OrderId == 0 && (spread < avg - entrySpread || spread > avg + entrySpread);
+                && leg1OrderId == 0
+                && (longSpread < avg - beginPlace || shortSpread > avg + beginPlace);
             if (!trigger) {
                 // Re-arm only after the spread returns inside the entry band.
                 alertLatched = false;
@@ -348,15 +392,18 @@ public final class PairSpreadRunner {
             return;
         }
 
-        // Hedge leg1 fill with leg2 FAK.
-        if (leg1Net != 0 && leg2Net == 0 && hedgeOrderId == 0) {
-            boolean longEntry = leg1Net > 0;
-            Side side = longEntry ? Side.SELL : Side.BUY;
-            double price = longEntry
+        // Hedge residual leg1 exposure with leg2 FAK.
+        double hedgeDr = hedgeSizeRatio > 0
+            ? leg1Net / hedgeSizeRatio + leg2Net
+            : leg1Net + leg2Net;
+        if (leg1Net != 0 && hedgeOrderId == 0 && Math.abs(hedgeDr) >= hedgeThres
+            && Math.abs(hedgeDr) > 0) {
+            boolean sellLeg2 = hedgeDr > 0;
+            Side side = sellLeg2 ? Side.SELL : Side.BUY;
+            double price = sellLeg2
                 ? t2.bidPrice() - slopTicks * leg2TickSize
                 : t2.askPrice() + slopTicks * leg2TickSize;
-            int hedgeQty = Math.min(Math.abs(leg1Net),
-                Math.max(1, (int) Math.round(Math.abs(leg1Net) * hedgeSizeRatio)));
+            int hedgeQty = sized(Math.max(1, (int) Math.round(Math.abs(hedgeDr))));
             Long id = submit(leg2, side, price, hedgeQty, "OPEN", TimeInForce.FAK);
             if (id != null) {
                 hedgeOrderId = id;
@@ -377,18 +424,18 @@ public final class PairSpreadRunner {
 
         // Passive leg1 only; leg2 waits for leg1 fill.
         if (leg1Net == 0 && leg2Net == 0 && leg1OrderId == 0 && pairPosition == 0) {
-            if (spread < avg - entrySpread) {
-                double price = t1.bidPrice();
-                Long id = submit(leg1, Side.BUY, price, orderQty, "OPEN", TimeInForce.DAY);
+            if (longSpread < avg - thresholds.bidPlace() && leg1Net < bidMaxSize) {
+                double price = alignPrice(t1.bidPrice(), Side.BUY, leg1TickSize);
+                Long id = submit(leg1, Side.BUY, price, entrySize(bidSize), "OPEN", TimeInForce.DAY);
                 if (id != null) {
                     leg1OrderId = id;
                     leg1OrderSide = "B";
                     leg1OrderPrice = price;
                     lastActionAt = now + cooldownMillis;
                 }
-            } else if (spread > avg + entrySpread) {
-                double price = t1.askPrice();
-                Long id = submit(leg1, Side.SELL, price, orderQty, "OPEN", TimeInForce.DAY);
+            } else if (shortSpread > avg + thresholds.askPlace() && -leg1Net < askMaxSize) {
+                double price = alignPrice(t1.askPrice(), Side.SELL, leg1TickSize);
+                Long id = submit(leg1, Side.SELL, price, entrySize(askSize), "OPEN", TimeInForce.DAY);
                 if (id != null) {
                     leg1OrderId = id;
                     leg1OrderSide = "S";
@@ -402,7 +449,9 @@ public final class PairSpreadRunner {
         // Cancel/replace passive leg1 when the spread is no longer attractive.
         if (leg1OrderId != 0) {
             boolean longOrder = "B".equals(leg1OrderSide);
-            boolean remove = longOrder ? spread >= avg - removeSpread : spread <= avg + removeSpread;
+            boolean remove = longOrder
+                ? longSpread > avg - thresholds.bidRemove()
+                : shortSpread < avg + thresholds.askRemove();
             if (remove) {
                 cancel(leg1OrderId);
                 leg1OrderId = 0;
@@ -545,6 +594,44 @@ public final class PairSpreadRunner {
         int longPair = Math.max(0, Math.min(leg1Net, -leg2Net));
         int shortPair = Math.max(0, Math.min(-leg1Net, leg2Net));
         return longPair > 0 ? longPair : -shortPair;
+    }
+
+    private record Thresholds(double bidPlace, double askPlace,
+                              double bidRemove, double askRemove) {
+    }
+
+    private Thresholds thresholds(int netPos) {
+        int maxPos = Math.max(1, maxPairPosition);
+        double bidPlace = beginPlace;
+        double askPlace = beginPlace;
+        double bidRemove = beginRemove;
+        double askRemove = beginRemove;
+        double longPlaceDiff = longPlace - beginPlace;
+        double shortPlaceDiff = beginPlace - shortPlace;
+        double longRemoveDiff = longRemove - beginRemove;
+        double shortRemoveDiff = beginRemove - shortRemove;
+        if (netPos > 0) {
+            bidPlace = beginPlace + longPlaceDiff * netPos / maxPos;
+            askPlace = beginPlace - shortPlaceDiff * netPos / maxPos;
+            bidRemove = beginRemove + longRemoveDiff * netPos / maxPos;
+            askRemove = beginRemove - shortRemoveDiff * netPos / maxPos;
+        } else if (netPos < 0) {
+            bidPlace = beginPlace + shortPlaceDiff * netPos / maxPos;
+            askPlace = beginPlace - longPlaceDiff * netPos / maxPos;
+            bidRemove = beginRemove + shortRemoveDiff * netPos / maxPos;
+            askRemove = beginRemove - longRemoveDiff * netPos / maxPos;
+        }
+        return new Thresholds(bidPlace, askPlace, bidRemove, askRemove);
+    }
+
+    private int sized(int requested) {
+        int size = Math.max(1, requested);
+        if (maxSize > 0) size = Math.min(size, maxSize);
+        return size;
+    }
+
+    private int entrySize(int requested) {
+        return Math.min(sized(requested), Math.max(1, maxPairPosition));
     }
 
     private static int net(List<ControlPlaneClient.Position> positions, String instrument) {
