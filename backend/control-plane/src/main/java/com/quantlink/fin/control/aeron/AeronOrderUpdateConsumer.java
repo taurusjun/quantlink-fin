@@ -59,7 +59,7 @@ public class AeronOrderUpdateConsumer {
             updateSubscriptions.add(updates);
             tradeSubscriptions.add(trades);
             jdbc.queryForList("""
-                SELECT DISTINCT update_stream, trade_stream FROM order_routes WHERE status='ACTIVE'
+                SELECT DISTINCT update_stream, trade_stream FROM ors_instances WHERE status='ACTIVE'
                 """).forEach(row -> {
                 int updateStream = ((Number) row.get("update_stream")).intValue();
                 int tradeStream = ((Number) row.get("trade_stream")).intValue();

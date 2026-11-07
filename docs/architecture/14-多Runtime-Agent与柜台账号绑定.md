@@ -1,8 +1,53 @@
 # 多 Runtime Agent 与柜台/账号绑定
 
-- 状态：Phase 0 实施中
+- 状态：Phase 0 完成；Phase 1 采用 ORS 简化模型
 - 日期：2026-11-07
 - 目标：建立执行所有权模型，先只读展示，不改变现有交易路由
+
+## 0. 最终简化决策
+
+已确认采用：
+
+```text
+1 ORS = 1 柜台 = 1 账户
+1 Runtime Agent 最多托管 1 个 ACTIVE ORS
+SimLocal 作为进程内 ORS
+策略与 ORS 同机运行
+```
+
+因此新增 `ors_instances` 作为执行主线；此前的
+`agent_account_bindings + agent_leases + order_routes`
+作为过渡模型保留，不再作为新部署目标。
+
+核心表：
+
+```text
+ors_instances
+  ors_id
+  agent_id        UNIQUE (ACTIVE)
+  venue_id
+  account_id      UNIQUE (ACTIVE)
+  adapter_kind
+  process_key
+  status
+  fencing_token
+  order_stream / cancel_stream / update_stream / trade_stream / md_stream
+  last_heartbeat
+```
+
+策略部署目标改为：
+
+```text
+strategy_deployments.target_ors_id
+```
+
+订单路由简化为：
+
+```text
+account_id → 唯一 ACTIVE ors_instance → order_stream
+```
+
+不再需要独立 `order_routes` 表做多层解析。
 
 ## 1. 核心判断
 

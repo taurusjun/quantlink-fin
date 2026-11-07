@@ -309,3 +309,34 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS route_id TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS fencing_token BIGINT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS exchange_order_id TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS ors_instances (
+    ors_id          TEXT PRIMARY KEY,
+    agent_id        TEXT NOT NULL REFERENCES runtime_agents(agent_id),
+    venue_id        TEXT NOT NULL REFERENCES venue_configs(id),
+    account_id      TEXT NOT NULL REFERENCES accounts(id),
+    adapter_kind    TEXT NOT NULL DEFAULT 'CTP',
+    process_key     TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'PENDING',
+    fencing_token   BIGINT NOT NULL DEFAULT 0,
+    order_stream    INTEGER NOT NULL DEFAULT 0,
+    cancel_stream   INTEGER NOT NULL DEFAULT 0,
+    update_stream   INTEGER NOT NULL DEFAULT 0,
+    trade_stream    INTEGER NOT NULL DEFAULT 0,
+    md_stream       INTEGER,
+    config_hash     TEXT NOT NULL DEFAULT '',
+    last_heartbeat  TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_account_single_active_ors
+ON ors_instances(account_id)
+WHERE status IN ('STARTING', 'ACTIVE', 'DRAINING');
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_single_active_ors
+ON ors_instances(agent_id)
+WHERE status IN ('STARTING', 'ACTIVE', 'DRAINING');
+
+ALTER TABLE strategy_deployments ADD COLUMN IF NOT EXISTS target_ors_id TEXT REFERENCES ors_instances(ors_id);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ors_id TEXT;

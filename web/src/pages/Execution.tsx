@@ -8,7 +8,6 @@ import {
   Card,
   CardContent,
   Chip,
-  Divider,
   Stack,
   Table,
   TableBody,
@@ -22,14 +21,13 @@ type Agent = {
   agent_id: string
   display_name: string
   hostname: string
-  endpoint: string
   agent_version: string
   status: string
   last_heartbeat: string | null
 }
 
-type Binding = {
-  binding_id: number
+type OrsInstance = {
+  ors_id: string
   agent_id: string
   venue_id: string
   venue_name: string | null
@@ -38,7 +36,7 @@ type Binding = {
   adapter_kind: string
   process_key: string
   status: string
-  lease_epoch: number
+  fencing_token: number
   order_stream: number
   cancel_stream: number
   update_stream: number
@@ -46,62 +44,44 @@ type Binding = {
   md_stream: number | null
 }
 
-type Route = {
-  route_id: string
-  account_id: string
-  venue_id: string
-  binding_id: number
-  agent_id: string
-  fencing_token: number
-  aeron_channel: string
-  order_stream: number
-  cancel_stream: number
-  update_stream: number
-  trade_stream: number
-  status: string
-}
-
 type Deployment = {
   deployment_id: number
   strategy_id: string
   strategy_name: string | null
   strategy_version: string
-  target_binding_id: number
+  target_ors_id: string | null
   target_agent_id: string
   account_id: string
   generation: number
   desired_state: string
   actual_state: string
   status: string
-  ack_at: string | null
-  error: string
 }
 
 type Topology = {
   generatedAt: string
   phase: string
   agents: Agent[]
-  bindings: Binding[]
-  routes: Route[]
+  orsInstances: OrsInstance[]
   deployments: Deployment[]
   invariants: {
-    duplicateActiveLeases: number
+    duplicateActiveAccounts: number
+    duplicateActiveAgents: number
     duplicateActiveOrderStreams: number
   }
-}
-
-function age(value: string | null) {
-  if (!value) return '无心跳'
-  const seconds = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000))
-  if (seconds < 60) return `${seconds}s 前`
-  return `${Math.floor(seconds / 60)}m 前`
 }
 
 function statusColor(status: string): 'success' | 'warning' | 'error' | 'default' {
   if (['ONLINE', 'ACTIVE', 'RUNNING'].includes(status)) return 'success'
   if (['DEGRADED', 'PENDING', 'PUSHED', 'APPLYING', 'DRAINING'].includes(status)) return 'warning'
-  if (['OFFLINE', 'FENCED', 'FAILED', 'REVOKED'].includes(status)) return 'error'
+  if (['OFFLINE', 'FENCED', 'FAILED', 'REVOKED', 'RELEASED'].includes(status)) return 'error'
   return 'default'
+}
+
+function age(value: string | null) {
+  if (!value) return '无心跳'
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000))
+  return seconds < 60 ? `${seconds}s 前` : `${Math.floor(seconds / 60)}m 前`
 }
 
 export default function Execution() {
@@ -123,7 +103,9 @@ export default function Execution() {
 
   useEffect(() => { void load() }, [load])
 
-  if (loading && !data) return <PageSkeleton cards={6} />
+  if (loading && !data) return <PageSkeleton cards={4} />
+
+  const activeOrs = data?.orsInstances.filter((ors) => ors.status === 'ACTIVE').length ?? 0
 
   return (
     <Stack spacing={2} data-testid="execution-page">
@@ -131,11 +113,11 @@ export default function Execution() {
         <Box>
           <Typography variant="h5">执行管理</Typography>
           <Typography variant="caption" color="text.secondary">
-            多 Runtime Agent · 柜台/账户绑定 · 路由诊断
+            1 ORS = 1 柜台 = 1 账户 · 策略与 ORS 同机
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
-          <Chip size="small" color="warning" variant="outlined" label="Phase 0 · 只读拓扑" />
+          <Chip size="small" color="warning" variant="outlined" label="ORS 简化模型" />
           {data && <Chip size="small" variant="outlined" label={`刷新 ${new Date(data.generatedAt).toLocaleTimeString('zh-CN')}`} />}
           <Button size="small" variant="outlined" onClick={() => void load()}>刷新</Button>
         </Stack>
@@ -144,7 +126,7 @@ export default function Execution() {
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
 
       <Alert severity="info">
-        当前页面只读展示执行所有权。订单路由仍使用 Phase 0 之前的全局流，Phase 1 才会按账户独立流切换。
+        当前执行模型：一个 Runtime Agent 只托管一个 ORS；一个 ORS 只绑定一个柜台和一个账户；SimLocal 作为进程内 ORS。
       </Alert>
 
       {data && (
@@ -152,9 +134,9 @@ export default function Execution() {
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.5 }}>
             {[
               ['Agents', String(data.agents.length)],
-              ['Active Bindings', String(data.bindings.filter((b) => b.status === 'ACTIVE').length)],
-              ['Active Routes', String(data.routes.filter((r) => r.status === 'ACTIVE').length)],
-              ['Deployments', String(data.deployments.length)],
+              ['ORS 实例', String(data.orsInstances.length)],
+              ['ACTIVE ORS', String(activeOrs)],
+              ['策略部署', String(data.deployments.length)],
             ].map(([label, value]) => (
               <Card key={label} variant="outlined">
                 <CardContent sx={{ py: 1.2, '&:last-child': { pb: 1.2 } }}>
@@ -165,10 +147,13 @@ export default function Execution() {
             ))}
           </Box>
 
-          {(data.invariants.duplicateActiveLeases > 0 || data.invariants.duplicateActiveOrderStreams > 0) && (
+          {(data.invariants.duplicateActiveAccounts > 0
+            || data.invariants.duplicateActiveAgents > 0
+            || data.invariants.duplicateActiveOrderStreams > 0) && (
             <Alert severity="error">
-              检测到执行所有权冲突：重复租约 {data.invariants.duplicateActiveLeases}，
-              重复订单流 {data.invariants.duplicateActiveOrderStreams}
+              执行所有权冲突：账户 {data.invariants.duplicateActiveAccounts}，
+              Agent {data.invariants.duplicateActiveAgents}，
+              重复流 {data.invariants.duplicateActiveOrderStreams}
             </Alert>
           )}
 
@@ -183,7 +168,6 @@ export default function Execution() {
                     <TableCell>版本</TableCell>
                     <TableCell>状态</TableCell>
                     <TableCell>心跳</TableCell>
-                    <TableCell>Endpoint</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -194,11 +178,46 @@ export default function Execution() {
                       <TableCell>{agent.agent_version}</TableCell>
                       <TableCell><Chip size="small" color={statusColor(agent.status)} label={agent.status} /></TableCell>
                       <TableCell>{age(agent.last_heartbeat)}</TableCell>
-                      <TableCell>{agent.endpoint || '—'}</TableCell>
                     </TableRow>
                   ))}
-                  {data.agents.length === 0 && (
-                    <TableRow><TableCell colSpan={6} align="center">暂无 Agent</TableCell></TableRow>
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>ORS 实例</Typography>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>ORS</TableCell>
+                    <TableCell>柜台</TableCell>
+                    <TableCell>账户</TableCell>
+                    <TableCell>Agent</TableCell>
+                    <TableCell>Adapter</TableCell>
+                    <TableCell>状态</TableCell>
+                    <TableCell align="right">Fencing</TableCell>
+                    <TableCell>Order / Cancel</TableCell>
+                    <TableCell>Update / Trade</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.orsInstances.map((ors) => (
+                    <TableRow key={ors.ors_id} hover>
+                      <TableCell sx={{ fontWeight: 600 }}>{ors.ors_id}</TableCell>
+                      <TableCell>{ors.venue_name ?? ors.venue_id}</TableCell>
+                      <TableCell>{ors.account_id} · {ors.account_name ?? '—'}</TableCell>
+                      <TableCell>{ors.agent_id}</TableCell>
+                      <TableCell>{ors.adapter_kind} · {ors.process_key}</TableCell>
+                      <TableCell><Chip size="small" color={statusColor(ors.status)} label={ors.status} /></TableCell>
+                      <TableCell align="right">{ors.fencing_token}</TableCell>
+                      <TableCell>{ors.order_stream} / {ors.cancel_stream}</TableCell>
+                      <TableCell>{ors.update_stream} / {ors.trade_stream}</TableCell>
+                    </TableRow>
+                  ))}
+                  {data.orsInstances.length === 0 && (
+                    <TableRow><TableCell colSpan={9} align="center">暂无 ORS 实例</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
@@ -207,102 +226,36 @@ export default function Execution() {
 
           <Card variant="outlined">
             <CardContent>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>柜台 / Agent / 账户绑定</Typography>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>策略部署</Typography>
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>柜台</TableCell>
+                    <TableCell>策略</TableCell>
+                    <TableCell>目标 ORS</TableCell>
                     <TableCell>账户</TableCell>
-                    <TableCell>Agent</TableCell>
-                    <TableCell>Adapter</TableCell>
+                    <TableCell>desired / actual</TableCell>
                     <TableCell>状态</TableCell>
-                    <TableCell>Lease</TableCell>
-                    <TableCell>Order / Cancel</TableCell>
-                    <TableCell>Update / Trade</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {data.bindings.map((binding) => (
-                    <TableRow key={binding.binding_id} hover>
-                      <TableCell>{binding.venue_name ?? binding.venue_id}</TableCell>
-                      <TableCell>{binding.account_id} · {binding.account_name ?? '—'}</TableCell>
-                      <TableCell>{binding.agent_id}</TableCell>
-                      <TableCell>{binding.adapter_kind} · {binding.process_key}</TableCell>
-                      <TableCell><Chip size="small" color={statusColor(binding.status)} label={binding.status} /></TableCell>
-                      <TableCell>epoch {binding.lease_epoch}</TableCell>
-                      <TableCell>{binding.order_stream} / {binding.cancel_stream}</TableCell>
-                      <TableCell>{binding.update_stream} / {binding.trade_stream}</TableCell>
+                  {data.deployments.map((deployment) => (
+                    <TableRow key={deployment.deployment_id} hover>
+                      <TableCell>
+                        {deployment.strategy_id} · {deployment.strategy_version} · gen {deployment.generation}
+                      </TableCell>
+                      <TableCell>{deployment.target_ors_id ?? '—'}</TableCell>
+                      <TableCell>{deployment.account_id}</TableCell>
+                      <TableCell>{deployment.desired_state} / {deployment.actual_state}</TableCell>
+                      <TableCell><Chip size="small" color={statusColor(deployment.status)} label={deployment.status} /></TableCell>
                     </TableRow>
                   ))}
-                  {data.bindings.length === 0 && (
-                    <TableRow><TableCell colSpan={8} align="center">暂无绑定</TableCell></TableRow>
+                  {data.deployments.length === 0 && (
+                    <TableRow><TableCell colSpan={5} align="center">暂无部署记录</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
             </CardContent>
           </Card>
-
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
-            <Card variant="outlined">
-              <CardContent>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>订单路由</Typography>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Route</TableCell>
-                      <TableCell>账户</TableCell>
-                      <TableCell>流</TableCell>
-                      <TableCell>状态</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {data.routes.map((route) => (
-                      <TableRow key={route.route_id} hover>
-                        <TableCell>{route.route_id}</TableCell>
-                        <TableCell>{route.account_id}</TableCell>
-                        <TableCell>{route.order_stream} / {route.cancel_stream}</TableCell>
-                        <TableCell><Chip size="small" color={statusColor(route.status)} label={route.status} /></TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-
-            <Card variant="outlined">
-              <CardContent>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>策略部署</Typography>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>策略</TableCell>
-                      <TableCell>Agent</TableCell>
-                      <TableCell>desired / actual</TableCell>
-                      <TableCell>状态</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {data.deployments.map((deployment) => (
-                      <TableRow key={deployment.deployment_id} hover>
-                        <TableCell>{deployment.strategy_id} · {deployment.strategy_version} · gen {deployment.generation}</TableCell>
-                        <TableCell>{deployment.target_agent_id}</TableCell>
-                        <TableCell>{deployment.desired_state} / {deployment.actual_state}</TableCell>
-                        <TableCell><Chip size="small" color={statusColor(deployment.status)} label={deployment.status} /></TableCell>
-                      </TableRow>
-                    ))}
-                    {data.deployments.length === 0 && (
-                      <TableRow><TableCell colSpan={4} align="center">暂无部署记录</TableCell></TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-          </Box>
-
-          <Divider />
-          <Typography variant="caption" color="text.secondary">
-            Phase 0 只读：不改变手工单、策略单、撤单的现有路由。
-          </Typography>
         </>
       )}
     </Stack>
