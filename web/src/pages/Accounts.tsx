@@ -55,7 +55,7 @@ const EMPTY = {
   margin: '0',
 }
 
-export default function Accounts() {
+export default function Accounts({ embedded = false }: { embedded?: boolean } = {}) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [venues, setVenues] = useState<Venue[]>([])
   const [loading, setLoading] = useState(true)
@@ -136,10 +136,12 @@ export default function Accounts() {
     <Stack spacing={2} data-testid="accounts-page">
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Box>
-          <Typography variant="h5">柜台账户</Typography>
-          <Typography variant="caption" color="text.secondary">
-            账户归属柜台；ORS 再绑定账户。密码/密钥不在页面明文展示。
-          </Typography>
+          <Typography variant={embedded ? 'subtitle1' : 'h5'}>柜台账户</Typography>
+          {!embedded && (
+            <Typography variant="caption" color="text.secondary">
+              账户归属柜台；ORS 再绑定账户。密码/密钥不在页面明文展示。
+            </Typography>
+          )}
         </Box>
         <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={openCreate}>
           新增账户

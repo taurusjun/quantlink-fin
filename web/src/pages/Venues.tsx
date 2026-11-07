@@ -155,6 +155,7 @@ export default function Venues() {
       {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
 
+      <Typography variant="subtitle1">交易所柜台</Typography>
       <Card variant="outlined">
         <CardContent>
           <Table size="small">
@@ -165,8 +166,6 @@ export default function Venues() {
                 <TableCell>类型</TableCell>
                 <TableCell>交易前置</TableCell>
                 <TableCell>行情前置</TableCell>
-                <TableCell>Broker</TableCell>
-                <TableCell>Investor</TableCell>
                 <TableCell>状态</TableCell>
                 <TableCell align="right">排序</TableCell>
                 <TableCell align="right">操作</TableCell>
@@ -180,8 +179,6 @@ export default function Venues() {
                   <TableCell><Chip size="small" variant="outlined" label={row.type} /></TableCell>
                   <TableCell>{row.frontAddress || '—'}</TableCell>
                   <TableCell>{row.mdAddress || '—'}</TableCell>
-                  <TableCell>{row.brokerId || '—'}</TableCell>
-                  <TableCell>{row.investorId || '—'}</TableCell>
                   <TableCell>
                     <Chip size="small" color={row.configured ? 'success' : 'default'}
                       label={row.configured ? (row.enabled ? '启用' : '配置已启用/Adapter离线') : '停用'} />
@@ -201,7 +198,7 @@ export default function Venues() {
         </CardContent>
       </Card>
 
-      <Accounts />
+      <Accounts embedded />
 
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>{editing ? `编辑柜台 ${editing}` : '新增交易所柜台'}</DialogTitle>
@@ -229,12 +226,6 @@ export default function Venues() {
             <TextField size="small" fullWidth label="行情前置" value={form.mdAddress}
               placeholder="tcp://host:port"
               onChange={(e) => setForm({ ...form, mdAddress: e.target.value })} />
-            <Stack direction="row" spacing={2}>
-              <TextField size="small" fullWidth label="BrokerID" value={form.brokerId}
-                onChange={(e) => setForm({ ...form, brokerId: e.target.value })} />
-              <TextField size="small" fullWidth label="InvestorID" value={form.investorId}
-                onChange={(e) => setForm({ ...form, investorId: e.target.value })} />
-            </Stack>
             <TextField size="small" select label="状态" value={form.enabled ? 'true' : 'false'}
               onChange={(e) => setForm({ ...form, enabled: e.target.value === 'true' })}>
               <MenuItem value="true">启用</MenuItem>
