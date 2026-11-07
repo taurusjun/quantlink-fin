@@ -11,9 +11,7 @@
 ## Phase 0（当前）
 
 - [x] 新增 `runtime_agents`
-- [x] 新增 `agent_account_bindings`
-- [x] 新增 `agent_leases`
-- [x] 新增 `order_routes`
+- [x] 过渡表 `agent_account_bindings/agent_leases/order_routes` 已迁移并删除
 - [x] 新增 `strategy_deployments`
 - [x] 回填 SimNow Agent / TEST-001 binding / route
 - [x] 新增只读 `GET /api/v1/execution/topology`
@@ -24,7 +22,7 @@
 
 - [x] 订单发布按 route 选择独立 stream
 - [x] SBE 增加 targetAgentId / routeId / fencingToken
-- [x] ManualOrderPublisher 按 order_routes 动态发布
+- [x] ManualOrderPublisher 按 ors_instances 动态发布
 - [x] Adapter ownership guard（agent/account/fencing token）
 - [x] 全撤/TTL 撤单通过 account 路由动态 cancel stream
 

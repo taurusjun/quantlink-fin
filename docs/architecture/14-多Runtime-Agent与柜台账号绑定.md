@@ -17,7 +17,7 @@ SimLocal 作为进程内 ORS
 
 因此新增 `ors_instances` 作为执行主线；此前的
 `agent_account_bindings + agent_leases + order_routes`
-作为过渡模型保留，不再作为新部署目标。
+已完成迁移并删除，不再保留。
 
 账户隔离：
 
@@ -182,9 +182,6 @@ Phase 0 先做只读拓扑页，不改变下单。
 Phase 0 新增：
 
 - `runtime_agents`
-- `agent_account_bindings`
-- `agent_leases`
-- `order_routes`
 - `strategy_deployments`
 
 扩展：

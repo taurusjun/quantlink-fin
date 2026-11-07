@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { apiGet, apiGetOrCache, apiPost } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
 import { useRole } from '../hooks/useRole'
+import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -115,6 +116,7 @@ export default function Strategies() {
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const { signals } = useMarketData()
   const { canTrade } = useRole()
+  const { venues } = useVenues()
 
   const reload = useCallback(async () => {
     try {
@@ -203,11 +205,13 @@ export default function Strategies() {
         configJson: JSON.stringify(config),
       })
       if (form.mode !== 'DRAFT') {
-        await apiPost('/api/v1/deployments', {
+        const target = venues.find((item) => item.enabled)
+        if (!target) throw new Error('没有可用的 ACTIVE ORS')
+        await apiPost('/api/v1/strategy-deployments', {
           strategyId: form.name,
           version: 'v0.1.0',
-          target: 'sim-1',
           mode: form.mode,
+          orsId: target.id,
         })
       }
       setOpen(false)
@@ -239,13 +243,15 @@ export default function Strategies() {
   const deploy = async (row: StrategyRow) => {
     setError('')
     try {
-      await apiPost('/api/v1/deployments', {
+      const target = venues.find((item) => item.enabled)
+      if (!target) throw new Error('没有可用的 ACTIVE ORS')
+      await apiPost('/api/v1/strategy-deployments', {
         strategyId: row.id,
         version: row.version,
-        target: localStorage.getItem('qf_venue') ?? 'SIM',
         mode: 'SHADOW',
+        orsId: target.id,
       })
-      setNotice(`已提交部署：${row.id} → SHADOW`)
+      setNotice(`已提交部署：${row.id} → ${target.name}（PENDING）`)
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '部署失败')
     }
