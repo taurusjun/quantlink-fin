@@ -66,12 +66,17 @@ public class AeronOrderUpdateConsumer {
                 try {
                     OrderUpdateDecoder decoder = new OrderUpdateDecoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                    String status = decoder.status().name();
+                    String reason = decoder.reason();
+                    if ("NEW".equals(status) && "ACCEPTED".equals(reason)) {
+                        status = "OPEN";
+                    }
                     jdbc.update("""
                         UPDATE orders SET status = ?, filled_qty = ?,
-                            error_msg = CASE WHEN ? = '' THEN error_msg ELSE ? END
+                            error_msg = CASE WHEN ? = '' OR ? = 'ACCEPTED' THEN error_msg ELSE ? END
                         WHERE client_order_id = ?
-                        """, decoder.status().name(), decoder.filledQty(),
-                        decoder.reason(), decoder.reason(), decoder.clientOrderId());
+                        """, status, decoder.filledQty(),
+                        reason, reason, reason, decoder.clientOrderId());
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
                 } catch (RuntimeException ex) {
                     System.err.println("[order-update] failed: " + ex.getMessage());

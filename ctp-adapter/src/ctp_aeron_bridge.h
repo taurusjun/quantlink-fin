@@ -160,7 +160,7 @@ private:
             .filledQty(report.filledQty)
             .remainingQty(report.remainingQty)
             .avgPrice(report.avgPrice)
-            .putReason(report.reason.c_str())
+            .putReason(report.status == "OPEN" ? "ACCEPTED" : report.reason.c_str())
             .timestamp(0);
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
