@@ -35,7 +35,7 @@ public class ExecutionController {
         List<Map<String, Object>> orsInstances = jdbc.queryForList("""
             SELECT o.ors_id, o.agent_id, o.venue_id, v.name AS venue_name,
                    o.account_id, a.name AS account_name, o.adapter_kind, o.process_key,
-                   o.status, o.fencing_token, o.order_stream, o.cancel_stream,
+                   o.status, o.pid, o.started_at, o.error, o.fencing_token, o.order_stream, o.cancel_stream,
                    o.update_stream, o.trade_stream, o.md_stream,
                    o.last_heartbeat, o.updated_at
             FROM ors_instances o
@@ -72,21 +72,19 @@ public class ExecutionController {
         invariants.put("duplicateActiveAccounts", count("""
             SELECT count(*) FROM (
                 SELECT account_id FROM ors_instances
-                WHERE status IN ('STARTING','ACTIVE','DRAINING')
                 GROUP BY account_id HAVING count(*) > 1
             ) t
             """));
         invariants.put("duplicateActiveAgents", count("""
             SELECT count(*) FROM (
                 SELECT agent_id FROM ors_instances
-                WHERE status IN ('STARTING','ACTIVE','DRAINING')
                 GROUP BY agent_id HAVING count(*) > 1
             ) t
             """));
         invariants.put("duplicateActiveOrderStreams", count("""
             SELECT count(*) FROM (
                 SELECT order_stream FROM ors_instances
-                WHERE status IN ('STARTING','ACTIVE','DRAINING') AND order_stream > 0
+                WHERE status = 'RUNNING' AND order_stream > 0
                 GROUP BY order_stream HAVING count(*) > 1
             ) t
             """));
@@ -116,48 +114,6 @@ public class ExecutionController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown ORS: " + orsId);
         }
         return rows;
-    }
-
-    @PostMapping("/ors/{orsId}/activate")
-    @Transactional
-    public Map<String, Object> activate(@PathVariable String orsId) {
-        List<Map<String, Object>> rows = requireOrs(orsId);
-        String accountId = String.valueOf(rows.get(0).get("account_id"));
-        String agentId = String.valueOf(rows.get(0).get("agent_id"));
-        Integer accountConflict = jdbc.queryForObject("""
-            SELECT count(*) FROM ors_instances
-            WHERE account_id = ? AND ors_id <> ? AND status IN ('STARTING','ACTIVE','DRAINING')
-            """, Integer.class, accountId, orsId);
-        Integer agentConflict = jdbc.queryForObject("""
-            SELECT count(*) FROM ors_instances
-            WHERE agent_id = ? AND ors_id <> ? AND status IN ('STARTING','ACTIVE','DRAINING')
-            """, Integer.class, agentId, orsId);
-        if ((accountConflict != null && accountConflict > 0)
-            || (agentConflict != null && agentConflict > 0)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "account or agent already has an active ORS");
-        }
-        Long token = jdbc.queryForObject("SELECT nextval('fencing_token_seq')", Long.class);
-        jdbc.update("""
-            UPDATE ors_instances
-            SET status='ACTIVE', fencing_token=?, last_heartbeat=now(), updated_at=now()
-            WHERE ors_id=?
-            """, token, orsId);
-        return Map.of("orsId", orsId, "status", "ACTIVE", "fencingToken", token);
-    }
-
-    @PostMapping("/ors/{orsId}/drain")
-    public Map<String, Object> drain(@PathVariable String orsId) {
-        requireOrs(orsId);
-        jdbc.update("UPDATE ors_instances SET status='DRAINING', updated_at=now() WHERE ors_id=?", orsId);
-        return Map.of("orsId", orsId, "status", "DRAINING");
-    }
-
-    @PostMapping("/ors/{orsId}/release")
-    public Map<String, Object> release(@PathVariable String orsId) {
-        requireOrs(orsId);
-        jdbc.update("UPDATE ors_instances SET status='RELEASED', updated_at=now() WHERE ors_id=?", orsId);
-        return Map.of("orsId", orsId, "status", "RELEASED");
     }
 
     public record PositionRow(String instrumentId, int longQty, int shortQty,
@@ -210,7 +166,7 @@ public class ExecutionController {
             FROM ors_instances o
             LEFT JOIN accounts a ON a.id = o.account_id
             LEFT JOIN venue_configs v ON v.id = o.venue_id
-            WHERE o.status IN ('STARTING', 'ACTIVE')
+            WHERE o.status = 'RUNNING'
             ORDER BY o.account_id, o.ors_id
             """);
     }

@@ -69,3 +69,23 @@ commit or echo them.
 - `agent-shengli-01` only hosts `ors-shengli-test-shengli`.
 - Strategies must run on the same host as their ORS.
 - Do not ask the user to re-state these mappings.
+
+
+## ORS / strategy lifecycle
+
+```text
+ORS status: RUNNING / STOPPED / ERROR / HALTED
+ORS is a child of the agent.
+Agent start -> ORS start.
+Agent stop  -> ORS stop.
+There is no ORS activate / drain / release.
+
+Strategy without any deployment: UNDEPLOYED
+Deployed to an agent:            INACTIVE
+Manually activated:              ACTIVE
+Agent start failed:              FAILED
+```
+
+`agent_strategy_bindings` = placement/ownership.
+`strategy_deployments` = activation/version/desired state.
+Do not ask the user which one is active; the API and DB define it.

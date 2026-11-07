@@ -38,12 +38,16 @@ type OrsInstance = {
   adapter_kind: string
   process_key: string
   status: string
+  pid: number
+  started_at: string | null
+  error: string
   fencing_token: number
   order_stream: number
   cancel_stream: number
   update_stream: number
   trade_stream: number
   md_stream: number | null
+  last_heartbeat: string | null
 }
 
 type StrategyBinding = {
@@ -63,6 +67,19 @@ type RuntimeInstance = {
   status: string
   pid: number
   last_heartbeat: string | null
+}
+
+type StrategyAlert = {
+  alert_id: number
+  strategy_id: string
+  account_id: string
+  instrument_id: string
+  side: string
+  price: number
+  qty: number
+  reason: string
+  status: string
+  created_at: string
 }
 
 type Deployment = {
@@ -96,8 +113,8 @@ type Topology = {
 
 function statusColor(status: string): 'success' | 'warning' | 'error' | 'default' {
   if (['ONLINE', 'ACTIVE', 'RUNNING'].includes(status)) return 'success'
-  if (['DEGRADED', 'PENDING', 'PUSHED', 'APPLYING', 'DRAINING'].includes(status)) return 'warning'
-  if (['OFFLINE', 'FENCED', 'FAILED', 'REVOKED', 'RELEASED'].includes(status)) return 'error'
+  if (['DEGRADED', 'INACTIVE', 'PENDING', 'PUSHED', 'APPLYING', 'DRAINING'].includes(status)) return 'warning'
+  if (['OFFLINE', 'FENCED', 'FAILED', 'REVOKED', 'RELEASED', 'HALTED', 'ERROR'].includes(status)) return 'error'
   return 'default'
 }
 
@@ -115,16 +132,7 @@ export default function Execution() {
   const [bindAgent, setBindAgent] = useState('')
   const [bindStrategy, setBindStrategy] = useState('')
   const [bindError, setBindError] = useState('')
-
-  const act = async (orsId: string, action: 'activate' | 'drain' | 'release') => {
-    setError('')
-    try {
-      await apiPost(`/api/v1/execution/ors/${orsId}/${action}`, {})
-      await load()
-    } catch (ex) {
-      setError(ex instanceof Error ? ex.message : 'ORS 操作失败')
-    }
-  }
+  const [alerts, setAlerts] = useState<StrategyAlert[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -139,6 +147,20 @@ export default function Execution() {
   }, [])
 
   useEffect(() => { void load() }, [load])
+
+  const loadAlerts = useCallback(async () => {
+    try {
+      setAlerts(await apiGet<StrategyAlert[]>('/api/v1/strategy/alerts?status=NEW&limit=20'))
+    } catch {
+      setAlerts([])
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadAlerts()
+    const timer = window.setInterval(() => { void loadAlerts() }, 5000)
+    return () => window.clearInterval(timer)
+  }, [loadAlerts])
 
   useEffect(() => {
     void apiGet<Array<{ id: string; name: string; version: string }>>('/api/v1/strategies')
@@ -165,6 +187,35 @@ export default function Execution() {
     }
   }
 
+  const ackAlert = async (id: number) => {
+    try {
+      await apiPost(`/api/v1/strategy/alerts/${id}/ack`, {})
+      await loadAlerts()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '确认提醒失败')
+    }
+  }
+
+  const activateDeployment = async (id: number) => {
+    setError('')
+    try {
+      await apiPost(`/api/v1/strategy-deployments/${id}/activate`, {})
+      await load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '激活部署失败')
+    }
+  }
+
+  const deactivateDeployment = async (id: number) => {
+    setError('')
+    try {
+      await apiPost(`/api/v1/strategy-deployments/${id}/deactivate`, {})
+      await load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '停止部署失败')
+    }
+  }
+
   const unbind = async (agentId: string, strategyId: string) => {
     setBindError('')
     try {
@@ -177,7 +228,7 @@ export default function Execution() {
 
   if (loading && !data) return <PageSkeleton cards={4} />
 
-  const activeOrs = data?.orsInstances.filter((ors) => ors.status === 'ACTIVE').length ?? 0
+  const runningOrs = data?.orsInstances.filter((ors) => ors.status === 'RUNNING').length ?? 0
 
   return (
     <Stack spacing={2} data-testid="execution-page">
@@ -207,7 +258,7 @@ export default function Execution() {
             {[
               ['Agents', String(data.agents.length)],
               ['ORS 实例', String(data.orsInstances.length)],
-              ['ACTIVE ORS', String(activeOrs)],
+              ['RUNNING ORS', String(runningOrs)],
               ['策略部署', String(data.deployments.length)],
             ].map(([label, value]) => (
               <Card key={label} variant="outlined">
@@ -269,10 +320,11 @@ export default function Execution() {
                     <TableCell>Agent</TableCell>
                     <TableCell>Adapter</TableCell>
                     <TableCell>状态</TableCell>
+                    <TableCell>PID</TableCell>
+                    <TableCell>心跳</TableCell>
                     <TableCell align="right">Fencing</TableCell>
                     <TableCell>Order / Cancel</TableCell>
                     <TableCell>Update / Trade</TableCell>
-                    <TableCell align="right">操作</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -284,24 +336,15 @@ export default function Execution() {
                       <TableCell>{ors.agent_id}</TableCell>
                       <TableCell>{ors.adapter_kind} · {ors.process_key}</TableCell>
                       <TableCell><Chip size="small" color={statusColor(ors.status)} label={ors.status} /></TableCell>
+                      <TableCell>{ors.pid || '—'}</TableCell>
+                      <TableCell>{age(ors.last_heartbeat)}</TableCell>
                       <TableCell align="right">{ors.fencing_token}</TableCell>
                       <TableCell>{ors.order_stream} / {ors.cancel_stream}</TableCell>
                       <TableCell>{ors.update_stream} / {ors.trade_stream}</TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {ors.status !== 'ACTIVE' && (
-                          <Button size="small" color="success" onClick={() => void act(ors.ors_id, 'activate')}>激活</Button>
-                        )}
-                        {ors.status === 'ACTIVE' && (
-                          <Button size="small" color="warning" onClick={() => void act(ors.ors_id, 'drain')}>Drain</Button>
-                        )}
-                        {ors.status !== 'RELEASED' && (
-                          <Button size="small" color="error" onClick={() => void act(ors.ors_id, 'release')}>释放</Button>
-                        )}
-                      </TableCell>
                     </TableRow>
                   ))}
                   {data.orsInstances.length === 0 && (
-                    <TableRow><TableCell colSpan={10} align="center">暂无 ORS 实例</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={11} align="center">暂无 ORS 实例</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
@@ -386,6 +429,7 @@ export default function Execution() {
                     <TableCell>账户</TableCell>
                     <TableCell>desired / actual</TableCell>
                     <TableCell>状态</TableCell>
+                    <TableCell align="right">操作</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -398,10 +442,61 @@ export default function Execution() {
                       <TableCell>{deployment.account_id}</TableCell>
                       <TableCell>{deployment.desired_state} / {deployment.actual_state}</TableCell>
                       <TableCell><Chip size="small" color={statusColor(deployment.status)} label={deployment.status} /></TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        {deployment.status === 'ACTIVE' ? (
+                          <Button size="small" color="warning"
+                            onClick={() => void deactivateDeployment(deployment.deployment_id)}>停止</Button>
+                        ) : (
+                          <Button size="small" color="success"
+                            onClick={() => void activateDeployment(deployment.deployment_id)}>激活</Button>
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
                   {data.deployments.length === 0 && (
-                    <TableRow><TableCell colSpan={5} align="center">暂无部署记录</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={6} align="center">暂无部署记录</TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                <Typography variant="subtitle2">策略提醒（INACTIVE 触发）</Typography>
+                <Chip size="small" color={alerts.length ? 'warning' : 'default'} label={`${alerts.length} NEW`} />
+              </Stack>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>策略</TableCell>
+                    <TableCell>合约</TableCell>
+                    <TableCell>方向</TableCell>
+                    <TableCell align="right">价格</TableCell>
+                    <TableCell align="right">数量</TableCell>
+                    <TableCell>原因</TableCell>
+                    <TableCell>时间</TableCell>
+                    <TableCell align="right">操作</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {alerts.map((alert) => (
+                    <TableRow key={alert.alert_id} hover>
+                      <TableCell>{alert.strategy_id}</TableCell>
+                      <TableCell>{alert.instrument_id}</TableCell>
+                      <TableCell>{alert.side}</TableCell>
+                      <TableCell align="right">{alert.price.toFixed(2)}</TableCell>
+                      <TableCell align="right">{alert.qty}</TableCell>
+                      <TableCell>{alert.reason}</TableCell>
+                      <TableCell>{new Date(alert.created_at).toLocaleTimeString('zh-CN')}</TableCell>
+                      <TableCell align="right">
+                        <Button size="small" onClick={() => void ackAlert(alert.alert_id)}>确认</Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {alerts.length === 0 && (
+                    <TableRow><TableCell colSpan={8} align="center">暂无提醒</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>

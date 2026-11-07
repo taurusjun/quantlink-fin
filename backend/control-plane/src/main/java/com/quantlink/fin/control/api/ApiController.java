@@ -203,11 +203,17 @@ public class ApiController {
             SELECT s.id, s.name, s.strategy_type, s.status, s.version,
                    s.config_json::text AS config_json,
                    s.config_json->>'underlying' AS target,
+                   COALESCE(d.status, 'UNDEPLOYED') AS deployment_status,
+                   d.deployment_id, d.target_ors_id, d.actual_state,
                    d.mode AS last_mode,
                    s.created_at
             FROM strategies s
             LEFT JOIN LATERAL (
-                SELECT mode FROM deployments WHERE strategy_id = s.id ORDER BY id DESC LIMIT 1
+                SELECT deployment_id, status, target_ors_id, actual_state,
+                       desired_state AS mode
+                FROM strategy_deployments
+                WHERE strategy_id = s.id
+                ORDER BY deployment_id DESC LIMIT 1
             ) d ON TRUE
             ORDER BY s.id
             """);

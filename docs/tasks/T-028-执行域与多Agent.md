@@ -37,6 +37,12 @@
 - [x] 策略绑定表 `agent_strategy_bindings`
 - [x] `backend:runtime-runner` 可执行策略进程
 - [x] SimLocal 策略从 canary 迁到 RuntimeAgent 策略进程
+- [x] ORS 随 Agent 生命周期启停，无 activate/drain/release
+- [x] Agent 心跳上报 ORS status / pid / startedAt / error
+- [x] 策略部署状态 UNDEPLOYED / INACTIVE / ACTIVE / FAILED
+- [x] 策略 INACTIVE 也运行信号计算，只产生提醒
+- [x] 策略 ACTIVE 才允许自动下单
+- [x] 执行页面展示策略提醒与确认
 - [ ] 策略进程滚动升级 / 版本哈希校验
 
 ## Phase 3

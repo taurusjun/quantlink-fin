@@ -1,0 +1,111 @@
+# T-028 ORS 生命周期 + INACTIVE 策略提醒
+
+- 日期：2026-11-07
+- 环境：190 / `quantlink_fin_shadow`
+
+## 1. ORS 跟随 Agent
+
+```text
+agent-control-local  → ors-simlocal-001         RUNNING
+agent-simnow-01      → ors-simnow-test-001      STOPPED
+agent-shengli-01     → ors-shengli-test-shengli STOPPED
+```
+
+ORS 没有 activate / drain / release。Agent 启动 ORS，Agent 停止 ORS 停止。
+
+使用 `sleep 120` 代替真实 CTP 进程验证：
+
+```text
+启动 agent-simnow-01
+→ ors_instances.status=RUNNING, pid=192386
+
+恢复配置并重启 Agent
+→ ors_instances.status=STOPPED, pid=0
+```
+
+## 2. 策略状态
+
+```text
+UNDEPLOYED  没有 deployment
+INACTIVE    已部署，进程运行，只提醒不下单
+ACTIVE      已激活，进程运行，允许自动下单
+FAILED      Agent 启动失败
+```
+
+当前：
+
+```text
+TEST-STRAT-HEDGE-01  ACTIVE    RUNNING
+TEST-STRAT-OPT-01    ACTIVE    RUNNING
+TEST-STRAT-PAIR-01   INACTIVE  STOPPED   (没有 runner)
+```
+
+## 3. 手动激活/停止
+
+```text
+POST /api/v1/strategy-deployments/4/deactivate
+→ status=INACTIVE, actual_state=RUNNING
+→ runner 进程继续运行
+→ 触发时写 strategy_alerts
+
+POST /api/v1/strategy-deployments/4/activate
+→ status=ACTIVE, generation++
+→ runner 恢复自动下单
+```
+
+验证：
+
+```text
+INACTIVE 后 30 秒内产生 6 条提醒
+alert: TEST-STRAT-OPT-01 / au2612C920 / B / 1.90
+ACTIVE 后 15 秒内新增提醒 = 0，订单恢复
+```
+
+## 4. Runner 不持有账户
+
+Runner 配置只保留：
+
+```properties
+strategyId=...
+orsId=ors-simlocal-001
+```
+
+账户由控制面从 ORS 解析。Runner 先查：
+
+```text
+GET /api/v1/execution/contexts
+→ ors_id → account_id
+```
+
+再提交：
+
+```text
+POST /api/v1/strategy/orders
+```
+
+订单接口不再需要 `accountId`。
+
+## 5. 提醒接口
+
+```text
+POST /api/v1/strategy/alerts
+GET  /api/v1/strategy/alerts?status=NEW
+POST /api/v1/strategy/alerts/{id}/ack
+```
+
+执行页面展示：
+
+```text
+策略提醒（INACTIVE 触发）
+  策略 / 合约 / 方向 / 价格 / 数量 / 原因 / 时间 / 确认
+```
+
+## 6. 测试
+
+```text
+./gradlew test
+BUILD SUCCESSFUL
+
+npx tsc --noEmit
+通过
+```

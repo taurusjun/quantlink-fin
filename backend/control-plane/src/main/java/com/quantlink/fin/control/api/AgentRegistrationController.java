@@ -24,7 +24,8 @@ public class AgentRegistrationController {
     public record HeartbeatRequest(
         String bootId,
         Map<String, Object> load,
-        List<Map<String, Object>> slots
+        List<Map<String, Object>> slots,
+        Map<String, Object> ors
     ) {
     }
 
@@ -73,14 +74,7 @@ public class AgentRegistrationController {
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown agent: " + agentId);
         }
-        List<Map<String, Object>> actions = jdbc.queryForList("""
-            SELECT ors_id, status FROM ors_instances
-            WHERE agent_id = ? AND status IN ('STARTING','ACTIVE','DRAINING','RELEASED')
-            """, agentId).stream().map(row -> Map.<String, Object>of(
-                "type", "STARTING".equals(String.valueOf(row.get("status")))
-                    || "ACTIVE".equals(String.valueOf(row.get("status"))) ? "START_ORS"
-                    : "DRAINING".equals(String.valueOf(row.get("status"))) ? "DRAIN_ORS" : "STOP_ORS",
-                "orsId", row.get("ors_id"))).toList();
+        updateOrsStatus(agentId, request.ors());
         List<Map<String, Object>> strategies = jdbc.queryForList("""
             SELECT strategy_id, strategy_version, ors_id, status
             FROM agent_strategy_bindings WHERE agent_id = ?
@@ -89,10 +83,48 @@ public class AgentRegistrationController {
         return Map.of(
             "agentId", agentId,
             "serverTime", Instant.now().toString(),
-            "actions", actions,
+            "actions", List.of(),
             "strategies", strategies,
             "revokedLeases", List.of()
         );
+    }
+
+    private void updateOrsStatus(String agentId, Map<String, Object> ors) {
+        if (ors == null || ors.isEmpty()) {
+            return;
+        }
+        Object orsIdValue = ors.get("orsId");
+        if (orsIdValue == null || String.valueOf(orsIdValue).isBlank()) {
+            return;
+        }
+        String raw = String.valueOf(ors.getOrDefault("status", "STOPPED")).toUpperCase();
+        String status = switch (raw) {
+            case "UP", "RUNNING" -> "RUNNING";
+            case "DOWN", "ERROR", "NOT_CONFIGURED" -> "ERROR";
+            case "HALTED" -> "HALTED";
+            default -> "STOPPED";
+        };
+        long pid = 0;
+        Object pidValue = ors.get("pid");
+        if (pidValue instanceof Number number) {
+            pid = number.longValue();
+        } else if (pidValue != null) {
+            try {
+                pid = Long.parseLong(String.valueOf(pidValue));
+            } catch (NumberFormatException ignored) {
+                pid = 0;
+            }
+        }
+        String startedAt = String.valueOf(ors.getOrDefault("startedAt", ""));
+        String error = String.valueOf(ors.getOrDefault("error", ""));
+        jdbc.update("""
+            UPDATE ors_instances
+            SET status = ?, pid = ?, error = ?,
+                started_at = CASE WHEN ? = '' THEN NULL ELSE ?::timestamptz END,
+                last_heartbeat = now(), updated_at = now()
+            WHERE ors_id = ? AND agent_id = ?
+            """, status, pid, error, startedAt, startedAt,
+            String.valueOf(orsIdValue), agentId);
     }
 
     private static String toJson(Map<String, Object> value) {

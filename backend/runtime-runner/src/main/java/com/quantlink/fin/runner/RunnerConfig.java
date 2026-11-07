@@ -37,10 +37,6 @@ public final class RunnerConfig {
         return required("orsId");
     }
 
-    public String accountId() {
-        return required("accountId");
-    }
-
     public String controlPlaneUrl() {
         String value = required("controlPlaneUrl");
         return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;

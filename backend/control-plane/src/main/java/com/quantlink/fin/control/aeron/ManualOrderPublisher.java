@@ -157,7 +157,7 @@ public class ManualOrderPublisher {
         try {
             var rows = jdbc.queryForList("""
                 SELECT order_stream, cancel_stream, agent_id, ors_id AS route_id, fencing_token
-                FROM ors_instances WHERE account_id = ? AND status = 'ACTIVE'
+                FROM ors_instances WHERE account_id = ? AND status = 'RUNNING'
                 """, accountId);
             if (rows.isEmpty()) {
                 return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,

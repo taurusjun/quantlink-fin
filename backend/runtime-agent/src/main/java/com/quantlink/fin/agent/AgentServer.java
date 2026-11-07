@@ -53,17 +53,11 @@ public final class AgentServer implements AutoCloseable {
             send(exchange, 200, orsJson(ors.snapshot()));
             return;
         }
-        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
-            send(exchange, 405, "{\"error\":\"method not allowed\"}");
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            send(exchange, 405, "{\"error\":\"ORS is managed by the agent lifecycle\"}");
             return;
         }
-        if ("/ors/start".equals(path)) {
-            send(exchange, 200, orsJson(ors.start()));
-        } else if ("/ors/stop".equals(path)) {
-            send(exchange, 200, orsJson(ors.stop()));
-        } else {
-            send(exchange, 404, "{\"error\":\"not found\"}");
-        }
+        send(exchange, 404, "{\"error\":\"not found\"}");
     }
 
     private static String orsJson(OrsProcessManager.Snapshot snapshot) {

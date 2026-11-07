@@ -24,4 +24,4 @@ instance.sim-local-hedge.autostart=true
 ors.id=
 ors.command=
 ors.workDir=/opt/quantlink-fin/ctp
-ors.autostart=false
+ors.autostart=true

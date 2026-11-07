@@ -4,6 +4,7 @@ import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.runtime.engine.RuntimeEngine;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.portfolio.Portfolio;
+import com.quantlink.fin.runtime.strategy.OrderSink;
 import com.quantlink.fin.runtime.strategy.Strategy;
 
 import java.nio.file.Path;
@@ -12,12 +13,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Long-running strategy process. It polls the control plane for market data and
- * authoritative positions, runs the same RuntimeEngine used by tests, and
- * submits semantic order intents back to the control plane. The control plane
- * owns ORS routing, account selection and CTP offset resolution.
+ * Long-running strategy process. It always evaluates market data and strategy
+ * logic. Whether the resulting intent becomes an order or a trader alert is
+ * controlled by the deployment state:
+ *
+ *   ACTIVE   -> submit order intent
+ *   INACTIVE -> emit alert only (trader decides)
+ *   other    -> drop
  */
 public final class RuntimeRunnerMain {
     public static void main(String[] args) throws Exception {
@@ -35,25 +40,34 @@ public final class RuntimeRunnerMain {
         }
         RunnerConfig config = RunnerConfig.load(configPath);
         ControlPlaneClient controlPlane = new ControlPlaneClient(config);
+        ControlPlaneClient.DeploymentState initial = controlPlane.deploymentState();
+        AtomicReference<ControlPlaneClient.DeploymentState> deployment =
+            new AtomicReference<>(initial);
+
         Portfolio portfolio = new Portfolio(config.initialCash());
         Strategy strategy = StrategyFactory.create(config);
         RuntimeEngine engine = new RuntimeEngine(portfolio, List.of(), List.of(strategy),
-            new ThrottledOrderSink(new HttpOrderSink(controlPlane), config.orderThrottleMillis()));
+            new ModeAwareOrderSink(controlPlane, deployment, config.orderThrottleMillis()));
         engine.start();
 
         System.out.println("[runner] strategy=" + config.strategyId()
             + " type=" + config.strategyType()
             + " ors=" + config.orsId()
-            + " account=" + config.accountId()
-            + " controlPlane=" + config.controlPlaneUrl());
+            + " controlPlane=" + config.controlPlaneUrl()
+            + " deployment=" + initial.status());
 
         Runtime.getRuntime().addShutdownHook(new Thread(engine::stop, "qf-runner-shutdown"));
 
         Map<String, Long> lastTimestamp = new HashMap<>();
         long nextPositionRefresh = 0;
+        long nextDeploymentRefresh = 0;
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 long now = System.currentTimeMillis();
+                if (now >= nextDeploymentRefresh) {
+                    deployment.set(controlPlane.deploymentState());
+                    nextDeploymentRefresh = now + 2000;
+                }
                 if (now >= nextPositionRefresh) {
                     refreshPositions(portfolio, controlPlane);
                     nextPositionRefresh = now + config.positionRefreshMillis();
@@ -110,44 +124,57 @@ public final class RuntimeRunnerMain {
         );
     }
 
-    private record HttpOrderSink(ControlPlaneClient client)
-        implements com.quantlink.fin.runtime.strategy.OrderSink {
-        @Override
-        public void send(OrderIntent intent) {
-            try {
-                client.submit(intent);
-            } catch (Exception ex) {
-                System.err.println("[runner] order rejected: " + ex.getMessage());
-            }
-        }
-    }
-
-    /**
-     * Strategies such as simple hedging legitimately produce the same intent on
-     * every tick. Throttle by instrument+side so a runner cannot flood the
-     * control plane while the previous order is still working.
-     */
-    private static final class ThrottledOrderSink implements com.quantlink.fin.runtime.strategy.OrderSink {
-        private final com.quantlink.fin.runtime.strategy.OrderSink delegate;
+    private static final class ModeAwareOrderSink implements OrderSink {
+        private final ControlPlaneClient client;
+        private final AtomicReference<ControlPlaneClient.DeploymentState> deployment;
         private final long throttleMillis;
         private final Map<String, Long> lastSent = new ConcurrentHashMap<>();
 
-        private ThrottledOrderSink(com.quantlink.fin.runtime.strategy.OrderSink delegate,
+        private ModeAwareOrderSink(ControlPlaneClient client,
+                                   AtomicReference<ControlPlaneClient.DeploymentState> deployment,
                                    long throttleMillis) {
-            this.delegate = delegate;
+            this.client = client;
+            this.deployment = deployment;
             this.throttleMillis = throttleMillis;
         }
 
         @Override
         public void send(OrderIntent intent) {
-            String key = intent.instrumentId() + ":" + intent.side();
+            String status = deployment.get().status();
+            if ("ACTIVE".equals(status)) {
+                if (!throttled("ORDER:" + intent.instrumentId() + ":" + intent.side())) {
+                    try {
+                        client.submit(intent);
+                    } catch (Exception ex) {
+                        System.err.println("[runner] order rejected: " + ex.getMessage());
+                    }
+                }
+                return;
+            }
+            if ("INACTIVE".equals(status)) {
+                String key = "ALERT:" + intent.instrumentId() + ":" + intent.side()
+                    + ":" + intent.price();
+                if (!throttled(key)) {
+                    try {
+                        client.alert(intent, "INACTIVE strategy trigger");
+                    } catch (Exception ex) {
+                        System.err.println("[runner] alert rejected: " + ex.getMessage());
+                    }
+                }
+                return;
+            }
+            System.out.println("[runner] intent ignored: deployment=" + status
+                + " instrument=" + intent.instrumentId());
+        }
+
+        private boolean throttled(String key) {
             long now = System.currentTimeMillis();
             Long previous = lastSent.get(key);
             if (previous != null && now - previous < throttleMillis) {
-                return;
+                return true;
             }
             lastSent.put(key, now);
-            delegate.send(intent);
+            return false;
         }
     }
 }

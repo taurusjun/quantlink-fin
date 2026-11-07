@@ -9,17 +9,18 @@ export type Venue = {
   accountId?: string
   venueId?: string
   orsId?: string
+  agentId?: string
 }
 
 const FALLBACK: Venue[] = [
-  { id: 'ors-simlocal-test-001', name: 'TEST-001 · SimLocal', type: 'SIM',
-    enabled: true, detail: '进程内 ORS', accountId: 'TEST-001',
-    venueId: 'SIMLOCAL', orsId: 'ors-simlocal-test-001' },
+  { id: 'ors-simlocal-001', name: 'SIMLOCAL-001 · SimLocal', type: 'SIM',
+    enabled: true, detail: '进程内 ORS', accountId: 'SIMLOCAL-001',
+    venueId: 'SIMLOCAL', orsId: 'ors-simlocal-001', agentId: 'agent-control-local' },
 ]
 
 export function useVenues() {
   const [venues, setVenues] = useState<Venue[]>(FALLBACK)
-  const [venue, setVenueState] = useState(() => localStorage.getItem('qf_venue') ?? 'ors-simlocal-test-001')
+  const [venue, setVenueState] = useState(() => localStorage.getItem('qf_venue') ?? 'ors-simlocal-001')
 
   useEffect(() => {
     let cancelled = false
@@ -38,11 +39,12 @@ export function useVenues() {
             id: String(row.ors_id),
             name: `${row.account_id} · ${row.venue_name ?? row.venue_id}`,
             type: String(row.venue_id),
-            enabled: 'ACTIVE' === String(row.status),
+            enabled: 'RUNNING' === String(row.status),
             detail: `${row.agent_id} · order ${row.order_stream}`,
             accountId: String(row.account_id),
             venueId: String(row.venue_id),
             orsId: String(row.ors_id),
+            agentId: String(row.agent_id),
           }))
           if (contexts.length > 0) {
             setVenues(contexts)

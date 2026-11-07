@@ -8,14 +8,25 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Outbound-only Agent <-> control-plane channel. The control plane never calls
+ * the agent; the agent registers, heartbeats, reports ORS/process status and
+ * converges strategy processes from deployments.
+ */
 public final class HeartbeatClient implements AutoCloseable {
+    private record Deployment(long id, String strategyId, String version,
+                              String status, long generation) {
+    }
+
     private final AgentConfig.Config config;
     private final ProcessManager processes;
     private final OrsProcessManager ors;
@@ -29,6 +40,7 @@ public final class HeartbeatClient implements AutoCloseable {
         .build();
     private final String agentId = System.getProperty("qf.agent.id", "agent-" + hostname());
     private final String bootId = UUID.randomUUID().toString();
+    private final Map<Long, String> lastReported = new LinkedHashMap<>();
     private volatile boolean registered;
 
     public HeartbeatClient(AgentConfig.Config config, ProcessManager processes,
@@ -50,89 +62,106 @@ public final class HeartbeatClient implements AutoCloseable {
         if (!registered && !register()) {
             return;
         }
-        String heartbeat = beatAgent();
-        applyOrsActions(heartbeat);
+        beatAgent();
+        superviseOrs();
         superviseStrategies();
-        ackDeployments();
         for (ProcessManager.Snapshot snapshot : processes.snapshots()) {
-            String json = "{\"strategyId\":\"" + snapshot.strategyId()
-                + "\",\"version\":\"" + snapshot.version()
-                + "\",\"status\":\"" + snapshot.status()
+            String json = "{\"strategyId\":\"" + escape(snapshot.strategyId())
+                + "\",\"version\":\"" + escape(snapshot.version())
+                + "\",\"status\":\"" + escape(snapshot.status())
                 + "\",\"pid\":" + snapshot.pid() + "}";
-            String url = trimSlash(config.controlPlaneUrl())
-                + "/api/v1/runtime/instances/" + snapshot.id() + "/heartbeat";
-            HttpRequest.Builder request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(3))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
-            if (!config.controlPlanePassword().isEmpty()) {
-                String auth = config.controlPlaneUser() + ":" + config.controlPlanePassword();
-                request.header("Authorization", "Basic "
-                    + Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8)));
-            }
-            try {
-                http.send(request.build(), HttpResponse.BodyHandlers.discarding());
-            } catch (Exception ignored) {
-                // control plane may be down; next heartbeat retries
-            }
+            send("/api/v1/runtime/instances/" + snapshot.id() + "/heartbeat", json);
+        }
+    }
+
+    /**
+     * ORS is not activated by an admin endpoint. It is a child of the agent and
+     * is supervised here; OrsProcessManager applies restart backoff.
+     */
+    private void superviseOrs() {
+        if (!config.ors().configured() || !config.ors().autostart()) {
+            return;
+        }
+        if (!ors.isRunning()) {
+            ors.start();
         }
     }
 
     private void superviseStrategies() {
+        String body = get("/api/v1/strategy-deployments/agent?agentId=" + agentId);
+        Map<String, Deployment> deployments = parseDeployments(body);
         boolean orsReady = !config.ors().configured() || ors.isRunning();
+        java.util.Set<String> configured = new java.util.HashSet<>();
+
         for (AgentConfig.Instance instance : config.instances().values()) {
-            if (!instance.autostart()) {
-                continue;
-            }
-            if (orsReady) {
+            configured.add(instance.strategyId());
+            Deployment deployment = deployments.get(instance.strategyId());
+            boolean shouldRun = orsReady && deployment != null
+                && ("ACTIVE".equals(deployment.status())
+                    || "INACTIVE".equals(deployment.status()));
+            if (shouldRun) {
                 if (!processes.isRunning(instance.id())) {
-                    processes.start(instance.id());
+                    ProcessManager.Snapshot started = processes.start(instance.id());
+                    report(deployment, "UP".equals(started.status()) ? "RUNNING" : "FAILED",
+                        "UP".equals(started.status()) ? "" : started.error());
+                } else if (deployment != null) {
+                    report(deployment, "RUNNING", "");
                 }
             } else {
-                processes.stop(instance.id());
+                if (processes.isRunning(instance.id())) {
+                    processes.stop(instance.id());
+                }
+                if (deployment != null && "INACTIVE".equals(deployment.status())) {
+                    report(deployment, "STOPPED", "");
+                }
+            }
+        }
+        for (Deployment deployment : deployments.values()) {
+            if (configured.contains(deployment.strategyId())) {
+                continue;
+            }
+            if ("ACTIVE".equals(deployment.status())) {
+                report(deployment, "FAILED",
+                    "no runtime instance configured for " + deployment.strategyId());
+            } else if ("INACTIVE".equals(deployment.status())) {
+                report(deployment, "STOPPED", "");
             }
         }
     }
 
-    private void ackDeployments() {
-        String body = get("/api/v1/strategy-deployments/pending?agentId=" + agentId);
-        if (body == null || body.isBlank()) return;
+    private Map<String, Deployment> parseDeployments(String body) {
+        Map<String, Deployment> result = new LinkedHashMap<>();
+        if (body == null || body.isBlank()) {
+            return result;
+        }
         Matcher objects = Pattern.compile("\\{([^}]*)\\}").matcher(body);
         while (objects.find()) {
             String item = objects.group(1);
             Matcher id = Pattern.compile("\"deployment_id\"\\s*:\\s*(\\d+)").matcher(item);
             Matcher strategy = Pattern.compile("\"strategy_id\"\\s*:\\s*\"([^\"]+)\"").matcher(item);
             Matcher version = Pattern.compile("\"strategy_version\"\\s*:\\s*\"([^\"]+)\"").matcher(item);
+            Matcher status = Pattern.compile("\"status\"\\s*:\\s*\"([^\"]+)\"").matcher(item);
             Matcher generation = Pattern.compile("\"generation\"\\s*:\\s*(\\d+)").matcher(item);
-            if (!id.find() || !strategy.find() || !version.find() || !generation.find()) continue;
-            boolean running = processes.snapshots().stream().anyMatch(s ->
-                s.strategyId().equals(strategy.group(1)) && s.version().equals(version.group(1))
-                    && "UP".equals(s.status()));
-            String actual = running ? "RUNNING" : "FAILED";
-            String error = running ? "" : "strategy process not running";
-            String json = "{\"generation\":" + generation.group(1)
-                + ",\"actualState\":\"" + actual + "\",\"error\":\"" + escape(error) + "\"}";
-            send("/api/v1/strategy-deployments/" + id.group(1) + "/ack", json);
+            if (!id.find() || !strategy.find() || !version.find()
+                || !status.find() || !generation.find()) {
+                continue;
+            }
+            result.put(strategy.group(1), new Deployment(
+                Long.parseLong(id.group(1)), strategy.group(1), version.group(1),
+                status.group(1), Long.parseLong(generation.group(1))));
         }
+        return result;
     }
 
-    private String get(String path) {
-        String url = trimSlash(config.controlPlaneUrl()) + path;
-        HttpRequest.Builder request = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(Duration.ofSeconds(3))
-            .GET();
-        if (!config.controlPlanePassword().isEmpty()) {
-            String auth = config.controlPlaneUser() + ":" + config.controlPlanePassword();
-            request.header("Authorization", "Basic "
-                + Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8)));
+    private void report(Deployment deployment, String actualState, String error) {
+        String key = actualState + ":" + deployment.generation();
+        if (key.equals(lastReported.get(deployment.id()))) {
+            return;
         }
-        try {
-            HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            return response.statusCode() >= 200 && response.statusCode() < 300 ? response.body() : null;
-        } catch (Exception ignored) {
-            return null;
+        String json = "{\"generation\":" + deployment.generation()
+            + ",\"actualState\":\"" + actualState + "\",\"error\":\"" + escape(error) + "\"}";
+        if (send("/api/v1/strategy-deployments/" + deployment.id() + "/ack", json)) {
+            lastReported.put(deployment.id(), key);
         }
     }
 
@@ -148,58 +177,31 @@ public final class HeartbeatClient implements AutoCloseable {
         return true;
     }
 
-    private String beatAgent() {
-        String json = "{\"bootId\":\"" + bootId + "\",\"load\":{},\"slots\":[]}";
-        return sendForBody("/api/v1/agents/" + agentId + "/heartbeat", json);
+    private void beatAgent() {
+        String json = "{\"bootId\":\"" + bootId + "\",\"load\":{},\"slots\":[],\"ors\":"
+            + orsJson() + "}";
+        send("/api/v1/agents/" + agentId + "/heartbeat", json);
     }
 
-    private void applyOrsActions(String body) {
-        if (body == null || body.isBlank()) {
-            return;
+    private String orsJson() {
+        if (!ors.configured()) {
+            return "null";
         }
-        Matcher objects = Pattern.compile("\\{([^}]*)\\}").matcher(body);
-        while (objects.find()) {
-            String item = objects.group(1);
-            Matcher type = Pattern.compile("\"type\"\\s*:\\s*\"(START_ORS|DRAIN_ORS|STOP_ORS)\"")
-                .matcher(item);
-            Matcher id = Pattern.compile("\"orsId\"\\s*:\\s*\"([^\"]+)\"").matcher(item);
-            if (!type.find() || !id.find()) {
-                continue;
-            }
-            String action = type.group(1);
-            String orsId = id.group(1);
-            if (!ors.configured()) {
-                continue;
-            }
-            if (!config.ors().orsId().isBlank() && !config.ors().orsId().equals(orsId)) {
-                continue;
-            }
-            if ("START_ORS".equals(action)) {
-                if (!ors.isRunning()) {
-                    ors.start();
-                }
-            } else {
-                ors.stop();
-            }
-        }
+        OrsProcessManager.Snapshot snapshot = ors.snapshot();
+        return "{\"orsId\":\"" + escape(snapshot.orsId())
+            + "\",\"status\":\"" + escape(snapshot.status())
+            + "\",\"pid\":" + snapshot.pid()
+            + ",\"startedAt\":\"" + escape(snapshot.startedAt())
+            + "\",\"error\":\"" + escape(snapshot.error()) + "\"}";
     }
 
-    private boolean send(String path, String json) {
-        return sendForBody(path, json) != null;
-    }
-
-    private String sendForBody(String path, String json) {
+    private String get(String path) {
         String url = trimSlash(config.controlPlaneUrl()) + path;
         HttpRequest.Builder request = HttpRequest.newBuilder()
             .uri(URI.create(url))
             .timeout(Duration.ofSeconds(3))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
-        if (!config.controlPlanePassword().isEmpty()) {
-            String auth = config.controlPlaneUser() + ":" + config.controlPlanePassword();
-            request.header("Authorization", "Basic "
-                + Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8)));
-        }
+            .GET();
+        authorize(request);
         try {
             HttpResponse<String> response = http.send(request.build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -207,6 +209,32 @@ public final class HeartbeatClient implements AutoCloseable {
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    private boolean send(String path, String json) {
+        String url = trimSlash(config.controlPlaneUrl()) + path;
+        HttpRequest.Builder request = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(3))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
+        authorize(request);
+        try {
+            HttpResponse<Void> response = http.send(request.build(),
+                HttpResponse.BodyHandlers.discarding());
+            return response.statusCode() >= 200 && response.statusCode() < 300;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void authorize(HttpRequest.Builder request) {
+        if (config.controlPlanePassword().isEmpty()) {
+            return;
+        }
+        String auth = config.controlPlaneUser() + ":" + config.controlPlanePassword();
+        request.header("Authorization", "Basic "
+            + Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8)));
     }
 
     private static String hostname() {
@@ -218,7 +246,7 @@ public final class HeartbeatClient implements AutoCloseable {
     }
 
     private static String escape(String value) {
-        return value == null ? "" : value.replace("\"", "\\\"");
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private static String trimSlash(String value) {

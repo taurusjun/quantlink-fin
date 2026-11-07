@@ -17,4 +17,4 @@ instances=
 ors.id=ors-simnow-test-001
 ors.command=/opt/quantlink-fin/ctp-adapter/qf-ctp-aeron --config /opt/quantlink-fin/ctp/ors_server.cfg --instrument au2612 --instrument ag2612 --aeron-dir /var/lib/quantlink-fin/aeron --daemon --md-stream 1100 --order-stream 2100 --cancel-stream 2101 --update-stream 2102 --trade-stream 2103 --account TEST-001 --agent-id agent-simnow-01 --position-stream 2006 --position-interval 30
 ors.workDir=/opt/quantlink-fin/ctp
-ors.autostart=false
+ors.autostart=true

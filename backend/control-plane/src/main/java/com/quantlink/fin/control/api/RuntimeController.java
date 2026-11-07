@@ -46,6 +46,25 @@ public class RuntimeController {
             SET status = 'DOWN', updated_at = now()
             WHERE status = 'UP' AND last_heartbeat < now() - interval '30 seconds'
             """);
+        jdbc.update("""
+            UPDATE runtime_agents
+            SET status = 'OFFLINE', updated_at = now()
+            WHERE status = 'ONLINE' AND last_heartbeat < now() - interval '30 seconds'
+            """);
+        // ORS is a child of the agent: if the agent is not online, its CTP
+        // process cannot be running. SimLocal is in-process in the control plane.
+        jdbc.update("""
+            UPDATE ors_instances o
+            SET status = 'STOPPED', pid = 0, error = 'agent offline', updated_at = now()
+            WHERE o.adapter_kind <> 'SIM'
+              AND o.status IN ('RUNNING', 'ERROR', 'HALTED')
+              AND NOT EXISTS (
+                  SELECT 1 FROM runtime_agents a
+                  WHERE a.agent_id = o.agent_id
+                    AND a.status = 'ONLINE'
+                    AND a.last_heartbeat > now() - interval '30 seconds'
+              )
+            """);
     }
 
     @PostMapping("/instances/{id}/heartbeat")

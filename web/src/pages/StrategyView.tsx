@@ -30,6 +30,8 @@ type StrategySummary = {
   id: string
   name: string
   status: string
+  deployment_status: string
+  deployment_id?: number
   strategy_type: string
 }
 
@@ -93,6 +95,9 @@ type StrategyViewData = {
     status: string
     version: string
     target: string | null
+    deployment_status: string
+    deployment_id?: number
+    target_ors_id?: string | null
   }
   stats: {
     orderCount: number
@@ -112,6 +117,9 @@ type StrategyViewData = {
 
 const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> = {
   ACTIVE: 'success',
+  INACTIVE: 'warning',
+  UNDEPLOYED: 'default',
+  FAILED: 'error',
   SHADOW: 'warning',
   DRAFT: 'default',
   STOPPED: 'default',
@@ -262,18 +270,20 @@ export default function StrategyView() {
 
   const changeStatus = async () => {
     if (!data) return
-    const next = data.strategy.status === 'ACTIVE' ? 'STOPPED' : 'ACTIVE'
+    if (!data.strategy.deployment_id) {
+      setError('策略尚未部署到 Agent，请先在策略列表部署')
+      setStatusOpen(false)
+      return
+    }
+    const action = data.strategy.deployment_status === 'ACTIVE' ? 'deactivate' : 'activate'
     setStatusBusy(true)
     setError('')
     try {
-      await apiPost(`/api/v1/strategies/${encodeURIComponent(data.strategy.id)}/status`, { status: next })
-      setData((current) => current ? {
-        ...current,
-        strategy: { ...current.strategy, status: next },
-      } : current)
+      await apiPost(`/api/v1/strategy-deployments/${data.strategy.deployment_id}/${action}`, {})
       setStatusOpen(false)
+      await load(false)
     } catch (ex) {
-      setError(ex instanceof Error ? ex.message : '更新策略状态失败')
+      setError(ex instanceof Error ? ex.message : '更新策略部署状态失败')
     } finally {
       setStatusBusy(false)
     }
@@ -312,7 +322,7 @@ export default function StrategyView() {
         >
           {strategies.map((strategy) => (
             <MenuItem key={strategy.id} value={strategy.id}>
-              {strategy.id} · {strategy.status}
+              {strategy.id} · {strategy.deployment_status}
             </MenuItem>
           ))}
         </TextField>
@@ -326,12 +336,12 @@ export default function StrategyView() {
             <CardContent>
               <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="h6">{data.strategy.id}</Typography>
-                <Chip size="small" color={statusColor[data.strategy.status] ?? 'default'} label={data.strategy.status} />
+                <Chip size="small" color={statusColor[data.strategy.deployment_status] ?? 'default'} label={data.strategy.deployment_status} />
                 <Chip size="small" variant="outlined" label={data.strategy.strategy_type} />
                 <Chip size="small" variant="outlined" label={data.strategy.version} />
                 <Chip size="small" variant="outlined" label={`标的 ${data.strategy.target ?? '—'}`} />
                 <Box sx={{ flex: 1 }} />
-                {data.strategy.status === 'ACTIVE' ? (
+                {data.strategy.deployment_status === 'ACTIVE' ? (
                   <Button size="small" variant="outlined" color="error" onClick={() => setStatusOpen(true)}>
                     停止策略
                   </Button>
@@ -535,11 +545,11 @@ export default function StrategyView() {
 
       <Dialog open={statusOpen} onClose={() => !statusBusy && setStatusOpen(false)} fullWidth maxWidth="xs">
         <DialogTitle>
-          {data?.strategy.status === 'ACTIVE' ? '停止策略' : '激活策略'}
+          {data?.strategy.deployment_status === 'ACTIVE' ? '停止策略' : '激活策略'}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mt: 1 }}>
-            {data?.strategy.status === 'ACTIVE'
+            {data?.strategy.deployment_status === 'ACTIVE'
               ? `停止 ${data?.strategy.id} 后不再产生新订单；已有订单不会自动撤销，需要单独处理。`
               : `激活 ${data?.strategy.id} 后策略可能开始产生订单。请确认部署、限额和账户都正确。`}
           </Typography>
@@ -548,11 +558,11 @@ export default function StrategyView() {
           <Button onClick={() => setStatusOpen(false)} disabled={statusBusy}>取消</Button>
           <Button
             variant="contained"
-            color={data?.strategy.status === 'ACTIVE' ? 'error' : 'success'}
+            color={data?.strategy.deployment_status === 'ACTIVE' ? 'error' : 'success'}
             onClick={() => void changeStatus()}
             disabled={statusBusy}
           >
-            {data?.strategy.status === 'ACTIVE' ? '确认停止' : '确认激活'}
+            {data?.strategy.deployment_status === 'ACTIVE' ? '确认停止' : '确认激活'}
           </Button>
         </DialogActions>
       </Dialog>

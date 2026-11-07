@@ -3,7 +3,6 @@
 strategyId=TEST-STRAT-OPT-01
 strategyType=option_quoting
 version=v0.1.0
-accountId=TEST-001
 orsId=ors-simnow-test-001
 
 controlPlaneUrl=http://127.0.0.1:18081

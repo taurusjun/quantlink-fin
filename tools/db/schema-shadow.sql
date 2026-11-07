@@ -208,8 +208,8 @@ CREATE TABLE IF NOT EXISTS strategy_deployments (
     account_id      TEXT NOT NULL REFERENCES accounts(id),
     generation      BIGINT NOT NULL DEFAULT 1,
     desired_state   TEXT NOT NULL DEFAULT 'RUNNING',
-    actual_state    TEXT NOT NULL DEFAULT 'UNKNOWN',
-    status          TEXT NOT NULL DEFAULT 'PENDING',
+    actual_state    TEXT NOT NULL DEFAULT 'STOPPED',
+    status          TEXT NOT NULL DEFAULT 'INACTIVE',
     ack_at          TIMESTAMPTZ,
     error           TEXT NOT NULL DEFAULT '',
     rollback_of     BIGINT,
@@ -218,9 +218,8 @@ CREATE TABLE IF NOT EXISTS strategy_deployments (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_active_deployment_per_strategy_account
-ON strategy_deployments(strategy_id, account_id)
-WHERE status IN ('PENDING', 'PUSHED', 'ACKED', 'ACTIVE');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_deployment_per_strategy_account
+ON strategy_deployments(strategy_id, account_id);
 
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS venue_id TEXT REFERENCES venue_configs(id);
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS investor_id TEXT NOT NULL DEFAULT '';
@@ -244,7 +243,10 @@ CREATE TABLE IF NOT EXISTS ors_instances (
     account_id      TEXT NOT NULL REFERENCES accounts(id),
     adapter_kind    TEXT NOT NULL DEFAULT 'CTP',
     process_key     TEXT NOT NULL DEFAULT '',
-    status          TEXT NOT NULL DEFAULT 'PENDING',
+    status          TEXT NOT NULL DEFAULT 'STOPPED',
+    pid             BIGINT NOT NULL DEFAULT 0,
+    started_at      TIMESTAMPTZ,
+    error           TEXT NOT NULL DEFAULT '',
     fencing_token   BIGINT NOT NULL DEFAULT 0,
     order_stream    INTEGER NOT NULL DEFAULT 0,
     cancel_stream   INTEGER NOT NULL DEFAULT 0,
@@ -257,13 +259,11 @@ CREATE TABLE IF NOT EXISTS ors_instances (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_account_single_active_ors
-ON ors_instances(account_id)
-WHERE status IN ('STARTING', 'ACTIVE', 'DRAINING');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_account_single_ors
+ON ors_instances(account_id);
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_single_active_ors
-ON ors_instances(agent_id)
-WHERE status IN ('STARTING', 'ACTIVE', 'DRAINING');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_single_ors
+ON ors_instances(agent_id);
 
 ALTER TABLE strategy_deployments ADD COLUMN IF NOT EXISTS target_ors_id TEXT REFERENCES ors_instances(ors_id);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ors_id TEXT;
@@ -288,3 +288,22 @@ CREATE TABLE IF NOT EXISTS agent_strategy_bindings (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (agent_id, strategy_id)
 );
+
+CREATE TABLE IF NOT EXISTS strategy_alerts (
+    alert_id        BIGSERIAL PRIMARY KEY,
+    strategy_id     TEXT NOT NULL REFERENCES strategies(id),
+    ors_id          TEXT REFERENCES ors_instances(ors_id),
+    account_id      TEXT REFERENCES accounts(id),
+    instrument_id   TEXT NOT NULL,
+    side            TEXT NOT NULL,
+    price           DOUBLE PRECISION NOT NULL DEFAULT 0,
+    qty             INTEGER NOT NULL DEFAULT 0,
+    reason          TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'NEW',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    acked_at        TIMESTAMPTZ,
+    acked_by        TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_strategy_alerts_status
+ON strategy_alerts(status, created_at DESC);

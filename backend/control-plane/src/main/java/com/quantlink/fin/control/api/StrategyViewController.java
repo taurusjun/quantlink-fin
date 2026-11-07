@@ -38,11 +38,20 @@ public class StrategyViewController {
         Map<String, Object> strategy;
         try {
             strategy = jdbc.queryForMap("""
-                SELECT id, name, strategy_type, status, version,
-                       config_json::text AS config_json,
-                       config_json->>'underlying' AS target,
-                       created_at
-                FROM strategies WHERE id = ?
+                SELECT s.id, s.name, s.strategy_type, s.status, s.version,
+                       s.config_json::text AS config_json,
+                       s.config_json->>'underlying' AS target,
+                       COALESCE(d.status, 'UNDEPLOYED') AS deployment_status,
+                       d.deployment_id, d.target_ors_id,
+                       s.created_at
+                FROM strategies s
+                LEFT JOIN LATERAL (
+                    SELECT deployment_id, status, target_ors_id
+                    FROM strategy_deployments
+                    WHERE strategy_id = s.id
+                    ORDER BY deployment_id DESC LIMIT 1
+                ) d ON TRUE
+                WHERE s.id = ?
                 """, id);
         } catch (EmptyResultDataAccessException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);

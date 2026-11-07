@@ -14,19 +14,6 @@ public final class RuntimeAgentMain {
         Path logDir = Path.of(System.getProperty("qf.agent.logDir", "agent-logs"));
         ProcessManager processes = new ProcessManager(config.instances(), logDir);
         OrsProcessManager ors = new OrsProcessManager(config.ors(), logDir);
-        // A local/in-process ORS (SimLocal) has no external process to wait for.
-        // For CTP agents, strategies are started by the heartbeat supervisor only
-        // after the single owned ORS is UP.
-        if (!config.ors().configured()) {
-            config.instances().forEach((id, instance) -> {
-                if (instance.autostart()) {
-                    ProcessManager.Snapshot snapshot = processes.start(id);
-                    System.out.println("[agent] autostart " + id + " status=" + snapshot.status()
-                        + " pid=" + snapshot.pid());
-                }
-            });
-        }
-
         if (config.ors().autostart() && config.ors().configured()) {
             OrsProcessManager.Snapshot started = ors.start();
             System.out.println("[agent] autostart ORS " + started.orsId()

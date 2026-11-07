@@ -223,20 +223,20 @@ public class StrategyOrderService {
             rows = jdbc.queryForList("""
                 SELECT o.ors_id, o.account_id, o.venue_id, v.venue_type
                 FROM ors_instances o LEFT JOIN venue_configs v ON v.id = o.venue_id
-                WHERE o.ors_id = ? AND o.status = 'ACTIVE'
+                WHERE o.ors_id = ? AND o.status = 'RUNNING'
                 """, request.orsId());
         } else if (request.accountId() != null && !request.accountId().isBlank()) {
             rows = jdbc.queryForList("""
                 SELECT o.ors_id, o.account_id, o.venue_id, v.venue_type
                 FROM ors_instances o LEFT JOIN venue_configs v ON v.id = o.venue_id
-                WHERE o.account_id = ? AND o.status = 'ACTIVE'
+                WHERE o.account_id = ? AND o.status = 'RUNNING'
                 """, request.accountId());
         } else {
             rows = List.of();
         }
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "no ACTIVE ORS for strategy order");
+                "no RUNNING ORS for strategy order");
         }
         return rows.get(0);
     }

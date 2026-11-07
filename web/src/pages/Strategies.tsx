@@ -37,6 +37,8 @@ type StrategyRow = {
   target: string
   version: string
   status: string
+  deploymentStatus: string
+  deploymentId?: number
   mode: string
 }
 
@@ -48,15 +50,20 @@ type ApiStrategy = {
   config_json: string
   target?: string | null
   last_mode?: string | null
+  deployment_status?: string
+  deployment_id?: number
+  target_ors_id?: string | null
+  actual_state?: string
 }
 
 type DeploymentRow = {
-  id: number
+  deployment_id: number
   strategy_id: string
-  version: string
-  target: string
-  mode: string
+  strategy_version: string
+  target_ors_id: string | null
   status: string
+  desired_state: string
+  actual_state: string
   created_at: string
 }
 
@@ -67,9 +74,9 @@ type InstrumentOption = {
 }
 
 const mockStrategies: StrategyRow[] = [
-  { id: 'TEST-STRAT-OPT-01', type: 'option_quoting', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', mode: 'SIM' },
-  { id: 'TEST-STRAT-HEDGE-01', type: 'simple_hedging', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', mode: 'SIM' },
-  { id: 'TEST-STRAT-PAIR-01', type: 'futures_pair', target: 'ag2612/ag2702', version: 'v0.1.0', status: 'SHADOW', mode: 'REPLAY' },
+  { id: 'TEST-STRAT-OPT-01', type: 'option_quoting', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', deploymentStatus: 'ACTIVE', mode: 'RUNNING' },
+  { id: 'TEST-STRAT-HEDGE-01', type: 'simple_hedging', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', deploymentStatus: 'ACTIVE', mode: 'RUNNING' },
+  { id: 'TEST-STRAT-PAIR-01', type: 'futures_pair', target: 'ag2612/ag2702', version: 'v0.1.0', status: 'SHADOW', deploymentStatus: 'UNDEPLOYED', mode: 'REPLAY' },
 ]
 
 const TEMPLATES = [
@@ -133,13 +140,16 @@ export default function Strategies() {
             target = '-'
           }
         }
+        const deploymentStatus = row.deployment_status ?? 'UNDEPLOYED'
         return {
           id: row.id,
           type: row.strategy_type,
           target,
           version: row.version,
           status: row.status,
-          mode: row.last_mode ?? (row.status === 'ACTIVE' ? 'ACTIVE' : row.status),
+          deploymentStatus,
+          deploymentId: row.deployment_id,
+          mode: deploymentStatus,
         }
       }))
       setSource(result.source)
@@ -158,7 +168,7 @@ export default function Strategies() {
 
   useEffect(() => {
     void reload()
-    void apiGet<DeploymentRow[]>('/api/v1/deployments').then(setDeployments).catch(() => setDeployments([]))
+    void apiGet<DeploymentRow[]>('/api/v1/strategy-deployments').then(setDeployments).catch(() => setDeployments([]))
     void apiGetOrCache<InstrumentOption[]>('/api/v1/instruments', 'instruments')
       .then((result) => setInstruments(result.data))
       .catch(() => setInstruments([]))
@@ -213,6 +223,13 @@ export default function Strategies() {
       if (form.mode !== 'DRAFT') {
         const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
         if (!target) throw new Error('没有可用的 ACTIVE ORS')
+        if (target.agentId) {
+          await apiPost(`/api/v1/agents/${target.agentId}/strategies`, {
+            strategyId: form.name,
+            version: 'v0.1.0',
+            orsId: target.id,
+          })
+        }
         await apiPost('/api/v1/strategy-deployments', {
           strategyId: form.name,
           version: 'v0.1.0',
@@ -230,17 +247,20 @@ export default function Strategies() {
 
   const changeStatus = async () => {
     if (!statusTarget) return
+    if (!statusTarget.row.deploymentId) {
+      setError('策略尚未部署到 Agent，请先部署')
+      return
+    }
     setStatusBusy(true)
     setError('')
     try {
-      await apiPost(`/api/v1/strategies/${statusTarget.row.id}/status`, {
-        status: statusTarget.status,
-      })
-      setNotice(`已${statusTarget.status === 'ACTIVE' ? '激活' : '停止'} ${statusTarget.row.id}`)
+      const action = statusTarget.status === 'ACTIVE' ? 'activate' : 'deactivate'
+      await apiPost(`/api/v1/strategy-deployments/${statusTarget.row.deploymentId}/${action}`, {})
+      setNotice(`已${action === 'activate' ? '激活' : '停止'} ${statusTarget.row.id}`)
       setStatusTarget(null)
       await reload()
     } catch (ex) {
-      setError(ex instanceof Error ? ex.message : '更新策略状态失败')
+      setError(ex instanceof Error ? ex.message : '更新策略部署状态失败')
     } finally {
       setStatusBusy(false)
     }
@@ -251,13 +271,20 @@ export default function Strategies() {
     try {
       const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
       if (!target) throw new Error('没有可用的 ACTIVE ORS')
+      if (target.agentId) {
+        await apiPost(`/api/v1/agents/${target.agentId}/strategies`, {
+          strategyId: row.id,
+          version: row.version,
+          orsId: target.id,
+        })
+      }
       await apiPost('/api/v1/strategy-deployments', {
         strategyId: row.id,
         version: row.version,
         mode: 'SHADOW',
         orsId: target.id,
       })
-      setNotice(`已提交部署：${row.id} → ${target.name}（PENDING）`)
+      setNotice(`已部署：${row.id} → ${target.name}（INACTIVE）`)
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '部署失败')
     }
@@ -303,8 +330,9 @@ export default function Strategies() {
         <CardContent>
           <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
             <Chip size="small" label={`全部 ${strategies.length}`} color="primary" />
-            <Chip size="small" variant="outlined" label={`ACTIVE ${strategies.filter((s) => s.status === 'ACTIVE').length}`} />
-            <Chip size="small" variant="outlined" label={`SHADOW ${strategies.filter((s) => s.status === 'SHADOW').length}`} />
+            <Chip size="small" variant="outlined" label={`ACTIVE ${strategies.filter((s) => s.deploymentStatus === 'ACTIVE').length}`} />
+            <Chip size="small" variant="outlined" label={`INACTIVE ${strategies.filter((s) => s.deploymentStatus === 'INACTIVE').length}`} />
+            <Chip size="small" variant="outlined" label={`UNDEPLOYED ${strategies.filter((s) => s.deploymentStatus === 'UNDEPLOYED').length}`} />
             <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
           </Stack>
           <Divider sx={{ mb: 1 }} />
@@ -329,7 +357,7 @@ export default function Strategies() {
                   <TableCell>{s.target}</TableCell>
                   <TableCell>{s.version}</TableCell>
                   <TableCell>
-                    <Chip size="small" color={s.status === 'ACTIVE' ? 'success' : s.status === 'SHADOW' ? 'warning' : 'default'} label={s.status} />
+                    <Chip size="small" color={s.deploymentStatus === 'ACTIVE' ? 'success' : s.deploymentStatus === 'INACTIVE' ? 'warning' : s.deploymentStatus === 'FAILED' ? 'error' : 'default'} label={s.deploymentStatus} />
                   </TableCell>
                   <TableCell>
                     <Chip
@@ -345,17 +373,17 @@ export default function Strategies() {
                       详情
                     </Button>
                     <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade}>部署</Button>
-                    {s.status === 'ACTIVE' ? (
+                    {s.deploymentStatus === 'ACTIVE' ? (
                       <Button size="small" color="error"
-                        onClick={() => setStatusTarget({ row: s, status: 'STOPPED' })} disabled={!canTrade}>
+                        onClick={() => setStatusTarget({ row: s, status: 'INACTIVE' })} disabled={!canTrade}>
                         停止
                       </Button>
-                    ) : (
+                    ) : s.deploymentStatus === 'INACTIVE' || s.deploymentStatus === 'FAILED' ? (
                       <Button size="small" color="success"
                         onClick={() => setStatusTarget({ row: s, status: 'ACTIVE' })} disabled={!canTrade}>
                         激活
                       </Button>
-                    )}
+                    ) : null}
                   </TableCell>
                 </TableRow>
               ))}
@@ -372,11 +400,14 @@ export default function Strategies() {
               <Typography variant="body2" color="text.secondary">暂无部署记录</Typography>
             )}
             {deployments.slice(0, 5).map((deployment) => (
-              <Stack key={deployment.id} direction="row" justifyContent="space-between">
+              <Stack key={deployment.deployment_id} direction="row" justifyContent="space-between">
                 <Typography variant="body2">
-                  {deployment.strategy_id} · {deployment.version} · {deployment.mode}
+                  {deployment.strategy_id} · {deployment.strategy_version} · {deployment.target_ors_id ?? '—'}
                 </Typography>
-                <Chip size="small" color={deployment.status === 'ACTIVE' ? 'success' : 'warning'} label={deployment.status} />
+                <Chip size="small"
+                  color={deployment.status === 'ACTIVE' ? 'success'
+                    : deployment.status === 'FAILED' ? 'error' : 'warning'}
+                  label={deployment.status} />
               </Stack>
             ))}
           </Stack>

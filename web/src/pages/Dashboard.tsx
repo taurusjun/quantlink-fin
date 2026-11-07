@@ -36,6 +36,7 @@ type StrategyRow = {
   name?: string
   strategy_type: string
   status: string
+  deployment_status?: string
   target?: string | null
 }
 
@@ -335,9 +336,10 @@ export default function Dashboard() {
                   </Typography>
                   <Chip
                     size="small"
-                    color={strategy.status === 'ACTIVE' ? 'success'
-                      : strategy.status === 'SHADOW' ? 'warning' : 'default'}
-                    label={strategy.status}
+                    color={strategy.deployment_status === 'ACTIVE' ? 'success'
+                      : strategy.deployment_status === 'INACTIVE' ? 'warning'
+                        : strategy.deployment_status === 'FAILED' ? 'error' : 'default'}
+                    label={strategy.deployment_status ?? 'UNDEPLOYED'}
                   />
                 </Stack>
               ))}

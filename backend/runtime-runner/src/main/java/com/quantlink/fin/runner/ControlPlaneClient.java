@@ -39,7 +39,11 @@ public final class ControlPlaneClient {
     private static final TypeReference<List<Map<String, Object>>> ROWS = new TypeReference<>() {
     };
 
+    public record DeploymentState(String status, long deploymentId, long generation) {
+    }
+
     private final RunnerConfig config;
+    private volatile String accountId;
     private final ObjectMapper mapper = new ObjectMapper()
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private final HttpClient http = HttpClient.newBuilder()
@@ -64,9 +68,12 @@ public final class ControlPlaneClient {
             throw new IOException("positions HTTP " + response.statusCode() + ": " + response.body());
         }
         List<Map<String, Object>> rows = mapper.readValue(response.body(), ROWS);
-        String accountId = config.accountId();
+        String account = accountId();
+        if (account == null) {
+            return List.of();
+        }
         return rows.stream()
-            .filter(row -> accountId.equals(String.valueOf(row.get("account_id"))))
+            .filter(row -> account.equals(String.valueOf(row.get("account_id"))))
             .map(row -> new Position(
                 String.valueOf(row.get("instrument_id")),
                 number(row.get("long_qty")) - number(row.get("short_qty")),
@@ -78,7 +85,6 @@ public final class ControlPlaneClient {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("strategyId", intent.strategyId());
         body.put("orsId", config.orsId());
-        body.put("accountId", config.accountId());
         body.put("instrumentId", intent.instrumentId());
         body.put("side", intent.side() == Side.BUY ? "B" : "S");
         body.put("price", intent.price());
@@ -96,6 +102,66 @@ public final class ControlPlaneClient {
 
     private static final TypeReference<Map<String, Object>> ROWS2 = new TypeReference<>() {
     };
+
+    public DeploymentState deploymentState() {
+        try {
+            HttpResponse<String> response = get("/api/v1/strategy-deployments/state?strategyId="
+                + encode(config.strategyId()) + "&orsId=" + encode(config.orsId()));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return new DeploymentState("UNKNOWN", 0, 0);
+            }
+            Map<String, Object> row = mapper.readValue(response.body(), ROWS2);
+            return new DeploymentState(
+                String.valueOf(row.getOrDefault("status", "UNKNOWN")),
+                number(row.get("deploymentId")),
+                number(row.get("generation")));
+        } catch (Exception ex) {
+            return new DeploymentState("UNKNOWN", 0, 0);
+        }
+    }
+
+    public void alert(OrderIntent intent, String reason) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("strategyId", intent.strategyId());
+        body.put("orsId", config.orsId());
+        body.put("instrumentId", intent.instrumentId());
+        body.put("side", intent.side() == Side.BUY ? "B" : "S");
+        body.put("price", intent.price());
+        body.put("qty", intent.qty());
+        body.put("reason", reason);
+        HttpResponse<String> response = post("/api/v1/strategy/alerts",
+            mapper.writeValueAsString(body));
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("strategy alert HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+    }
+
+    public String accountId() {
+        if (accountId != null) {
+            return accountId;
+        }
+        try {
+            HttpResponse<String> response = get("/api/v1/execution/contexts");
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return null;
+            }
+            List<Map<String, Object>> rows = mapper.readValue(response.body(), ROWS);
+            for (Map<String, Object> row : rows) {
+                if (config.orsId().equals(String.valueOf(row.get("ors_id")))) {
+                    accountId = String.valueOf(row.get("account_id"));
+                    return accountId;
+                }
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return null;
+    }
+
+    private static String encode(String value) {
+        return java.net.URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
 
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
         HttpRequest.Builder builder = HttpRequest.newBuilder()

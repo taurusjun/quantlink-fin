@@ -81,7 +81,7 @@ public final class AgentConfig {
             properties.getProperty("ors.id", "").trim(),
             properties.getProperty("ors.command", "").trim(),
             properties.getProperty("ors.workDir", ".").trim(),
-            Boolean.parseBoolean(properties.getProperty("ors.autostart", "false"))
+            Boolean.parseBoolean(properties.getProperty("ors.autostart", "true"))
         );
         return new Config(
             properties.getProperty("host", "127.0.0.1"),
