@@ -87,6 +87,11 @@ public class ApiController {
         return withResponseColumns(mapper.listInstruments(), INSTRUMENT_COLUMNS);
     }
 
+    @GetMapping("/instrument-sessions")
+    public List<Map<String, Object>> instrumentSessions() {
+        return mapper.listInstrumentSessions();
+    }
+
     @GetMapping("/accounts")
     public List<Map<String, Object>> accounts() {
         return mapper.listAccounts();

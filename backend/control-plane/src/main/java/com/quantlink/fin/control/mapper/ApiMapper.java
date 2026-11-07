@@ -19,6 +19,8 @@ public interface ApiMapper {
 
     List<Map<String, Object>> listInstruments();
 
+    List<Map<String, Object>> listInstrumentSessions();
+
     List<Map<String, Object>> listAccounts();
 
     List<Map<String, Object>> listPositions();

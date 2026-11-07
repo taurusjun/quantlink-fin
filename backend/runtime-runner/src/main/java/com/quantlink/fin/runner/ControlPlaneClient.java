@@ -176,6 +176,15 @@ public final class ControlPlaneClient {
         return mapper.readValue(response.body(), ROWS);
     }
 
+    public List<Map<String, Object>> instrumentSessions() throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/instrument-sessions");
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("instrument sessions HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS);
+    }
+
     public Map<String, Object> riskSnapshot() throws IOException, InterruptedException {
         HttpResponse<String> response = get("/api/v1/strategy-runtime/risk?strategyId="
             + encode(config.strategyId()));

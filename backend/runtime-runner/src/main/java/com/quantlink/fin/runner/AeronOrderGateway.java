@@ -17,7 +17,10 @@ import io.aeron.Publication;
 import io.aeron.Subscription;
 import org.agrona.concurrent.UnsafeBuffer;
 
-import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,6 +51,9 @@ public final class AeronOrderGateway implements OrderGateway {
     private record InstrumentRule(double tickSize, int lotSize, boolean active) {
     }
 
+    private record SessionWindow(LocalTime start, LocalTime end) {
+    }
+
     private final RunnerConfig config;
     private final ControlPlaneClient client;
     private final String strategyId;
@@ -67,6 +73,8 @@ public final class AeronOrderGateway implements OrderGateway {
     private final Map<Long, LocalOrder> orders = new ConcurrentHashMap<>();
     private final Map<String, LocalPosition> positions = new ConcurrentHashMap<>();
     private final Map<String, InstrumentRule> instruments = new ConcurrentHashMap<>();
+    private final Map<String, List<SessionWindow>> sessions = new ConcurrentHashMap<>();
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private final Set<String> seenTrades = ConcurrentHashMap.newKeySet();
     private final AtomicLong sequence = new AtomicLong();
     private final Thread pollThread;
@@ -122,6 +130,7 @@ public final class AeronOrderGateway implements OrderGateway {
         tradeSubscription = aeron.addSubscription(AeronStreams.CHANNEL, tradeStream);
 
         loadInstruments();
+        loadSessions();
         seedOpenOrders();
         pollThread = new Thread(this::poll, "qf-order-events");
         pollThread.setDaemon(true);
@@ -290,6 +299,10 @@ public final class AeronOrderGateway implements OrderGateway {
         if (available >= 0 && available <= 0) {
             throw new IllegalStateException("account has no available funds");
         }
+        if (!sessionOpen(intent.instrumentId(), limits)) {
+            throw new IllegalStateException("outside trading session or closeout window: "
+                + intent.instrumentId());
+        }
         int maxOpen = integer(limits.get("max_open_orders"), 20);
         int maxOrders = integer(limits.get("max_orders"), 0);
         int openCap = maxOpen;
@@ -350,6 +363,55 @@ public final class AeronOrderGateway implements OrderGateway {
         }
         if (instruments.isEmpty()) {
             throw new IllegalStateException("instrument metadata is empty");
+        }
+    }
+
+    private void loadSessions() {
+        try {
+            for (Map<String, Object> row : client.instrumentSessions()) {
+                String instrument = string(row.get("instrument_id"));
+                LocalTime start = parseTime(row.get("start_time"));
+                LocalTime end = parseTime(row.get("end_time"));
+                if (instrument.isBlank() || start == null || end == null) continue;
+                sessions.computeIfAbsent(instrument, ignored -> new ArrayList<>())
+                    .add(new SessionWindow(start, end));
+            }
+        } catch (Exception ex) {
+            throw new IllegalStateException("instrument sessions unavailable: " + ex.getMessage(), ex);
+        }
+    }
+
+    private boolean sessionOpen(String instrument, Map<String, Object> limits) {
+        List<SessionWindow> windows = sessions.get(instrument);
+        if (windows == null || windows.isEmpty()) {
+            return true;
+        }
+        LocalTime nowTime = LocalTime.now(ZONE);
+        LocalDateTime now = LocalDateTime.now(ZONE);
+        int closeoutMinutes = integer(limits.get("closeout_before_end_minutes"), 3);
+        for (SessionWindow window : windows) {
+            boolean overnight = !window.end().isAfter(window.start());
+            boolean active = overnight
+                ? (!nowTime.isBefore(window.start()) || !nowTime.isAfter(window.end()))
+                : (!nowTime.isBefore(window.start()) && !nowTime.isAfter(window.end()));
+            if (!active) continue;
+            LocalDate sessionDate = overnight && !nowTime.isAfter(window.end())
+                ? LocalDate.now(ZONE).minusDays(1) : LocalDate.now(ZONE);
+            LocalDateTime sessionEnd = LocalDateTime.of(
+                sessionDate.plusDays(overnight ? 1 : 0), window.end());
+            if (now.isBefore(sessionEnd.minusMinutes(closeoutMinutes))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static LocalTime parseTime(Object value) {
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        try {
+            return LocalTime.parse(String.valueOf(value).substring(0, 5));
+        } catch (RuntimeException ex) {
+            return null;
         }
     }
 

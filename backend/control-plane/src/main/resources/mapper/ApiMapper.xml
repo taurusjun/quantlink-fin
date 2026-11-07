@@ -38,6 +38,14 @@
         FROM instruments ORDER BY id
     </select>
 
+    <select id="listInstrumentSessions" resultType="java.util.Map">
+        SELECT instrument_id, session_type,
+               to_char(start_time, 'HH24:MI') AS start_time,
+               to_char(end_time, 'HH24:MI') AS end_time
+        FROM instrument_trading_sessions
+        ORDER BY instrument_id, session_type
+    </select>
+
     <select id="listAccounts" resultType="java.util.Map">
         SELECT id, name, broker, balance, available, margin, active
         FROM accounts WHERE account_type = 'TRADING' ORDER BY id
