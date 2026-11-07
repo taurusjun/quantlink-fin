@@ -184,11 +184,9 @@ export default function Strategies() {
       .catch(() => setInstruments([]))
   }, [reload])
 
-  const openWizard = (template = 'OPTION_QUOTING') => {
+  const openWizard = () => {
     setForm({
       ...EMPTY_FORM,
-      template,
-      mode: template === 'FUTURES_PAIR' ? 'DRAFT' : EMPTY_FORM.mode,
       name: `STRAT-NEW-${strategies.length + 1}`,
     })
     setStep(0)
@@ -373,10 +371,7 @@ export default function Strategies() {
               <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>
             ))}
           </TextField>
-          <Button variant="outlined" size="small" onClick={() => openWizard('FUTURES_PAIR')} disabled={!canTrade}>
-            新建 PAIR
-          </Button>
-          <Button variant="contained" size="small" data-testid="create-strategy" onClick={() => openWizard()} disabled={!canTrade}>
+          <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard} disabled={!canTrade}>
             新建策略
           </Button>
         </Stack>
