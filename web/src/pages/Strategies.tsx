@@ -184,8 +184,13 @@ export default function Strategies() {
       .catch(() => setInstruments([]))
   }, [reload])
 
-  const openWizard = () => {
-    setForm({ ...EMPTY_FORM, name: `STRAT-NEW-${strategies.length + 1}` })
+  const openWizard = (template = 'OPTION_QUOTING') => {
+    setForm({
+      ...EMPTY_FORM,
+      template,
+      mode: template === 'FUTURES_PAIR' ? 'DRAFT' : EMPTY_FORM.mode,
+      name: `STRAT-NEW-${strategies.length + 1}`,
+    })
     setStep(0)
     setError('')
     setOpen(true)
@@ -264,25 +269,32 @@ export default function Strategies() {
           maxLoss: Number(form.maxLoss),
         })
       }
+      let deployWarning = ''
       if (form.mode !== 'DRAFT') {
-        const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
-        if (!target) throw new Error('没有可用的 ACTIVE ORS')
-        if (target.agentId) {
-          await apiPost(`/api/v1/agents/${target.agentId}/strategies`, {
+        try {
+          const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
+          if (!target) throw new Error('没有可用的 ACTIVE ORS')
+          if (target.agentId) {
+            await apiPost(`/api/v1/agents/${target.agentId}/strategies`, {
+              strategyId: form.name,
+              version: 'v0.1.0',
+              orsId: target.id,
+            })
+          }
+          await apiPost('/api/v1/strategy-deployments', {
             strategyId: form.name,
             version: 'v0.1.0',
+            mode: form.mode,
             orsId: target.id,
           })
+        } catch (deployError) {
+          deployWarning = deployError instanceof Error
+            ? `；策略已创建，但部署失败：${deployError.message}`
+            : '；策略已创建，但部署失败'
         }
-        await apiPost('/api/v1/strategy-deployments', {
-          strategyId: form.name,
-          version: 'v0.1.0',
-          mode: form.mode,
-          orsId: target.id,
-        })
       }
       setOpen(false)
-      setNotice(`已创建 ${form.name}（${form.mode}）`)
+      setNotice(`已创建 ${form.name}（${form.mode}）${deployWarning}`)
       await reload()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '创建失败')
@@ -361,7 +373,10 @@ export default function Strategies() {
               <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>
             ))}
           </TextField>
-          <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard} disabled={!canTrade}>
+          <Button variant="outlined" size="small" onClick={() => openWizard('FUTURES_PAIR')} disabled={!canTrade}>
+            新建 PAIR
+          </Button>
+          <Button variant="contained" size="small" data-testid="create-strategy" onClick={() => openWizard()} disabled={!canTrade}>
             新建策略
           </Button>
         </Stack>

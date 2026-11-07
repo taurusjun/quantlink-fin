@@ -334,6 +334,8 @@ export default function StrategyView() {
   }, [loadHistory])
 
   const pair = parsePairState(data?.pair?.state_json)
+  const pairDeviation = (pair.spread ?? 0) - (pair.avgSpread ?? 0)
+  const pairDeviationTicks = pairDeviation / (pair.tickSize || 1)
   const selectedAlerts = (historyAlerts.length > 0
     ? historyAlerts
     : alerts.filter((alert) => alert.strategy_id === selected))
@@ -502,6 +504,21 @@ export default function StrategyView() {
                     <Box key={label} sx={{ p: 1.25, borderRadius: 1, bgcolor: 'action.hover' }}>
                       <Typography variant="caption" color="text.secondary">{label}</Typography>
                       <Typography sx={{ fontSize: 20, fontWeight: 700 }}>{value}</Typography>
+                    </Box>
+                  ))}
+                </Box>
+                <Divider sx={{ my: 1.5 }} />
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>PAIR 指标</Typography>
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.5 }}>
+                  {[
+                    ['价差偏离', num(pairDeviation, 2)],
+                    ['偏离 tick', num(pairDeviationTicks, 2)],
+                    ['腿1 中间价', num(((pair.leg1Bid ?? 0) + (pair.leg1Ask ?? 0)) / 2, 2)],
+                    ['腿2 中间价', num(((pair.leg2Bid ?? 0) + (pair.leg2Ask ?? 0)) / 2, 2)],
+                  ].map(([label, value]) => (
+                    <Box key={label} sx={{ p: 1.25, borderRadius: 1, border: 1, borderColor: 'divider' }}>
+                      <Typography variant="caption" color="text.secondary">{label}</Typography>
+                      <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{value}</Typography>
                     </Box>
                   ))}
                 </Box>
