@@ -89,6 +89,41 @@ const TEMPLATES = [
 
 const STEPS = ['模板', '标的与期权链', '报价参数', '风险与部署']
 
+const PAIR_ADVANCED_FIELDS = [
+  ['beginPlace', 'BEGIN_PLACE'],
+  ['longPlace', 'LONG_PLACE'],
+  ['shortPlace', 'SHORT_PLACE'],
+  ['beginRemove', 'BEGIN_REMOVE'],
+  ['longRemove', 'LONG_REMOVE'],
+  ['shortRemove', 'SHORT_REMOVE'],
+  ['hedgeThres', 'HEDGE_THRES'],
+  ['hedgeSizeRatio', 'HEDGE_SIZE_RATIO'],
+  ['maxSize', 'MAX_SIZE'],
+  ['bidSize', 'BID_SIZE'],
+  ['askSize', 'ASK_SIZE'],
+  ['bidMaxSize', 'BID_MAX_SIZE'],
+  ['askMaxSize', 'ASK_MAX_SIZE'],
+  ['maxQuoteLevel', 'MAX_QUOTE_LEVEL'],
+  ['supportingOrders', 'SUPPORTING_ORDERS'],
+  ['fixSize', 'FIX_SIZE'],
+  ['oppQty', 'OPP_QTY'],
+  ['maxOrders', 'MAX_ORDERS'],
+  ['maxTradedQty', 'MAX_TRADED_QTY'],
+  ['cross', 'CROSS'],
+  ['pilFactor', 'PIL_FACTOR'],
+  ['absposThres', 'ABSPOS_THRES'],
+] as const
+
+const DEFAULT_PAIR_ADVANCED: Record<string, string> = {
+  beginPlace: '0.2', longPlace: '0.3', shortPlace: '0.1',
+  beginRemove: '0.08', longRemove: '0.12', shortRemove: '0.04',
+  hedgeThres: '1', hedgeSizeRatio: '1', maxSize: '16',
+  bidSize: '4', askSize: '4', bidMaxSize: '32', askMaxSize: '32',
+  maxQuoteLevel: '3', supportingOrders: '2', fixSize: '1',
+  oppQty: '1000', maxOrders: '2', maxTradedQty: '0',
+  cross: '3', pilFactor: '0', absposThres: '0',
+}
+
 const EMPTY_FORM = {
   name: 'STRAT-NEW-01',
   template: 'OPTION_QUOTING',
@@ -115,6 +150,7 @@ const EMPTY_FORM = {
   pairAvgAway: '100',
   pairAlpha: '0.0000240672',
   pairTick: '1',
+  pairAdvanced: { ...DEFAULT_PAIR_ADVANCED },
 }
 
 export default function Strategies() {
@@ -265,6 +301,9 @@ export default function Strategies() {
           closeoutTime: '14:57',
           aggressiveFlatTime: '14:59',
           maxLoss: Number(form.maxLoss),
+          advanced: Object.fromEntries(Object.entries(form.pairAdvanced).map(([key, value]) => [
+            key, value === '' ? null : Number(value),
+          ])),
         })
       }
       let deployWarning = ''
@@ -571,7 +610,18 @@ export default function Strategies() {
                 <TextField size="small" fullWidth label="tick size" value={form.pairTick}
                   onChange={(e) => setForm({ ...form, pairTick: e.target.value })} />
               </Stack>
-              <Alert severity="info">完整 PAIR 参数创建后可在策略列表的「PAIR参数」中继续调整。</Alert>
+              <Alert severity="info">以下是 trading PAIR 的完整阈值；核心参数和高级参数都会写入数据库。</Alert>
+              <Typography variant="subtitle2">完整 PAIR 参数</Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
+                {PAIR_ADVANCED_FIELDS.map(([key, label]) => (
+                  <TextField key={key} size="small" label={label}
+                    value={form.pairAdvanced[key] ?? ''}
+                    onChange={(event) => setForm({
+                      ...form,
+                      pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
+                    })} />
+                ))}
+              </Box>
             </Stack>
           )}
 

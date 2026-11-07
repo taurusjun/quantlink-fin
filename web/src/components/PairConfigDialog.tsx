@@ -70,6 +70,7 @@ const ADVANCED_FIELDS = [
   ['fixSize', 'FIX_SIZE'],
   ['oppQty', 'OPP_QTY'],
   ['maxOrderCount', 'MAX_ORDER_COUNT'],
+  ['maxOrders', 'MAX_ORDERS'],
   ['maxTradedQty', 'MAX_TRADED_QTY'],
   ['cross', 'CROSS'],
   ['pilFactor', 'PIL_FACTOR'],
