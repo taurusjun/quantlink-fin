@@ -12,10 +12,8 @@ public interface StrategyPnlMapper {
 
     List<Map<String, Object>> listStrategyTrades(@Param("strategyId") String strategyId);
 
-    Map<String, Object> findPosition(@Param("accountId") String accountId,
-                                     @Param("instrumentId") String instrumentId);
-
-    Double findMultiplier(@Param("instrumentId") String instrumentId);
+    List<Map<String, Object>> listPositions(@Param("accountId") String accountId,
+                                            @Param("instrumentIds") List<String> instrumentIds);
 
     String findStrategyAccount(@Param("strategyId") String strategyId);
 }

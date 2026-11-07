@@ -46,27 +46,29 @@ public class StrategyPnlService {
         double marketValue = 0;
         List<Map<String, Object>> positions = new ArrayList<>();
         if (accountId != null && !accountId.isBlank()) {
-            for (String instrumentId : mapper.listStrategyInstruments(strategyId)) {
-                Map<String, Object> position = mapper.findPosition(accountId, instrumentId);
-                if (position == null) continue;
-                int longQty = integer(position.get("long_qty"));
-                int shortQty = integer(position.get("short_qty"));
-                int net = longQty - shortQty;
-                if (net == 0) continue;
-                double avg = number(position.get("avg_price"));
-                double multiplier = number(mapper.findMultiplier(instrumentId), 1);
-                MarketDataService.Tick tick = marketData.tick(instrumentId);
-                double last = tick == null || tick.lastPrice() <= 0 ? avg : tick.lastPrice();
-                double value = net * last * multiplier;
-                marketValue += value;
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("instrumentId", instrumentId);
-                row.put("netQty", net);
-                row.put("avgPrice", avg);
-                row.put("lastPrice", last);
-                row.put("multiplier", multiplier);
-                row.put("marketValue", value);
-                positions.add(row);
+            List<String> instruments = mapper.listStrategyInstruments(strategyId);
+            if (!instruments.isEmpty()) {
+                for (Map<String, Object> position : mapper.listPositions(accountId, instruments)) {
+                    String instrumentId = String.valueOf(position.get("instrument_id"));
+                    int longQty = integer(position.get("long_qty"));
+                    int shortQty = integer(position.get("short_qty"));
+                    int net = longQty - shortQty;
+                    if (net == 0) continue;
+                    double avg = number(position.get("avg_price"));
+                    double multiplier = number(position.get("multiplier"), 1);
+                    MarketDataService.Tick tick = marketData.tick(instrumentId);
+                    double last = tick == null || tick.lastPrice() <= 0 ? avg : tick.lastPrice();
+                    double value = net * last * multiplier;
+                    marketValue += value;
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("instrumentId", instrumentId);
+                    row.put("netQty", net);
+                    row.put("avgPrice", avg);
+                    row.put("lastPrice", last);
+                    row.put("multiplier", multiplier);
+                    row.put("marketValue", value);
+                    positions.add(row);
+                }
             }
         }
         return new Snapshot(cashFlow, marketValue, fees,

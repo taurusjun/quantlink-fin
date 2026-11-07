@@ -19,14 +19,16 @@
         ORDER BY t.created_at
     </select>
 
-    <select id="findPosition" resultType="java.util.Map">
-        SELECT long_qty, short_qty, avg_price
-        FROM positions
-        WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
-    </select>
-
-    <select id="findMultiplier" resultType="double">
-        SELECT COALESCE(multiplier, 1) FROM instruments WHERE id = #{instrumentId}
+    <select id="listPositions" resultType="java.util.Map">
+        SELECT p.instrument_id, p.long_qty, p.short_qty, p.avg_price,
+               COALESCE(i.multiplier, 1) AS multiplier
+        FROM positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        WHERE p.account_id = #{accountId}
+          AND p.instrument_id IN
+          <foreach collection="instrumentIds" item="instrumentId" open="(" separator="," close=")">
+              #{instrumentId}
+          </foreach>
     </select>
 
     <select id="findStrategyAccount" resultType="string">
