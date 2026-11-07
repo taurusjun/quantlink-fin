@@ -94,7 +94,7 @@ const TEMPLATES = [
   ['CUSTOM', '自定义', '后续接入指标条件组合'],
 ]
 
-const STEPS = ['模板', '标的与期权链', '报价参数', '风险与部署']
+const STEPS = ['模板', '标的与期权链', '报价参数与风险', '策略覆盖', '部署']
 
 // PAIR-private keys only (strategy_pair_configs.advanced_json).
 const PAIR_ADVANCED_FIELDS = [
@@ -317,10 +317,10 @@ export default function Strategies() {
           cooldownMillis: Number(form.pairAdvanced.cooldownMillis) || 60000,
           advanced: pairAdvanced,
         })
-        if (overrideEnabled) {
-          await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/common-config`,
-            commonValuesToPayload(overrideValues))
-        }
+      }
+      if (overrideEnabled) {
+        await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/common-config`,
+          commonValuesToPayload(overrideValues))
       }
       let deployWarning = ''
       if (form.mode !== 'DRAFT') {
@@ -409,6 +409,40 @@ export default function Strategies() {
         : [...current.indicators, id],
     }))
   }
+
+  const renderOverrideStep = () => (
+    <Stack spacing={2}>
+      <Alert severity="info">
+        策略覆盖是可选的。关闭时继承「通用配置 → 全局默认」；打开后保存该策略自己的通用执行/风控参数。
+      </Alert>
+      <FormControlLabel
+        control={<Switch checked={overrideEnabled}
+          disabled={Object.keys(globalCommon).length === 0}
+          onChange={(_, checked) => {
+            setOverrideEnabled(checked)
+            if (checked && Object.keys(overrideValues).length === 0) {
+              setOverrideValues(globalCommon)
+            }
+          }} />}
+        label={Object.keys(globalCommon).length === 0 ? '正在加载全局默认…' : '覆盖全局通用配置'}
+      />
+      {overrideEnabled ? (
+        <CommonConfigFields
+          values={overrideValues}
+          onChange={(key, value) => setOverrideValues((current) => ({ ...current, [key]: value }))}
+        />
+      ) : (
+        <Alert severity="info">
+          当前继承全局默认：
+          SIZE {globalCommon.size || '—'} ·
+          MAX_SIZE {globalCommon.maxSize || '—'} ·
+          SLOP_TICKS {globalCommon.slopTicks || '—'} ·
+          MAX_LOSS {globalCommon.maxLoss || '—'} ·
+          收盘停止 {globalCommon.closeoutTime || '—'}
+        </Alert>
+      )}
+    </Stack>
+  )
 
   return (
     <Stack spacing={2} data-testid="strategies-page">
@@ -687,42 +721,19 @@ export default function Strategies() {
                   />
                 ))}
               </Stack>
+              <Typography variant="subtitle2">风险参数</Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5 }}>
+                <TextField size="small" label="Delta 限额" value={form.deltaLimit}
+                  onChange={(e) => setForm({ ...form, deltaLimit: e.target.value })} />
+                <TextField size="small" label="Vega 限额" value={form.vegaLimit}
+                  onChange={(e) => setForm({ ...form, vegaLimit: e.target.value })} />
+                <TextField size="small" label="策略最大亏损" value={form.maxLoss}
+                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
+              </Box>
             </Stack>
           )}
 
-          {step === 2 && form.template === 'FUTURES_PAIR' && (
-            <Stack spacing={2}>
-              <Alert severity="info">
-                策略覆盖是可选的。关闭时继承「通用配置 → 全局默认」；打开后保存该策略自己的通用执行/风控参数。
-              </Alert>
-              <FormControlLabel
-                control={<Switch checked={overrideEnabled}
-                  disabled={Object.keys(globalCommon).length === 0}
-                  onChange={(_, checked) => {
-                    setOverrideEnabled(checked)
-                    if (checked && Object.keys(overrideValues).length === 0) {
-                      setOverrideValues(globalCommon)
-                    }
-                  }} />}
-                label={Object.keys(globalCommon).length === 0 ? '正在加载全局默认…' : '覆盖全局通用配置'}
-              />
-              {overrideEnabled ? (
-                <CommonConfigFields
-                  values={overrideValues}
-                  onChange={(key, value) => setOverrideValues((current) => ({ ...current, [key]: value }))}
-                />
-              ) : (
-                <Alert severity="info">
-                  当前继承全局默认：
-                  SIZE {globalCommon.size || '—'} ·
-                  MAX_SIZE {globalCommon.maxSize || '—'} ·
-                  SLOP_TICKS {globalCommon.slopTicks || '—'} ·
-                  MAX_LOSS {globalCommon.maxLoss || '—'} ·
-                  收盘停止 {globalCommon.closeoutTime || '—'}
-                </Alert>
-              )}
-            </Stack>
-          )}
+          {step === 2 && form.template === 'FUTURES_PAIR' && renderOverrideStep()}
 
           {step === 3 && form.template === 'FUTURES_PAIR' && (
             <Stack spacing={2}>
@@ -740,16 +751,11 @@ export default function Strategies() {
             </Stack>
           )}
 
-          {step === 3 && form.template !== 'FUTURES_PAIR' && (
+          {step === 3 && form.template !== 'FUTURES_PAIR' && renderOverrideStep()}
+
+          {step === 4 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5 }}>
-                <TextField size="small" label="Delta 限额" value={form.deltaLimit}
-                  onChange={(e) => setForm({ ...form, deltaLimit: e.target.value })} />
-                <TextField size="small" label="Vega 限额" value={form.vegaLimit}
-                  onChange={(e) => setForm({ ...form, vegaLimit: e.target.value })} />
-                <TextField size="small" label="最大亏损" value={form.maxLoss}
-                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
-              </Box>
+              <Typography variant="subtitle2">部署</Typography>
               <TextField size="small" select label="部署模式" value={form.mode}
                 onChange={(e) => setForm({ ...form, mode: e.target.value })}>
                 <MenuItem value="DRAFT">仅保存草稿</MenuItem>
