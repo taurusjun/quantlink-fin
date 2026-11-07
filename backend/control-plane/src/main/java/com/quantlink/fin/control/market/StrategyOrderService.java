@@ -199,7 +199,8 @@ public class StrategyOrderService {
             }
             ManualOrderPublisher.Result published = orderPublisher.publish(
                 nextId, accountId, request.instrumentId(), side,
-                resolution.offset(), request.price(), request.qty());
+                resolution.offset(), request.price(), request.qty(),
+                request.timeInForce());
             jdbc.update("UPDATE orders SET status = ? WHERE client_order_id = ?",
                 published.published() ? "NEW" : "SEND_FAILED", nextId);
             out.put("status", published.published() ? "NEW" : "SEND_FAILED");

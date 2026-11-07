@@ -11,6 +11,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-websocket")
+    implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation(project(":backend:telemetry"))
     implementation(project(":backend:shared:aeron"))
     implementation(project(":backend:shared:sbe"))

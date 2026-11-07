@@ -222,3 +222,23 @@ deployment 2 INACTIVE
 ```
 
 只读价差信号模式，不自动下单。
+
+
+## 11. PAIR 专用页面
+
+```text
+/strategy-view?strategy=TEST-STRAT-PAIR-01
+```
+
+页面顶部为两腿专用面板：
+
+```text
+当前价差 / 价差均值 / 价差持仓 / AVG_SPREAD_AWAY
+腿1 盘口 + 净持仓
+腿2 盘口 + 净持仓
+entry / exit / tick
+腿1挂单中状态
+runner 状态更新时间
+```
+
+PAIR 状态由 runner 每 2 秒写入 `pair_state`。

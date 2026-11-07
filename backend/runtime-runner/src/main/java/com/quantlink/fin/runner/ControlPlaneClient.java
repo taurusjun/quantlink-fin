@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
+import com.quantlink.fin.runtime.strategy.FuturesPairStrategy;
 
 import java.io.IOException;
 import java.net.URI;
@@ -134,6 +135,37 @@ public final class ControlPlaneClient {
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IOException("strategy alert HTTP " + response.statusCode()
                 + ": " + response.body());
+        }
+    }
+
+    public void updatePairState(FuturesPairStrategy.Snapshot snapshot, String mode) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("strategyId", config.strategyId());
+        body.put("orsId", config.orsId());
+        body.put("mode", mode);
+        body.put("leg1", snapshot.leg1());
+        body.put("leg2", snapshot.leg2());
+        body.put("priceRatio", snapshot.priceRatio());
+        body.put("spread", snapshot.spread());
+        body.put("avgSpread", snapshot.avg());
+        body.put("leg1Bid", snapshot.leg1Bid());
+        body.put("leg1Ask", snapshot.leg1Ask());
+        body.put("leg2Bid", snapshot.leg2Bid());
+        body.put("leg2Ask", snapshot.leg2Ask());
+        body.put("leg1Net", snapshot.leg1Net());
+        body.put("leg2Net", snapshot.leg2Net());
+        body.put("pairPosition", snapshot.pairPosition());
+        body.put("entryPending", snapshot.entryPending());
+        body.put("entrySide", snapshot.entrySide());
+        body.put("entrySpread", snapshot.entrySpread());
+        body.put("exitSpread", snapshot.exitSpread());
+        body.put("avgSpreadAway", snapshot.avgSpreadAway());
+        body.put("tickSize", snapshot.tickSize());
+        body.put("updatedAt", java.time.Instant.now().toString());
+        try {
+            post("/api/v1/strategy/pair-state", mapper.writeValueAsString(body));
+        } catch (Exception ignored) {
+            // state reporting is best effort; signal/alert path continues
         }
     }
 

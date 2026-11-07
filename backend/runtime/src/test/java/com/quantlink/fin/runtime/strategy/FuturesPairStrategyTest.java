@@ -25,13 +25,10 @@ class FuturesPairStrategyTest {
         engine.onMarketData(message("ag2706", 1, 2));
         engine.onMarketData(message("ag2612", 101, 102));
 
-        assertEquals(2, orders.size());
+        assertEquals(1, orders.size());
         assertEquals("ag2612", orders.get(0).instrumentId());
         assertEquals(Side.BUY, orders.get(0).side());
         assertEquals("OPEN", orders.get(0).offset());
-        assertEquals("ag2706", orders.get(1).instrumentId());
-        assertEquals(Side.SELL, orders.get(1).side());
-        assertEquals("OPEN", orders.get(1).offset());
     }
 
     private static MarketDataMessage message(String id, double bid, double ask) {

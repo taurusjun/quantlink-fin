@@ -91,6 +91,12 @@ public class ManualOrderPublisher {
 
     public Result publish(long clientOrderId, String accountId, String instrumentId,
                           String side, String offset, double price, int qty) {
+        return publish(clientOrderId, accountId, instrumentId, side, offset, price, qty, "DAY");
+    }
+
+    public Result publish(long clientOrderId, String accountId, String instrumentId,
+                          String side, String offset, double price, int qty,
+                          String timeInForce) {
         if (!enabled()) {
             return new Result(false, 0);
         }
@@ -102,7 +108,7 @@ public class ManualOrderPublisher {
             .side("B".equalsIgnoreCase(side) ? Side.BUY : Side.SELL)
             .offsetFlag(offset(offset))
             .orderType(OrderType.LIMIT)
-            .timeInForce(TimeInForce.DAY)
+            .timeInForce(tif(timeInForce))
             .price(price)
             .qty(qty)
             .accountId(accountId == null ? "TEST-001" : accountId)
@@ -117,6 +123,16 @@ public class ManualOrderPublisher {
         }
         long position = target.offer(buffer, 0, encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         return new Result(position > 0, position);
+    }
+
+    private static TimeInForce tif(String value) {
+        if (value == null) return TimeInForce.DAY;
+        return switch (value.toUpperCase()) {
+            case "FAK" -> TimeInForce.FAK;
+            case "FOK" -> TimeInForce.FOK;
+            case "IOC" -> TimeInForce.IOC;
+            default -> TimeInForce.DAY;
+        };
     }
 
     private static Offset offset(String value) {

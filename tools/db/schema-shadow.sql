@@ -307,3 +307,10 @@ CREATE TABLE IF NOT EXISTS strategy_alerts (
 
 CREATE INDEX IF NOT EXISTS idx_strategy_alerts_status
 ON strategy_alerts(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS pair_state (
+    strategy_id     TEXT PRIMARY KEY REFERENCES strategies(id),
+    ors_id          TEXT REFERENCES ors_instances(ors_id),
+    state_json      JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);

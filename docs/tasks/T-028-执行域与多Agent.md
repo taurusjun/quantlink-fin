@@ -50,8 +50,9 @@
 - [x] strategy_alerts 保留 7 天
 - [x] 交易日历页面与下一交易日提醒
 - [x] 交易日历逻辑从 quantlink-trading 搬运
-- [x] PAIR Java 第一版 FuturesPairStrategy（只读信号/提醒）
-- [ ] PAIR 完整两腿执行状态机（daily_init/FAK/强平）
+- [x] PAIR Java FuturesPairStrategy（两腿/EWMA/被动腿1/FAK腿2/专用页面）
+- [x] PAIR daily_init/fee.csv 配置支持
+- [ ] PAIR 完整两腿撤单/追单/收盘强平
 - [ ] 策略进程滚动升级 / 版本哈希校验
 
 ## Phase 3

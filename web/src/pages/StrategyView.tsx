@@ -114,6 +114,12 @@ type StrategyViewData = {
   orders: Order[]
   trades: Trade[]
   shadowOrders: Shadow[]
+  pair?: {
+    strategyId: string
+    orsId: string | null
+    stateJson: string
+    updated_at: string
+  }
 }
 
 const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> = {
@@ -127,6 +133,36 @@ const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> =
   OK: 'success',
   WARN: 'warning',
   CRIT: 'error',
+}
+
+type PairSnapshot = {
+  leg1?: string
+  leg2?: string
+  spread?: number
+  avgSpread?: number
+  leg1Bid?: number
+  leg1Ask?: number
+  leg2Bid?: number
+  leg2Ask?: number
+  leg1Net?: number
+  leg2Net?: number
+  pairPosition?: number
+  entrySpread?: number
+  exitSpread?: number
+  avgSpreadAway?: number
+  tickSize?: number
+  mode?: string
+  entryPending?: boolean
+  entrySide?: string
+}
+
+function parsePairState(value: string | undefined): PairSnapshot {
+  if (!value) return {}
+  try {
+    return JSON.parse(value) as PairSnapshot
+  } catch {
+    return {}
+  }
 }
 
 function num(value: number | null | undefined, digits = 2) {
@@ -279,6 +315,7 @@ export default function StrategyView() {
     }
   }, [selected, load])
 
+  const pair = parsePairState(data?.pair?.stateJson)
   const selectedAlerts = alerts.filter((alert) => alert.strategy_id === selected)
   const triggered = selectedAlerts.length > 0
   const latestAlert = selectedAlerts[0]
@@ -400,6 +437,68 @@ export default function StrategyView() {
 
       {data && (
         <>
+          {data.strategy.strategy_type === 'futures_pair' && (
+            <Card variant="outlined" sx={{ borderColor: 'warning.main' }}>
+              <CardContent>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Typography variant="h6">PAIR 价差策略</Typography>
+                  <Chip size="small" color="warning" label="两腿专用视图" />
+                  <Chip size="small" variant="outlined" label={`${pair.leg1 ?? '—'} / ${pair.leg2 ?? '—'}`} />
+                  <Chip size="small" color={data.strategy.deployment_status === 'ACTIVE' ? 'success' : 'warning'}
+                    label={data.strategy.deployment_status} />
+                  {pair.entryPending && <Chip size="small" color="info" label={`腿1挂单中 ${pair.entrySide}`} />}
+                  <Box sx={{ flex: 1 }} />
+                  {data.strategy.deployment_status !== 'ACTIVE' && (
+                    <Button size="small" variant="contained" color="success"
+                      onClick={() => setStatusOpen(true)}>手动激活</Button>
+                  )}
+                </Stack>
+                <Divider sx={{ my: 1.5 }} />
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.5 }}>
+                  {[
+                    ['当前价差', num(pair.spread, 2)],
+                    ['价差均值', num(pair.avgSpread, 2)],
+                    ['价差持仓', String(pair.pairPosition ?? 0)],
+                    ['AVG_SPREAD_AWAY', num(pair.avgSpreadAway, 0)],
+                  ].map(([label, value]) => (
+                    <Box key={label} sx={{ p: 1.25, borderRadius: 1, bgcolor: 'action.hover' }}>
+                      <Typography variant="caption" color="text.secondary">{label}</Typography>
+                      <Typography sx={{ fontSize: 20, fontWeight: 700 }}>{value}</Typography>
+                    </Box>
+                  ))}
+                </Box>
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.5, mt: 1.5 }}>
+                  {[
+                    ['腿1', pair.leg1 ?? '—', pair.leg1Bid, pair.leg1Ask, pair.leg1Net],
+                    ['腿2', pair.leg2 ?? '—', pair.leg2Bid, pair.leg2Ask, pair.leg2Net],
+                  ].map(([label, instrument, bid, ask, net]) => (
+                    <Card key={String(label)} variant="outlined">
+                      <CardContent sx={{ py: 1.2, '&:last-child': { pb: 1.2 } }}>
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography variant="subtitle2">{label} · {instrument}</Typography>
+                          <Chip size="small" variant="outlined" label={`净 ${net ?? 0}`} />
+                        </Stack>
+                        <Stack direction="row" spacing={2} sx={{ mt: 0.75 }}>
+                          <Typography variant="body2">Bid {num(bid as number | undefined)}</Typography>
+                          <Typography variant="body2">Ask {num(ask as number | undefined)}</Typography>
+                        </Stack>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </Box>
+                <Divider sx={{ my: 1.5 }} />
+                <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
+                  <Typography variant="caption">entry {num(pair.entrySpread)}</Typography>
+                  <Typography variant="caption">exit {num(pair.exitSpread)}</Typography>
+                  <Typography variant="caption">tick {num(pair.tickSize)}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    状态更新 {data.pair?.updated_at ? new Date(data.pair.updated_at).toLocaleTimeString('zh-CN') : '—'}
+                  </Typography>
+                </Stack>
+              </CardContent>
+            </Card>
+          )}
+
           <Card variant="outlined">
             <CardContent>
               <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>

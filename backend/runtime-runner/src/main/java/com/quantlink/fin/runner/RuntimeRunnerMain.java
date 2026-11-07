@@ -5,6 +5,7 @@ import com.quantlink.fin.runtime.engine.RuntimeEngine;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.portfolio.Portfolio;
 import com.quantlink.fin.runtime.strategy.OrderSink;
+import com.quantlink.fin.runtime.strategy.FuturesPairStrategy;
 import com.quantlink.fin.runtime.strategy.Strategy;
 
 import java.nio.file.Path;
@@ -61,6 +62,7 @@ public final class RuntimeRunnerMain {
         Map<String, Long> lastTimestamp = new HashMap<>();
         long nextPositionRefresh = 0;
         long nextDeploymentRefresh = 0;
+        long nextPairState = 0;
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 long now = System.currentTimeMillis();
@@ -71,6 +73,10 @@ public final class RuntimeRunnerMain {
                 if (now >= nextPositionRefresh) {
                     refreshPositions(portfolio, controlPlane);
                     nextPositionRefresh = now + config.positionRefreshMillis();
+                }
+                if (strategy instanceof FuturesPairStrategy pair && now >= nextPairState) {
+                    controlPlane.updatePairState(pair.snapshot(), deployment.get().status());
+                    nextPairState = now + 2000;
                 }
                 for (ControlPlaneClient.Tick tick : controlPlane.ticks()) {
                     if (tick.instrumentId() == null || tick.instrumentId().isBlank()) {

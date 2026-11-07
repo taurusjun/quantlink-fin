@@ -244,6 +244,29 @@ deployment TEST-STRAT-PAIR-01 = INACTIVE
 leg1=ag2612 / leg2=ag2706
 ```
 
+PAIR 详情页现在是独立两腿视图：
+
+```text
+价差 / 均值 / AVG_SPREAD_AWAY
+腿1 / 腿2 盘口与净持仓
+价差持仓
+entry / exit / tick
+腿1挂单中标记
+PAIR runner 状态更新时间
+手动激活
+```
+
+Phase 2 已完成的执行骨架：
+
+```text
+腿1 被动 DAY 挂单
+leg1 成交后腿2 FAK 对冲
+slopTicks
+hedgeTimeoutMillis
+OPEN/CLOSE offset
+AVG_SPREAD_AWAY 平仓
+```
+
 仍需 Phase 2：
 
 ```text

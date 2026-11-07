@@ -113,6 +113,15 @@ public class StrategyViewController {
         result.put("orders", orders);
         result.put("trades", trades);
         result.put("shadowOrders", shadowOrders);
+        if ("futures_pair".equals(String.valueOf(strategy.get("strategy_type")))) {
+            List<Map<String, Object>> pair = jdbc.queryForList("""
+                SELECT strategy_id, ors_id, state_json::text AS state_json, updated_at
+                FROM pair_state WHERE strategy_id = ?
+                """, id);
+            result.put("pair", pair.isEmpty()
+                ? Map.of("strategyId", id, "stateJson", "{}", "updatedAt", "")
+                : pair.get(0));
+        }
         result.put("orderPage", Math.max(1, orderPage));
         result.put("orderSize", Math.max(1, Math.min(orderSize, 100)));
         result.put("tradePage", Math.max(1, tradePage));
