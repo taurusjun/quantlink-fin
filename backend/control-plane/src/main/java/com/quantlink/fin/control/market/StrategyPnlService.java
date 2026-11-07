@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.mapper.StrategyPnlMapper;
+import com.quantlink.fin.control.mapper.StrategyPositionMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -22,15 +23,17 @@ public class StrategyPnlService {
     }
 
     private final StrategyPnlMapper mapper;
+    private final StrategyPositionMapper positionMapper;
     private final MarketDataService marketData;
 
-    public StrategyPnlService(StrategyPnlMapper mapper, MarketDataService marketData) {
+    public StrategyPnlService(StrategyPnlMapper mapper, StrategyPositionMapper positionMapper,
+                              MarketDataService marketData) {
         this.mapper = mapper;
+        this.positionMapper = positionMapper;
         this.marketData = marketData;
     }
 
     public Snapshot snapshot(String strategyId) {
-        String accountId = mapper.findStrategyAccount(strategyId);
         double cashFlow = 0;
         double fees = 0;
         for (Map<String, Object> trade : mapper.listStrategyTrades(strategyId)) {
@@ -45,31 +48,26 @@ public class StrategyPnlService {
 
         double marketValue = 0;
         List<Map<String, Object>> positions = new ArrayList<>();
-        if (accountId != null && !accountId.isBlank()) {
-            List<String> instruments = mapper.listStrategyInstruments(strategyId);
-            if (!instruments.isEmpty()) {
-                for (Map<String, Object> position : mapper.listPositions(accountId, instruments)) {
-                    String instrumentId = String.valueOf(position.get("instrument_id"));
-                    int longQty = integer(position.get("long_qty"));
-                    int shortQty = integer(position.get("short_qty"));
-                    int net = longQty - shortQty;
-                    if (net == 0) continue;
-                    double avg = number(position.get("avg_price"));
-                    double multiplier = number(position.get("multiplier"), 1);
-                    MarketDataService.Tick tick = marketData.tick(instrumentId);
-                    double last = tick == null || tick.lastPrice() <= 0 ? avg : tick.lastPrice();
-                    double value = net * last * multiplier;
-                    marketValue += value;
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("instrumentId", instrumentId);
-                    row.put("netQty", net);
-                    row.put("avgPrice", avg);
-                    row.put("lastPrice", last);
-                    row.put("multiplier", multiplier);
-                    row.put("marketValue", value);
-                    positions.add(row);
-                }
-            }
+        for (Map<String, Object> position : positionMapper.listByStrategy(strategyId)) {
+            String instrumentId = String.valueOf(position.get("instrument_id"));
+            int longQty = integer(position.get("long_qty"));
+            int shortQty = integer(position.get("short_qty"));
+            int net = longQty - shortQty;
+            if (net == 0) continue;
+            double avg = number(position.get("avg_price"));
+            double multiplier = number(position.get("multiplier"), 1);
+            MarketDataService.Tick tick = marketData.tick(instrumentId);
+            double last = tick == null || tick.lastPrice() <= 0 ? avg : tick.lastPrice();
+            double value = net * last * multiplier;
+            marketValue += value;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("instrumentId", instrumentId);
+            row.put("netQty", net);
+            row.put("avgPrice", avg);
+            row.put("lastPrice", last);
+            row.put("multiplier", multiplier);
+            row.put("marketValue", value);
+            positions.add(row);
         }
         return new Snapshot(cashFlow, marketValue, fees,
             cashFlow + marketValue - fees, positions);

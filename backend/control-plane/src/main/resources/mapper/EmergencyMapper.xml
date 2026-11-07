@@ -41,6 +41,22 @@
         ORDER BY client_order_id
     </select>
 
+    <select id="listCancelableOrdersByStrategy" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id
+        FROM orders
+        WHERE strategy_id = #{strategyId}
+          AND status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT','ACK_TIMEOUT','CANCEL_FAILED')
+        ORDER BY client_order_id
+    </select>
+
+    <select id="findStrategyOrs" resultType="string">
+        SELECT target_ors_id
+        FROM strategy_deployments
+        WHERE strategy_id = #{strategyId}
+        ORDER BY deployment_id DESC
+        LIMIT 1
+    </select>
+
     <update id="updateOrderStatus">
         UPDATE orders SET status = #{status} WHERE client_order_id = #{clientOrderId}
     </update>

@@ -1,0 +1,95 @@
+package com.quantlink.fin.control.market;
+
+import com.quantlink.fin.control.mapper.StrategyPositionMapper;
+import org.springframework.stereotype.Service;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Strategy-owned position ledger used by closeout, PnL and emergency flatten. */
+@Service
+public class StrategyPositionService {
+    private final StrategyPositionMapper mapper;
+
+    public StrategyPositionService(StrategyPositionMapper mapper) {
+        this.mapper = mapper;
+    }
+
+    public List<Map<String, Object>> list(String strategyId) {
+        return mapper.listByStrategy(strategyId);
+    }
+
+    public void applyFill(String strategyId, String accountId, String instrumentId,
+                          String side, String offset, int qty, double price) {
+        Map<String, Object> current = mapper.find(strategyId, accountId, instrumentId);
+        int todayLong = intValue(current, "today_long");
+        int todayShort = intValue(current, "today_short");
+        int yesterdayLong = intValue(current, "yesterday_long");
+        int yesterdayShort = intValue(current, "yesterday_short");
+        double avg = number(current, "avg_price");
+        int oldLong = intValue(current, "long_qty");
+        int oldShort = intValue(current, "short_qty");
+
+        if ("B".equalsIgnoreCase(side)) {
+            if ("OPEN".equals(offset)) {
+                avg = weightedAverage(avg, oldLong, price, qty);
+                todayLong += qty;
+            } else if ("CLOSE_TODAY".equals(offset)) {
+                todayShort = Math.max(0, todayShort - qty);
+            } else if ("CLOSE_YESTERDAY".equals(offset)) {
+                yesterdayShort = Math.max(0, yesterdayShort - qty);
+            } else {
+                int closeToday = Math.min(qty, todayShort);
+                todayShort -= closeToday;
+                yesterdayShort = Math.max(0, yesterdayShort - (qty - closeToday));
+            }
+        } else {
+            if ("OPEN".equals(offset)) {
+                avg = weightedAverage(avg, oldShort, price, qty);
+                todayShort += qty;
+            } else if ("CLOSE_TODAY".equals(offset)) {
+                todayLong = Math.max(0, todayLong - qty);
+            } else if ("CLOSE_YESTERDAY".equals(offset)) {
+                yesterdayLong = Math.max(0, yesterdayLong - qty);
+            } else {
+                int closeToday = Math.min(qty, todayLong);
+                todayLong -= closeToday;
+                yesterdayLong = Math.max(0, yesterdayLong - (qty - closeToday));
+            }
+        }
+
+        int longQty = todayLong + yesterdayLong;
+        int shortQty = todayShort + yesterdayShort;
+        if (longQty == 0 && shortQty == 0) avg = 0;
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("strategyId", strategyId);
+        row.put("accountId", accountId);
+        row.put("instrumentId", instrumentId);
+        row.put("todayLong", todayLong);
+        row.put("todayShort", todayShort);
+        row.put("yesterdayLong", yesterdayLong);
+        row.put("yesterdayShort", yesterdayShort);
+        row.put("longQty", longQty);
+        row.put("shortQty", shortQty);
+        row.put("avgPrice", avg);
+        mapper.upsert(row);
+    }
+
+    private static double weightedAverage(double oldAvg, int oldQty, double price, int qty) {
+        if (oldQty <= 0 || oldAvg <= 0) return price;
+        return (oldAvg * oldQty + price * qty) / (oldQty + qty);
+    }
+
+    private static int intValue(Map<String, Object> row, String key) {
+        if (row == null) return 0;
+        Object value = row.get(key);
+        return value instanceof Number number ? number.intValue() : 0;
+    }
+
+    private static double number(Map<String, Object> row, String key) {
+        if (row == null) return 0;
+        Object value = row.get(key);
+        return value instanceof Number number ? number.doubleValue() : 0;
+    }
+}

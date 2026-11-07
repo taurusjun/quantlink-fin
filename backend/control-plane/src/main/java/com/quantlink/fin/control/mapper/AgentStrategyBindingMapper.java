@@ -13,6 +13,8 @@ public interface AgentStrategyBindingMapper {
     Integer countOrs(@Param("orsId") String orsId,
                      @Param("agentId") String agentId);
 
+    String findBindingAgent(@Param("strategyId") String strategyId);
+
     int bind(@Param("agentId") String agentId,
              @Param("orsId") String orsId,
              @Param("strategyId") String strategyId,

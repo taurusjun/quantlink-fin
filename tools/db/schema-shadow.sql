@@ -298,8 +298,27 @@ CREATE TABLE IF NOT EXISTS agent_strategy_bindings (
     process_key     TEXT NOT NULL DEFAULT '',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (agent_id, strategy_id)
+    UNIQUE (agent_id, strategy_id),
+    UNIQUE (strategy_id)
 );
+
+CREATE TABLE IF NOT EXISTS strategy_positions (
+    strategy_id     TEXT NOT NULL REFERENCES strategies(id),
+    account_id      TEXT NOT NULL REFERENCES accounts(id),
+    instrument_id   TEXT NOT NULL REFERENCES instruments(id),
+    today_long      INTEGER NOT NULL DEFAULT 0,
+    today_short     INTEGER NOT NULL DEFAULT 0,
+    yesterday_long  INTEGER NOT NULL DEFAULT 0,
+    yesterday_short INTEGER NOT NULL DEFAULT 0,
+    long_qty        INTEGER NOT NULL DEFAULT 0,
+    short_qty       INTEGER NOT NULL DEFAULT 0,
+    avg_price       NUMERIC(20, 6) NOT NULL DEFAULT 0,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (strategy_id, account_id, instrument_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_strategy_positions_strategy
+    ON strategy_positions(strategy_id, instrument_id);
 
 CREATE TABLE IF NOT EXISTS strategy_alerts (
     alert_id        BIGSERIAL PRIMARY KEY,

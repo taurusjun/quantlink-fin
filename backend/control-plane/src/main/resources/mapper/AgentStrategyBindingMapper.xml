@@ -17,6 +17,12 @@
         SELECT count(*) FROM ors_instances WHERE ors_id = #{orsId} AND agent_id = #{agentId}
     </select>
 
+    <select id="findBindingAgent" resultType="string">
+        SELECT agent_id FROM agent_strategy_bindings
+        WHERE strategy_id = #{strategyId}
+        LIMIT 1
+    </select>
+
     <insert id="bind">
         INSERT INTO agent_strategy_bindings
             (agent_id, ors_id, strategy_id, strategy_version, status, process_key)

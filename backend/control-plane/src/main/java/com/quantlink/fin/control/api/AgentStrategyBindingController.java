@@ -36,6 +36,11 @@ public class AgentStrategyBindingController {
         if (request.strategyId() == null || request.orsId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "strategyId and orsId are required");
         }
+        String owner = mapper.findBindingAgent(request.strategyId());
+        if (owner != null && !owner.equals(agentId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "strategy already bound to agent " + owner + ": " + request.strategyId());
+        }
         Integer orsMatch = mapper.countOrs(request.orsId(), agentId);
         if (orsMatch == null || orsMatch == 0) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,

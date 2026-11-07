@@ -5,6 +5,9 @@ import org.springframework.web.server.ResponseStatusException;
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.EmergencyMapper;
+import com.quantlink.fin.control.mapper.StrategyPositionMapper;
+import com.quantlink.fin.control.market.MarketDataService;
+import com.quantlink.fin.control.market.StrategyOrderService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,12 +32,21 @@ public class EmergencyController {
     private final EmergencyMapper mapper;
     private final AuditMapper auditMapper;
     private final ManualOrderPublisher publisher;
+    private final StrategyPositionMapper positionMapper;
+    private final StrategyOrderService orderService;
+    private final MarketDataService marketData;
 
     public EmergencyController(EmergencyMapper mapper, AuditMapper auditMapper,
-                               ManualOrderPublisher publisher) {
+                               ManualOrderPublisher publisher,
+                               StrategyPositionMapper positionMapper,
+                               StrategyOrderService orderService,
+                               MarketDataService marketData) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.publisher = publisher;
+        this.positionMapper = positionMapper;
+        this.orderService = orderService;
+        this.marketData = marketData;
     }
 
     @GetMapping("/state")
@@ -119,6 +131,86 @@ public class EmergencyController {
             out.put("warning", "Aeron 未连接：仅记录 CANCEL_FAILED，未发送撤单指令");
         }
         return out;
+    }
+
+    @PostMapping("/flatten-strategy")
+    public Map<String, Object> flattenStrategy(@RequestBody Map<String, Object> request,
+                                               Principal principal) {
+        String strategyId = request.get("strategyId") == null
+            ? "" : String.valueOf(request.get("strategyId")).trim();
+        if (strategyId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "strategyId is required");
+        }
+        String orsId = mapper.findStrategyOrs(strategyId);
+        if (orsId == null || orsId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "strategy has no deployment/ORS: " + strategyId);
+        }
+
+        List<Map<String, Object>> cancelReceipts = new ArrayList<>();
+        for (Map<String, Object> row : mapper.listCancelableOrdersByStrategy(strategyId)) {
+            long clientOrderId = ((Number) row.get("client_order_id")).longValue();
+            String accountId = String.valueOf(row.get("account_id"));
+            String instrumentId = String.valueOf(row.get("instrument_id"));
+            ManualOrderPublisher.Result result = publisher.publishCancel(
+                clientOrderId, accountId, instrumentId);
+            String status = result.published() ? "CANCEL_REQUESTED" : "CANCEL_FAILED";
+            mapper.updateOrderStatus(status, clientOrderId);
+            cancelReceipts.add(Map.of("clientOrderId", clientOrderId, "status", status));
+        }
+
+        List<Map<String, Object>> closeReceipts = new ArrayList<>();
+        for (Map<String, Object> position : positionMapper.listByStrategy(strategyId)) {
+            int longQty = intValue(position.get("long_qty"));
+            int shortQty = intValue(position.get("short_qty"));
+            int net = longQty - shortQty;
+            if (net == 0) continue;
+            String instrumentId = String.valueOf(position.get("instrument_id"));
+            MarketDataService.Tick tick = marketData.tick(instrumentId);
+            double price;
+            String side;
+            if (net > 0) {
+                side = "S";
+                price = tick == null ? number(position.get("avg_price"))
+                    : tick.bidPrice();
+            } else {
+                side = "B";
+                price = tick == null ? number(position.get("avg_price"))
+                    : tick.askPrice();
+            }
+            if (price <= 0) {
+                closeReceipts.add(Map.of("instrumentId", instrumentId,
+                    "status", "SKIPPED_NO_PRICE"));
+                continue;
+            }
+            try {
+                Map<String, Object> result = orderService.submit(
+                    new StrategyOrderService.Request(strategyId, orsId, null, instrumentId,
+                        side, price, Math.abs(net), "CLOSE", "FAK", "EMERGENCY_FLATTEN"),
+                    principal);
+                closeReceipts.add(Map.of("instrumentId", instrumentId,
+                    "status", result.get("status"),
+                    "clientOrderId", result.get("clientOrderId")));
+            } catch (Exception ex) {
+                closeReceipts.add(Map.of("instrumentId", instrumentId,
+                    "status", "FAILED",
+                    "error", ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+            }
+        }
+        audit(principal, "FLATTEN_STRATEGY", strategyId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("strategyId", strategyId);
+        out.put("canceled", cancelReceipts);
+        out.put("closed", closeReceipts);
+        return out;
+    }
+
+    private static int intValue(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
+    }
+
+    private static double number(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
     }
 
     private void audit(Principal principal, String action, String target) {

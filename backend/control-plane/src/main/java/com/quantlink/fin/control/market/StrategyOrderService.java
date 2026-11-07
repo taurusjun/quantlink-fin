@@ -52,13 +52,15 @@ public class StrategyOrderService {
     private final ManualOrderPublisher orderPublisher;
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
+    private final StrategyPositionService strategyPositionService;
 
     public StrategyOrderService(StrategyOrderMapper mapper, AuditMapper auditMapper,
                                 InstrumentSessionMapper sessionMapper,
                                 SimExchangeService simExchange,
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore,
-                                StrategyPnlService strategyPnlService) {
+                                StrategyPnlService strategyPnlService,
+                                StrategyPositionService strategyPositionService) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.sessionMapper = sessionMapper;
@@ -66,6 +68,7 @@ public class StrategyOrderService {
         this.orderPublisher = orderPublisher;
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
+        this.strategyPositionService = strategyPositionService;
     }
 
     public Map<String, Object> submit(Request request, Principal principal) {
@@ -243,6 +246,9 @@ public class StrategyOrderService {
                 mapper.insertTrade(tradeRow);
                 simExchange.applyFillPosition(accountId, request.instrumentId(),
                     side, resolution.offset(), fill.qty());
+                strategyPositionService.applyFill(request.strategyId(), accountId,
+                    request.instrumentId(), fill.side(), resolution.offset(),
+                    fill.qty(), fill.price());
             }
             out.put("status", result.status());
             out.put("filledQty", result.filledQty());

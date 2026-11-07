@@ -22,4 +22,8 @@ public interface EmergencyMapper {
 
     int updateOrderStatus(@Param("status") String status,
                           @Param("clientOrderId") long clientOrderId);
+
+    List<Map<String, Object>> listCancelableOrdersByStrategy(@Param("strategyId") String strategyId);
+
+    String findStrategyOrs(@Param("strategyId") String strategyId);
 }

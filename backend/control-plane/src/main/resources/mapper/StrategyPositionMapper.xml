@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyPositionMapper">
+
+    <select id="find" resultType="java.util.Map">
+        SELECT strategy_id, account_id, instrument_id,
+               today_long, today_short, yesterday_long, yesterday_short,
+               long_qty, short_qty, avg_price, updated_at
+        FROM strategy_positions
+        WHERE strategy_id = #{strategyId}
+          AND account_id = #{accountId}
+          AND instrument_id = #{instrumentId}
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO strategy_positions
+            (strategy_id, account_id, instrument_id,
+             today_long, today_short, yesterday_long, yesterday_short,
+             long_qty, short_qty, avg_price, updated_at)
+        VALUES (#{row.strategyId}, #{row.accountId}, #{row.instrumentId},
+                #{row.todayLong}, #{row.todayShort}, #{row.yesterdayLong}, #{row.yesterdayShort},
+                #{row.longQty}, #{row.shortQty}, #{row.avgPrice}, now())
+        ON CONFLICT (strategy_id, account_id, instrument_id) DO UPDATE SET
+            today_long = EXCLUDED.today_long,
+            today_short = EXCLUDED.today_short,
+            yesterday_long = EXCLUDED.yesterday_long,
+            yesterday_short = EXCLUDED.yesterday_short,
+            long_qty = EXCLUDED.long_qty,
+            short_qty = EXCLUDED.short_qty,
+            avg_price = EXCLUDED.avg_price,
+            updated_at = now()
+    </insert>
+
+    <select id="listByStrategy" resultType="java.util.Map">
+        SELECT p.strategy_id, p.account_id, p.instrument_id,
+               p.today_long, p.today_short, p.yesterday_long, p.yesterday_short,
+               p.long_qty, p.short_qty, p.avg_price,
+               COALESCE(i.multiplier, 1) AS multiplier, p.updated_at
+        FROM strategy_positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        WHERE p.strategy_id = #{strategyId}
+        ORDER BY p.instrument_id
+    </select>
+</mapper>
