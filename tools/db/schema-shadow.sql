@@ -233,6 +233,8 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS fencing_token BIGINT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS exchange_order_id TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
 
+CREATE SEQUENCE IF NOT EXISTS fencing_token_seq START 1000;
+
 CREATE TABLE IF NOT EXISTS ors_instances (
     ors_id          TEXT PRIMARY KEY,
     agent_id        TEXT NOT NULL REFERENCES runtime_agents(agent_id),

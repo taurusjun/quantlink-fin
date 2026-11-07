@@ -117,6 +117,7 @@ export default function Strategies() {
   const { signals } = useMarketData()
   const { canTrade } = useRole()
   const { venues } = useVenues()
+  const [deployOrs, setDeployOrs] = useState('')
 
   const reload = useCallback(async () => {
     try {
@@ -149,6 +150,11 @@ export default function Strategies() {
       setLoading(false)
     }
   }, [])
+
+  useEffect(() => {
+    const active = venues.find((item) => item.enabled)
+    if (!deployOrs && active) setDeployOrs(active.id)
+  }, [venues, deployOrs])
 
   useEffect(() => {
     void reload()
@@ -205,7 +211,7 @@ export default function Strategies() {
         configJson: JSON.stringify(config),
       })
       if (form.mode !== 'DRAFT') {
-        const target = venues.find((item) => item.enabled)
+        const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
         if (!target) throw new Error('没有可用的 ACTIVE ORS')
         await apiPost('/api/v1/strategy-deployments', {
           strategyId: form.name,
@@ -243,7 +249,7 @@ export default function Strategies() {
   const deploy = async (row: StrategyRow) => {
     setError('')
     try {
-      const target = venues.find((item) => item.enabled)
+      const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
       if (!target) throw new Error('没有可用的 ACTIVE ORS')
       await apiPost('/api/v1/strategy-deployments', {
         strategyId: row.id,
@@ -277,9 +283,17 @@ export default function Strategies() {
             模板 → 标的/期权链 → 报价 → 风险 → 部署；JSON 只作为只读导出
           </Typography>
         </Box>
-        <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard} disabled={!canTrade}>
-          新建策略
-        </Button>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <TextField size="small" select label="部署目标 ORS" value={deployOrs}
+            onChange={(e) => setDeployOrs(e.target.value)} sx={{ minWidth: 220 }}>
+            {venues.filter((item) => item.enabled).map((item) => (
+              <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>
+            ))}
+          </TextField>
+          <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard} disabled={!canTrade}>
+            新建策略
+          </Button>
+        </Stack>
       </Stack>
 
       {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}

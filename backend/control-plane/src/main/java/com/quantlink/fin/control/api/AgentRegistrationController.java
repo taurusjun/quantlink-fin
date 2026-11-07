@@ -73,10 +73,17 @@ public class AgentRegistrationController {
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown agent: " + agentId);
         }
+        List<Map<String, Object>> actions = jdbc.queryForList("""
+            SELECT ors_id, status FROM ors_instances
+            WHERE agent_id = ? AND status IN ('STARTING','DRAINING','RELEASED')
+            """, agentId).stream().map(row -> Map.<String, Object>of(
+                "type", "STARTING".equals(String.valueOf(row.get("status"))) ? "START_ORS"
+                    : "DRAINING".equals(String.valueOf(row.get("status"))) ? "DRAIN_ORS" : "STOP_ORS",
+                "orsId", row.get("ors_id"))).toList();
         return Map.of(
             "agentId", agentId,
             "serverTime", Instant.now().toString(),
-            "actions", List.of(),
+            "actions", actions,
             "revokedLeases", List.of()
         );
     }

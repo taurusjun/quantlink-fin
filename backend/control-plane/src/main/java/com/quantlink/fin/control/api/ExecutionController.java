@@ -1,9 +1,10 @@
 package com.quantlink.fin.control.api;
 
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -88,6 +89,94 @@ public class ExecutionController {
     private int count(String sql) {
         Integer value = jdbc.queryForObject(sql, Integer.class);
         return value == null ? 0 : value;
+    }
+
+    private List<Map<String, Object>> requireOrs(String orsId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT ors_id, agent_id, account_id, status FROM ors_instances WHERE ors_id = ?
+            """, orsId);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown ORS: " + orsId);
+        }
+        return rows;
+    }
+
+    @PostMapping("/ors/{orsId}/activate")
+    @Transactional
+    public Map<String, Object> activate(@PathVariable String orsId) {
+        List<Map<String, Object>> rows = requireOrs(orsId);
+        String accountId = String.valueOf(rows.get(0).get("account_id"));
+        String agentId = String.valueOf(rows.get(0).get("agent_id"));
+        Integer accountConflict = jdbc.queryForObject("""
+            SELECT count(*) FROM ors_instances
+            WHERE account_id = ? AND ors_id <> ? AND status IN ('STARTING','ACTIVE','DRAINING')
+            """, Integer.class, accountId, orsId);
+        Integer agentConflict = jdbc.queryForObject("""
+            SELECT count(*) FROM ors_instances
+            WHERE agent_id = ? AND ors_id <> ? AND status IN ('STARTING','ACTIVE','DRAINING')
+            """, Integer.class, agentId, orsId);
+        if ((accountConflict != null && accountConflict > 0)
+            || (agentConflict != null && agentConflict > 0)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "account or agent already has an active ORS");
+        }
+        Long token = jdbc.queryForObject("SELECT nextval('fencing_token_seq')", Long.class);
+        jdbc.update("""
+            UPDATE ors_instances
+            SET status='ACTIVE', fencing_token=?, last_heartbeat=now(), updated_at=now()
+            WHERE ors_id=?
+            """, token, orsId);
+        return Map.of("orsId", orsId, "status", "ACTIVE", "fencingToken", token);
+    }
+
+    @PostMapping("/ors/{orsId}/drain")
+    public Map<String, Object> drain(@PathVariable String orsId) {
+        requireOrs(orsId);
+        jdbc.update("UPDATE ors_instances SET status='DRAINING', updated_at=now() WHERE ors_id=?", orsId);
+        return Map.of("orsId", orsId, "status", "DRAINING");
+    }
+
+    @PostMapping("/ors/{orsId}/release")
+    public Map<String, Object> release(@PathVariable String orsId) {
+        requireOrs(orsId);
+        jdbc.update("UPDATE ors_instances SET status='RELEASED', updated_at=now() WHERE ors_id=?", orsId);
+        return Map.of("orsId", orsId, "status", "RELEASED");
+    }
+
+    public record PositionRow(String instrumentId, int longQty, int shortQty,
+                              int todayLong, int todayShort,
+                              int yesterdayLong, int yesterdayShort, double avgPrice) {
+    }
+
+    public record PositionSnapshotRequest(List<PositionRow> positions) {
+    }
+
+    @PostMapping("/ors/{orsId}/positions")
+    @Transactional
+    public Map<String, Object> replacePositions(@PathVariable String orsId,
+                                                @RequestBody PositionSnapshotRequest request) {
+        List<Map<String, Object>> rows = requireOrs(orsId);
+        String accountId = String.valueOf(rows.get(0).get("account_id"));
+        jdbc.update("DELETE FROM positions WHERE account_id = ?", accountId);
+        int count = 0;
+        for (PositionRow position : request.positions() == null ? List.<PositionRow>of() : request.positions()) {
+            jdbc.update("""
+                INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
+                                       today_long, today_short, yesterday_long, yesterday_short,
+                                       avg_price, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+                ON CONFLICT (account_id, instrument_id) DO UPDATE SET
+                    long_qty=EXCLUDED.long_qty, short_qty=EXCLUDED.short_qty,
+                    today_long=EXCLUDED.today_long, today_short=EXCLUDED.today_short,
+                    yesterday_long=EXCLUDED.yesterday_long,
+                    yesterday_short=EXCLUDED.yesterday_short,
+                    avg_price=EXCLUDED.avg_price, updated_at=now()
+                """, accountId, position.instrumentId(), position.longQty(), position.shortQty(),
+                position.todayLong(), position.todayShort(),
+                position.yesterdayLong(), position.yesterdayShort(), position.avgPrice());
+            count++;
+        }
+        return Map.of("orsId", orsId, "accountId", accountId, "positions", count);
     }
 
     @GetMapping("/contexts")
