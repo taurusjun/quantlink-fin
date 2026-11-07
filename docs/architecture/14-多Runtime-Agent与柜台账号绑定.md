@@ -137,6 +137,65 @@ Phase 0 新增：
 - `accounts.venue_id / investor_id / broker_id`
 - `orders.agent_id / route_id / fencing_token / venue_id`
 
+## 5.1 手动单与行情驱动单必须共用同一路由
+
+`OrderRoute` 不是“手动下单专用”，它是所有订单意图的执行路由。
+
+统一入口：
+
+```text
+手工交易 / 策略运行时 / 算法单
+        ↓
+OrderIntent（source=MANUAL|STRATEGY|ALGO, accountId, strategyId）
+        ↓
+OrderRouter
+  → 查 account 的 ACTIVE route
+  → 校验 binding / lease / fencing token
+  → 选择 SimExchange（stream=0, SIM）或 Aeron stream
+        ↓
+执行
+```
+
+区别只在：
+
+```text
+source=MANUAL   手工单
+source=STRATEGY 策略单
+```
+
+不能出现：
+
+```text
+手工单走 route
+策略单直接写数据库 / 发全局 2001
+```
+
+### 行情驱动场景
+
+策略运行时产生订单时：
+
+1. 策略部署已经绑定 `target_binding_id` / `target_agent_id` / `account_id`
+2. Agent 从心跳响应或部署包获得当前 `route_id`、`order_stream`、`fencing_token`
+3. 策略发单时携带 `accountId`、`strategyId`、`routeId`、`fencingToken`
+4. 若走控制面统一入口，由 OrderRouter 再校验一次 route
+5. route 不可用、lease 过期、token 过期 → 策略单 fail closed，不 fallback
+
+低延迟方案：
+
+- Agent 本地缓存 route assignment
+- 订单直接发到本地 route 的 order_stream
+- 控制面通过心跳下发 route generation / revokedLeases
+- Adapter 再做 ownership guard
+
+无论哪种方式，行情驱动单和手工单最终都落到同一条 account route。
+
+### 当前差距
+
+- `StrategyExecutionService` 目前仍直接写数据库 + SimExchange，未经过 OrderRouter
+- `RuntimeOrderCodec` 仍硬编码 `accountId="SIM"`、`strategyId=0`
+- 策略部署还没有绑定 route generation
+- Phase 1 只完成了手工单和撤单的 route 化，策略路径需要继续改造
+
 ## 6. 分阶段实施
 
 ### Phase 0：模型 + 只读拓扑
