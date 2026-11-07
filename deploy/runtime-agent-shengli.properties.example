@@ -1,5 +1,7 @@
 # RuntimeAgent dedicated to the SimShengli account.
-# Replace the config file and streams once the Shengli CTP parameters are available.
+# 国盛期货仿真评测: BrokerID 88888, InvestorID 99000943,
+# trader tcp://222.71.253.5:34205, md tcp://222.71.253.5:34213,
+# PRODUCTION_MODE=0. Day session only; night front is closed.
 host=127.0.0.1
 port=19102
 token=change-me

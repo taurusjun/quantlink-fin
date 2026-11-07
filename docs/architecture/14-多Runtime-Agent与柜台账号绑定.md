@@ -499,7 +499,7 @@ agent-control-local
 ```text
 agent-control-local  → ors-simlocal-001        ACTIVE   (进程内 ORS)
 agent-simnow-01      → ors-simnow-test-001     RELEASED (独立 Agent + CTP)
-agent-shengli-01     → ors-shengli-test-shengli PENDING  (等待日盘与柜台参数)
+agent-shengli-01     → ors-shengli-test-shengli PENDING  (国盛评测 88888/99000943，仅日盘)
 ```
 
 SimNow 的 ORS 启动命令已配置在

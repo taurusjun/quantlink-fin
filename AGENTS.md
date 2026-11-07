@@ -1,0 +1,71 @@
+# quantlink-fin — Agent Memory
+
+This file is persistent project context for coding agents. Do not ask the user
+again for the venue/account facts below; they are already confirmed.
+
+## Authoritative venue / account mapping
+
+```text
+SimLocal     SIMLOCAL-001
+SimNow       TEST-001
+SimShengli   TEST-SHENGLI
+```
+
+### SimLocal
+
+```text
+venue_id:   SIMLOCAL
+account_id: SIMLOCAL-001
+adapter:    SIM (in-process ORS)
+agent:      agent-control-local
+ors:        ors-simlocal-001
+```
+
+### SimNow
+
+```text
+venue_id:       SIMNOW
+account_id:     TEST-001
+adapter:        CTP
+agent:          agent-simnow-01
+ors:            ors-simnow-test-001
+BrokerID:       9999
+InvestorID:     142266
+front trader:   tcp://182.254.243.31:30001
+front market:   tcp://182.254.243.31:30011
+APP_ID:         simnow_client_test
+```
+
+### SimShengli / 国盛期货仿真评测
+
+```text
+venue_id:       SIMSHENGLI
+account_id:     TEST-SHENGLI
+adapter:        CTP
+agent:          agent-shengli-01
+ors:            ors-shengli-test-shengli
+BrokerID:       88888
+InvestorID:     99000943
+front trader:   tcp://222.71.253.5:34205
+front market:   tcp://222.71.253.5:34213
+PRODUCTION_MODE: 0   (评测前置必须为 0，否则 4040 握手失败)
+APP_ID:         quantlink_trader_1.0
+session:        day session only (night front is closed)
+gateway config: /etc/quantlink-fin/ctp/ors_server_shengli.cfg
+```
+
+The password/auth code live only in the server-side config file above; do not
+commit or echo them.
+
+## Execution ownership invariant
+
+```text
+1 account = 1 RuntimeAgent = 1 ORS
+```
+
+- SimLocal and SimNow must never share an account.
+- `agent-control-local` only hosts `ors-simlocal-001`.
+- `agent-simnow-01` only hosts `ors-simnow-test-001`.
+- `agent-shengli-01` only hosts `ors-shengli-test-shengli`.
+- Strategies must run on the same host as their ORS.
+- Do not ask the user to re-state these mappings.

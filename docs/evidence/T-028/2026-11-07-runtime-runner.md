@@ -97,6 +97,6 @@ BUILD SUCCESSFUL
 ## 6. 未完成 / 等待真实数据
 
 - SimNow 真实 CTP 登录：非交易时段，未启动
-- SimShengli：等待日盘和 Shengli 柜台参数
+- SimShengli：国盛期货仿真评测参数已配置（BrokerID 88888，InvestorID 99000943），等待日盘前置开放
 - 真实期权 tick / IV / 持仓对账
 - 策略进程滚动升级与版本哈希校验
