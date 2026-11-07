@@ -4,6 +4,7 @@ import MarketTicker from './MarketTicker'
 import { useVenues } from '../hooks/useVenues'
 import { useRole } from '../hooks/useRole'
 import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
+import { useAppUpdate } from '../hooks/useAppUpdate'
 import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -39,6 +40,7 @@ import HistoryIcon from '@mui/icons-material/History'
 import InsightsIcon from '@mui/icons-material/Insights'
 import SettingsIcon from '@mui/icons-material/Settings'
 import QueryStatsIcon from '@mui/icons-material/QueryStats'
+import RefreshIcon from '@mui/icons-material/Refresh'
 import NotificationsIcon from '@mui/icons-material/Notifications'
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
 
@@ -85,6 +87,7 @@ export default function AppShell() {
   const { venues, venue, setVenue } = useVenues()
   const { canTrade } = useRole()
   const { alerts, count } = useStrategyAlerts(5000)
+  const update = useAppUpdate(60_000)
   const previousAlertId = useRef(0)
   const [calendar, setCalendar] = useState<null | {
     todayTradingDay: boolean
@@ -365,6 +368,43 @@ export default function AppShell() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {update.available && (
+        <Box
+          sx={{
+            position: 'fixed',
+            right: 24,
+            bottom: 24,
+            zIndex: (theme) => theme.zIndex.snackbar + 1,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            pl: 2.5,
+            pr: 0.75,
+            py: 0.75,
+            borderRadius: 999,
+            bgcolor: '#ffffff',
+            color: '#1f1f1f',
+            boxShadow: '0 8px 32px rgba(0,0,0,0.24)',
+          }}
+        >
+          <Typography sx={{ fontSize: 15, whiteSpace: 'nowrap' }}>页面有新版本</Typography>
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<RefreshIcon />}
+            onClick={update.reload}
+            sx={{
+              borderRadius: 999,
+              bgcolor: '#5b4cff',
+              color: '#ffffff',
+              '&:hover': { bgcolor: '#4a3ce8' },
+            }}
+          >
+            立即刷新
+          </Button>
+        </Box>
+      )}
 
       <Snackbar
         open={Boolean(message)}
