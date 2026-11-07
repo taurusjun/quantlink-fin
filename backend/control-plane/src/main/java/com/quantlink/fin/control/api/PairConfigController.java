@@ -147,6 +147,36 @@ public class PairConfigController {
             """);
     }
 
+    @PostMapping("/instrument-fees/import")
+    public Map<String, Object> importFees(@RequestBody List<Map<String, Object>> rows) {
+        int count = 0;
+        for (Map<String, Object> row : rows) {
+            String instrument = text(row, "instrument");
+            if (instrument.isBlank()) instrument = text(row, "instrumentId");
+            if (instrument.isBlank()) instrument = text(row, "instrument_id");
+            if (instrument.isBlank()) continue;
+            jdbc.update("""
+                INSERT INTO instrument_fees
+                    (instrument_id, exchange, fee_money_buy, fee_money_sell,
+                     fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())
+                ON CONFLICT (instrument_id) DO UPDATE SET
+                    exchange = EXCLUDED.exchange,
+                    fee_money_buy = EXCLUDED.fee_money_buy,
+                    fee_money_sell = EXCLUDED.fee_money_sell,
+                    fee_volume_buy = EXCLUDED.fee_volume_buy,
+                    fee_volume_sell = EXCLUDED.fee_volume_sell,
+                    multiplier = EXCLUDED.multiplier, prev_settle = EXCLUDED.prev_settle,
+                    updated_at = now()
+                """, instrument, text(row, "exchange"), number(row, "fee_money_buy", 0),
+                number(row, "fee_money_sell", 0), number(row, "fee_volume_buy", 0),
+                number(row, "fee_volume_sell", 0), number(row, "multiplier", 1),
+                number(row, "prev_settle", 0));
+            count++;
+        }
+        return Map.of("imported", count);
+    }
+
     @PutMapping("/instrument-fees/{instrumentId}")
     public Map<String, Object> updateFee(@PathVariable String instrumentId,
                                          @RequestBody Map<String, Object> body) {

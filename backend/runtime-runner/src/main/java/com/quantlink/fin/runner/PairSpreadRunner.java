@@ -41,6 +41,7 @@ public final class PairSpreadRunner {
     private double avg;
     private boolean initialized;
     private String mode = "UNKNOWN";
+    private LocalTime aggressiveFlatTime;
     private long leg1OrderId;
     private String leg1OrderSide = "";
     private double leg1OrderPrice;
@@ -48,6 +49,7 @@ public final class PairSpreadRunner {
     private long lastActionAt;
     private long lastCloseAt;
     private LocalDate closedDate;
+    private LocalDate aggressiveClosedDate;
 
     private PairSpreadRunner(RunnerConfig config) {
         this.config = config;
@@ -67,6 +69,8 @@ public final class PairSpreadRunner {
         this.cooldownMillis = config.getLong("cooldownMillis", 3000);
         String close = config.get("closeoutTime", "");
         this.closeoutTime = close.isBlank() ? null : LocalTime.parse(close);
+        String aggressive = config.get("aggressiveFlatTime", "");
+        this.aggressiveFlatTime = aggressive.isBlank() ? null : LocalTime.parse(aggressive);
         this.avg = config.getDouble("dailyInitAvg", 0);
         this.initialized = avg != 0;
     }
@@ -120,7 +124,11 @@ public final class PairSpreadRunner {
             cooldownMillis = (long) num(remote.get("cooldown_millis"), cooldownMillis);
             Object close = remote.get("closeout_time");
             if (close != null && !String.valueOf(close).isBlank()) {
-                closeoutTime = LocalTime.parse(String.valueOf(close));
+                closeoutTime = LocalTime.parse(String.valueOf(close).substring(0, 5));
+            }
+            Object aggressive = remote.get("aggressive_flat_time");
+            if (aggressive != null && !String.valueOf(aggressive).isBlank()) {
+                aggressiveFlatTime = LocalTime.parse(String.valueOf(aggressive).substring(0, 5));
             }
             Object daily = remote.get("dailyState");
             if (daily instanceof Map<?, ?> state) {
@@ -212,8 +220,11 @@ public final class PairSpreadRunner {
         LocalDate today = LocalDate.now(ZONE);
         boolean closeout = closeoutTime != null && LocalTime.now(ZONE).isAfter(closeoutTime)
             && !today.equals(closedDate);
+        boolean aggressiveClose = aggressiveFlatTime != null
+            && LocalTime.now(ZONE).isAfter(aggressiveFlatTime)
+            && !today.equals(aggressiveClosedDate);
         boolean shock = Math.abs(spread - avg) > tickSize * avgSpreadAway;
-        if (closeout || shock) {
+        if (closeout || aggressiveClose || shock) {
             cancelAll(openOrders);
             if (pairPosition != 0 && !"INACTIVE".equals(mode)) {
                 closePair(t1, t2, pairPosition > 0, Math.abs(pairPosition));
@@ -221,6 +232,9 @@ public final class PairSpreadRunner {
             }
             if (closeout) {
                 closedDate = today;
+            }
+            if (aggressiveClose) {
+                aggressiveClosedDate = today;
             }
             if ("INACTIVE".equals(mode) && shock) {
                 alert(t1, longPair > 0 || shortPair > 0 ? "AVG_SPREAD_AWAY" : "PAIR risk", spread);
