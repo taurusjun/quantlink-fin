@@ -36,6 +36,7 @@ public final class PairSpreadRunner {
     private double removeSpread;
     private double avgSpreadAway;
     private int orderQty;
+    private int maxSize = 16;
     private int maxPairPosition;
     private double slopTicks;
     private long cooldownMillis;
@@ -130,6 +131,10 @@ public final class PairSpreadRunner {
             exitSpread = num(remote.get("exit_spread"), exitSpread);
             removeSpread = num(remote.get("remove_spread"), removeSpread);
             orderQty = integer(remote.get("order_qty"), orderQty);
+            maxSize = integer(remote.get("max_size"), maxSize);
+            if (maxSize > 0 && orderQty > maxSize) {
+                orderQty = maxSize;
+            }
             maxPairPosition = integer(remote.get("max_pair_position"), maxPairPosition);
             slopTicks = num(remote.get("slop_ticks"), slopTicks);
             cooldownMillis = (long) num(remote.get("cooldown_millis"), cooldownMillis);

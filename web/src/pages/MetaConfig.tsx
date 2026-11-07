@@ -15,6 +15,7 @@ import {
   Divider,
   MenuItem,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -40,6 +41,18 @@ type Instrument = {
   active: boolean
 }
 
+type EditableSession = {
+  type: 'DAY' | 'NIGHT'
+  enabled: boolean
+  start: string
+  end: string
+}
+
+const SESSION_DEFAULTS: EditableSession[] = [
+  { type: 'DAY', enabled: true, start: '09:00', end: '15:00' },
+  { type: 'NIGHT', enabled: false, start: '21:00', end: '02:30' },
+]
+
 const EMPTY = {
   id: '',
   exchange: 'SHFE',
@@ -63,6 +76,9 @@ export default function MetaConfig() {
   const [form, setForm] = useState({ ...EMPTY })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [sessionTarget, setSessionTarget] = useState<Instrument | null>(null)
+  const [sessions, setSessions] = useState<EditableSession[]>(SESSION_DEFAULTS)
+  const [sessionBusy, setSessionBusy] = useState(false)
 
   const reload = useCallback(async () => {
     try {
@@ -149,6 +165,58 @@ export default function MetaConfig() {
     }
   }
 
+  const openSessions = async (row: Instrument) => {
+    setSessionTarget(row)
+    setSessionBusy(true)
+    setError('')
+    try {
+      const data = await apiGet<Array<{ session_type: 'DAY' | 'NIGHT'; start_time: string; end_time: string }>>(
+        `/api/v1/instruments/${encodeURIComponent(row.id)}/sessions`,
+      )
+      const nightDefault = ['SHFE', 'INE'].includes(row.exchange)
+        ? { start: '21:00', end: '02:30' }
+        : { start: '21:00', end: '23:00' }
+      const base: EditableSession[] = [
+        { type: 'DAY', enabled: true, start: '09:00', end: '15:00' },
+        {
+          type: 'NIGHT',
+          enabled: data.some((item) => item.session_type === 'NIGHT'),
+          start: data.find((item) => item.session_type === 'NIGHT')?.start_time ?? nightDefault.start,
+          end: data.find((item) => item.session_type === 'NIGHT')?.end_time ?? nightDefault.end,
+        },
+      ]
+      setSessions(base.map((item) => {
+        const saved = data.find((rowItem) => rowItem.session_type === item.type)
+        return saved ? { ...item, enabled: true, start: saved.start_time, end: saved.end_time } : item
+      }))
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '加载交易时段失败')
+      setSessions(SESSION_DEFAULTS)
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
+  const saveSessions = async () => {
+    if (!sessionTarget) return
+    setSessionBusy(true)
+    setError('')
+    try {
+      await apiPut(`/api/v1/instruments/${encodeURIComponent(sessionTarget.id)}/sessions`,
+        sessions.filter((item) => item.enabled).map((item) => ({
+          sessionType: item.type,
+          startTime: item.start,
+          endTime: item.end,
+        })))
+      setNotice(`已更新 ${sessionTarget.id} 交易时段`)
+      setSessionTarget(null)
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '保存交易时段失败')
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
   if (loading) return <PageSkeleton cards={4} />
 
   return (
@@ -208,8 +276,9 @@ export default function MetaConfig() {
                   <TableCell>
                     <Chip size="small" color={row.active ? 'success' : 'default'} label={row.active ? '启用' : '停用'} />
                   </TableCell>
-                  <TableCell align="right">
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
+                    <Button size="small" onClick={() => void openSessions(row)}>时段</Button>
                     <Button size="small" color={row.active ? 'warning' : 'success'} onClick={() => void toggle(row)}>
                       {row.active ? '停用' : '启用'}
                     </Button>
@@ -278,6 +347,42 @@ export default function MetaConfig() {
         <DialogActions>
           <Button onClick={() => setOpen(false)}>取消</Button>
           <Button variant="contained" onClick={() => void save()}>保存</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={sessionTarget !== null} onClose={() => !sessionBusy && setSessionTarget(null)}
+        fullWidth maxWidth="sm">
+        <DialogTitle>交易时段 · {sessionTarget?.id}</DialogTitle>
+        <DialogContent>
+          <Typography variant="caption" color="text.secondary">
+            收盘前停止/强平按当前时段结束时间计算；不启用的时段不会交易。
+          </Typography>
+          <Stack spacing={2} sx={{ mt: 2 }}>
+            {sessions.map((session, index) => (
+              <Card key={session.type} variant="outlined">
+                <CardContent sx={{ py: 1.2, '&:last-child': { pb: 1.2 } }}>
+                  <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Switch checked={session.enabled}
+                      onChange={(_, checked) => setSessions((current) => current.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, enabled: checked } : item))} />
+                    <Typography sx={{ minWidth: 70 }}>{session.type}</Typography>
+                    <TextField size="small" type="time" label="开始" value={session.start}
+                      disabled={!session.enabled}
+                      onChange={(event) => setSessions((current) => current.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, start: event.target.value } : item))} />
+                    <TextField size="small" type="time" label="结束" value={session.end}
+                      disabled={!session.enabled}
+                      onChange={(event) => setSessions((current) => current.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, end: event.target.value } : item))} />
+                  </Stack>
+                </CardContent>
+              </Card>
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSessionTarget(null)} disabled={sessionBusy}>取消</Button>
+          <Button variant="contained" onClick={() => void saveSessions()} disabled={sessionBusy}>保存时段</Button>
         </DialogActions>
       </Dialog>
     </Stack>

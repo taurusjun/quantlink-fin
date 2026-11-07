@@ -48,11 +48,14 @@ public final class RuntimeRunnerMain {
         ControlPlaneClient.DeploymentState initial = controlPlane.deploymentState();
         AtomicReference<ControlPlaneClient.DeploymentState> deployment =
             new AtomicReference<>(initial);
+        AtomicReference<Map<String, Object>> commonConfig =
+            new AtomicReference<>(Map.of());
 
         Portfolio portfolio = new Portfolio(config.initialCash());
         Strategy strategy = StrategyFactory.create(config);
         RuntimeEngine engine = new RuntimeEngine(portfolio, List.of(), List.of(strategy),
-            new ModeAwareOrderSink(controlPlane, deployment, config.orderThrottleMillis()));
+            new ModeAwareOrderSink(controlPlane, deployment, commonConfig,
+                config.orderThrottleMillis()));
         engine.start();
 
         System.out.println("[runner] strategy=" + config.strategyId()
@@ -66,6 +69,7 @@ public final class RuntimeRunnerMain {
         Map<String, Long> lastTimestamp = new HashMap<>();
         long nextPositionRefresh = 0;
         long nextDeploymentRefresh = 0;
+        long nextCommonRefresh = 0;
         long nextPairState = 0;
         while (!Thread.currentThread().isInterrupted()) {
             try {
@@ -73,6 +77,14 @@ public final class RuntimeRunnerMain {
                 if (now >= nextDeploymentRefresh) {
                     deployment.set(controlPlane.deploymentState());
                     nextDeploymentRefresh = now + 2000;
+                }
+                if (now >= nextCommonRefresh) {
+                    try {
+                        commonConfig.set(controlPlane.commonRuntimeConfig());
+                    } catch (Exception ex) {
+                        System.err.println("[runner] common config refresh failed: " + ex.getMessage());
+                    }
+                    nextCommonRefresh = now + 5000;
                 }
                 if (now >= nextPositionRefresh) {
                     refreshPositions(portfolio, controlPlane);
@@ -137,24 +149,28 @@ public final class RuntimeRunnerMain {
     private static final class ModeAwareOrderSink implements OrderSink {
         private final ControlPlaneClient client;
         private final AtomicReference<ControlPlaneClient.DeploymentState> deployment;
+        private final AtomicReference<Map<String, Object>> commonConfig;
         private final long throttleMillis;
         private final Map<String, Long> lastSent = new ConcurrentHashMap<>();
 
         private ModeAwareOrderSink(ControlPlaneClient client,
                                    AtomicReference<ControlPlaneClient.DeploymentState> deployment,
+                                   AtomicReference<Map<String, Object>> commonConfig,
                                    long throttleMillis) {
             this.client = client;
             this.deployment = deployment;
+            this.commonConfig = commonConfig;
             this.throttleMillis = throttleMillis;
         }
 
         @Override
         public void send(OrderIntent intent) {
             String status = deployment.get().status();
+            OrderIntent sized = withCommonSize(intent);
             if ("ACTIVE".equals(status)) {
                 if (!throttled("ORDER:" + intent.instrumentId() + ":" + intent.side())) {
                     try {
-                        client.submit(intent);
+                        client.submit(sized);
                     } catch (Exception ex) {
                         System.err.println("[runner] order rejected: " + ex.getMessage());
                     }
@@ -166,7 +182,7 @@ public final class RuntimeRunnerMain {
                     + ":" + intent.price();
                 if (!throttled(key)) {
                     try {
-                        client.alert(intent, "INACTIVE strategy trigger");
+                        client.alert(sized, "INACTIVE strategy trigger");
                     } catch (Exception ex) {
                         System.err.println("[runner] alert rejected: " + ex.getMessage());
                     }
@@ -175,6 +191,21 @@ public final class RuntimeRunnerMain {
             }
             System.out.println("[runner] intent ignored: deployment=" + status
                 + " instrument=" + intent.instrumentId());
+        }
+
+        private OrderIntent withCommonSize(OrderIntent intent) {
+            Map<String, Object> config = commonConfig.get();
+            int size = intValue(config.get("size"), intent.qty());
+            int maxSize = intValue(config.get("max_size"), size);
+            if (maxSize > 0 && size > maxSize) size = maxSize;
+            if (size <= 0) size = intent.qty();
+            if (size == intent.qty()) return intent;
+            return new OrderIntent(intent.strategyId(), intent.instrumentId(), intent.side(),
+                intent.price(), size, intent.market(), intent.timeInForce(), intent.offset());
+        }
+
+        private static int intValue(Object value, int fallback) {
+            return value instanceof Number number ? number.intValue() : fallback;
         }
 
         private boolean throttled(String key) {

@@ -11,4 +11,11 @@ public interface InstrumentSessionMapper {
     List<Map<String, Object>> findSessions(@Param("instrumentId") String instrumentId);
 
     String findExchange(@Param("instrumentId") String instrumentId);
+
+    int deleteForInstrument(@Param("instrumentId") String instrumentId);
+
+    int insertSession(@Param("instrumentId") String instrumentId,
+                      @Param("sessionType") String sessionType,
+                      @Param("startTime") String startTime,
+                      @Param("endTime") String endTime);
 }

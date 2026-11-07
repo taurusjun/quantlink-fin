@@ -15,4 +15,15 @@
     <select id="findExchange" resultType="string">
         SELECT exchange FROM instruments WHERE id = #{instrumentId}
     </select>
+
+    <delete id="deleteForInstrument">
+        DELETE FROM instrument_trading_sessions WHERE instrument_id = #{instrumentId}
+    </delete>
+
+    <insert id="insertSession">
+        INSERT INTO instrument_trading_sessions
+            (instrument_id, session_type, start_time, end_time)
+        VALUES (#{instrumentId}, #{sessionType},
+                #{startTime}::time, #{endTime}::time)
+    </insert>
 </mapper>

@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
+import com.quantlink.fin.control.api.CommonConfigStore;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,12 +37,15 @@ public class StrategyOrderService {
     private final JdbcTemplate jdbc;
     private final SimExchangeService simExchange;
     private final ManualOrderPublisher orderPublisher;
+    private final CommonConfigStore commonConfigStore;
 
     public StrategyOrderService(JdbcTemplate jdbc, SimExchangeService simExchange,
-                                ManualOrderPublisher orderPublisher) {
+                                ManualOrderPublisher orderPublisher,
+                                CommonConfigStore commonConfigStore) {
         this.jdbc = jdbc;
         this.simExchange = simExchange;
         this.orderPublisher = orderPublisher;
+        this.commonConfigStore = commonConfigStore;
     }
 
     public Map<String, Object> submit(Request request, Principal principal) {
@@ -102,7 +106,8 @@ public class StrategyOrderService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, resolution.reason());
         }
 
-        int maxOpen = configInt(request.strategyId(), "maxOpenOrders", 20);
+        Map<String, Object> common = commonConfigStore.effective(request.strategyId());
+        int maxOpen = intConfig(common.get("max_open_orders"), 20);
         int maxPosition = configInt(request.strategyId(), "maxPosition", 20);
         Long openOrders = jdbc.queryForObject("""
             SELECT count(*) FROM orders
@@ -121,6 +126,17 @@ public class StrategyOrderService {
         if (Math.abs(net + signedQty) > maxPosition) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "strategy max position reached: " + (net + signedQty));
+        }
+
+        double maxLoss = numberConfig(common.get("max_loss"), 0);
+        if (maxLoss > 0) {
+            Double pnl = jdbc.queryForObject("""
+                SELECT pnl FROM strategy_daily_state WHERE strategy_id = ?
+                """, Double.class, request.strategyId());
+            if (pnl != null && pnl <= -maxLoss) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "strategy max loss reached: " + pnl);
+            }
         }
 
         String reduceOnly = jdbc.queryForObject(
@@ -266,6 +282,14 @@ public class StrategyOrderService {
                 "yesterday_long", 0, "yesterday_short", 0);
         }
         return rows.get(0);
+    }
+
+    private static int intConfig(Object value, int fallback) {
+        return value instanceof Number number ? number.intValue() : fallback;
+    }
+
+    private static double numberConfig(Object value, double fallback) {
+        return value instanceof Number number ? number.doubleValue() : fallback;
     }
 
     private int configInt(String strategyId, String key, int fallback) {
