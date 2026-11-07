@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyPnlMapper">
+
+    <select id="listStrategyInstruments" resultType="string">
+        SELECT DISTINCT instrument_id
+        FROM orders
+        WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="listStrategyTrades" resultType="java.util.Map">
+        SELECT t.side, t.price, t.qty, t.fee, o.instrument_id,
+               COALESCE(i.multiplier, 1) AS multiplier
+        FROM trades t
+        JOIN orders o ON o.client_order_id = t.client_order_id
+        LEFT JOIN instruments i ON i.id = o.instrument_id
+        WHERE o.strategy_id = #{strategyId}
+        ORDER BY t.created_at
+    </select>
+
+    <select id="findPosition" resultType="java.util.Map">
+        SELECT long_qty, short_qty, avg_price
+        FROM positions
+        WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
+    </select>
+
+    <select id="findMultiplier" resultType="double">
+        SELECT COALESCE(multiplier, 1) FROM instruments WHERE id = #{instrumentId}
+    </select>
+
+    <select id="findStrategyAccount" resultType="string">
+        SELECT account_id
+        FROM strategy_deployments
+        WHERE strategy_id = #{strategyId}
+        ORDER BY deployment_id DESC
+        LIMIT 1
+    </select>
+</mapper>

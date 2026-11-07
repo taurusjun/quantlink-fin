@@ -49,18 +49,21 @@ public class StrategyOrderService {
     private final SimExchangeService simExchange;
     private final ManualOrderPublisher orderPublisher;
     private final CommonConfigStore commonConfigStore;
+    private final StrategyPnlService strategyPnlService;
 
     public StrategyOrderService(StrategyOrderMapper mapper, AuditMapper auditMapper,
                                 InstrumentSessionMapper sessionMapper,
                                 SimExchangeService simExchange,
                                 ManualOrderPublisher orderPublisher,
-                                CommonConfigStore commonConfigStore) {
+                                CommonConfigStore commonConfigStore,
+                                StrategyPnlService strategyPnlService) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.sessionMapper = sessionMapper;
         this.simExchange = simExchange;
         this.orderPublisher = orderPublisher;
         this.commonConfigStore = commonConfigStore;
+        this.strategyPnlService = strategyPnlService;
     }
 
     public Map<String, Object> submit(Request request, Principal principal) {
@@ -157,8 +160,8 @@ public class StrategyOrderService {
             numberConfig(common.get("stop_loss"), 0)),
             numberConfig(common.get("upnl_loss"), 0));
         if (lossLimit > 0) {
-            Double pnl = mapper.findDailyPnl(request.strategyId());
-            if (pnl != null && pnl <= -lossLimit) {
+            double pnl = strategyPnlService.totalPnl(request.strategyId());
+            if (pnl <= -lossLimit) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "strategy loss limit reached: " + pnl);
             }
