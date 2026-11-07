@@ -31,7 +31,8 @@ export function useVenues() {
         fetch('/api/v1/execution/contexts', { headers }).then((response) => response.ok ? response.json() : null),
         fetch('/api/v1/me/preferences', { headers }).then((response) => response.ok ? response.json() : null),
       ])
-        .then(([rows, prefs]: [Array<Record<string, unknown>> | null, { preferredOrsId?: string } | null]) => {
+        .then(([rows, prefs]: [Array<Record<string, unknown>> | null,
+          { preferredOrsId?: string; preferredAccountId?: string } | null]) => {
           if (cancelled) return
           const contexts = (rows ?? []).map((row) => ({
             id: String(row.ors_id),
@@ -45,7 +46,9 @@ export function useVenues() {
           }))
           if (contexts.length > 0) {
             setVenues(contexts)
-            const current = prefs?.preferredOrsId || localStorage.getItem('qf_venue') || ''
+            const current = prefs?.preferredOrsId
+              || contexts.find((item) => item.accountId === prefs?.preferredAccountId)?.id
+              || localStorage.getItem('qf_venue') || ''
             const selected = contexts.find((item) => item.id === current)
             if (!selected || !selected.enabled) {
               const fallback = contexts.find((item) => item.enabled)
@@ -103,7 +106,10 @@ export function useVenues() {
         ...(token ? { Authorization: `Basic ${token}` } : {}),
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ preferredOrsId: id }),
+      body: JSON.stringify({
+        preferredOrsId: id,
+        preferredAccountId: venues.find((item) => item.id === id)?.accountId ?? '',
+      }),
     }).catch(() => { /* localStorage remains fallback */ })
   }
 

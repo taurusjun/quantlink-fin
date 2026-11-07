@@ -49,27 +49,30 @@ public class ApiController {
         return Map.of("username", principal.getName(), "role", role, "canTrade", canTrade);
     }
 
-    public record PreferencesRequest(String preferredOrsId) {
+    public record PreferencesRequest(String preferredOrsId, String preferredAccountId) {
     }
 
     @GetMapping("/me/preferences")
     public Map<String, Object> preferences(Principal principal) {
         if (principal == null) return Map.of("preferredOrsId", "");
         List<Map<String, Object>> rows = jdbc.queryForList("""
-            SELECT preferred_ors_id FROM users WHERE username = ?
+            SELECT preferred_ors_id, preferred_account_id FROM users WHERE username = ?
             """, principal.getName());
         String preferred = rows.isEmpty() || rows.get(0).get("preferred_ors_id") == null
             ? "" : String.valueOf(rows.get(0).get("preferred_ors_id"));
-        return Map.of("preferredOrsId", preferred);
+        String account = rows.isEmpty() || rows.get(0).get("preferred_account_id") == null
+            ? "" : String.valueOf(rows.get(0).get("preferred_account_id"));
+        return Map.of("preferredOrsId", preferred, "preferredAccountId", account);
     }
 
     @PutMapping("/me/preferences")
     public Map<String, Object> updatePreferences(@RequestBody PreferencesRequest request, Principal principal) {
         if (principal != null) {
-            jdbc.update("UPDATE users SET preferred_ors_id = ? WHERE username = ?",
-                request.preferredOrsId(), principal.getName());
+            jdbc.update("UPDATE users SET preferred_ors_id = ?, preferred_account_id = ? WHERE username = ?",
+                request.preferredOrsId(), request.preferredAccountId(), principal.getName());
         }
-        return Map.of("preferredOrsId", request.preferredOrsId() == null ? "" : request.preferredOrsId());
+        return Map.of("preferredOrsId", request.preferredOrsId() == null ? "" : request.preferredOrsId(),
+            "preferredAccountId", request.preferredAccountId() == null ? "" : request.preferredAccountId());
     }
 
     @GetMapping("/instruments")

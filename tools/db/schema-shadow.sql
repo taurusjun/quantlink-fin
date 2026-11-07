@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
     role            TEXT NOT NULL DEFAULT 'viewer',
     active          BOOLEAN NOT NULL DEFAULT TRUE,
     preferred_ors_id TEXT,
+    preferred_account_id TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
