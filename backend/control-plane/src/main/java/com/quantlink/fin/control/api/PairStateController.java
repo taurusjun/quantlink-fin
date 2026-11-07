@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -12,9 +13,11 @@ import java.util.Map;
 @RequestMapping("/api/v1/strategy/pair-state")
 public class PairStateController {
     private final JdbcTemplate jdbc;
+    private final MarketDataBroadcaster broadcaster;
 
-    public PairStateController(JdbcTemplate jdbc) {
+    public PairStateController(JdbcTemplate jdbc, MarketDataBroadcaster broadcaster) {
         this.jdbc = jdbc;
+        this.broadcaster = broadcaster;
     }
 
     @PostMapping
@@ -38,6 +41,9 @@ public class PairStateController {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 ex.getMessage() == null ? ex.toString() : ex.getMessage());
         }
+        broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\""
+            + String.valueOf(strategyId).replace("\"", "\\\"")
+            + "\",\"reason\":\"pair-state\"}");
         return Map.of("updated", true, "strategyId", strategyId);
     }
 
