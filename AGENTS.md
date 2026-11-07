@@ -83,6 +83,23 @@ validation. Do not commit or echo secrets.
 - Do not ask the user to re-state these mappings.
 
 
+## Architecture hard constraints (P0)
+
+Full document: `docs/architecture/01-架构硬约束.md`
+
+```text
+Control Plane = management only, never in the tick/order hot path.
+Market data: CTP Adapter -> Aeron -> runner directly.
+Orders: runner -> local risk -> Aeron order stream -> ORS/CTP.
+Control plane: config, UI, alerts, audit, async replication only.
+Control-plane outage must not stop trading.
+No HTTP/JDBC/blocking IO inside the strategy loop.
+Latency SLO: tick->decision p99 < 5ms; decision->Aeron p99 < 1ms.
+1 strategy = 1 agent; 1 account = 1 agent = 1 ORS.
+Position/PnL/closeout ownership: strategy_id + account_id + instrument_id.
+Any hot-path HTTP/JDBC addition is a P0 review rejection.
+```
+
 ## ORS / strategy lifecycle
 
 ```text

@@ -279,6 +279,37 @@ requestId + operation
 
 ---
 
+## 规则 4：交易热路径禁止阻塞
+
+交易热路径（tick → 策略 → 风控 → 下单）禁止：
+
+```text
+HTTP / RPC
+JDBC / MyBatis
+同步写数据库
+同步文件 IO
+大对象 JSON 序列化
+控制面同步调用
+```
+
+必须：
+
+```text
+Aeron IPC
+内存队列 / RingBuffer
+本地配置缓存
+本地风控缓存
+异步 telemetry / 审计
+```
+
+任何把控制面 HTTP、数据库查询或同步写库放进 tick/order 循环的 PR，直接按 P0 拒绝。
+
+参考：
+
+```text
+docs/architecture/01-架构硬约束.md
+```
+
 ## 附加检查
 
 ### MyBatis / SQL
