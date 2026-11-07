@@ -16,7 +16,12 @@ import org.agrona.concurrent.UnsafeBuffer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Optional bridge from the control plane's manual-order API to the runtime.
@@ -33,6 +38,11 @@ public class ManualOrderPublisher {
     private Aeron aeron;
     private Publication publication;
     private Publication cancelPublication;
+    private final Map<Integer, Publication> orderPublications = new ConcurrentHashMap<>();
+    private final Map<Integer, Publication> cancelPublications = new ConcurrentHashMap<>();
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbc;
 
     public ManualOrderPublisher(
         @Value("${qf.aeron.enabled:false}") boolean enabled,
@@ -65,11 +75,14 @@ public class ManualOrderPublisher {
     }
 
     public boolean enabled() {
-        return enabled && publication != null;
+        return enabled && aeron != null;
     }
 
     public boolean connected() {
-        return enabled() && publication.isConnected();
+        if (!enabled() || publication == null) {
+            return false;
+        }
+        return publication.isConnected() || orderPublications.values().stream().anyMatch(Publication::isConnected);
     }
 
     public Result publish(long clientOrderId, String accountId, String instrumentId,
@@ -90,7 +103,12 @@ public class ManualOrderPublisher {
             .accountId(accountId == null ? "TEST-001" : accountId)
             .strategyId(0)
             .timestamp(System.nanoTime());
-        long position = publication.offer(buffer, 0, encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
+        int stream = routeStream(accountId, true);
+        Publication target = targetPublication(stream, true);
+        if (target == null) {
+            return new Result(false, 0);
+        }
+        long position = target.offer(buffer, 0, encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         return new Result(position > 0, position);
     }
 
@@ -111,12 +129,52 @@ public class ManualOrderPublisher {
             .instrumentId(instrumentId)
             .accountId(accountId == null ? "TEST-001" : accountId)
             .timestamp(System.nanoTime());
-        long position = cancelPublication.offer(buffer, 0, encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
+        int stream = routeStream(accountId, false);
+        Publication target = targetPublication(stream, false);
+        if (target == null) {
+            return new Result(false, 0);
+        }
+        long position = target.offer(buffer, 0, encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         return new Result(position > 0, position);
     }
 
     public boolean cancelConnected() {
-        return enabled() && cancelPublication != null && cancelPublication.isConnected();
+        return enabled() && cancelPublication != null
+            && (cancelPublication.isConnected() || cancelPublications.values().stream().anyMatch(Publication::isConnected));
+    }
+
+    private int routeStream(String accountId, boolean order) {
+        if (jdbc == null || accountId == null || accountId.isBlank() || aeron == null) {
+            return order ? AeronStreams.ORDER_REQUEST : AeronStreams.CANCEL_REQUEST;
+        }
+        try {
+            Integer stream = jdbc.queryForObject(order
+                    ? "SELECT order_stream FROM order_routes WHERE account_id=? AND status='ACTIVE'"
+                    : "SELECT cancel_stream FROM order_routes WHERE account_id=? AND status='ACTIVE'",
+                Integer.class, accountId);
+            return stream == null || stream <= 0
+                ? (order ? AeronStreams.ORDER_REQUEST : AeronStreams.CANCEL_REQUEST) : stream;
+        } catch (RuntimeException ex) {
+            return order ? AeronStreams.ORDER_REQUEST : AeronStreams.CANCEL_REQUEST;
+        }
+    }
+
+    private Publication targetPublication(int stream, boolean order) {
+        if (aeron == null) {
+            return null;
+        }
+        if (order && stream == AeronStreams.ORDER_REQUEST) {
+            return publication;
+        }
+        if (!order && stream == AeronStreams.CANCEL_REQUEST) {
+            return cancelPublication;
+        }
+        Map<Integer, Publication> cache = order ? orderPublications : cancelPublications;
+        try {
+            return cache.computeIfAbsent(stream, key -> aeron.addPublication(AeronStreams.CHANNEL, key));
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     @PreDestroy

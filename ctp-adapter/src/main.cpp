@@ -34,6 +34,11 @@ int main(int argc, char** argv) {
     int streamSeconds = 0;
     std::string aeronDir;
     bool daemonMode = false;
+    int mdStream = 1001;
+    int orderStream = 2001;
+    int updateStream = 2002;
+    int tradeStream = 2003;
+    int cancelStream = 2004;
     std::string orderSide = "B";
     std::string offsetFlag = "OPEN";
     std::string replayPath;
@@ -63,6 +68,16 @@ int main(int argc, char** argv) {
             streamSeconds = std::atoi(argv[++i]);
         } else if (arg == "--aeron-dir" && i + 1 < argc) {
             aeronDir = argv[++i];
+        } else if (arg == "--md-stream" && i + 1 < argc) {
+            mdStream = std::atoi(argv[++i]);
+        } else if (arg == "--order-stream" && i + 1 < argc) {
+            orderStream = std::atoi(argv[++i]);
+        } else if (arg == "--update-stream" && i + 1 < argc) {
+            updateStream = std::atoi(argv[++i]);
+        } else if (arg == "--trade-stream" && i + 1 < argc) {
+            tradeStream = std::atoi(argv[++i]);
+        } else if (arg == "--cancel-stream" && i + 1 < argc) {
+            cancelStream = std::atoi(argv[++i]);
         } else if (arg == "--daemon") {
             daemonMode = true;
         } else if (arg == "--instrument" && i + 1 < argc) {
@@ -207,7 +222,8 @@ int main(int argc, char** argv) {
 
         std::unique_ptr<qf::CtpAeronBridge> bridge;
         if (!aeronDir.empty()) {
-            bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session);
+            bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session,
+                mdStream, orderStream, updateStream, tradeStream, cancelStream);
         }
         if (streamSeconds > 0 || daemonMode) {
             const long iterations = daemonMode ? 1L << 60 : streamSeconds * 10L;

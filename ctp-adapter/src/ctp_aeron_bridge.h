@@ -27,17 +27,20 @@ namespace qf {
  */
 class CtpAeronBridge {
 public:
-    CtpAeronBridge(const std::string& dir, CtpSession& session)
+    CtpAeronBridge(const std::string& dir, CtpSession& session,
+                   int mdStream = 1001, int orderStream = 2001,
+                   int updateStream = 2002, int tradeStream = 2003,
+                   int cancelStream = 2004)
         : session_(session) {
         aeron::Context context;
         context.aeronDir(dir);
         context.preTouchMappedMemory(true);
         aeron_ = aeron::Aeron::connect(context);
-        mdPub_ = findPublication(aeron_->addPublication("aeron:ipc", 1001));
-        updatePub_ = findPublication(aeron_->addPublication("aeron:ipc", 2002));
-        tradePub_ = findPublication(aeron_->addPublication("aeron:ipc", 2003));
-        orderSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", 2001));
-        cancelSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", 2004));
+        mdPub_ = findPublication(aeron_->addPublication("aeron:ipc", mdStream));
+        updatePub_ = findPublication(aeron_->addPublication("aeron:ipc", updateStream));
+        tradePub_ = findPublication(aeron_->addPublication("aeron:ipc", tradeStream));
+        orderSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", orderStream));
+        cancelSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", cancelStream));
 
         session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
         session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
