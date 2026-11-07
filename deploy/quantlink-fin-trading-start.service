@@ -1,0 +1,7 @@
+[Unit]
+Description=quantlink-fin trading-day CTP agent start
+After=network.target quantlink-fin-control.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/quantlink-fin-trading-start.sh
