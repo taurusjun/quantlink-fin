@@ -8,6 +8,7 @@ public final class AeronStreams {
     public static final int TRADE = 2003;
     public static final int CANCEL_REQUEST = 2004;
     public static final int GATEWAY_HEALTH = 2005;
+    public static final int POSITION_SNAPSHOT = 2006;
 
     /**
      * Stream allocation plan:

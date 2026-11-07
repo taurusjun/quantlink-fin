@@ -39,6 +39,8 @@ int main(int argc, char** argv) {
     int updateStream = 2002;
     int tradeStream = 2003;
     int cancelStream = 2004;
+    int positionStream = 2006;
+    int positionIntervalSeconds = 30;
     std::string agentId;
     std::string boundAccount;
     long expectedFencingToken = 0;
@@ -81,6 +83,10 @@ int main(int argc, char** argv) {
             tradeStream = std::atoi(argv[++i]);
         } else if (arg == "--cancel-stream" && i + 1 < argc) {
             cancelStream = std::atoi(argv[++i]);
+        } else if (arg == "--position-stream" && i + 1 < argc) {
+            positionStream = std::atoi(argv[++i]);
+        } else if (arg == "--position-interval" && i + 1 < argc) {
+            positionIntervalSeconds = std::atoi(argv[++i]);
         } else if (arg == "--agent-id" && i + 1 < argc) {
             agentId = argv[++i];
         } else if (arg == "--account" && i + 1 < argc) {
@@ -233,7 +239,10 @@ int main(int argc, char** argv) {
         if (!aeronDir.empty()) {
             bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session,
                 mdStream, orderStream, updateStream, tradeStream, cancelStream,
-                agentId, boundAccount, expectedFencingToken);
+                agentId, boundAccount, expectedFencingToken, positionStream);
+            if (!boundAccount.empty()) {
+                bridge->publishPositions(boundAccount, session->queryPositions());
+            }
         }
         if (streamSeconds > 0 || daemonMode) {
             const long iterations = daemonMode ? 1L << 60 : streamSeconds * 10L;
@@ -241,6 +250,10 @@ int main(int argc, char** argv) {
             for (long i = 0; i < iterations; i++) {
                 if (bridge) bridge->poll();
                 session->poll();
+                if (bridge && !boundAccount.empty() && positionIntervalSeconds > 0
+                    && i > 0 && i % (positionIntervalSeconds * 10L) == 0) {
+                    bridge->publishPositions(boundAccount, session->queryPositions());
+                }
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
         }

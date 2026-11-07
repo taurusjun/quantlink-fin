@@ -434,12 +434,16 @@ private:
                 std::cerr << "[ctp] position query failed: " << info->ErrorID << "\n";
             } else if (position != nullptr && position->Position > 0) {
                 std::lock_guard<std::mutex> lock(owner_.mutex_);
-                owner_.positions_.push_back(PositionSnapshot{
-                    position->InstrumentID,
-                    position->PosiDirection == THOST_FTDC_PD_Long ? position->Position : 0,
-                    position->PosiDirection == THOST_FTDC_PD_Short ? position->Position : 0,
-                    position->PositionCost / std::max(position->Position, 1)
-                });
+                PositionSnapshot snapshot;
+                snapshot.instrumentId = position->InstrumentID;
+                snapshot.longQty = position->PosiDirection == THOST_FTDC_PD_Long ? position->Position : 0;
+                snapshot.shortQty = position->PosiDirection == THOST_FTDC_PD_Short ? position->Position : 0;
+                snapshot.avgPrice = position->PositionCost / std::max(position->Position, 1);
+                snapshot.todayLong = position->PosiDirection == THOST_FTDC_PD_Long ? position->TodayPosition : 0;
+                snapshot.todayShort = position->PosiDirection == THOST_FTDC_PD_Short ? position->TodayPosition : 0;
+                snapshot.yesterdayLong = position->PosiDirection == THOST_FTDC_PD_Long ? position->YdPosition : 0;
+                snapshot.yesterdayShort = position->PosiDirection == THOST_FTDC_PD_Short ? position->YdPosition : 0;
+                owner_.positions_.push_back(snapshot);
             }
             if (isLast) {
                 std::lock_guard<std::mutex> lock(owner_.mutex_);

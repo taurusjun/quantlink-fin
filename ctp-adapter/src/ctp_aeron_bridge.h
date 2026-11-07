@@ -17,6 +17,7 @@
 #include "quantlink_fin_sbe/MessageHeader.h"
 #include "quantlink_fin_sbe/OrderRequest.h"
 #include "quantlink_fin_sbe/OrderUpdate.h"
+#include "quantlink_fin_sbe/PositionSnapshot.h"
 #include "quantlink_fin_sbe/Trade.h"
 
 namespace qf {
@@ -31,7 +32,8 @@ public:
                    int mdStream = 1001, int orderStream = 2001,
                    int updateStream = 2002, int tradeStream = 2003,
                    int cancelStream = 2004, std::string agentId = "",
-                   std::string boundAccount = "", long expectedFencingToken = 0)
+                   std::string boundAccount = "", long expectedFencingToken = 0,
+                   int positionStream = 2006)
         : session_(session), agentId_(std::move(agentId)),
           boundAccount_(std::move(boundAccount)),
           expectedFencingToken_(expectedFencingToken) {
@@ -44,11 +46,43 @@ public:
         tradePub_ = findPublication(aeron_->addPublication("aeron:ipc", tradeStream));
         orderSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", orderStream));
         cancelSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", cancelStream));
+        positionPub_ = findPublication(aeron_->addPublication("aeron:ipc", positionStream));
 
         session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
         session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
         session_.setTradeHandler([this](const TradeReport& trade) { publishTrade(trade); });
         std::cout << "[ctp-aeron] connected dir=" << dir << std::endl;
+    }
+
+    void publishPositions(const std::string& accountId, const std::vector<PositionSnapshot>& positions) {
+        for (const auto& position : positions) {
+            alignas(64) char storage[2048];
+            std::memset(storage, 0, sizeof(storage));
+            aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+            quantlink_fin_sbe::PositionSnapshot message;
+            message.wrapAndApplyHeader(storage, 0, sizeof(storage))
+                .putAccountId(accountId.c_str())
+                .putInstrumentId(position.instrumentId.c_str())
+                .longQty(position.longQty)
+                .shortQty(position.shortQty)
+                .todayLong(position.todayLong)
+                .todayShort(position.todayShort)
+                .yesterdayLong(position.yesterdayLong)
+                .yesterdayShort(position.yesterdayShort)
+                .avgPrice(position.avgPrice)
+                .timestamp(0);
+            offer(*positionPub_, buffer, message.encodedLength() + 8);
+        }
+        // Sentinel: empty instrumentId = end of this account snapshot.
+        alignas(64) char storage[512];
+        std::memset(storage, 0, sizeof(storage));
+        aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        quantlink_fin_sbe::PositionSnapshot end;
+        end.wrapAndApplyHeader(storage, 0, sizeof(storage))
+            .putAccountId(accountId.c_str())
+            .putInstrumentId("")
+            .timestamp(0);
+        offer(*positionPub_, buffer, end.encodedLength() + 8);
     }
 
     void poll() {
@@ -109,6 +143,7 @@ public:
         mdPub_.reset();
         updatePub_.reset();
         tradePub_.reset();
+        positionPub_.reset();
         orderSub_.reset();
         cancelSub_.reset();
         aeron_.reset();
@@ -223,6 +258,7 @@ private:
     std::shared_ptr<aeron::Publication> mdPub_;
     std::shared_ptr<aeron::Publication> updatePub_;
     std::shared_ptr<aeron::Publication> tradePub_;
+    std::shared_ptr<aeron::Publication> positionPub_;
     std::shared_ptr<aeron::Subscription> orderSub_;
     std::shared_ptr<aeron::Subscription> cancelSub_;
     std::string agentId_;
