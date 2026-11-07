@@ -1,5 +1,6 @@
 package com.quantlink.fin.agent;
 
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -9,6 +10,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 public final class HeartbeatClient implements AutoCloseable {
@@ -22,6 +24,9 @@ public final class HeartbeatClient implements AutoCloseable {
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(2))
         .build();
+    private final String agentId = System.getProperty("qf.agent.id", "agent-" + hostname());
+    private final String bootId = UUID.randomUUID().toString();
+    private volatile boolean registered;
 
     public HeartbeatClient(AgentConfig.Config config, ProcessManager processes) {
         this.config = config;
@@ -37,6 +42,10 @@ public final class HeartbeatClient implements AutoCloseable {
     }
 
     private void beat() {
+        if (!registered && !register()) {
+            return;
+        }
+        beatAgent();
         for (ProcessManager.Snapshot snapshot : processes.snapshots()) {
             String json = "{\"strategyId\":\"" + snapshot.strategyId()
                 + "\",\"version\":\"" + snapshot.version()
@@ -60,6 +69,55 @@ public final class HeartbeatClient implements AutoCloseable {
                 // control plane may be down; next heartbeat retries
             }
         }
+    }
+
+    private boolean register() {
+        String json = "{\"agentId\":\"" + escape(agentId)
+            + "\",\"hostname\":\"" + escape(hostname())
+            + "\",\"version\":\"0.1.0\",\"bootId\":\"" + bootId
+            + "\",\"capabilities\":{\"instances\":" + processes.snapshots().size() + "}}";
+        if (!send("/api/v1/agents/register", json)) {
+            return false;
+        }
+        registered = true;
+        return true;
+    }
+
+    private void beatAgent() {
+        String json = "{\"bootId\":\"" + bootId + "\",\"load\":{},\"slots\":[]}";
+        send("/api/v1/agents/" + agentId + "/heartbeat", json);
+    }
+
+    private boolean send(String path, String json) {
+        String url = trimSlash(config.controlPlaneUrl()) + path;
+        HttpRequest.Builder request = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(3))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
+        if (!config.controlPlanePassword().isEmpty()) {
+            String auth = config.controlPlaneUser() + ":" + config.controlPlanePassword();
+            request.header("Authorization", "Basic "
+                + Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8)));
+        }
+        try {
+            HttpResponse<Void> response = http.send(request.build(), HttpResponse.BodyHandlers.discarding());
+            return response.statusCode() >= 200 && response.statusCode() < 300;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static String hostname() {
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (Exception ignored) {
+            return "unknown";
+        }
+    }
+
+    private static String escape(String value) {
+        return value == null ? "" : value.replace("\"", "\\\"");
     }
 
     private static String trimSlash(String value) {

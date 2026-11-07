@@ -31,6 +31,7 @@
 ## Phase 2
 
 - [ ] deployment generation / ack / rollback
+- [x] Agent 注册 / Agent 级心跳 API
 - [ ] Agent 心跳下发动作
 - [ ] drain/cancel/reconcile/release/bind
 
