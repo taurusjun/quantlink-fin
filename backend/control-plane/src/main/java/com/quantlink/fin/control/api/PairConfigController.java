@@ -165,10 +165,18 @@ public class PairConfigController {
         }
         out.putAll(config);
         out.remove("common");
+        out.put("leg1_tick_size", instrumentTick(String.valueOf(config.get("leg1"))));
+        out.put("leg2_tick_size", instrumentTick(String.valueOf(config.get("leg2"))));
         out.put("strategyId", strategyId);
         out.put("orsId", orsId);
         out.put("accountId", ors == null ? "" : ors.get("account_id"));
         return out;
+    }
+
+    private double instrumentTick(String instrumentId) {
+        if (instrumentId == null || instrumentId.isBlank()) return 0;
+        Double tick = pairConfigMapper.findInstrumentTickSize(instrumentId);
+        return tick == null ? 0 : tick;
     }
 
     private List<Map<String, Object>> feesForStrategy(String strategyId, String accountId) {

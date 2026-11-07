@@ -18,4 +18,6 @@ public interface PairConfigMapper {
     Map<String, Object> findOrs(@Param("orsId") String orsId);
 
     String findStrategyAccount(@Param("strategyId") String strategyId);
+
+    Double findInstrumentTickSize(@Param("instrumentId") String instrumentId);
 }

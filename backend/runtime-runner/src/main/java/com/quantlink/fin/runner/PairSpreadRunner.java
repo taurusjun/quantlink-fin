@@ -27,6 +27,8 @@ public final class PairSpreadRunner {
     private String leg2;
     private double priceRatio;
     private double tickSize;
+    private double leg1TickSize;
+    private double leg2TickSize;
     private double alpha;
     private double entrySpread;
     private double exitSpread;
@@ -59,6 +61,8 @@ public final class PairSpreadRunner {
         this.leg2 = config.get("leg2", "");
         this.priceRatio = config.getDouble("priceRatio", 1);
         this.tickSize = config.getDouble("tickSize", 1);
+        this.leg1TickSize = this.tickSize;
+        this.leg2TickSize = this.tickSize;
         this.alpha = config.getDouble("alpha", 0.0000240672);
         this.entrySpread = config.getDouble("entrySpread", 0.2);
         this.exitSpread = config.getDouble("exitSpread", 0.1);
@@ -114,6 +118,10 @@ public final class PairSpreadRunner {
             leg2 = str(remote.get("leg2"), leg2);
             priceRatio = num(remote.get("price_ratio"), priceRatio);
             tickSize = num(remote.get("tick_size"), tickSize);
+            leg1TickSize = num(remote.get("leg1_tick_size"), tickSize);
+            leg2TickSize = num(remote.get("leg2_tick_size"), tickSize);
+            if (leg1TickSize <= 0) leg1TickSize = tickSize;
+            if (leg2TickSize <= 0) leg2TickSize = tickSize;
             alpha = num(remote.get("alpha"), alpha);
             avgSpreadAway = num(remote.get("avg_spread_away"), avgSpreadAway);
             entrySpread = num(remote.get("entry_spread"), entrySpread);
@@ -275,8 +283,8 @@ public final class PairSpreadRunner {
             boolean longEntry = leg1Net > 0;
             Side side = longEntry ? Side.SELL : Side.BUY;
             double price = longEntry
-                ? t2.bidPrice() - slopTicks * tickSize
-                : t2.askPrice() + slopTicks * tickSize;
+                ? t2.bidPrice() - slopTicks * leg2TickSize
+                : t2.askPrice() + slopTicks * leg2TickSize;
             Long id = submit(leg2, side, price, Math.abs(leg1Net), "OPEN", TimeInForce.FAK);
             if (id != null) {
                 hedgeOrderId = id;
@@ -348,8 +356,10 @@ public final class PairSpreadRunner {
     private Long submit(String instrument, Side side, double price, int qty,
                         String offset, TimeInForce tif) {
         try {
+            double instrumentTick = instrument.equals(leg2) ? leg2TickSize : leg1TickSize;
+            double alignedPrice = alignPrice(price, side, instrumentTick);
             Map<String, Object> result = client.submit(new OrderIntent(
-                config.strategyId(), instrument, side, price, qty, false, tif, offset));
+                config.strategyId(), instrument, side, alignedPrice, qty, false, tif, offset));
             Object id = result.get("clientOrderId");
             return id instanceof Number number ? number.longValue() : Long.parseLong(String.valueOf(id));
         } catch (Exception ex) {
@@ -357,6 +367,20 @@ public final class PairSpreadRunner {
             alert(instrument, side, price, "PAIR order rejected: " + ex.getMessage(), 0);
             return null;
         }
+    }
+
+    /**
+     * Keep generated prices on a valid instrument tick. A slop such as 0.5
+     * ticks is valid for 0.5-tick instruments but not for 1-tick futures.
+     */
+    private static double alignPrice(double price, Side side, double tick) {
+        if (tick <= 0) return price;
+        double steps = price / tick;
+        double aligned = side == Side.BUY
+            ? Math.ceil(steps - 1e-9)
+            : Math.floor(steps + 1e-9);
+        double out = aligned * tick;
+        return out > 0 ? out : tick;
     }
 
     private void alert(ControlPlaneClient.Tick tick, String reason, double spread) {

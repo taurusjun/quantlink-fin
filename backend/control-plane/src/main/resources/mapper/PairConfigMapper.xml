@@ -51,4 +51,8 @@
         WHERE strategy_id = #{strategyId}
         ORDER BY deployment_id DESC LIMIT 1
     </select>
+
+    <select id="findInstrumentTickSize" resultType="double">
+        SELECT tick_size FROM instruments WHERE id = #{instrumentId}
+    </select>
 </mapper>
