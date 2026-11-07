@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.market.PairDailyStateService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -15,9 +16,11 @@ import java.util.Map;
 @RequestMapping("/api/v1")
 public class PairConfigController {
     private final JdbcTemplate jdbc;
+    private final PairDailyStateService dailyStateService;
 
-    public PairConfigController(JdbcTemplate jdbc) {
+    public PairConfigController(JdbcTemplate jdbc, PairDailyStateService dailyStateService) {
         this.jdbc = jdbc;
+        this.dailyStateService = dailyStateService;
     }
 
     @GetMapping("/strategies/{id}/pair-config")
@@ -128,6 +131,11 @@ public class PairConfigController {
             number(body, "px1", 0), number(body, "px2", 0),
             number(body, "maxPnl", 0), number(body, "pnl", 0));
         return dailyState(id);
+    }
+
+    @PostMapping("/strategies/{id}/daily-state/snapshot")
+    public Map<String, Object> snapshotDailyState(@PathVariable String id) {
+        return dailyStateService.snapshot(id);
     }
 
     @GetMapping("/instrument-fees")

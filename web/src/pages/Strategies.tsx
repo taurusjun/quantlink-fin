@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { apiGet, apiGetOrCache, apiPost } from '../api/client'
+import { apiGet, apiGetOrCache, apiPost, apiPut } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
 import { useRole } from '../hooks/useRole'
 import { useVenues } from '../hooks/useVenues'
@@ -107,6 +107,14 @@ const EMPTY_FORM = {
   maxLoss: '20000',
   mode: 'SHADOW',
   indicators: ['iv_atm_au', 'iv_rank_au', 'rr25_au'],
+  leg1: 'ag2612',
+  leg2: 'ag2706',
+  pairEntry: '5',
+  pairExit: '2',
+  pairRemove: '3',
+  pairAvgAway: '100',
+  pairAlpha: '0.0000240672',
+  pairTick: '1',
 }
 
 export default function Strategies() {
@@ -204,6 +212,16 @@ export default function Strategies() {
       vegaLimit: Number(form.vegaLimit),
       maxLoss: Number(form.maxLoss),
     },
+    ...(form.template === 'FUTURES_PAIR' ? {
+      leg1: form.leg1,
+      leg2: form.leg2,
+      entrySpread: Number(form.pairEntry),
+      exitSpread: Number(form.pairExit),
+      removeSpread: Number(form.pairRemove),
+      avgSpreadAway: Number(form.pairAvgAway),
+      alpha: Number(form.pairAlpha),
+      tickSize: Number(form.pairTick),
+    } : {}),
     indicators: form.indicators,
     mode: form.mode,
   }
@@ -215,13 +233,37 @@ export default function Strategies() {
       return
     }
     try {
+      const strategyType = form.template === 'FUTURES_PAIR' ? 'futures_pair'
+        : form.template.toLowerCase()
       await apiPost('/api/v1/strategies', {
         name: form.name,
-        strategyType: form.template,
+        strategyType,
         status: 'DRAFT',
         version: 'v0.1.0',
         configJson: JSON.stringify(config),
       })
+      if (form.template === 'FUTURES_PAIR') {
+        await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/pair-config`, {
+          leg1: form.leg1,
+          leg2: form.leg2,
+          priceRatio: 1,
+          tickSize: Number(form.pairTick),
+          alpha: Number(form.pairAlpha),
+          avgSpreadAway: Number(form.pairAvgAway),
+          entrySpread: Number(form.pairEntry),
+          exitSpread: Number(form.pairExit),
+          removeSpread: Number(form.pairRemove),
+          orderQty: Number(form.qty),
+          maxPairPosition: Number(form.maxPosition),
+          slopTicks: 0.5,
+          hedgeTimeoutMillis: 60000,
+          cooldownMillis: 60000,
+          maxOpenOrders: Number(form.maxOpenOrders),
+          closeoutTime: '14:57',
+          aggressiveFlatTime: '14:59',
+          maxLoss: Number(form.maxLoss),
+        })
+      }
       if (form.mode !== 'DRAFT') {
         const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
         if (!target) throw new Error('没有可用的 ACTIVE ORS')
@@ -450,7 +492,27 @@ export default function Strategies() {
             </Stack>
           )}
 
-          {step === 1 && (
+          {step === 1 && form.template === 'FUTURES_PAIR' && (
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" select fullWidth label="腿1 合约" value={form.leg1}
+                  onChange={(e) => setForm({ ...form, leg1: e.target.value })}>
+                  {instruments.filter((instrument) => instrument.active).map((instrument) => (
+                    <MenuItem key={instrument.id} value={instrument.id}>{instrument.id}</MenuItem>
+                  ))}
+                </TextField>
+                <TextField size="small" select fullWidth label="腿2 合约" value={form.leg2}
+                  onChange={(e) => setForm({ ...form, leg2: e.target.value })}>
+                  {instruments.filter((instrument) => instrument.active).map((instrument) => (
+                    <MenuItem key={instrument.id} value={instrument.id}>{instrument.id}</MenuItem>
+                  ))}
+                </TextField>
+              </Stack>
+              <Alert severity="info">PAIR 使用两腿价差；创建后可在策略列表的「PAIR参数」中调整完整参数。</Alert>
+            </Stack>
+          )}
+
+          {step === 1 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
               <Stack direction="row" spacing={2}>
                 <TextField size="small" select fullWidth label="品种" value={form.underlying}
@@ -481,7 +543,29 @@ export default function Strategies() {
             </Stack>
           )}
 
-          {step === 2 && (
+          {step === 2 && form.template === 'FUTURES_PAIR' && (
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="入场价差" value={form.pairEntry}
+                  onChange={(e) => setForm({ ...form, pairEntry: e.target.value })} />
+                <TextField size="small" fullWidth label="出场价差" value={form.pairExit}
+                  onChange={(e) => setForm({ ...form, pairExit: e.target.value })} />
+                <TextField size="small" fullWidth label="撤单价差" value={form.pairRemove}
+                  onChange={(e) => setForm({ ...form, pairRemove: e.target.value })} />
+              </Stack>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="AVG_SPREAD_AWAY" value={form.pairAvgAway}
+                  onChange={(e) => setForm({ ...form, pairAvgAway: e.target.value })} />
+                <TextField size="small" fullWidth label="alpha" value={form.pairAlpha}
+                  onChange={(e) => setForm({ ...form, pairAlpha: e.target.value })} />
+                <TextField size="small" fullWidth label="tick size" value={form.pairTick}
+                  onChange={(e) => setForm({ ...form, pairTick: e.target.value })} />
+              </Stack>
+              <Alert severity="info">完整 PAIR 参数创建后可在策略列表的「PAIR参数」中继续调整。</Alert>
+            </Stack>
+          )}
+
+          {step === 2 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
               <Stack direction="row" spacing={2}>
                 <TextField size="small" fullWidth label="报价宽度 tick" value={form.widthTicks}
