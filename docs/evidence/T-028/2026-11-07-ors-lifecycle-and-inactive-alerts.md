@@ -121,3 +121,49 @@ npx tsc --noEmit
 - INACTIVE 触发时提供“手动激活”按钮
 - ACTIVE 但仍有未确认提醒时提供“确认提醒”
 - “停止”统一改为“停止自动交易”
+
+## 8. 提醒保留与交易日历
+
+提醒：
+
+```text
+strategy_alerts 保留 7 天
+页面默认只显示当天
+GET /api/v1/strategy/alerts?status=NEW&today=true
+每小时清理 created_at < now() - 7 days
+```
+
+交易日历：
+
+```text
+数据源：backend/control-plane/src/main/resources/trading_days.txt
+逻辑搬运自 trading:
+  today / next / night-ok
+  gap > 3 自然日 → 夜盘取消
+  calendar expired → fail-closed 提示
+
+接口：
+  GET /api/v1/calendar/status
+  GET /api/v1/calendar/month?year=2026&month=11
+  GET /api/v1/calendar/upcoming?limit=10
+
+页面：
+  /calendar
+  AppShell 顶部下一交易日提醒
+  驾驶舱休市/下一交易日提示
+```
+
+2026-11-07 验证：
+
+```json
+{
+  "today": "2026-11-07",
+  "todayTradingDay": false,
+  "nextTradingDay": "2026-11-09",
+  "nextGapDays": 2,
+  "nightSessionOk": false,
+  "firstDay": "2006-04-17",
+  "lastDay": "2027-12-31",
+  "totalDays": 5298
+}
+```

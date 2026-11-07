@@ -3,10 +3,12 @@ package com.quantlink.fin.control.api;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -39,25 +41,38 @@ public class StrategyAlertController {
 
     @GetMapping
     public List<Map<String, Object>> list(@RequestParam(defaultValue = "NEW") String status,
+                                          @RequestParam(defaultValue = "true") boolean today,
                                           @RequestParam(defaultValue = "100") int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 500));
-        if ("ALL".equalsIgnoreCase(status)) {
-            return jdbc.queryForList("""
-                SELECT a.alert_id, a.strategy_id, a.ors_id, a.account_id,
-                       a.instrument_id, a.side, a.price, a.qty, a.reason,
-                       a.status, a.created_at, a.acked_at, a.acked_by
-                FROM strategy_alerts a
-                ORDER BY a.alert_id DESC LIMIT ?
-                """, safeLimit);
-        }
-        return jdbc.queryForList("""
+        StringBuilder sql = new StringBuilder("""
             SELECT a.alert_id, a.strategy_id, a.ors_id, a.account_id,
                    a.instrument_id, a.side, a.price, a.qty, a.reason,
                    a.status, a.created_at, a.acked_at, a.acked_by
             FROM strategy_alerts a
-            WHERE a.status = ?
-            ORDER BY a.alert_id DESC LIMIT ?
-            """, status.toUpperCase(), safeLimit);
+            WHERE 1 = 1
+            """);
+        List<Object> args = new ArrayList<>();
+        if (!"ALL".equalsIgnoreCase(status)) {
+            sql.append(" AND a.status = ?");
+            args.add(status.toUpperCase());
+        }
+        if (today) {
+            sql.append("""
+                 AND a.created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai')
+                     AT TIME ZONE 'Asia/Shanghai'
+                """);
+        }
+        sql.append(" ORDER BY a.alert_id DESC LIMIT ?");
+        args.add(safeLimit);
+        return jdbc.queryForList(sql.toString(), args.toArray());
+    }
+
+    /**
+     * Alerts are kept for seven days; the UI defaults to today's alerts only.
+     */
+    @Scheduled(fixedDelay = 3_600_000)
+    public void purgeOldAlerts() {
+        jdbc.update("DELETE FROM strategy_alerts WHERE created_at < now() - interval '7 days'");
     }
 
     @PostMapping

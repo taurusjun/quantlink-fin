@@ -1,7 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { isAuthenticated } from './api/client'
 import AppShell from './components/AppShell'
+import Alerts from './pages/Alerts'
 import Audit from './pages/Audit'
+import Calendar from './pages/Calendar'
 import Dashboard from './pages/Dashboard'
 import Execution from './pages/Execution'
 import Login from './pages/Login'
@@ -33,6 +35,8 @@ export default function App() {
         <Route path="/meta" element={<MetaConfig />} />
         <Route path="/execution" element={<Execution />} />
         <Route path="/monitor" element={<Monitoring />} />
+        <Route path="/alerts" element={<Alerts />} />
+        <Route path="/calendar" element={<Calendar />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

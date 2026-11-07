@@ -39,6 +39,8 @@ import HistoryIcon from '@mui/icons-material/History'
 import InsightsIcon from '@mui/icons-material/Insights'
 import SettingsIcon from '@mui/icons-material/Settings'
 import QueryStatsIcon from '@mui/icons-material/QueryStats'
+import NotificationsIcon from '@mui/icons-material/Notifications'
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
 
 const DRAWER_WIDTH = 220
 
@@ -51,6 +53,8 @@ const NAV_GROUPS = [
       { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
       { to: '/strategy-view', label: '策略详情', icon: <QueryStatsIcon fontSize="small" /> },
+      { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
+      { to: '/calendar', label: '交易日历', icon: <CalendarMonthIcon fontSize="small" /> },
     ],
   },
   {
@@ -82,12 +86,29 @@ export default function AppShell() {
   const { canTrade } = useRole()
   const { alerts, count } = useStrategyAlerts(5000)
   const previousAlertId = useRef(0)
+  const [calendar, setCalendar] = useState<null | {
+    todayTradingDay: boolean
+    nextTradingDay: string
+    nextGapDays: number | null
+  }>(null)
   const [connected, setConnected] = useState(false)
   const navigate = useNavigate()
   const [reduceOnly, setReduceOnly] = useState(false)
   const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const loadCalendar = () => {
+      apiGet<{ todayTradingDay: boolean; nextTradingDay: string; nextGapDays: number | null }>(
+        '/api/v1/calendar/status')
+        .then(setCalendar)
+        .catch(() => setCalendar(null))
+    }
+    loadCalendar()
+    const timer = window.setInterval(loadCalendar, 3_600_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     const latest = alerts[0]?.alert_id ?? 0
@@ -188,6 +209,18 @@ export default function AppShell() {
             label={!online ? '离线只读' : connected ? '交易通道已连接' : '交易通道断开'}
             sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
           />
+          {calendar && (
+            <Chip
+              size="small"
+              variant="outlined"
+              color={calendar.todayTradingDay ? 'success' : 'warning'}
+              label={calendar.todayTradingDay
+                ? `下一交易日 ${calendar.nextTradingDay}`
+                : `休市 · 下一交易日 ${calendar.nextTradingDay} (${calendar.nextGapDays ?? '—'}天)`}
+              onClick={() => navigate('/calendar')}
+              sx={{ display: { xs: 'none', lg: 'inline-flex' }, flexShrink: 0 }}
+            />
+          )}
           <Typography
             variant="caption"
             color="text.secondary"
@@ -270,9 +303,9 @@ export default function AppShell() {
                   <ListItemIcon sx={{ minWidth: 32 }}>
                     <Badge
                       color="warning"
-                      badgeContent={item.to === '/strategy-view' ? count : 0}
+                      badgeContent={(item.to === '/strategy-view' || item.to === '/alerts') ? count : 0}
                       max={99}
-                      invisible={item.to !== '/strategy-view' || count === 0}
+                      invisible={(item.to !== '/strategy-view' && item.to !== '/alerts') || count === 0}
                     >
                       {item.icon}
                     </Badge>

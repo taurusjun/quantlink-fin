@@ -46,6 +46,11 @@
 - [x] 驾驶舱展示 INACTIVE 策略触发提醒
 - [x] 策略详情自动选中触发策略、显示标记、手动激活
 - [x] 执行拓扑不再承载策略提醒
+- [x] 消息中心页面（仅当天提醒）
+- [x] strategy_alerts 保留 7 天
+- [x] 交易日历页面与下一交易日提醒
+- [x] 交易日历逻辑从 quantlink-trading 搬运
+- [ ] PAIR 专用策略 runner（见 docs/architecture/15）
 - [ ] 策略进程滚动升级 / 版本哈希校验
 
 ## Phase 3

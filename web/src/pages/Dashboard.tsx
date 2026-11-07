@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { apiGetOrCache } from '../api/client'
+import { apiGet, apiGetOrCache } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
 import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import PageSkeleton from '../components/PageSkeleton'
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -60,6 +61,15 @@ type PositionRow = {
   gamma: number
   vega: number
   theta: number
+}
+
+type CalendarStatus = {
+  available: boolean
+  today: string
+  todayTradingDay: boolean
+  nextTradingDay: string
+  nextGapDays: number | null
+  nightSessionOk: boolean
 }
 
 type ApiPortfolio = {
@@ -121,6 +131,7 @@ function effectiveStatus(status: string | null, ts: string | null) {
 export default function Dashboard() {
   const navigate = useNavigate()
   const { alerts } = useStrategyAlerts(5000)
+  const [calendar, setCalendar] = useState<CalendarStatus | null>(null)
   const [positions, setPositions] = useState<PositionRow[]>([])
   const [positionsLoaded, setPositionsLoaded] = useState(false)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
@@ -194,6 +205,12 @@ export default function Dashboard() {
   }, [])
 
   useEffect(() => {
+    void apiGet<CalendarStatus>('/api/v1/calendar/status')
+      .then(setCalendar)
+      .catch(() => setCalendar(null))
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     void apiGetOrCache<StrategyRow[]>('/api/v1/strategies', 'strategies')
       .then((result) => { if (!cancelled) setStrategies(result.data) })
@@ -227,6 +244,17 @@ export default function Dashboard() {
           <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
         </Stack>
       </Box>
+
+      {calendar && (
+        <Alert
+          severity={calendar.todayTradingDay ? 'info' : 'warning'}
+          action={<Button size="small" color="inherit" onClick={() => navigate('/calendar')}>查看日历</Button>}
+        >
+          {calendar.todayTradingDay
+            ? `今天是交易日 · 下一交易日 ${calendar.nextTradingDay}（${calendar.nextGapDays ?? '—'} 天后）· ${calendar.nightSessionOk ? '夜盘允许' : '夜盘取消'}`
+            : `今天休市 · 下一交易日 ${calendar.nextTradingDay || '无'}（${calendar.nextGapDays ?? '—'} 天后）`}
+        </Alert>
+      )}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 2 }}>
         {(portfolio ? [
