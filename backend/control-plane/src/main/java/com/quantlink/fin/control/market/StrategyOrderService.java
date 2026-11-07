@@ -5,13 +5,19 @@ import com.quantlink.fin.control.api.CommonConfigPayload;
 import com.quantlink.fin.control.api.CommonConfigStore;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.mapper.AuditMapper;
+import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -35,18 +41,23 @@ public class StrategyOrderService {
     ) {
     }
 
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
     private final StrategyOrderMapper mapper;
     private final AuditMapper auditMapper;
+    private final InstrumentSessionMapper sessionMapper;
     private final SimExchangeService simExchange;
     private final ManualOrderPublisher orderPublisher;
     private final CommonConfigStore commonConfigStore;
 
     public StrategyOrderService(StrategyOrderMapper mapper, AuditMapper auditMapper,
+                                InstrumentSessionMapper sessionMapper,
                                 SimExchangeService simExchange,
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
+        this.sessionMapper = sessionMapper;
         this.simExchange = simExchange;
         this.orderPublisher = orderPublisher;
         this.commonConfigStore = commonConfigStore;
@@ -108,6 +119,10 @@ public class StrategyOrderService {
         }
 
         Map<String, Object> common = commonConfigStore.effective(request.strategyId());
+        if ("OPEN".equals(resolution.offset()) && !sessionOpen(request.instrumentId(), common)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "outside trading session or closeout window: " + request.instrumentId());
+        }
         int maxOpen = intConfig(common.get("max_open_orders"), 20);
         int maxPosition = configInt(request.strategyId(), "maxPosition", 20);
         int maxOrders = intConfig(common.get("max_orders"), 0);
@@ -241,6 +256,43 @@ public class StrategyOrderService {
                 "side", side,
                 "signal", request.signal() == null ? "" : request.signal())));
         return out;
+    }
+
+    private boolean sessionOpen(String instrumentId, Map<String, Object> common) {
+        List<Map<String, Object>> sessions = sessionMapper.findSessions(instrumentId);
+        if (sessions == null || sessions.isEmpty()) {
+            return true;
+        }
+        LocalTime nowTime = LocalTime.now(ZONE);
+        LocalDateTime now = LocalDateTime.now(ZONE);
+        int closeoutMinutes = intConfig(common.get("closeout_before_end_minutes"), 3);
+        for (Map<String, Object> session : sessions) {
+            LocalTime start = time(session.get("start_time"));
+            LocalTime end = time(session.get("end_time"));
+            if (start == null || end == null) continue;
+            boolean overnight = !end.isAfter(start);
+            boolean active = overnight
+                ? (!nowTime.isBefore(start) || !nowTime.isAfter(end))
+                : (!nowTime.isBefore(start) && !nowTime.isAfter(end));
+            if (!active) continue;
+            LocalDate sessionDate = overnight && !nowTime.isAfter(end)
+                ? LocalDate.now(ZONE).minusDays(1)
+                : LocalDate.now(ZONE);
+            LocalDateTime sessionEnd = LocalDateTime.of(
+                sessionDate.plusDays(overnight ? 1 : 0), end);
+            return now.isBefore(sessionEnd.minusMinutes(closeoutMinutes));
+        }
+        return false;
+    }
+
+    private static LocalTime time(Object value) {
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        try {
+            String text = String.valueOf(value);
+            return LocalTime.parse(text.substring(0, 5));
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private Map<String, Object> resolveOrs(Request request) {
