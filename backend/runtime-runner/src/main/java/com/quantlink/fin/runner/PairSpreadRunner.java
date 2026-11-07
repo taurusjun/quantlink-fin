@@ -53,6 +53,7 @@ public final class PairSpreadRunner {
     private int maxPairPosition;
     private int maxQuoteLevel = 1;
     private int supportingOrders = 1;
+    private int absPosThres;
     private double slopTicks;
     private double hedgeSizeRatio = 1;
     private double hedgeThres;
@@ -187,6 +188,7 @@ public final class PairSpreadRunner {
                     shortRemove = num(advanced.get("shortRemove"), shortRemove);
                     hedgeSizeRatio = num(advanced.get("hedgeSizeRatio"), hedgeSizeRatio);
                     hedgeThres = num(advanced.get("hedgeThres"), hedgeThres);
+                    absPosThres = integer(advanced.get("absposThres"), absPosThres);
                 } catch (Exception ignored) {
                     // keep previous value on malformed legacy JSON
                 }
@@ -424,7 +426,8 @@ public final class PairSpreadRunner {
 
         // Passive leg1 only; leg2 waits for leg1 fill.
         if (leg1Net == 0 && leg2Net == 0 && leg1OrderId == 0 && pairPosition == 0) {
-            if (longSpread < avg - thresholds.bidPlace() && leg1Net < bidMaxSize) {
+            if (longSpread < avg - thresholds.bidPlace() && leg1Net < bidMaxSize
+                && (absPosThres <= 0 || Math.abs(leg1Net) < absPosThres)) {
                 double price = alignPrice(t1.bidPrice(), Side.BUY, leg1TickSize);
                 Long id = submit(leg1, Side.BUY, price, entrySize(bidSize), "OPEN", TimeInForce.DAY);
                 if (id != null) {
@@ -433,7 +436,8 @@ public final class PairSpreadRunner {
                     leg1OrderPrice = price;
                     lastActionAt = now + cooldownMillis;
                 }
-            } else if (shortSpread > avg + thresholds.askPlace() && -leg1Net < askMaxSize) {
+            } else if (shortSpread > avg + thresholds.askPlace() && -leg1Net < askMaxSize
+                && (absPosThres <= 0 || Math.abs(leg1Net) < absPosThres)) {
                 double price = alignPrice(t1.askPrice(), Side.SELL, leg1TickSize);
                 Long id = submit(leg1, Side.SELL, price, entrySize(askSize), "OPEN", TimeInForce.DAY);
                 if (id != null) {
