@@ -25,3 +25,11 @@ agent-simnow-01
 说明：Phase 0 只读，不改变订单路由。
 
 截图：`execution-topology.png`
+
+## 2026-11-07 ORS 简化模型
+
+- 页面：`/execution`
+- 模型：1 ORS = 1 柜台 = 1 账户
+- 当前 ACTIVE：`ors-simlocal-001` / `SIMLOCAL-001`
+- 过渡表 `agent_account_bindings` / `agent_leases` / `order_routes` 已删除
+- 截图：`ors-simplified.png`
