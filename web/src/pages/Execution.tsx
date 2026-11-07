@@ -69,19 +69,6 @@ type RuntimeInstance = {
   last_heartbeat: string | null
 }
 
-type StrategyAlert = {
-  alert_id: number
-  strategy_id: string
-  account_id: string
-  instrument_id: string
-  side: string
-  price: number
-  qty: number
-  reason: string
-  status: string
-  created_at: string
-}
-
 type Deployment = {
   deployment_id: number
   strategy_id: string
@@ -132,7 +119,7 @@ export default function Execution() {
   const [bindAgent, setBindAgent] = useState('')
   const [bindStrategy, setBindStrategy] = useState('')
   const [bindError, setBindError] = useState('')
-  const [alerts, setAlerts] = useState<StrategyAlert[]>([])
+
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -147,20 +134,6 @@ export default function Execution() {
   }, [])
 
   useEffect(() => { void load() }, [load])
-
-  const loadAlerts = useCallback(async () => {
-    try {
-      setAlerts(await apiGet<StrategyAlert[]>('/api/v1/strategy/alerts?status=NEW&limit=20'))
-    } catch {
-      setAlerts([])
-    }
-  }, [])
-
-  useEffect(() => {
-    void loadAlerts()
-    const timer = window.setInterval(() => { void loadAlerts() }, 5000)
-    return () => window.clearInterval(timer)
-  }, [loadAlerts])
 
   useEffect(() => {
     void apiGet<Array<{ id: string; name: string; version: string }>>('/api/v1/strategies')
@@ -184,15 +157,6 @@ export default function Execution() {
       await load()
     } catch (ex) {
       setBindError(ex instanceof Error ? ex.message : '绑定失败')
-    }
-  }
-
-  const ackAlert = async (id: number) => {
-    try {
-      await apiPost(`/api/v1/strategy/alerts/${id}/ack`, {})
-      await loadAlerts()
-    } catch (ex) {
-      setError(ex instanceof Error ? ex.message : '确认提醒失败')
     }
   }
 
@@ -445,7 +409,7 @@ export default function Execution() {
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {deployment.status === 'ACTIVE' ? (
                           <Button size="small" color="warning"
-                            onClick={() => void deactivateDeployment(deployment.deployment_id)}>停止</Button>
+                            onClick={() => void deactivateDeployment(deployment.deployment_id)}>停止自动交易</Button>
                         ) : (
                           <Button size="small" color="success"
                             onClick={() => void activateDeployment(deployment.deployment_id)}>激活</Button>
@@ -461,47 +425,6 @@ export default function Execution() {
             </CardContent>
           </Card>
 
-          <Card variant="outlined">
-            <CardContent>
-              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                <Typography variant="subtitle2">策略提醒（INACTIVE 触发）</Typography>
-                <Chip size="small" color={alerts.length ? 'warning' : 'default'} label={`${alerts.length} NEW`} />
-              </Stack>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>策略</TableCell>
-                    <TableCell>合约</TableCell>
-                    <TableCell>方向</TableCell>
-                    <TableCell align="right">价格</TableCell>
-                    <TableCell align="right">数量</TableCell>
-                    <TableCell>原因</TableCell>
-                    <TableCell>时间</TableCell>
-                    <TableCell align="right">操作</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {alerts.map((alert) => (
-                    <TableRow key={alert.alert_id} hover>
-                      <TableCell>{alert.strategy_id}</TableCell>
-                      <TableCell>{alert.instrument_id}</TableCell>
-                      <TableCell>{alert.side}</TableCell>
-                      <TableCell align="right">{alert.price.toFixed(2)}</TableCell>
-                      <TableCell align="right">{alert.qty}</TableCell>
-                      <TableCell>{alert.reason}</TableCell>
-                      <TableCell>{new Date(alert.created_at).toLocaleTimeString('zh-CN')}</TableCell>
-                      <TableCell align="right">
-                        <Button size="small" onClick={() => void ackAlert(alert.alert_id)}>确认</Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {alerts.length === 0 && (
-                    <TableRow><TableCell colSpan={8} align="center">暂无提醒</TableCell></TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
         </>
       )}
     </Stack>

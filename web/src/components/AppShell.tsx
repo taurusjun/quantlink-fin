@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import MarketTicker from './MarketTicker'
 import { useVenues } from '../hooks/useVenues'
 import { useRole } from '../hooks/useRole'
+import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   AppBar,
+  Badge,
   Box,
   Button,
   Chip,
@@ -78,12 +80,22 @@ export default function AppShell() {
   const online = useOnline()
   const { venues, venue, setVenue } = useVenues()
   const { canTrade } = useRole()
+  const { alerts, count } = useStrategyAlerts(5000)
+  const previousAlertId = useRef(0)
   const [connected, setConnected] = useState(false)
   const navigate = useNavigate()
   const [reduceOnly, setReduceOnly] = useState(false)
   const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const latest = alerts[0]?.alert_id ?? 0
+    if (latest > 0 && latest !== previousAlertId.current) {
+      setMessage(`策略触发提醒：${alerts[0]?.strategy_id} · ${alerts[0]?.instrument_id}`)
+    }
+    previousAlertId.current = latest
+  }, [alerts])
 
   useEffect(() => {
     let cancelled = false
@@ -255,7 +267,16 @@ export default function AppShell() {
                     '&.active': { bgcolor: 'action.selected' },
                   }}
                 >
-                  <ListItemIcon sx={{ minWidth: 32 }}>{item.icon}</ListItemIcon>
+                  <ListItemIcon sx={{ minWidth: 32 }}>
+                    <Badge
+                      color="warning"
+                      badgeContent={item.to === '/strategy-view' ? count : 0}
+                      max={99}
+                      invisible={item.to !== '/strategy-view' || count === 0}
+                    >
+                      {item.icon}
+                    </Badge>
+                  </ListItemIcon>
                   <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 13 }} />
                 </ListItemButton>
               ))}
@@ -308,7 +329,17 @@ export default function AppShell() {
         </DialogActions>
       </Dialog>
 
-      <Snackbar open={Boolean(message)} autoHideDuration={5000} onClose={() => setMessage('')} message={message} />
+      <Snackbar
+        open={Boolean(message)}
+        autoHideDuration={6000}
+        onClose={() => setMessage('')}
+        message={message}
+        action={count > 0 ? (
+          <Button color="inherit" size="small" onClick={() => navigate('/strategy-view')}>
+            查看策略
+          </Button>
+        ) : undefined}
+      />
     </Box>
   )
 }

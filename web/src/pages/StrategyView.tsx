@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import {
   Alert,
   Box,
@@ -143,12 +144,22 @@ export default function StrategyView() {
   const [lastUpdated, setLastUpdated] = useState('')
   const [statusOpen, setStatusOpen] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
+  const { alerts, ack } = useStrategyAlerts(5000)
   const [orderPage, setOrderPage] = useState(0)
   const [tradePage, setTradePage] = useState(0)
   const [orderSize, setOrderSize] = useState(20)
   const [tradeSize, setTradeSize] = useState(20)
   const [wsConnected, setWsConnected] = useState(false)
   const requestRef = useRef(0)
+
+  useEffect(() => {
+    const requested = params.get('strategy')
+    if (!requested && alerts.length > 0) {
+      const id = alerts[0].strategy_id
+      setSelected(id)
+      setParams({ strategy: id }, { replace: true })
+    }
+  }, [alerts, params, setParams])
 
   useEffect(() => {
     void apiGet<StrategySummary[]>('/api/v1/strategies')
@@ -268,6 +279,43 @@ export default function StrategyView() {
     }
   }, [selected, load])
 
+  const selectedAlerts = alerts.filter((alert) => alert.strategy_id === selected)
+  const triggered = selectedAlerts.length > 0
+  const latestAlert = selectedAlerts[0]
+
+  const ackTriggered = async () => {
+    setStatusBusy(true)
+    try {
+      for (const alert of selectedAlerts) {
+        await ack(alert.alert_id)
+      }
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '确认提醒失败')
+    } finally {
+      setStatusBusy(false)
+    }
+  }
+
+  const activateTriggered = async () => {
+    if (!data?.strategy.deployment_id) {
+      setError('策略尚未部署，无法激活')
+      return
+    }
+    setStatusBusy(true)
+    setError('')
+    try {
+      await apiPost(`/api/v1/strategy-deployments/${data.strategy.deployment_id}/activate`, {})
+      for (const alert of selectedAlerts) {
+        await ack(alert.alert_id)
+      }
+      await load(false)
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '手动激活失败')
+    } finally {
+      setStatusBusy(false)
+    }
+  }
+
   const changeStatus = async () => {
     if (!data) return
     if (!data.strategy.deployment_id) {
@@ -330,6 +378,26 @@ export default function StrategyView() {
 
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
 
+      {triggered && (
+        <Alert
+          severity="warning"
+          action={data?.strategy.deployment_status === 'ACTIVE' ? (
+            <Button color="inherit" size="small" disabled={statusBusy}
+              onClick={() => void ackTriggered()}>
+              确认提醒
+            </Button>
+          ) : (
+            <Button color="inherit" size="small" disabled={statusBusy}
+              onClick={() => void activateTriggered()}>
+              手动激活
+            </Button>
+          )}
+        >
+          策略已触发：{latestAlert?.instrument_id} {latestAlert?.side} {latestAlert?.qty}@{latestAlert?.price.toFixed(2)} ·
+          {' '}{latestAlert?.reason} · 当前状态 {data?.strategy.deployment_status ?? 'UNDEPLOYED'}
+        </Alert>
+      )}
+
       {data && (
         <>
           <Card variant="outlined">
@@ -343,7 +411,7 @@ export default function StrategyView() {
                 <Box sx={{ flex: 1 }} />
                 {data.strategy.deployment_status === 'ACTIVE' ? (
                   <Button size="small" variant="outlined" color="error" onClick={() => setStatusOpen(true)}>
-                    停止策略
+                    停止自动交易
                   </Button>
                 ) : (
                   <Button size="small" variant="contained" color="success" onClick={() => setStatusOpen(true)}>
@@ -545,7 +613,7 @@ export default function StrategyView() {
 
       <Dialog open={statusOpen} onClose={() => !statusBusy && setStatusOpen(false)} fullWidth maxWidth="xs">
         <DialogTitle>
-          {data?.strategy.deployment_status === 'ACTIVE' ? '停止策略' : '激活策略'}
+          {data?.strategy.deployment_status === 'ACTIVE' ? '停止自动交易' : '激活策略'}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mt: 1 }}>
@@ -562,7 +630,7 @@ export default function StrategyView() {
             onClick={() => void changeStatus()}
             disabled={statusBusy}
           >
-            {data?.strategy.deployment_status === 'ACTIVE' ? '确认停止' : '确认激活'}
+            {data?.strategy.deployment_status === 'ACTIVE' ? '确认停止自动交易' : '确认激活'}
           </Button>
         </DialogActions>
       </Dialog>

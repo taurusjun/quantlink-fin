@@ -549,3 +549,18 @@ SimNow 的 ORS 启动命令已配置在
 `/etc/quantlink-fin/runtime-agent-simnow.properties`。
 SimShengli 国盛评测参数已配置在
 `/etc/quantlink-fin/ctp/ors_server_shengli.cfg`。
+
+### 6.5 提醒通知
+
+```text
+INACTIVE 策略触发
+  → strategy_alerts
+  → 侧边栏“策略详情”Badge 计数
+  → 全局消息通知
+  → 交易驾驶舱提醒卡片
+  → 点击策略详情自动选中触发策略
+  → 显示“已触发”标记
+  → 提供“手动激活”按钮
+```
+
+执行拓扑页只负责 Agent/ORS/进程/部署，不再承载策略提醒列表。

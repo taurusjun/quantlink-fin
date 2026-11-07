@@ -376,7 +376,7 @@ export default function Strategies() {
                     {s.deploymentStatus === 'ACTIVE' ? (
                       <Button size="small" color="error"
                         onClick={() => setStatusTarget({ row: s, status: 'INACTIVE' })} disabled={!canTrade}>
-                        停止
+                        停止自动交易
                       </Button>
                     ) : s.deploymentStatus === 'INACTIVE' || s.deploymentStatus === 'FAILED' ? (
                       <Button size="small" color="success"
@@ -557,7 +557,7 @@ export default function Strategies() {
 
       <Dialog open={statusTarget !== null} onClose={() => !statusBusy && setStatusTarget(null)} fullWidth maxWidth="xs">
         <DialogTitle>
-          {statusTarget?.status === 'ACTIVE' ? '激活策略' : '停止策略'}
+          {statusTarget?.status === 'ACTIVE' ? '激活策略' : '停止自动交易'}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mt: 1 }}>
@@ -574,7 +574,7 @@ export default function Strategies() {
             onClick={() => void changeStatus()}
             disabled={statusBusy}
           >
-            {statusTarget?.status === 'ACTIVE' ? '确认激活' : '确认停止'}
+            {statusTarget?.status === 'ACTIVE' ? '确认激活' : '确认停止自动交易'}
           </Button>
         </DialogActions>
       </Dialog>

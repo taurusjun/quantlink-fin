@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { apiGetOrCache } from '../api/client'
 import { useMarketData } from '../hooks/useMarketData'
+import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -116,6 +119,8 @@ function effectiveStatus(status: string | null, ts: string | null) {
 }
 
 export default function Dashboard() {
+  const navigate = useNavigate()
+  const { alerts } = useStrategyAlerts(5000)
   const [positions, setPositions] = useState<PositionRow[]>([])
   const [positionsLoaded, setPositionsLoaded] = useState(false)
   const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
@@ -324,6 +329,34 @@ export default function Dashboard() {
 
         <Card variant="outlined">
           <CardContent>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+              <Typography variant="subtitle1">策略提醒</Typography>
+              <Chip
+                size="small"
+                color={alerts.length ? 'warning' : 'default'}
+                label={`${alerts.length} 条待处理`}
+              />
+            </Stack>
+            <Divider sx={{ mb: 1 }} />
+            {alerts.slice(0, 3).map((alert) => (
+              <Stack key={alert.alert_id} direction="row" justifyContent="space-between" sx={{ mb: 0.75 }}>
+                <Typography variant="body2">
+                  {alert.strategy_id} · {alert.instrument_id} {alert.side} {alert.qty}@{alert.price.toFixed(2)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {new Date(alert.created_at).toLocaleTimeString('zh-CN')}
+                </Typography>
+              </Stack>
+            ))}
+            {alerts.length === 0 && (
+              <Typography variant="body2" color="text.secondary">暂无 INACTIVE 策略触发</Typography>
+            )}
+            {alerts.length > 0 && (
+              <Button size="small" sx={{ mt: 1, px: 0 }} onClick={() => navigate('/strategy-view')}>
+                查看并处理触发策略
+              </Button>
+            )}
+            <Divider sx={{ my: 1.5 }} />
             <Typography variant="subtitle1" sx={{ mb: 1 }}>
               策略状态
             </Typography>
