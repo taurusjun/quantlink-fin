@@ -66,6 +66,12 @@ public class EmergencyController {
     public Map<String, Object> cancelAll(@RequestBody(required = false) CancelAllRequest request,
                                          Principal principal) {
         String scope = request == null || request.scope() == null ? "ALL" : request.scope();
+        if (!"ALL".equalsIgnoreCase(scope) && !scope.startsWith("account:")
+            && !scope.startsWith("instrument:")) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST,
+                "scope must be ALL, account:<id> or instrument:<id>");
+        }
         List<Map<String, Object>> rows = jdbc.queryForList("""
             SELECT client_order_id, account_id, instrument_id
             FROM orders
@@ -122,7 +128,7 @@ public class EmergencyController {
         if (scope.startsWith("instrument:")) {
             return scope.substring("instrument:".length()).equals(instrumentId);
         }
-        return true;
+        return false;
     }
 
     private void audit(Principal principal, String action, String target) {

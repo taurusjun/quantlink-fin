@@ -61,7 +61,7 @@ class ManualOrderPublisherTest {
                 }
 
                 ManualOrderPublisher.Result result = publisher.publish(
-                    9001L, "TEST-001", "au2612", "B", 100.02, 1);
+                    9001L, "TEST-001", "au2612", "B", "OPEN", 100.02, 1);
                 assertTrue(result.published());
 
                 List<SimOrderStatus> statuses = new ArrayList<>();
@@ -114,7 +114,7 @@ class ManualOrderPublisherTest {
                     gateway.poll(10);
                 }
 
-                publisher.publish(9002L, "TEST-001", "au2612", "B", 99.00, 1);
+                publisher.publish(9002L, "TEST-001", "au2612", "B", "OPEN", 99.00, 1);
                 List<SimOrderStatus> statuses = new ArrayList<>();
                 deadline = System.nanoTime() + 5_000_000_000L;
                 while (statuses.isEmpty() && System.nanoTime() < deadline) {
