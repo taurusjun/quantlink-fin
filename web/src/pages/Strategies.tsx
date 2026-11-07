@@ -601,43 +601,6 @@ export default function Strategies() {
                   ))}
                 </TextField>
               </Stack>
-              <Alert severity="info">PAIR 使用两腿价差；创建后可在策略列表的「PAIR参数」中调整完整参数。</Alert>
-            </Stack>
-          )}
-
-          {step === 1 && form.template !== 'FUTURES_PAIR' && (
-            <Stack spacing={2}>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" select fullWidth label="品种" value={form.underlying}
-                  onChange={(e) => setForm({ ...form, underlying: e.target.value })}>
-                  {instruments.filter((instrument) => instrument.active).map((instrument) => (
-                    <MenuItem key={instrument.id} value={instrument.id}>
-                      {instrument.id} · {instrument.instrument_type}
-                    </MenuItem>
-                  ))}
-                  {!instruments.some((instrument) => instrument.active && instrument.id === form.underlying) && (
-                    <MenuItem value={form.underlying}>{form.underlying}</MenuItem>
-                  )}
-                </TextField>
-                <TextField size="small" fullWidth label="到期 yyyymm" value={form.expiry}
-                  onChange={(e) => setForm({ ...form, expiry: e.target.value })} />
-              </Stack>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="ATM 档数" value={form.atmWindow}
-                  onChange={(e) => setForm({ ...form, atmWindow: e.target.value })} />
-                <TextField size="small" fullWidth label="最小行权价" value={form.strikeMin}
-                  onChange={(e) => setForm({ ...form, strikeMin: e.target.value })} />
-                <TextField size="small" fullWidth label="最大行权价" value={form.strikeMax}
-                  onChange={(e) => setForm({ ...form, strikeMax: e.target.value })} />
-              </Stack>
-              <Alert severity="info">
-                默认只显示有双边报价的档位；ATM 以标的价为中心，行权价范围用于限制报价和风险。
-              </Alert>
-            </Stack>
-          )}
-
-          {step === 2 && form.template === 'FUTURES_PAIR' && (
-            <Stack spacing={2}>
               <Stack direction="row" spacing={2}>
                 <TextField size="small" fullWidth label="入场价差" value={form.pairEntry}
                   onChange={(e) => setForm({ ...form, pairEntry: e.target.value })} />
@@ -688,6 +651,78 @@ export default function Strategies() {
             </Stack>
           )}
 
+          {step === 1 && form.template !== 'FUTURES_PAIR' && (
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" select fullWidth label="品种" value={form.underlying}
+                  onChange={(e) => setForm({ ...form, underlying: e.target.value })}>
+                  {instruments.filter((instrument) => instrument.active).map((instrument) => (
+                    <MenuItem key={instrument.id} value={instrument.id}>
+                      {instrument.id} · {instrument.instrument_type}
+                    </MenuItem>
+                  ))}
+                  {!instruments.some((instrument) => instrument.active && instrument.id === form.underlying) && (
+                    <MenuItem value={form.underlying}>{form.underlying}</MenuItem>
+                  )}
+                </TextField>
+                <TextField size="small" fullWidth label="到期 yyyymm" value={form.expiry}
+                  onChange={(e) => setForm({ ...form, expiry: e.target.value })} />
+              </Stack>
+              <Stack direction="row" spacing={2}>
+                <TextField size="small" fullWidth label="ATM 档数" value={form.atmWindow}
+                  onChange={(e) => setForm({ ...form, atmWindow: e.target.value })} />
+                <TextField size="small" fullWidth label="最小行权价" value={form.strikeMin}
+                  onChange={(e) => setForm({ ...form, strikeMin: e.target.value })} />
+                <TextField size="small" fullWidth label="最大行权价" value={form.strikeMax}
+                  onChange={(e) => setForm({ ...form, strikeMax: e.target.value })} />
+              </Stack>
+              <Alert severity="info">
+                默认只显示有双边报价的档位；ATM 以标的价为中心，行权价范围用于限制报价和风险。
+              </Alert>
+            </Stack>
+          )}
+
+          {step === 2 && form.template === 'FUTURES_PAIR' && (
+            <Stack spacing={2}>
+              <Alert severity="info">
+                以下参数保存到 strategy_common_configs，适用于所有策略，不属于 PAIR 私有配置。
+              </Alert>
+              <Typography variant="subtitle2">通用执行参数</Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
+                <TextField size="small" label="SIZE 下单数量" value={form.qty}
+                  onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+                {COMMON_WIZARD_FIELDS
+                  .filter(([key]) => !['upnlLoss', 'stopLoss', 'closeoutTime', 'aggressiveFlatTime'].includes(key))
+                  .map(([key, label]) => (
+                    <TextField key={key} size="small" label={label}
+                      value={form.pairAdvanced[key] ?? ''}
+                      onChange={(event) => setForm({
+                        ...form,
+                        pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
+                      })} />
+                  ))}
+              </Box>
+              <Typography variant="subtitle2">通用风控参数</Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
+                <TextField size="small" label="最大挂单" value={form.maxOpenOrders}
+                  onChange={(e) => setForm({ ...form, maxOpenOrders: e.target.value })} />
+                <TextField size="small" label="MAX_LOSS" value={form.maxLoss}
+                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
+                {['upnlLoss', 'stopLoss', 'closeoutTime', 'aggressiveFlatTime'].map((key) => {
+                  const label = COMMON_WIZARD_FIELDS.find(([field]) => field === key)?.[1] ?? key
+                  return (
+                    <TextField key={key} size="small" label={label}
+                      value={form.pairAdvanced[key] ?? ''}
+                      onChange={(event) => setForm({
+                        ...form,
+                        pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
+                      })} />
+                  )
+                })}
+              </Box>
+            </Stack>
+          )}
+
           {step === 2 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
               <Stack direction="row" spacing={2}>
@@ -728,42 +763,6 @@ export default function Strategies() {
 
           {step === 3 && form.template === 'FUTURES_PAIR' && (
             <Stack spacing={2}>
-              <Alert severity="info">
-                以下参数保存到 strategy_common_configs，适用于所有策略，不属于 PAIR 私有配置。
-              </Alert>
-              <Typography variant="subtitle2">通用执行参数</Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
-                <TextField size="small" label="SIZE 下单数量" value={form.qty}
-                  onChange={(e) => setForm({ ...form, qty: e.target.value })} />
-                {COMMON_WIZARD_FIELDS
-                  .filter(([key]) => !['upnlLoss', 'stopLoss', 'closeoutTime', 'aggressiveFlatTime'].includes(key))
-                  .map(([key, label]) => (
-                    <TextField key={key} size="small" label={label}
-                      value={form.pairAdvanced[key] ?? ''}
-                      onChange={(event) => setForm({
-                        ...form,
-                        pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
-                      })} />
-                  ))}
-              </Box>
-              <Typography variant="subtitle2">通用风控参数</Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
-                <TextField size="small" label="最大挂单" value={form.maxOpenOrders}
-                  onChange={(e) => setForm({ ...form, maxOpenOrders: e.target.value })} />
-                <TextField size="small" label="MAX_LOSS" value={form.maxLoss}
-                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
-                {['upnlLoss', 'stopLoss', 'closeoutTime', 'aggressiveFlatTime'].map((key) => {
-                  const label = COMMON_WIZARD_FIELDS.find(([field]) => field === key)?.[1] ?? key
-                  return (
-                    <TextField key={key} size="small" label={label}
-                      value={form.pairAdvanced[key] ?? ''}
-                      onChange={(event) => setForm({
-                        ...form,
-                        pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
-                      })} />
-                  )
-                })}
-              </Box>
               <Typography variant="subtitle2">部署</Typography>
               <TextField size="small" select label="部署模式" value={form.mode}
                 onChange={(e) => setForm({ ...form, mode: e.target.value })}>
@@ -772,6 +771,9 @@ export default function Strategies() {
                 <MenuItem value="CANARY">CANARY（小限额）</MenuItem>
                 <MenuItem value="ACTIVE">ACTIVE（需 ADMIN 审批）</MenuItem>
               </TextField>
+              <Alert severity="warning">
+                PAIR 参数在上一步；这里只选择是否立即部署和激活。
+              </Alert>
             </Stack>
           )}
 

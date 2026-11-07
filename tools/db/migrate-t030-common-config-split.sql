@@ -53,6 +53,15 @@ SET advanced_json = advanced_json
     - 'maxOrders' - 'maxTradedQty' - 'cross' - 'pilFactor' - 'absposThres'
     - 'upnlLoss' - 'stopLoss' - 'closeoutTime' - 'aggressiveFlatTime';
 
+-- Common config keeps only common advanced keys.
+UPDATE strategy_common_configs
+SET advanced_json = advanced_json
+    - 'beginPlace' - 'longPlace' - 'shortPlace'
+    - 'beginRemove' - 'longRemove' - 'shortRemove'
+    - 'hedgeThres' - 'hedgeSizeRatio'
+    - 'hedgeTimeoutMillis' - 'cooldownMillis'
+    - 'maxPairPosition' - 'maxOrderCount';
+
 ALTER TABLE strategy_pair_configs
     DROP COLUMN IF EXISTS order_qty,
     DROP COLUMN IF EXISTS slop_ticks,
