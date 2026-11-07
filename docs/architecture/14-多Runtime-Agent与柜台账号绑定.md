@@ -302,6 +302,57 @@ account_id
 
 也就是说：**route 就是参考项目 RequestMsg 队列在多账户/多 Agent 下的升级版。**
 
+
+## 5.3 RuntimeAgent / ORS / Strategy 的关系
+
+不要混淆三层：
+
+```text
+RuntimeAgent
+  = 一台主机上的执行代理，最多托管 1 个 ACTIVE ORS
+
+ORS
+  = 该主机上的柜台执行进程/进程内执行体
+  = 固定一个柜台 + 一个账户
+
+Strategy
+  = 运行在同一台主机上的策略进程
+  = 可以多个，通过 ORS 发单
+```
+
+关系：
+
+```text
+RuntimeAgent 1 ── 1 ACTIVE ORS
+RuntimeAgent 1 ── N Strategy processes
+```
+
+`runtime_agents` 表表示 Agent；
+`ors_instances.agent_id` 表示该 Agent 当前托管的 ORS；
+RuntimeAgent 配置里的 `instances` 是**策略进程**，不是 ORS。
+
+当前 `agent-control-local` 的 `instances=[]` 表示：
+
+- 该 Agent 已在线
+- SimLocal ORS 是进程内执行体，不需要外部命令
+- 还没有配置真实的策略进程
+
+### ORS 激活与 Adapter 自动启动
+
+目标流程：
+
+```text
+管理面点击“激活 ORS”
+  → ORS status = STARTING
+  → Agent 心跳收到 START_ORS
+  → Agent 启动该 ORS 的 Adapter/进程
+  → Agent 回报 ACTIVE
+  → 管理面显示 ACTIVE
+```
+
+当前实现是管理面直接置 ACTIVE，尚未接入 Agent 自动启动 Adapter。
+这是下一步 Phase 2 的工作。
+
 ## 6. 分阶段实施
 
 ### Phase 0：模型 + 只读拓扑

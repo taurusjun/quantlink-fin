@@ -92,6 +92,11 @@ public class PositionSnapshotConsumer {
     private void apply(String account) {
         List<Row> rows = buffers.remove(account);
         if (rows == null) return;
+        jdbc.update("""
+            INSERT INTO position_history (account_id, ors_id, snapshot_json)
+            SELECT ?, NULL, COALESCE(jsonb_agg(to_jsonb(p)), '[]'::jsonb)
+            FROM positions p WHERE p.account_id = ?
+            """, account, account);
         jdbc.update("DELETE FROM positions WHERE account_id = ?", account);
         for (Row row : rows) {
             jdbc.update("""

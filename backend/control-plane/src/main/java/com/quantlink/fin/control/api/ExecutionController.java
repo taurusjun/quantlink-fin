@@ -157,6 +157,11 @@ public class ExecutionController {
                                                 @RequestBody PositionSnapshotRequest request) {
         List<Map<String, Object>> rows = requireOrs(orsId);
         String accountId = String.valueOf(rows.get(0).get("account_id"));
+        jdbc.update("""
+            INSERT INTO position_history (account_id, ors_id, snapshot_json)
+            SELECT ?, ?, COALESCE(jsonb_agg(to_jsonb(p)), '[]'::jsonb)
+            FROM positions p WHERE p.account_id = ?
+            """, accountId, orsId, accountId);
         jdbc.update("DELETE FROM positions WHERE account_id = ?", accountId);
         int count = 0;
         for (PositionRow position : request.positions() == null ? List.<PositionRow>of() : request.positions()) {

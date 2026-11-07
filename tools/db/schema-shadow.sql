@@ -267,3 +267,11 @@ WHERE status IN ('STARTING', 'ACTIVE', 'DRAINING');
 
 ALTER TABLE strategy_deployments ADD COLUMN IF NOT EXISTS target_ors_id TEXT REFERENCES ors_instances(ors_id);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ors_id TEXT;
+
+CREATE TABLE IF NOT EXISTS position_history (
+    id              BIGSERIAL PRIMARY KEY,
+    account_id      TEXT NOT NULL,
+    ors_id          TEXT,
+    snapshot_json   JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
