@@ -6,10 +6,22 @@ controlPlaneUser=test_admin
 controlPlanePassword=test
 heartbeatSeconds=5
 
-instances=sim-1-au-opt
+instances=sim-local-opt,sim-local-hedge
 
-instance.sim-1-au-opt.strategyId=TEST-STRAT-OPT-01
-instance.sim-1-au-opt.version=v0.1.0
-instance.sim-1-au-opt.command=java -jar /opt/quantlink-fin/runtime/runtime.jar --config /etc/quantlink-fin/sim-1-au-opt.properties
-instance.sim-1-au-opt.workDir=/opt/quantlink-fin
-instance.sim-1-au-opt.autostart=true
+instance.sim-local-opt.strategyId=TEST-STRAT-OPT-01
+instance.sim-local-opt.version=v0.1.0
+instance.sim-local-opt.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-local-opt.properties
+instance.sim-local-opt.workDir=/opt/quantlink-fin
+instance.sim-local-opt.autostart=true
+
+instance.sim-local-hedge.strategyId=TEST-STRAT-HEDGE-01
+instance.sim-local-hedge.version=v0.1.0
+instance.sim-local-hedge.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-local-hedge.properties
+instance.sim-local-hedge.workDir=/opt/quantlink-fin
+instance.sim-local-hedge.autostart=true
+
+# Optional: dedicated ORS / CTP adapter process owned by this agent.
+ors.id=
+ors.command=
+ors.workDir=/opt/quantlink-fin/ctp
+ors.autostart=false

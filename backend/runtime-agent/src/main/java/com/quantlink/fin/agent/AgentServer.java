@@ -6,19 +6,28 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 
 public final class AgentServer implements AutoCloseable {
     private final AgentConfig.Config config;
     private final ProcessManager processes;
+    private final OrsProcessManager ors;
     private final HttpServer server;
 
-    public AgentServer(AgentConfig.Config config, ProcessManager processes) throws IOException {
+    public AgentServer(AgentConfig.Config config, ProcessManager processes,
+                       OrsProcessManager ors) throws IOException {
         this.config = config;
         this.processes = processes;
+        this.ors = ors;
         this.server = HttpServer.create(new InetSocketAddress(config.host(), config.port()), 0);
         this.server.createContext("/health", this::health);
         this.server.createContext("/instances", this::instances);
+        this.server.createContext("/ors", this::ors);
+    }
+
+    public AgentServer(AgentConfig.Config config, ProcessManager processes) throws IOException {
+        this(config, processes, new OrsProcessManager(config.ors(), Path.of("agent-logs")));
     }
 
     public void start() {
@@ -30,7 +39,39 @@ public final class AgentServer implements AutoCloseable {
     }
 
     private void health(HttpExchange exchange) throws IOException {
-        send(exchange, 200, "{\"status\":\"UP\",\"instances\":" + processes.snapshots().size() + "}");
+        send(exchange, 200, "{\"status\":\"UP\",\"instances\":" + processes.snapshots().size()
+            + ",\"ors\":" + orsJson(ors.snapshot()) + "}");
+    }
+
+    private void ors(HttpExchange exchange) throws IOException {
+        String path = exchange.getRequestURI().getPath();
+        if (!authorized(exchange)) {
+            send(exchange, 401, "{\"error\":\"unauthorized\"}");
+            return;
+        }
+        if ("/ors/status".equals(path)) {
+            send(exchange, 200, orsJson(ors.snapshot()));
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            send(exchange, 405, "{\"error\":\"method not allowed\"}");
+            return;
+        }
+        if ("/ors/start".equals(path)) {
+            send(exchange, 200, orsJson(ors.start()));
+        } else if ("/ors/stop".equals(path)) {
+            send(exchange, 200, orsJson(ors.stop()));
+        } else {
+            send(exchange, 404, "{\"error\":\"not found\"}");
+        }
+    }
+
+    private static String orsJson(OrsProcessManager.Snapshot snapshot) {
+        return "{\"orsId\":\"" + escape(snapshot.orsId())
+            + "\",\"status\":\"" + escape(snapshot.status())
+            + "\",\"pid\":" + snapshot.pid()
+            + ",\"startedAt\":\"" + escape(snapshot.startedAt())
+            + "\",\"error\":\"" + escape(snapshot.error()) + "\"}";
     }
 
     private void instances(HttpExchange exchange) throws IOException {

@@ -97,3 +97,11 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   }
   return (await response.json()) as T
 }
+
+export async function apiDelete<T>(path: string): Promise<T> {
+  const response = await fetch(path, { method: 'DELETE', headers: headers() })
+  if (!response.ok) {
+    throw new Error(await responseError(response, path))
+  }
+  return (await response.json()) as T
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { apiGet, apiPost } from '../api/client'
+import { apiDelete, apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -8,7 +8,9 @@ import {
   Card,
   CardContent,
   Chip,
+  MenuItem,
   Stack,
+  TextField,
   Table,
   TableBody,
   TableCell,
@@ -44,6 +46,25 @@ type OrsInstance = {
   md_stream: number | null
 }
 
+type StrategyBinding = {
+  binding_id: number
+  agent_id: string
+  ors_id: string
+  strategy_id: string
+  strategy_name: string | null
+  strategy_version: string
+  status: string
+}
+
+type RuntimeInstance = {
+  instance_id: string
+  strategy_id: string
+  actual_version: string
+  status: string
+  pid: number
+  last_heartbeat: string | null
+}
+
 type Deployment = {
   deployment_id: number
   strategy_id: string
@@ -63,6 +84,8 @@ type Topology = {
   phase: string
   agents: Agent[]
   orsInstances: OrsInstance[]
+  strategyBindings: StrategyBinding[]
+  runtimeInstances: RuntimeInstance[]
   deployments: Deployment[]
   invariants: {
     duplicateActiveAccounts: number
@@ -88,6 +111,10 @@ export default function Execution() {
   const [data, setData] = useState<Topology | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [strategies, setStrategies] = useState<Array<{ id: string; name: string; version: string }>>([])
+  const [bindAgent, setBindAgent] = useState('')
+  const [bindStrategy, setBindStrategy] = useState('')
+  const [bindError, setBindError] = useState('')
 
   const act = async (orsId: string, action: 'activate' | 'drain' | 'release') => {
     setError('')
@@ -112,6 +139,41 @@ export default function Execution() {
   }, [])
 
   useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    void apiGet<Array<{ id: string; name: string; version: string }>>('/api/v1/strategies')
+      .then(setStrategies)
+      .catch(() => setStrategies([]))
+  }, [])
+
+  const bind = async () => {
+    setBindError('')
+    const ors = data?.orsInstances.find((item) => item.agent_id === bindAgent)
+    if (!bindAgent || !bindStrategy || !ors) {
+      setBindError('请选择 Agent 和策略，且该 Agent 必须有 ORS')
+      return
+    }
+    try {
+      await apiPost(`/api/v1/agents/${bindAgent}/strategies`, {
+        strategyId: bindStrategy,
+        version: strategies.find((item) => item.id === bindStrategy)?.version ?? 'v0.1.0',
+        orsId: ors.ors_id,
+      })
+      await load()
+    } catch (ex) {
+      setBindError(ex instanceof Error ? ex.message : '绑定失败')
+    }
+  }
+
+  const unbind = async (agentId: string, strategyId: string) => {
+    setBindError('')
+    try {
+      await apiDelete(`/api/v1/agents/${agentId}/strategies/${strategyId}`)
+      await load()
+    } catch (ex) {
+      setBindError(ex instanceof Error ? ex.message : '解绑失败')
+    }
+  }
 
   if (loading && !data) return <PageSkeleton cards={4} />
 
@@ -241,6 +303,73 @@ export default function Execution() {
                   {data.orsInstances.length === 0 && (
                     <TableRow><TableCell colSpan={10} align="center">暂无 ORS 实例</TableCell></TableRow>
                   )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>RuntimeAgent 策略绑定</Typography>
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }} sx={{ mb: 1.5 }}>
+                <TextField size="small" select label="Agent" value={bindAgent}
+                  onChange={(event) => setBindAgent(event.target.value)} sx={{ minWidth: 200 }}>
+                  {data.agents.map((agent) => (
+                    <MenuItem key={agent.agent_id} value={agent.agent_id}>{agent.agent_id}</MenuItem>
+                  ))}
+                </TextField>
+                <TextField size="small" select label="策略" value={bindStrategy}
+                  onChange={(event) => setBindStrategy(event.target.value)} sx={{ minWidth: 220 }}>
+                  {strategies.map((strategy) => (
+                    <MenuItem key={strategy.id} value={strategy.id}>{strategy.id} · {strategy.name}</MenuItem>
+                  ))}
+                </TextField>
+                <Button size="small" variant="contained" onClick={() => void bind()}>绑定策略</Button>
+                {bindError && <Typography variant="caption" color="error.main">{bindError}</Typography>}
+              </Stack>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Agent</TableCell>
+                    <TableCell>ORS</TableCell>
+                    <TableCell>策略</TableCell>
+                    <TableCell>版本</TableCell>
+                    <TableCell>进程</TableCell>
+                    <TableCell>状态</TableCell>
+                    <TableCell align="right">操作</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.strategyBindings.map((binding) => (
+                    <TableRow key={binding.binding_id} hover>
+                      <TableCell>{binding.agent_id}</TableCell>
+                      <TableCell>{binding.ors_id}</TableCell>
+                      <TableCell>{binding.strategy_id} · {binding.strategy_name ?? '—'}</TableCell>
+                      <TableCell>{binding.strategy_version}</TableCell>
+                      <TableCell>
+                        {(() => {
+                          const candidates = data.runtimeInstances.filter((item) =>
+                            item.strategy_id === binding.strategy_id)
+                          const instance = candidates.find((item) => item.status === 'UP')
+                            ?? candidates[0]
+                          if (!instance) return <Typography variant="caption" color="text.secondary">未启动</Typography>
+                          return (
+                            <Stack direction="row" spacing={0.5} alignItems="center">
+                              <Chip size="small" color={statusColor(instance.status)} label={instance.status} />
+                              <Typography variant="caption" color="text.secondary">
+                                pid {instance.pid} · {age(instance.last_heartbeat)}
+                              </Typography>
+                            </Stack>
+                          )
+                        })()}
+                      </TableCell>
+                      <TableCell><Chip size="small" color={statusColor(binding.status)} label={binding.status} /></TableCell>
+                      <TableCell align="right">
+                        <Button size="small" color="error"
+                          onClick={() => void unbind(binding.agent_id, binding.strategy_id)}>解绑</Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
                 </TableBody>
               </Table>
             </CardContent>

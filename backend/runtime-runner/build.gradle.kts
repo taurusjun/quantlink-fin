@@ -1,0 +1,16 @@
+plugins {
+    java
+    application
+}
+
+description = "quantlink-fin standalone strategy runner"
+
+application {
+    mainClass.set("com.quantlink.fin.runner.RuntimeRunnerMain")
+}
+
+dependencies {
+    implementation(project(":backend:runtime"))
+    implementation(project(":backend:shared:aeron"))
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.2")
+}

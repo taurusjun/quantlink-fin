@@ -412,3 +412,95 @@ RuntimeAgent 配置里的 `instances` 是**策略进程**，不是 ORS。
 - client_order_id 并发撞号
 - 多 Adapter 行情重复发布
 - 柜台查询与 DB 不一致以柜台为准
+
+## 6. 当前实现状态（2026-11-07）
+
+### 6.1 Agent 与 ORS 进程
+
+RuntimeAgent 除策略实例外，新增单个 ORS 进程配置：
+
+```properties
+instances=sim-local-opt,sim-local-hedge
+
+ors.id=ors-simnow-test-001
+ors.command=/opt/quantlink-fin/ctp-adapter/qf-ctp-aeron ...
+ors.workDir=/opt/quantlink-fin/ctp
+ors.autostart=false
+```
+
+行为：
+
+```text
+手动激活 ORS
+  → ors_instances.status = ACTIVE
+  → Agent 心跳收到 START_ORS
+  → OrsProcessManager 直接启动 qf-ctp-aeron
+  → ORS 进程 UP 后，心跳监督器启动该 Agent 上的策略实例
+
+Drain / Release
+  → Agent 收到 DRAIN_ORS / STOP_ORS
+  → 先停止策略实例，再停止 ORS 进程
+```
+
+Agent 不调用 systemd、不需要 sudo。ORS 进程连续异常退出时按
+30s / 60s / 90s 退避，最多 3 次后进入 `HALTED`，避免非交易时段
+CTP 重复登录导致锁定。
+
+### 6.2 策略进程
+
+新增可执行模块：
+
+```text
+backend/runtime-runner
+```
+
+Runner 的职责边界：
+
+```text
+行情：轮询控制面 /api/v1/market/ticks
+持仓：轮询控制面 /api/v1/positions，作为权威净持仓
+策略：复用 backend/runtime 的 RuntimeEngine / Strategy
+下单：POST /api/v1/strategy/orders
+      → 控制面解析 ACTIVE ORS、账户、开平、SimLocal/CTP 路由
+```
+
+Runner 不直接写数据库，也不直接选 account/offset/stream。
+
+### 6.3 策略绑定
+
+```text
+agent_strategy_bindings
+  agent_id
+  ors_id
+  strategy_id
+  strategy_version
+  status
+```
+
+约束：
+
+- 绑定的 ORS 必须属于该 Agent
+- 一个 Agent 只允许一个 ORS
+- 策略部署仍以 `strategy_deployments.target_ors_id` 为准
+
+SimLocal 当前绑定：
+
+```text
+agent-control-local
+  → ors-simlocal-001
+  → TEST-STRAT-OPT-01
+  → TEST-STRAT-HEDGE-01
+```
+
+`TEST-STRAT-PAIR-01` 仍为 SHADOW，没有可执行 runner。
+
+### 6.4 SimNow / SimShengli
+
+```text
+agent-control-local  → ors-simlocal-001        ACTIVE   (进程内 ORS)
+agent-simnow-01      → ors-simnow-test-001     RELEASED (独立 Agent + CTP)
+agent-shengli-01     → ors-shengli-test-shengli PENDING  (等待日盘与柜台参数)
+```
+
+SimNow 的 ORS 启动命令已配置在
+`/etc/quantlink-fin/runtime-agent-simnow.properties`，非交易时段不激活。

@@ -73,10 +73,10 @@ public class StrategyDeploymentController {
         if (existing.isEmpty()) {
             Long id = jdbc.queryForObject("""
                 INSERT INTO strategy_deployments
-                    (strategy_id, strategy_version, target_binding_id, target_agent_id,
+                    (strategy_id, strategy_version, target_agent_id,
                      account_id, generation, desired_state, actual_state, status,
                      error, requested_by, target_ors_id)
-                VALUES (?, ?, NULL, ?, ?, 1, 'RUNNING', 'UNKNOWN', 'PENDING', '',
+                VALUES (?, ?, ?, ?, 1, 'RUNNING', 'UNKNOWN', 'PENDING', '',
                         ?, ?)
                 RETURNING deployment_id
                 """, Long.class, request.strategyId(), version, agentId, accountId,

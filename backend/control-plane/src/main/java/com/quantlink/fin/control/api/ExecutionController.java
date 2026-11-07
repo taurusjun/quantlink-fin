@@ -43,6 +43,21 @@ public class ExecutionController {
             LEFT JOIN accounts a ON a.id = o.account_id
             ORDER BY o.ors_id
             """);
+        List<Map<String, Object>> strategyBindings = jdbc.queryForList("""
+            SELECT b.binding_id, b.agent_id, b.ors_id, b.strategy_id,
+                   s.name AS strategy_name, b.strategy_version, b.status,
+                   b.process_key
+            FROM agent_strategy_bindings b
+            LEFT JOIN strategies s ON s.id = b.strategy_id
+            ORDER BY b.agent_id, b.strategy_id
+            """);
+        List<Map<String, Object>> runtimeInstances = jdbc.queryForList("""
+            SELECT instance_id, strategy_id, actual_version, status, pid,
+                   last_heartbeat, updated_at
+            FROM runtime_instances
+            WHERE last_heartbeat > now() - interval '2 minutes'
+            ORDER BY instance_id
+            """);
         List<Map<String, Object>> deployments = jdbc.queryForList("""
             SELECT d.deployment_id, d.strategy_id, s.name AS strategy_name,
                    d.strategy_version, d.target_ors_id, d.target_agent_id,
@@ -81,6 +96,8 @@ public class ExecutionController {
         out.put("phase", "ORS_SIMPLIFIED_MODEL");
         out.put("agents", agents);
         out.put("orsInstances", orsInstances);
+        out.put("strategyBindings", strategyBindings);
+        out.put("runtimeInstances", runtimeInstances);
         out.put("deployments", deployments);
         out.put("invariants", invariants);
         return out;

@@ -1,0 +1,16 @@
+# RuntimeAgent dedicated to the SimShengli account.
+# Replace the config file and streams once the Shengli CTP parameters are available.
+host=127.0.0.1
+port=19102
+token=change-me
+controlPlaneUrl=http://127.0.0.1:18081
+controlPlaneUser=test_admin
+controlPlanePassword=test
+heartbeatSeconds=5
+
+instances=
+
+ors.id=ors-shengli-test-shengli
+ors.command=/opt/quantlink-fin/ctp-adapter/qf-ctp-aeron --config /etc/quantlink-fin/ctp/ors_server_shengli.cfg --instrument au2612 --instrument ag2612 --aeron-dir /var/lib/quantlink-fin/aeron --daemon --md-stream 1110 --order-stream 2110 --cancel-stream 2111 --update-stream 2112 --trade-stream 2113 --account TEST-SHENGLI --agent-id agent-shengli-01 --position-stream 2006 --position-interval 30
+ors.workDir=/opt/quantlink-fin/ctp
+ors.autostart=false

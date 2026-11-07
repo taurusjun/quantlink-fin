@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 public final class HeartbeatClient implements AutoCloseable {
     private final AgentConfig.Config config;
     private final ProcessManager processes;
+    private final OrsProcessManager ors;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "qf-heartbeat");
         thread.setDaemon(true);
@@ -30,9 +31,11 @@ public final class HeartbeatClient implements AutoCloseable {
     private final String bootId = UUID.randomUUID().toString();
     private volatile boolean registered;
 
-    public HeartbeatClient(AgentConfig.Config config, ProcessManager processes) {
+    public HeartbeatClient(AgentConfig.Config config, ProcessManager processes,
+                           OrsProcessManager ors) {
         this.config = config;
         this.processes = processes;
+        this.ors = ors;
     }
 
     public void start() {
@@ -47,7 +50,9 @@ public final class HeartbeatClient implements AutoCloseable {
         if (!registered && !register()) {
             return;
         }
-        beatAgent();
+        String heartbeat = beatAgent();
+        applyOrsActions(heartbeat);
+        superviseStrategies();
         ackDeployments();
         for (ProcessManager.Snapshot snapshot : processes.snapshots()) {
             String json = "{\"strategyId\":\"" + snapshot.strategyId()
@@ -70,6 +75,22 @@ public final class HeartbeatClient implements AutoCloseable {
                 http.send(request.build(), HttpResponse.BodyHandlers.discarding());
             } catch (Exception ignored) {
                 // control plane may be down; next heartbeat retries
+            }
+        }
+    }
+
+    private void superviseStrategies() {
+        boolean orsReady = !config.ors().configured() || ors.isRunning();
+        for (AgentConfig.Instance instance : config.instances().values()) {
+            if (!instance.autostart()) {
+                continue;
+            }
+            if (orsReady) {
+                if (!processes.isRunning(instance.id())) {
+                    processes.start(instance.id());
+                }
+            } else {
+                processes.stop(instance.id());
             }
         }
     }
@@ -127,12 +148,47 @@ public final class HeartbeatClient implements AutoCloseable {
         return true;
     }
 
-    private void beatAgent() {
+    private String beatAgent() {
         String json = "{\"bootId\":\"" + bootId + "\",\"load\":{},\"slots\":[]}";
-        send("/api/v1/agents/" + agentId + "/heartbeat", json);
+        return sendForBody("/api/v1/agents/" + agentId + "/heartbeat", json);
+    }
+
+    private void applyOrsActions(String body) {
+        if (body == null || body.isBlank()) {
+            return;
+        }
+        Matcher objects = Pattern.compile("\\{([^}]*)\\}").matcher(body);
+        while (objects.find()) {
+            String item = objects.group(1);
+            Matcher type = Pattern.compile("\"type\"\\s*:\\s*\"(START_ORS|DRAIN_ORS|STOP_ORS)\"")
+                .matcher(item);
+            Matcher id = Pattern.compile("\"orsId\"\\s*:\\s*\"([^\"]+)\"").matcher(item);
+            if (!type.find() || !id.find()) {
+                continue;
+            }
+            String action = type.group(1);
+            String orsId = id.group(1);
+            if (!ors.configured()) {
+                continue;
+            }
+            if (!config.ors().orsId().isBlank() && !config.ors().orsId().equals(orsId)) {
+                continue;
+            }
+            if ("START_ORS".equals(action)) {
+                if (!ors.isRunning()) {
+                    ors.start();
+                }
+            } else {
+                ors.stop();
+            }
+        }
     }
 
     private boolean send(String path, String json) {
+        return sendForBody(path, json) != null;
+    }
+
+    private String sendForBody(String path, String json) {
         String url = trimSlash(config.controlPlaneUrl()) + path;
         HttpRequest.Builder request = HttpRequest.newBuilder()
             .uri(URI.create(url))
@@ -145,10 +201,11 @@ public final class HeartbeatClient implements AutoCloseable {
                 + Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8)));
         }
         try {
-            HttpResponse<Void> response = http.send(request.build(), HttpResponse.BodyHandlers.discarding());
-            return response.statusCode() >= 200 && response.statusCode() < 300;
+            HttpResponse<String> response = http.send(request.build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return response.statusCode() >= 200 && response.statusCode() < 300 ? response.body() : null;
         } catch (Exception ignored) {
-            return false;
+            return null;
         }
     }
 

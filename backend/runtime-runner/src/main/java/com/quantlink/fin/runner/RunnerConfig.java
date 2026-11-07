@@ -1,0 +1,109 @@
+package com.quantlink.fin.runner;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+public final class RunnerConfig {
+    private final Properties properties;
+
+    private RunnerConfig(Properties properties) {
+        this.properties = properties;
+    }
+
+    public static RunnerConfig load(Path path) throws IOException {
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(path)) {
+            properties.load(reader);
+        }
+        return new RunnerConfig(properties);
+    }
+
+    public String strategyId() {
+        return required("strategyId");
+    }
+
+    public String strategyType() {
+        return required("strategyType");
+    }
+
+    public String version() {
+        return get("version", "v0.1.0");
+    }
+
+    public String orsId() {
+        return required("orsId");
+    }
+
+    public String accountId() {
+        return required("accountId");
+    }
+
+    public String controlPlaneUrl() {
+        String value = required("controlPlaneUrl");
+        return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
+    public String controlPlaneUser() {
+        return get("controlPlaneUser", "");
+    }
+
+    public String controlPlanePassword() {
+        return get("controlPlanePassword", "");
+    }
+
+    public long pollMillis() {
+        return getLong("pollMillis", 500);
+    }
+
+    public long positionRefreshMillis() {
+        return getLong("positionRefreshMillis", 5000);
+    }
+
+    public double initialCash() {
+        return getDouble("initialCash", 1_000_000);
+    }
+
+    public long orderThrottleMillis() {
+        return getLong("orderThrottleMillis", 3000);
+    }
+
+    public String get(String key, String fallback) {
+        String value = properties.getProperty(key);
+        return value == null || value.isBlank() ? fallback : value.trim();
+    }
+
+    public int getInt(String key, int fallback) {
+        String value = properties.getProperty(key);
+        return value == null || value.isBlank() ? fallback : Integer.parseInt(value.trim());
+    }
+
+    public double getDouble(String key, double fallback) {
+        String value = properties.getProperty(key);
+        return value == null || value.isBlank() ? fallback : Double.parseDouble(value.trim());
+    }
+
+    public boolean getBoolean(String key, boolean fallback) {
+        String value = properties.getProperty(key);
+        return value == null || value.isBlank() ? fallback : Boolean.parseBoolean(value.trim());
+    }
+
+    public Properties properties() {
+        return properties;
+    }
+
+    private long getLong(String key, long fallback) {
+        String value = properties.getProperty(key);
+        return value == null || value.isBlank() ? fallback : Long.parseLong(value.trim());
+    }
+
+    private String required(String key) {
+        String value = properties.getProperty(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("missing " + key + " in runner config");
+        }
+        return value.trim();
+    }
+}

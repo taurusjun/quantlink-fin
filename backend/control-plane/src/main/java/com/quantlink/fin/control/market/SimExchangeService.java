@@ -150,6 +150,11 @@ public class SimExchangeService {
             todayLong, todayShort, yesterdayLong, yesterdayShort, avg);
     }
 
+    public void applyFillPosition(String accountId, String instrumentId, String side,
+                                  String offset, int qty) {
+        applyPosition(accountId, instrumentId, side, offset, qty);
+    }
+
     public Result submit(String accountId, String instrumentId, String side, double price, int qty) {
         if (!enabled) {
             return new Result(false, "DISABLED", 0, qty, 0, java.util.List.of());

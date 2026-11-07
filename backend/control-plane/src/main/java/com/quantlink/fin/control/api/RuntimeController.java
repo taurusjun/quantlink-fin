@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,6 +36,15 @@ public class RuntimeController {
             SELECT instance_id, strategy_id, actual_version, status, pid,
                    last_heartbeat, updated_at
             FROM runtime_instances ORDER BY instance_id
+            """);
+    }
+
+    @Scheduled(fixedDelay = 30_000)
+    public void markStaleInstances() {
+        jdbc.update("""
+            UPDATE runtime_instances
+            SET status = 'DOWN', updated_at = now()
+            WHERE status = 'UP' AND last_heartbeat < now() - interval '30 seconds'
             """);
     }
 

@@ -75,9 +75,10 @@ public class AgentRegistrationController {
         }
         List<Map<String, Object>> actions = jdbc.queryForList("""
             SELECT ors_id, status FROM ors_instances
-            WHERE agent_id = ? AND status IN ('STARTING','DRAINING','RELEASED')
+            WHERE agent_id = ? AND status IN ('STARTING','ACTIVE','DRAINING','RELEASED')
             """, agentId).stream().map(row -> Map.<String, Object>of(
-                "type", "STARTING".equals(String.valueOf(row.get("status"))) ? "START_ORS"
+                "type", "STARTING".equals(String.valueOf(row.get("status")))
+                    || "ACTIVE".equals(String.valueOf(row.get("status"))) ? "START_ORS"
                     : "DRAINING".equals(String.valueOf(row.get("status"))) ? "DRAIN_ORS" : "STOP_ORS",
                 "orsId", row.get("ors_id"))).toList();
         List<Map<String, Object>> strategies = jdbc.queryForList("""

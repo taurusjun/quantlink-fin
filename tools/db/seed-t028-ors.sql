@@ -8,11 +8,11 @@ INSERT INTO ors_instances
 VALUES
  ('ors-simlocal-001', 'agent-control-local', 'SIMLOCAL', 'SIMLOCAL-001', 'SIM', 'in-process',
   'ACTIVE', 2, 0, 0, 0, 0, 0, 'simlocal', now()),
- ('ors-simnow-test-001', 'agent-simnow-01', 'SIMNOW', 'TEST-001', 'CTP', 'quantlink-fin-ctp-adapter.service',
-  'RELEASED', 1, 2100, 2101, 2102, 2103, 1100, 'legacy-simnow', null),
+ ('ors-simnow-test-001', 'agent-simnow-01', 'SIMNOW', 'TEST-001', 'CTP', 'runtime-agent:agent-simnow-01',
+  'RELEASED', 1, 2100, 2101, 2102, 2103, 1100, 'runtime-agent:agent-simnow-01', null),
  ('ors-shengli-test-shengli', 'agent-shengli-01', 'SIMSHENGLI', 'TEST-SHENGLI', 'CTP',
-  'quantlink-fin-ctp-adapter-shengli.service', 'PENDING', 0, 2110, 2111, 2112, 2113, 1110,
-  'shengli-test', null)
+  'runtime-agent:agent-shengli-01', 'PENDING', 0, 2110, 2111, 2112, 2113, 1110,
+  'runtime-agent:agent-shengli-01', null)
 ON CONFLICT (ors_id) DO UPDATE SET
   status=EXCLUDED.status,
   order_stream=EXCLUDED.order_stream,
@@ -25,3 +25,14 @@ UPDATE strategy_deployments d
 SET target_ors_id='ors-simlocal-001',
     target_agent_id='agent-control-local'
 WHERE d.account_id='SIMLOCAL-001';
+
+
+INSERT INTO agent_strategy_bindings (agent_id, ors_id, strategy_id, strategy_version, status)
+SELECT 'agent-control-local', 'ors-simlocal-001', id, version, 'ACTIVE'
+FROM strategies
+WHERE status IN ('ACTIVE', 'SHADOW')
+ON CONFLICT (agent_id, strategy_id) DO UPDATE SET
+    ors_id = EXCLUDED.ors_id,
+    strategy_version = EXCLUDED.strategy_version,
+    status = EXCLUDED.status,
+    updated_at = now();

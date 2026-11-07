@@ -22,7 +22,7 @@ public class StrategyExecutionService {
     public StrategyExecutionService(JdbcTemplate jdbc, SimExchangeService simExchange,
                                     MarketDataBroadcaster broadcaster,
                                     ManualOrderPublisher orderPublisher,
-                                    @Value("${qf.strategy.canary:true}") boolean canaryEnabled,
+                                    @Value("${qf.strategy.canary:false}") boolean canaryEnabled,
                                     @Value("${qf.strategy.max-open-orders:20}") int defaultMaxOpenOrders,
                                     @Value("${qf.strategy.max-position:20}") int defaultMaxPosition,
                                     @Value("${qf.strategy.order-ttl-seconds:60}") long orderTtlSeconds) {

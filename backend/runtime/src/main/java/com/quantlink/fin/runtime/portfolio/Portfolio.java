@@ -70,4 +70,19 @@ public final class Portfolio {
         positions.forEach((k, v) -> out.put(k, new Position(k, v.netQty, v.avgPrice)));
         return out;
     }
+
+    /**
+     * Replaces the locally cached position with an authoritative snapshot from
+     * the execution layer. Used by the standalone strategy runner so strategy
+     * risk checks see the same net position as the control plane / CTP.
+     */
+    public void replacePosition(String instrumentId, int netQty, double avgPrice) {
+        State state = positions.computeIfAbsent(instrumentId, ignored -> new State());
+        state.netQty = netQty;
+        state.avgPrice = avgPrice;
+    }
+
+    public void clearPositions() {
+        positions.clear();
+    }
 }

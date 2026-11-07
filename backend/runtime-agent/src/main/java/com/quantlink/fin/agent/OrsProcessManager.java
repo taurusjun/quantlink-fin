@@ -1,0 +1,135 @@
+package com.quantlink.fin.agent;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Supervises the single ORS/CTP adapter process owned by this agent. It is
+ * deliberately separate from strategy instances: one agent = one ORS.
+ */
+public final class OrsProcessManager implements AutoCloseable {
+    public record Snapshot(String orsId, String status, long pid, String startedAt, String error) {
+    }
+
+    private final AgentConfig.Ors config;
+    private final Path logDir;
+    private static final int MAX_RESTARTS = 3;
+    private Process process;
+    private Instant startedAt;
+    private Instant nextStartAt = Instant.EPOCH;
+    private int failures;
+    private boolean downHandled;
+    private String status = "STOPPED";
+    private String error = "";
+
+    public OrsProcessManager(AgentConfig.Ors config, Path logDir) {
+        this.config = config;
+        this.logDir = logDir;
+    }
+
+    public boolean configured() {
+        return config.configured();
+    }
+
+    public synchronized Snapshot start() {
+        if (!configured()) {
+            status = "NOT_CONFIGURED";
+            error = "ors.command is empty";
+            return snapshot();
+        }
+        if (process != null && process.isAlive()) {
+            return snapshot();
+        }
+        if (failures >= MAX_RESTARTS) {
+            status = "HALTED";
+            error = "ORS exited " + failures + " times; manual release/activate required";
+            return snapshot();
+        }
+        if (Instant.now().isBefore(nextStartAt)) {
+            return snapshot();
+        }
+        try {
+            Files.createDirectories(logDir);
+            Path workDir = Path.of(config.workDir());
+            Files.createDirectories(workDir);
+            Path log = logDir.resolve("ors-" + safe(config.orsId()) + ".log");
+            List<String> command = List.of(config.command().trim().split("\\s+"));
+            ProcessBuilder builder = new ProcessBuilder(command)
+                .directory(workDir.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
+            process = builder.start();
+            startedAt = Instant.now();
+            downHandled = false;
+            status = "UP";
+            error = "";
+            System.out.println("[agent] started ORS " + config.orsId() + " pid=" + process.pid());
+        } catch (Exception ex) {
+            failures++;
+            nextStartAt = Instant.now().plusSeconds(Math.min(300, 30L * failures));
+            status = "ERROR";
+            error = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+            System.err.println("[agent] failed to start ORS " + config.orsId() + ": " + error);
+        }
+        return snapshot();
+    }
+
+    public synchronized Snapshot stop() {
+        Process current = process;
+        if (current != null && current.isAlive()) {
+            current.destroy();
+            try {
+                if (!current.waitFor(8, TimeUnit.SECONDS)) {
+                    current.destroyForcibly();
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                current.destroyForcibly();
+            }
+        }
+        process = null;
+        failureReset();
+        status = "STOPPED";
+        return snapshot();
+    }
+
+    public synchronized boolean isRunning() {
+        return process != null && process.isAlive();
+    }
+
+    public synchronized Snapshot snapshot() {
+        if (process != null && !process.isAlive() && !"STOPPED".equals(status) && !downHandled) {
+            downHandled = true;
+            failures++;
+            long backoff = Math.min(300, 30L * failures);
+            nextStartAt = Instant.now().plusSeconds(backoff);
+            status = "DOWN";
+            error = "ORS exited; restart backoff " + backoff + "s";
+            System.err.println("[agent] ORS " + config.orsId() + " exited; backoff "
+                + backoff + "s (" + failures + "/" + MAX_RESTARTS + ")");
+        }
+        return new Snapshot(config.orsId(), status,
+            process == null ? 0 : process.pid(),
+            startedAt == null ? "" : startedAt.toString(), error);
+    }
+
+    private void failureReset() {
+        failures = 0;
+        downHandled = false;
+        nextStartAt = Instant.EPOCH;
+        error = "";
+    }
+
+    private static String safe(String value) {
+        return value == null || value.isBlank() ? "unknown"
+            : value.replaceAll("[^A-Za-z0-9_.-]", "_");
+    }
+
+    @Override
+    public synchronized void close() {
+        stop();
+    }
+}

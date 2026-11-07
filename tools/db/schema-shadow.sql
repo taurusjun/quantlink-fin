@@ -275,3 +275,16 @@ CREATE TABLE IF NOT EXISTS position_history (
     snapshot_json   JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS agent_strategy_bindings (
+    binding_id      BIGSERIAL PRIMARY KEY,
+    agent_id        TEXT NOT NULL REFERENCES runtime_agents(agent_id),
+    ors_id          TEXT NOT NULL REFERENCES ors_instances(ors_id),
+    strategy_id     TEXT NOT NULL REFERENCES strategies(id),
+    strategy_version TEXT NOT NULL DEFAULT 'v0.1.0',
+    status          TEXT NOT NULL DEFAULT 'ACTIVE',
+    process_key     TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (agent_id, strategy_id)
+);

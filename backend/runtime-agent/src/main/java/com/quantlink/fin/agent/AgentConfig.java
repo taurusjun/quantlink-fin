@@ -19,6 +19,21 @@ public final class AgentConfig {
     ) {
     }
 
+    public record Ors(
+        String orsId,
+        String command,
+        String workDir,
+        boolean autostart
+    ) {
+        public boolean configured() {
+            return command != null && !command.isBlank();
+        }
+
+        public static Ors none() {
+            return new Ors("", "", ".", false);
+        }
+    }
+
     public record Config(
         String host,
         int port,
@@ -27,8 +42,15 @@ public final class AgentConfig {
         String controlPlaneUser,
         String controlPlanePassword,
         int heartbeatSeconds,
-        Map<String, Instance> instances
+        Map<String, Instance> instances,
+        Ors ors
     ) {
+        public Config(String host, int port, String token, String controlPlaneUrl,
+                      String controlPlaneUser, String controlPlanePassword,
+                      int heartbeatSeconds, Map<String, Instance> instances) {
+            this(host, port, token, controlPlaneUrl, controlPlaneUser,
+                controlPlanePassword, heartbeatSeconds, instances, Ors.none());
+        }
     }
 
     public static Config load(Path path) throws IOException {
@@ -55,6 +77,12 @@ public final class AgentConfig {
                 ));
             }
         }
+        Ors ors = new Ors(
+            properties.getProperty("ors.id", "").trim(),
+            properties.getProperty("ors.command", "").trim(),
+            properties.getProperty("ors.workDir", ".").trim(),
+            Boolean.parseBoolean(properties.getProperty("ors.autostart", "false"))
+        );
         return new Config(
             properties.getProperty("host", "127.0.0.1"),
             Integer.parseInt(properties.getProperty("port", "19100")),
@@ -63,7 +91,8 @@ public final class AgentConfig {
             properties.getProperty("controlPlaneUser", ""),
             properties.getProperty("controlPlanePassword", ""),
             Integer.parseInt(properties.getProperty("heartbeatSeconds", "5")),
-            instances
+            instances,
+            ors
         );
     }
 

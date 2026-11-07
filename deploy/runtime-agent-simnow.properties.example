@@ -1,0 +1,20 @@
+# RuntimeAgent dedicated to the SimNow account.
+# 1 account = 1 agent = 1 ORS.
+host=127.0.0.1
+port=19101
+token=change-me
+controlPlaneUrl=http://127.0.0.1:18081
+controlPlaneUser=test_admin
+controlPlanePassword=test
+heartbeatSeconds=5
+
+# Strategies running on this agent.
+instances=
+
+# The single ORS / CTP adapter process owned by this agent.
+# ors.command is the complete direct binary command; the agent does not call
+# systemd and does not need sudo.
+ors.id=ors-simnow-test-001
+ors.command=/opt/quantlink-fin/ctp-adapter/qf-ctp-aeron --config /opt/quantlink-fin/ctp/ors_server.cfg --instrument au2612 --instrument ag2612 --aeron-dir /var/lib/quantlink-fin/aeron --daemon --md-stream 1100 --order-stream 2100 --cancel-stream 2101 --update-stream 2102 --trade-stream 2103 --account TEST-001 --agent-id agent-simnow-01 --position-stream 2006 --position-interval 30
+ors.workDir=/opt/quantlink-fin/ctp
+ors.autostart=false

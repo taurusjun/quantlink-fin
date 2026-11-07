@@ -1,19 +1,18 @@
 [Unit]
-Description=quantlink-fin runtime agent
-After=network.target
+Description=quantlink-fin Runtime Agent (SimLocal / local ORS)
+After=network.target quantlink-fin-control.service
+Wants=quantlink-fin-control.service
 
 [Service]
 Type=simple
 User=quantlink
 Group=quantlink
-WorkingDirectory=/opt/quantlink-fin/runtime-agent
-ExecStart=/usr/bin/java -jar /opt/quantlink-fin/runtime-agent/runtime-agent.jar --config /etc/quantlink-fin/runtime-agent.properties
+Environment="JAVA_OPTS=-Dqf.agent.id=agent-control-local -Dqf.agent.logDir=/var/log/quantlink-fin/agent"
+ExecStart=/opt/quantlink-fin/runtime-agent/bin/runtime-agent --config /etc/quantlink-fin/runtime-agent.properties
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 LimitNOFILE=65536
-StandardOutput=append:/var/log/quantlink-fin/runtime-agent.log
-StandardError=append:/var/log/quantlink-fin/runtime-agent.log
 
 [Install]
 WantedBy=multi-user.target

@@ -28,14 +28,24 @@
 
 ## Phase 2
 
-- [ ] deployment generation / ack / rollback
+- [x] deployment generation / ack / rollback（ack 已接入）
 - [x] Agent 注册 / Agent 级心跳 API
-- [ ] Agent 心跳下发动作
-- [ ] drain/cancel/reconcile/release/bind
+- [x] Agent 心跳下发动作（START_ORS / DRAIN_ORS / STOP_ORS）
+- [x] drain/cancel/reconcile/release/bind
+- [x] RuntimeAgent 直接启动 ORS 进程（不依赖 systemd / sudo）
+- [x] Agent 心跳返回绑定策略列表
+- [x] 策略绑定表 `agent_strategy_bindings`
+- [x] `backend:runtime-runner` 可执行策略进程
+- [x] SimLocal 策略从 canary 迁到 RuntimeAgent 策略进程
+- [ ] 策略进程滚动升级 / 版本哈希校验
 
 ## Phase 3
 
+- [x] 顶部 ORS/账户上下文与用户偏好
+- [x] CTP 持仓快照替换 + `position_history` 归档
+- [x] fencing token 从 1000 开始
 - [ ] 多主机 Aeron
 - [ ] Agent token / mTLS
 - [ ] 对账门禁
-- [ ] 顶部账户上下文
+- [ ] SimNow 日盘实盘联调
+- [ ] SimShengli 日盘联调

@@ -24,6 +24,10 @@ class RuntimeAgentTest {
             controlPlaneUrl=http://127.0.0.1:8080
             controlPlaneUser=test_admin
             controlPlanePassword=test
+            ors.id=ors-test-001
+            ors.command=sleep 30
+            ors.workDir=.
+            ors.autostart=false
             instances=sim-1-au-opt
             instance.sim-1-au-opt.strategyId=TEST-STRAT-OPT-01
             instance.sim-1-au-opt.version=v0.1.0
@@ -36,6 +40,9 @@ class RuntimeAgentTest {
         assertEquals("secret", loaded.token());
         assertEquals("TEST-STRAT-OPT-01", loaded.instances().get("sim-1-au-opt").strategyId());
         assertEquals("sleep 30", loaded.instances().get("sim-1-au-opt").command());
+        assertEquals("ors-test-001", loaded.ors().orsId());
+        assertEquals("sleep 30", loaded.ors().command());
+        assertTrue(loaded.ors().configured());
     }
 
     @Test
