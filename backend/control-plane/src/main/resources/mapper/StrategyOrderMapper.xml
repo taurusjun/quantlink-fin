@@ -44,13 +44,14 @@
     </select>
 
     <select id="countOrders" resultType="int">
-        SELECT count(*) FROM orders WHERE strategy_id = #{strategyId}
+        SELECT count(*) FROM orders
+        WHERE strategy_id = #{strategyId} AND created_at::date = CURRENT_DATE
     </select>
 
     <select id="tradedQty" resultType="int">
         SELECT COALESCE(SUM(t.qty), 0)
         FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
-        WHERE o.strategy_id = #{strategyId}
+        WHERE o.strategy_id = #{strategyId} AND t.created_at::date = CURRENT_DATE
     </select>
 
     <select id="findDailyPnl" resultType="double">

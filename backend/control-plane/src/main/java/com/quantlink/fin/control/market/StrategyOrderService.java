@@ -118,7 +118,7 @@ public class StrategyOrderService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "strategy max open orders reached: " + openOrders);
         }
-        if (maxOrders > 0 && mapper.countOrders(request.strategyId()) >= maxOrders) {
+        if (maxOrders > 0 && openOrders >= maxOrders) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "strategy max orders reached: " + maxOrders);
         }
