@@ -46,9 +46,32 @@ type InstrumentFee = {
 }
 
 type PairConfigData = PairConfig & {
+  advanced_json?: string
   dailyState?: PairDailyState
   fees?: InstrumentFee[]
 }
+
+const ADVANCED_FIELDS = [
+  ['beginPlace', 'BEGIN_PLACE'],
+  ['longPlace', 'LONG_PLACE'],
+  ['shortPlace', 'SHORT_PLACE'],
+  ['beginRemove', 'BEGIN_REMOVE'],
+  ['longRemove', 'LONG_REMOVE'],
+  ['shortRemove', 'SHORT_REMOVE'],
+  ['hedgeThres', 'HEDGE_THRES'],
+  ['hedgeSizeRatio', 'HEDGE_SIZE_RATIO'],
+  ['maxSize', 'MAX_SIZE'],
+  ['bidSize', 'BID_SIZE'],
+  ['askSize', 'ASK_SIZE'],
+  ['bidMaxSize', 'BID_MAX_SIZE'],
+  ['askMaxSize', 'ASK_MAX_SIZE'],
+  ['maxQuoteLevel', 'MAX_QUOTE_LEVEL'],
+  ['supportingOrders', 'SUPPORTING_ORDERS'],
+  ['fixSize', 'FIX_SIZE'],
+  ['oppQty', 'OPP_QTY'],
+  ['maxOrderCount', 'MAX_ORDER_COUNT'],
+  ['maxTradedQty', 'MAX_TRADED_QTY'],
+] as const
 
 const API_KEYS: Record<string, string> = {
   priceRatio: 'price_ratio',
@@ -101,6 +124,7 @@ export default function PairConfigDialog({
   onSaved?: () => void
 }) {
   const [form, setForm] = useState<Record<string, string>>({})
+  const [advanced, setAdvanced] = useState<Record<string, string>>({})
   const [daily, setDaily] = useState<PairDailyState>({})
   const [fees, setFees] = useState<InstrumentFee[]>([])
   const [error, setError] = useState('')
@@ -119,6 +143,15 @@ export default function PairConfigDialog({
         next.closeoutTime = data.closeout_time == null ? '' : String(data.closeout_time)
         next.aggressiveFlatTime = data.aggressive_flat_time == null ? '' : String(data.aggressive_flat_time)
         setForm(next)
+        let advancedData: Record<string, unknown> = {}
+        try {
+          advancedData = data.advanced_json ? JSON.parse(data.advanced_json) : {}
+        } catch { advancedData = {} }
+        const nextAdvanced: Record<string, string> = {}
+        for (const [key] of ADVANCED_FIELDS) {
+          nextAdvanced[key] = advancedData[key] == null ? '' : String(advancedData[key])
+        }
+        setAdvanced(nextAdvanced)
         setDaily(data.dailyState ?? {})
         setFees(data.fees ?? [])
       })
@@ -137,6 +170,12 @@ export default function PairConfigDialog({
       for (const [key] of FIELDS) body[key] = form[key]
       body.closeoutTime = form.closeoutTime || null
       body.aggressiveFlatTime = form.aggressiveFlatTime || null
+      const advancedPayload: Record<string, unknown> = {}
+      for (const [key] of ADVANCED_FIELDS) {
+        const value = advanced[key]
+        advancedPayload[key] = value == null || value === '' ? null : Number(value)
+      }
+      body.advanced = advancedPayload
       await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/pair-config`, body)
       onSaved?.()
       onClose()
@@ -162,6 +201,15 @@ export default function PairConfigDialog({
             value={form.closeoutTime ?? ''} onChange={(event) => setField('closeoutTime', event.target.value)} />
           <TextField size="small" label="强制平仓时间" placeholder="14:59"
             value={form.aggressiveFlatTime ?? ''} onChange={(event) => setField('aggressiveFlatTime', event.target.value)} />
+        </Box>
+
+        <Divider sx={{ my: 2 }} />
+        <Typography variant="subtitle2" sx={{ mb: 1 }}>trading 完整 PAIR 参数（高级）</Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
+          {ADVANCED_FIELDS.map(([key, label]) => (
+            <TextField key={key} size="small" label={label} value={advanced[key] ?? ''}
+              onChange={(event) => setAdvanced((current) => ({ ...current, [key]: event.target.value }))} />
+          ))}
         </Box>
 
         <Divider sx={{ my: 2 }} />

@@ -243,3 +243,21 @@ strategy_deployments:
 
 交易日 08:45 Agent/ORS 启动后，策略进程以 INACTIVE 只读提醒模式启动；
 需要交易时在 SimNow ORS 上激活对应 deployment。
+
+## 14. 完整 trading 参数
+
+页面「PAIR参数」高级区已包含：
+
+```text
+BEGIN_PLACE / LONG_PLACE / SHORT_PLACE
+BEGIN_REMOVE / LONG_REMOVE / SHORT_REMOVE
+HEDGE_THRES / HEDGE_SIZE_RATIO
+MAX_SIZE / BID_SIZE / ASK_SIZE
+BID_MAX_SIZE / ASK_MAX_SIZE
+MAX_QUOTE_LEVEL / SUPPORTING_ORDERS
+FIX_SIZE / OPP_QTY
+MAX_ORDER_COUNT / MAX_TRADED_QTY
+```
+
+这些字段存入 `strategy_pair_configs.advanced_json`。
+当前 runner 使用核心阈值，完整字段供后续两腿订单簿执行使用。

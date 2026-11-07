@@ -32,7 +32,8 @@ public class PairConfigController {
                    c.hedge_timeout_millis, c.cooldown_millis, c.max_open_orders,
                    to_char(c.closeout_time, 'HH24:MI') AS closeout_time,
                    to_char(c.aggressive_flat_time, 'HH24:MI') AS aggressive_flat_time,
-                   c.max_loss, c.upnl_loss, c.stop_loss, c.updated_at
+                   c.max_loss, c.upnl_loss, c.stop_loss,
+                   c.advanced_json::text AS advanced_json, c.updated_at
             FROM strategy_pair_configs c WHERE c.strategy_id = ?
             """, id);
         if (rows.isEmpty()) {
@@ -63,8 +64,9 @@ public class PairConfigController {
                 (strategy_id, leg1, leg2, price_ratio, tick_size, alpha, avg_spread_away,
                  entry_spread, exit_spread, remove_spread, order_qty, max_pair_position,
                  slop_ticks, hedge_timeout_millis, cooldown_millis, max_open_orders,
-                 closeout_time, aggressive_flat_time, max_loss, upnl_loss, stop_loss, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::time, ?::time, ?, ?, ?, now())
+                 closeout_time, aggressive_flat_time, max_loss, upnl_loss, stop_loss,
+                 advanced_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::time, ?::time, ?, ?, ?, ?::jsonb, now())
             ON CONFLICT (strategy_id) DO UPDATE SET
                 leg1 = EXCLUDED.leg1, leg2 = EXCLUDED.leg2,
                 price_ratio = EXCLUDED.price_ratio, tick_size = EXCLUDED.tick_size,
@@ -78,7 +80,8 @@ public class PairConfigController {
                 closeout_time = EXCLUDED.closeout_time,
                 aggressive_flat_time = EXCLUDED.aggressive_flat_time,
                 max_loss = EXCLUDED.max_loss, upnl_loss = EXCLUDED.upnl_loss,
-                stop_loss = EXCLUDED.stop_loss, updated_at = now()
+                stop_loss = EXCLUDED.stop_loss, advanced_json = EXCLUDED.advanced_json,
+                updated_at = now()
             """, id, leg1, leg2, ratio, tick,
             number(body, "alpha", 0.0000240672), number(body, "avgSpreadAway", 60),
             number(body, "entrySpread", 0.2), number(body, "exitSpread", 0.1),
@@ -87,7 +90,8 @@ public class PairConfigController {
             integer(body, "hedgeTimeoutMillis", 5000), integer(body, "cooldownMillis", 3000),
             integer(body, "maxOpenOrders", 2), time(body, "closeoutTime"),
             time(body, "aggressiveFlatTime"), number(body, "maxLoss", 0),
-            number(body, "upnlLoss", 0), number(body, "stopLoss", 0));
+            number(body, "upnlLoss", 0), number(body, "stopLoss", 0),
+            toJson(body.get("advanced")));
         jdbc.update("""
             UPDATE strategies
             SET config_json = jsonb_set(jsonb_set(config_json, '{leg1}', to_jsonb(?::text)),
@@ -244,6 +248,29 @@ public class PairConfigController {
             WHERE strategy_id = ? ORDER BY deployment_id DESC LIMIT 1
             """, strategyId);
         return rows.isEmpty() ? "" : String.valueOf(rows.get(0).get("account_id"));
+    }
+
+    private static String toJson(Object value) {
+        if (!(value instanceof Map<?, ?> map) || map.isEmpty()) {
+            return "{}";
+        }
+        StringBuilder sb = new StringBuilder("{");
+        boolean first = true;
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(String.valueOf(entry.getKey()).replace("\"", "\\\"")).append("\":");
+            Object item = entry.getValue();
+            if (item == null) {
+                sb.append("null");
+            } else if (item instanceof Number || item instanceof Boolean) {
+                sb.append(item);
+            } else {
+                sb.append('"').append(String.valueOf(item).replace("\\", "\\\\")
+                    .replace("\"", "\\\"")).append('"');
+            }
+        }
+        return sb.append('}').toString();
     }
 
     private static String text(Map<String, Object> body, String key) {

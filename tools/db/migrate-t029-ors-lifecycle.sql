@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS strategy_pair_configs (
     max_loss               DOUBLE PRECISION NOT NULL DEFAULT 0,
     upnl_loss              DOUBLE PRECISION NOT NULL DEFAULT 0,
     stop_loss              DOUBLE PRECISION NOT NULL DEFAULT 0,
+    advanced_json          JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
