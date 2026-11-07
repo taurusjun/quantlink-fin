@@ -217,3 +217,29 @@ PAIR 参数   → strategy_pair_configs
 ```
 
 Runner 仍需要 Agent 的启动命令和连接信息，但业务参数全部从控制面读取。
+
+## 13. SimNow 策略部署
+
+SimNow 不是 SimLocal 的同一执行域：
+
+```text
+SIMLOCAL-001 → ors-simlocal-001 → agent-control-local
+TEST-001    → ors-simnow-test-001 → agent-simnow-01
+```
+
+切换到 SimNow 时，已有 SimLocal deployment 不会迁移。
+
+已准备：
+
+```text
+agent-simnow-01
+  simnow-opt
+  simnow-hedge
+
+strategy_deployments:
+  TEST-STRAT-OPT-01   → ors-simnow-test-001   INACTIVE
+  TEST-STRAT-HEDGE-01 → ors-simnow-test-001   INACTIVE
+```
+
+交易日 08:45 Agent/ORS 启动后，策略进程以 INACTIVE 只读提醒模式启动；
+需要交易时在 SimNow ORS 上激活对应 deployment。
