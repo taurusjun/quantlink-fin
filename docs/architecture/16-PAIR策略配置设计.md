@@ -174,3 +174,43 @@ Runner → 启动时和每 30 秒从控制面读取配置
 ```
 
 不再需要重启 Agent 来改业务参数。
+
+## 11. 实现状态
+
+已完成：
+
+```text
+strategy_pair_configs
+strategy_daily_state
+instrument_fees
+PAIR 参数弹窗
+PAIR Runner 从控制面读取配置
+PAIR 日终快照任务
+fee CSV 导入接口与 fee_refresh 定时器
+```
+
+当前：
+
+```text
+ag2612 fee_money = 5.005e-05
+ag2706 fee_money = 0.00015
+multiplier = 15
+```
+
+费率来源：
+
+```text
+trading 的 fee_refresh（CTP 直查）→ CSV → import API → instrument_fees
+```
+
+## 12. 禁止手写文件
+
+`daily_init.*` / `fee.csv` 不再作为本系统运行时输入：
+
+```text
+策略日状态 → strategy_daily_state
+费用        → instrument_fees
+PAIR 参数   → strategy_pair_configs
+```
+
+Runner 仍需要 Agent 的启动命令和连接信息，但业务参数全部从控制面读取。

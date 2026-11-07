@@ -155,6 +155,9 @@ public class PairConfigController {
             if (instrument.isBlank()) instrument = text(row, "instrumentId");
             if (instrument.isBlank()) instrument = text(row, "instrument_id");
             if (instrument.isBlank()) continue;
+            Integer exists = jdbc.queryForObject(
+                "SELECT count(*) FROM instruments WHERE id = ?", Integer.class, instrument);
+            if (exists == null || exists == 0) continue;
             jdbc.update("""
                 INSERT INTO instrument_fees
                     (instrument_id, exchange, fee_money_buy, fee_money_sell,

@@ -304,3 +304,35 @@ PAIR 提醒：
 同一策略/合约/方向 NEW 未确认前只保留一条
 确认后才允许下一条
 ```
+
+## 14. PAIR 配置入库
+
+```text
+strategy_pair_configs
+strategy_daily_state
+instrument_fees
+```
+
+验证：
+
+```text
+GET /api/v1/strategies/TEST-STRAT-PAIR-01/pair-config
+PUT /api/v1/strategies/TEST-STRAT-PAIR-01/pair-config
+POST /api/v1/strategies/TEST-STRAT-PAIR-01/daily-state/snapshot
+POST /api/v1/instrument-fees/import
+```
+
+日状态当前：
+
+```text
+avg_px ≈ -62.01
+ytd1=0 today1=0 ytd2=0
+px1=11798 px2=11858
+```
+
+真实费率已导入：
+
+```text
+ag2612 5.005e-05
+ag2706 0.00015
+```
