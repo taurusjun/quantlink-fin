@@ -77,10 +77,11 @@
 
     <insert id="insertOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
-                            price, qty, filled_qty, status, source, venue, strategy_id)
+                            price, qty, filled_qty, status, source, venue, strategy_id,
+                            request_id)
         VALUES (#{row.clientOrderId}, #{row.accountId}, #{row.instrumentId}, #{row.side},
                 #{row.offsetFlag}, #{row.price}, #{row.qty}, 0, 'NEW', 'strategy',
-                #{row.venue}, #{row.strategyId})
+                #{row.venue}, #{row.strategyId}, #{row.requestId})
     </insert>
 
     <update id="updateOrderStatus">
@@ -90,9 +91,9 @@
     </update>
 
     <insert id="insertTrade">
-        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
+        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee, request_id)
         VALUES (#{row.tradeId}, #{row.clientOrderId}, #{row.instrumentId},
-                #{row.side}, #{row.price}, #{row.qty}, 0)
+                #{row.side}, #{row.price}, #{row.qty}, 0, #{row.requestId})
     </insert>
 
     <select id="listOpenOrders" resultType="java.util.Map">

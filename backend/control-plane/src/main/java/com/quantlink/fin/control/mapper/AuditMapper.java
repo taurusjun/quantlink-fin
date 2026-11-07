@@ -9,4 +9,10 @@ public interface AuditMapper {
                @Param("action") String action,
                @Param("target") String target,
                @Param("payloadJson") String payloadJson);
+
+    int insertWithRequest(@Param("actor") String actor,
+                          @Param("action") String action,
+                          @Param("target") String target,
+                          @Param("payloadJson") String payloadJson,
+                          @Param("requestId") String requestId);
 }

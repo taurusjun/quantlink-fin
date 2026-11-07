@@ -1,7 +1,9 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.StrategyAlertMapper;
+import com.quantlink.fin.control.config.RequestIdFilter;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.*;
@@ -89,9 +91,11 @@ public class StrategyAlertController {
                     "status", "ACK", "duplicate", true, "muted", true);
             }
         }
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
         Long alertId = mapper.insertAlert(request.strategyId(), request.orsId(), accountId,
             request.instrumentId(), side, request.price(), request.qty(),
-            request.reason() == null ? "" : request.reason());
+            request.reason() == null ? "" : request.reason(),
+            requestId == null ? "unknown" : requestId);
         String json = "{\"type\":\"strategy-alert\",\"alertId\":" + alertId
             + ",\"strategyId\":\"" + escape(request.strategyId())
             + "\",\"instrumentId\":\"" + escape(request.instrumentId())

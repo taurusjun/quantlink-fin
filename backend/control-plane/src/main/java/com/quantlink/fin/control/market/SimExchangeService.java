@@ -132,13 +132,24 @@ public class SimExchangeService {
     }
 
     public Result submit(String accountId, String instrumentId, String side, double price, int qty) {
+        return submit(accountId, instrumentId, side, price, qty, "DAY", 0);
+    }
+
+    public Result submit(String accountId, String instrumentId, String side, double price,
+                         int qty, String timeInForce, long clientOrderId) {
         if (!enabled) {
             return new Result(false, "DISABLED", 0, qty, 0, List.of());
         }
+        SimTimeInForce tif = switch (timeInForce == null ? "DAY" : timeInForce.toUpperCase()) {
+            case "FAK" -> SimTimeInForce.FAK;
+            case "FOK" -> SimTimeInForce.FOK;
+            case "IOC" -> SimTimeInForce.IOC;
+            default -> SimTimeInForce.DAY;
+        };
         SimExchange.SimResult result = exchange(accountId).submitOrder(new SimOrderRequest(
-            0, instrumentId,
+            clientOrderId, instrumentId,
             "B".equalsIgnoreCase(side) ? SimSide.BUY : SimSide.SELL,
-            price, qty, false, SimTimeInForce.DAY
+            price, qty, false, tif
         ), System.nanoTime());
         return new Result(true, result.update().status().name(),
             result.update().filledQty(), result.update().remainingQty(), result.update().avgPrice(),

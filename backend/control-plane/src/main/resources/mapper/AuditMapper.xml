@@ -6,4 +6,9 @@
         INSERT INTO audit_log (actor, action, target, payload_json)
         VALUES (#{actor}, #{action}, #{target}, #{payloadJson}::jsonb)
     </insert>
+
+    <insert id="insertWithRequest">
+        INSERT INTO audit_log (actor, action, target, payload_json, request_id)
+        VALUES (#{actor}, #{action}, #{target}, #{payloadJson}::jsonb, #{requestId})
+    </insert>
 </mapper>

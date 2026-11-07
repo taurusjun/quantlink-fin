@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS orders (
     source          TEXT NOT NULL DEFAULT 'test',
     venue           TEXT NOT NULL DEFAULT 'SIM',
     strategy_id     TEXT REFERENCES strategies(id),
+    request_id      TEXT,
     error_msg       TEXT NOT NULL DEFAULT '',
     cancel_attempts INTEGER NOT NULL DEFAULT 0,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -95,6 +96,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     action          TEXT NOT NULL,
     target          TEXT,
     payload_json    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    request_id      TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -164,6 +166,7 @@ CREATE TABLE IF NOT EXISTS trades (
     price           NUMERIC(20, 6) NOT NULL,
     qty             INTEGER NOT NULL,
     fee             NUMERIC(20, 6) NOT NULL DEFAULT 0,
+    request_id      TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -309,6 +312,7 @@ CREATE TABLE IF NOT EXISTS strategy_alerts (
     qty             INTEGER NOT NULL DEFAULT 0,
     reason          TEXT NOT NULL DEFAULT '',
     status          TEXT NOT NULL DEFAULT 'NEW',
+    request_id      TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     acked_at        TIMESTAMPTZ,
     acked_by        TEXT NOT NULL DEFAULT ''

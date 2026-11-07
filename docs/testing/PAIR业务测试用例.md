@@ -61,6 +61,32 @@ closeoutBeforeEnd  3 分钟
 aggressiveBeforeEnd 1 分钟
 ```
 
+**注意：**
+
+```text
+avg / exit / shock 使用 mid spread；
+entry / remove 使用交叉价差 longSpread / shortSpread。
+```
+
+ag 日盘不是连续 09:00-15:00：
+
+```text
+09:00-10:15
+10:30-11:30
+13:30-15:00
+```
+
+当前 `instrument_trading_sessions` 只有一段 DAY + 一段 NIGHT，
+无法表达 10:15-10:30 和 11:30-13:30 断点；这是已知模型缺口。
+
+SHFE 夜盘也不是全部 02:30：
+
+```text
+ag / au              02:30
+cu / al / zn / pb / ni / sn  01:00
+rb / hc / ru / bu    23:00
+```
+
 基线市场：
 
 ```text
@@ -118,9 +144,15 @@ P2：边界/体验/可恢复性
 |---|---|---|---|---|
 | PAIR-HEDGE-001 | P0 | 腿1多头成交后对冲 | leg1 多 1，leg2 0，腿2 bid/ask=50/52 | 腿2 SELL OPEN，价格=50-0.5=49.5→49，FAK，qty=1 |
 | PAIR-HEDGE-002 | P0 | 腿1空头成交后对冲 | leg1 空 1，leg2 0 | 腿2 BUY OPEN，价格=52+0.5=52.5→53，FAK，qty=1 |
-| PAIR-HEDGE-003 | P1 | HEDGE_SIZE_RATIO=0.5 | leg1 多 2，leg2 0 | 对冲量=1，不超对冲 |
-| PAIR-HEDGE-004 | P1 | HEDGE_THRES 未触发 | dr=0.3，HEDGE_THRES=0.5 | 不发对冲单 |
-| PAIR-HEDGE-005 | P1 | HEDGE_THRES 触发 | dr=0.7，HEDGE_THRES=0.5 | 发对冲单，qty 按规则取整 |
+| PAIR-HEDGE-003 | P1 | HEDGE_SIZE_RATIO 语义 | leg1 多 2，ratio=0.5，HEDGE_THRES=0.5 | 参考公式 dr=2/0.5=4，应发 4 手对冲；不是 1 手 |
+| PAIR-HEDGE-003A | P1 | ratio=2，leg1 多 1 | dr=0.5；HEDGE_THRES=0.5 时按严格 `>` 不应发；按平台 `>=` 会发 1 手，需明确采用哪种 |
+| PAIR-HEDGE-003B | P1 | ratio=0.5，leg1 多 2 | 应发 4 手 |
+| PAIR-HEDGE-003C | P1 | ratio=0.5，leg1 多 1 | 应发 2 手 |
+| PAIR-HEDGE-003D | P1 | ratio=0.5，leg1 空 2 | 应对称发 4 手 BUY |
+| PAIR-HEDGE-004 | P1 | HEDGE_THRES 未触发 | 用 ratio=3、leg1 多 1 → dr=0.333；HEDGE_THRES=0.5 | 不发对冲单（严格 `>` 与平台 `>=` 此处结论相同） |
+| PAIR-HEDGE-005 | P1 | HEDGE_THRES 触发/取整 | ratio=1.5、leg1 多 1 → dr=0.667；HEDGE_THRES=0.5 | 参考取整：0.667-floor=0.667>0.5 → ceil=1 手 |
+| PAIR-HEDGE-005A | P1 | 取整边界 | dr=1.5，HEDGE_THRES=0.5 | 参考：1.5-floor=0.5 不大于 0.5 → floor=1；平台 round=2，必须二选一 |
+| PAIR-HEDGE-005B | P1 | 阈值高于整手 | ratio=2、leg1 多 1、HEDGE_THRES=0.6 | dr=0.5，不触发；1 手 leg1 全裸，必须告警/禁止该配置 |
 | PAIR-HEDGE-006 | P0 | 对冲价格必须是合法 tick | 腿2 tick=1，slop=0.5 | 最终价格必须是整数 tick，不能出现 11866.5 |
 | PAIR-HEDGE-007 | P0 | 对冲被拒绝时不误平仓 | leg1 多 1，leg2 0，对冲单被 422 拒绝 | 不发送 CLOSE；保留 leg1 持仓，下一 tick 重试 |
 | PAIR-HEDGE-008 | P1 | 对冲部分成交 | leg2 只成交 1/2 | 继续对冲剩余 1 手 |
@@ -131,8 +163,11 @@ P2：边界/体验/可恢复性
 
 | ID | 优先级 | 场景 | 持仓/时间 | 期望 |
 |---|---|---|---|---|
-| PAIR-EXIT-001 | P0 | 多头价差盈利平仓 | leg1 多 1，leg2 空 1，spread≥avg-exitSpread | 腿1 SELL CLOSE，腿2 BUY CLOSE |
-| PAIR-EXIT-002 | P0 | 空头价差盈利平仓 | leg1 空 1，leg2 多 1，spread≤avg+exitSpread | 腿1 BUY CLOSE，腿2 SELL CLOSE |
+| PAIR-EXIT-001 | P0 | 多头价差平仓（mid 口径） | leg1 多 1，leg2 空 1，mid spread≥avg-exitSpread | 腿1 SELL CLOSE，腿2 BUY CLOSE |
+| PAIR-EXIT-001A | P0 | 交叉价差不应触发 mid 平仓 | longSpread 已≥avg-exitSpread，但 mid spread 未到 | 不应平仓；先明确口径 |
+| PAIR-EXIT-002 | P0 | 空头价差平仓（mid 口径） | leg1 空 1，leg2 多 1，mid spread≤avg+exitSpread | 腿1 BUY CLOSE，腿2 SELL CLOSE |
+| PAIR-EXIT-002A | P0 | exit 以 entry 还是 avg 为基准 | 建仓后 avg 漂移，mid spread 在 avg 附近但低于实际 entry | 必须明确；建议以实际 entrySpread 为盈利基准，avg 只做风控 |
+| PAIR-EXIT-002B | P0 | exitSpread 覆盖成本 | 真实 ag 价格/费率，exitSpread=2 tick | 双边手续费+滑点 > 2 tick 时，配置应拒绝或告警 |
 | PAIR-EXIT-003 | P0 | 单腿不是价差持仓 | leg1 多 1，leg2 0，spread 达到平仓条件 | 不发 CLOSE；走对冲 |
 | PAIR-EXIT-004 | P0 | 日盘收盘停止 | 14:58，日盘 session，已有价差持仓 | 撤单，平掉双腿；14:57 后不再开新仓 |
 | PAIR-EXIT-005 | P0 | 夜盘收盘停止 | 02:28，SHFE 夜盘，已有价差持仓 | 撤单，平掉双腿；21:00 不误触发收盘 |
@@ -150,8 +185,12 @@ P2：边界/体验/可恢复性
 | PAIR-RISK-001 | P0 | 最大开仓单数 | MAX_OPEN_ORDERS=2 | 第 3 笔被拒绝 |
 | PAIR-RISK-002 | P0 | 最大订单数 | MAX_ORDERS=2 | 超限被拒绝 |
 | PAIR-RISK-003 | P0 | 最大成交总量 | MAX_TRADED_QTY=10 | 超过被拒绝 |
-| PAIR-RISK-004 | P0 | 最大亏损 | MAX_LOSS=1000，pnl≤-1000 | 禁止新开仓 |
-| PAIR-RISK-005 | P0 | UPNL/STOP LOSS | 阈值触发 | 禁止新开仓/触发平仓（按最终实现） |
+| PAIR-RISK-004 | P0 | 最大亏损 | MAX_LOSS=1000，pnl≤-1000 | 参考是 squareoff；平台若只拦 OPEN，必须允许 CLOSE 并明确不自动 flat |
+| PAIR-RISK-005 | P0 | UPNL/STOP LOSS | 阈值触发 | 拆成 UPNL_LOSS / STOP_LOSS / MAX_LOSS 三个独立用例，明确动作和优先级 |
+| PAIR-RISK-016 | P0 | MAX_LOSS 不能拦 CLOSE | 亏损触发后持仓仍在 | CLOSE 必须放行；否则越亏越平不掉 |
+| PAIR-RISK-017 | P0 | 收盘时 MAX_OPEN_ORDERS 满 | 2 笔挂单，MAX_OPEN_ORDERS=2 | 先撤单，CLOSE 不能被未确认撤单拦住 |
+| PAIR-RISK-018 | P0 | MAX_TRADED_QTY 不能拦平仓 | 已达成交上限，仍有持仓 | CLOSE 放行 |
+| PAIR-RISK-019 | P0 | MAX_SIZE 不能拦降风险 CLOSE | MAX_SIZE=1，需平 2 手 | CLOSE 允许拆单/按规则放行 |
 | PAIR-RISK-006 | P0 | 价格非法 tick | 买 11866.5，tick=1 | 422，错误信息明确；不落 orders |
 | PAIR-RISK-007 | P0 | 数量不满足 lot | qty=0 或 qty%lot≠0 | 422 |
 | PAIR-RISK-008 | P0 | 可平不足 | 无持仓却发 CLOSE | 422，且 runner 不误判为价差持仓 |
@@ -187,6 +226,50 @@ P2：边界/体验/可恢复性
 | PAIR-NIGHT-005 | P1 | 夜盘后日盘 | 02:30 后到 09:00 | 不下单；09:00 恢复 |
 | PAIR-NIGHT-006 | P1 | DCE/CZCE 夜盘 23:00 | 22:58 | 22:57 停止、22:59 强平 |
 
+### H. SimLocal 撮合模型
+
+| ID | 优先级 | 场景 | 条件 | 期望 |
+|---|---|---|---|---|
+| PAIR-SIM-001 | P0 | 被动 DAY 单 rest→成交 | 腿1 挂单后对手价穿越 | orders/trades/positions 全链路落库，clientOrderId 正确 |
+| PAIR-SIM-002 | P0 | FAK 部分成交 | 腿2 FAK 只成交一部分 | 残量立即撤销，状态/持仓正确 |
+| PAIR-SIM-003 | P0 | FAK 0 成交 | 腿2 无可成交价 | 不产生持仓，返回明确状态 |
+| PAIR-SIM-004 | P0 | 无报价/涨跌停 | 腿2 bid/ask 为 0 或封板 | 不静默返回；撤腿1、告警、保留可平仓位 |
+| PAIR-SIM-005 | P0 | 委托价 vs 成交价 | 腿2 FAK 委托 49，对手价 50 | 分开断言委托价、成交价、滑点 |
+| PAIR-SIM-006 | P0 | TIF 不被忽略 | Pair runner 发 FAK | SimLocal 必须按 FAK 撮合，不能落成 DAY |
+
+### I. 交易员干预 / 紧急操作
+
+| ID | 优先级 | 场景 | 条件 | 期望 |
+|---|---|---|---|---|
+| PAIR-OPS-001 | P0 | 一键紧急平仓 | 双腿有持仓/挂单 | 先撤单再平双腿；position=0；暂停报价直到手工 resume |
+| PAIR-OPS-002 | P0 | 暂停 | 裸腿状态 | 只禁止 OPEN，仍允许对冲/CLOSE |
+| PAIR-OPS-003 | P0 | 手工平一条腿 | 策略持仓中手工平腿1 | 策略应平另一条腿或暂停，不能重新开腿2 |
+| PAIR-OPS-004 | P0 | 手工单干扰 | 同账户/合约手工单 | 策略不得和交易员对打 |
+| PAIR-OPS-005 | P0 | 并发幂等 | 紧急平仓与收盘/对冲同时 | 不重复平仓，不重复下单 |
+| PAIR-OPS-006 | P0 | 风控绕过 | MAX_LOSS/MAX_OPEN_ORDERS 已触发 | 紧急平仓/CLOSE 必须放行 |
+| PAIR-OPS-007 | P1 | 审计/权限 | 交易员执行紧急操作 | 记录 who/when/target/action |
+
+### J. 重启与双活
+
+| ID | 优先级 | 场景 | 条件 | 期望 |
+|---|---|---|---|---|
+| PAIR-RESTART-001 | P0 | 重启有 live 挂单 | runner 重启 | adopt 或 cancel，不能重复挂单 |
+| PAIR-RESTART-002 | P0 | 重启有裸腿 | leg1 有仓、leg2 无 | 先补对冲，不新开价差 |
+| PAIR-RESTART-003 | P0 | 双 runner | 两个进程同 strategyId | 只能一个 leader 发单，另一个只读/退出 |
+| PAIR-RESTART-004 | P0 | ORS 重启 | 腿1成交后、对冲前 ORS 重启 | 恢复后补对冲 |
+| PAIR-RESTART-005 | P0 | 持仓中改合约 | 持仓时改 leg1/leg2 | 拒绝或强制先平仓 |
+| PAIR-RESTART-006 | P0 | 对账不一致 | 控制面/ORS/柜台持仓不同 | fail closed：停止报价+告警 |
+
+### K. 交易时段断点
+
+| ID | 优先级 | 场景 | 条件 | 期望 |
+|---|---|---|---|---|
+| PAIR-SESSION-001 | P0 | ag 10:15 断点 | 10:14:59 | 撤单；10:15-10:30 不报价；10:30 恢复 |
+| PAIR-SESSION-002 | P0 | 午休对冲在途 | 11:29 发对冲，13:30 成交 | hedgeTimeout 不把午休算入 |
+| PAIR-SESSION-003 | P0 | 集合竞价 | 08:55-09:00 / 20:55-21:00 | 不报价，不用竞价价更新 avg |
+| PAIR-SESSION-004 | P0 | 01:00 夜盘品种 | cu/al 等 | 01:00 前停止，不是统一 02:30 |
+| PAIR-SESSION-005 | P0 | 两腿时段交集 | 任一腿已收盘 | 停止双边报价/对已成交腿做保护 |
+
 ## 5. 覆盖矩阵
 
 | 模块 | 用例 |
@@ -198,6 +281,10 @@ P2：边界/体验/可恢复性
 | 风控/异常 | RISK-001~015 |
 | 数据/费用/告警/UI | DATA-001~008 |
 | 夜盘/多日 | NIGHT-001~006 |
+| SimLocal 撮合 | SIM-001~006 |
+| 交易员干预/紧急操作 | OPS-001~007 |
+| 重启/双活 | RESTART-001~006 |
+| 交易时段断点 | SESSION-001~005 |
 
 ## 6. 验收标准
 

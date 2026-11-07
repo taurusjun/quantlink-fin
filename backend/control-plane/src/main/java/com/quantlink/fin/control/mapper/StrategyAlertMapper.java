@@ -29,7 +29,8 @@ public interface StrategyAlertMapper {
                      @Param("side") String side,
                      @Param("price") double price,
                      @Param("qty") int qty,
-                     @Param("reason") String reason);
+                     @Param("reason") String reason,
+                     @Param("requestId") String requestId);
 
     int ackAlert(@Param("alertId") long alertId,
                  @Param("ackedBy") String ackedBy);

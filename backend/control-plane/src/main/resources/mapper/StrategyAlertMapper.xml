@@ -38,9 +38,9 @@
 
     <select id="insertAlert" resultType="long" flushCache="true">
         INSERT INTO strategy_alerts
-            (strategy_id, ors_id, account_id, instrument_id, side, price, qty, reason)
+            (strategy_id, ors_id, account_id, instrument_id, side, price, qty, reason, request_id)
         VALUES (#{strategyId}, #{orsId}, #{accountId}, #{instrumentId}, #{side},
-                #{price}, #{qty}, #{reason})
+                #{price}, #{qty}, #{reason}, #{requestId})
         RETURNING alert_id
     </select>
 

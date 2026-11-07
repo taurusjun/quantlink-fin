@@ -3,10 +3,12 @@ package com.quantlink.fin.control.market;
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.api.CommonConfigPayload;
 import com.quantlink.fin.control.api.CommonConfigStore;
+import com.quantlink.fin.control.config.RequestIdFilter;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -67,6 +69,8 @@ public class StrategyOrderService {
     }
 
     public Map<String, Object> submit(Request request, Principal principal) {
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+        if (requestId == null) requestId = "unknown";
         if (request.strategyId() == null || request.strategyId().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "strategyId is required");
         }
@@ -126,44 +130,48 @@ public class StrategyOrderService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "outside trading session or closeout window: " + request.instrumentId());
         }
-        int maxOpen = intConfig(common.get("max_open_orders"), 20);
-        int maxPosition = configInt(request.strategyId(), "maxPosition", 20);
-        int maxOrders = intConfig(common.get("max_orders"), 0);
-        int maxTradedQty = intConfig(common.get("max_traded_qty"), 0);
-        int maxSize = intConfig(common.get("max_size"), 0);
-        int openOrders = mapper.countOpenOrders(request.strategyId());
-        if (openOrders >= maxOpen) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "strategy max open orders reached: " + openOrders);
-        }
-        if (maxOrders > 0 && openOrders >= maxOrders) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "strategy max orders reached: " + maxOrders);
-        }
-        if (maxTradedQty > 0 && mapper.tradedQty(request.strategyId()) + request.qty() > maxTradedQty) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "strategy max traded qty reached: " + maxTradedQty);
-        }
-        if (maxSize > 0 && request.qty() > maxSize) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "order qty exceeds MAX_SIZE: " + request.qty() + " > " + maxSize);
-        }
-        int signedQty = "B".equals(side) ? request.qty() : -request.qty();
-        int net = mapper.netTradedQty(request.strategyId());
-        if (Math.abs(net + signedQty) > maxPosition) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "strategy max position reached: " + (net + signedQty));
-        }
-
-        double lossLimit = Math.max(Math.max(
-            numberConfig(common.get("max_loss"), 0),
-            numberConfig(common.get("stop_loss"), 0)),
-            numberConfig(common.get("upnl_loss"), 0));
-        if (lossLimit > 0) {
-            double pnl = strategyPnlService.totalPnl(request.strategyId());
-            if (pnl <= -lossLimit) {
+        boolean opening = "OPEN".equals(resolution.offset());
+        if (opening) {
+            int maxOpen = intConfig(common.get("max_open_orders"), 20);
+            int maxPosition = configInt(request.strategyId(), "maxPosition", 20);
+            int maxOrders = intConfig(common.get("max_orders"), 0);
+            int maxTradedQty = intConfig(common.get("max_traded_qty"), 0);
+            int maxSize = intConfig(common.get("max_size"), 0);
+            int openOrders = mapper.countOpenOrders(request.strategyId());
+            if (openOrders >= maxOpen) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                    "strategy loss limit reached: " + pnl);
+                    "strategy max open orders reached: " + openOrders);
+            }
+            if (maxOrders > 0 && openOrders >= maxOrders) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "strategy max orders reached: " + maxOrders);
+            }
+            if (maxTradedQty > 0
+                && mapper.tradedQty(request.strategyId()) + request.qty() > maxTradedQty) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "strategy max traded qty reached: " + maxTradedQty);
+            }
+            if (maxSize > 0 && request.qty() > maxSize) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "order qty exceeds MAX_SIZE: " + request.qty() + " > " + maxSize);
+            }
+            int signedQty = "B".equals(side) ? request.qty() : -request.qty();
+            int net = mapper.netTradedQty(request.strategyId());
+            if (Math.abs(net + signedQty) > maxPosition) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "strategy max position reached: " + (net + signedQty));
+            }
+
+            double lossLimit = Math.max(Math.max(
+                numberConfig(common.get("max_loss"), 0),
+                numberConfig(common.get("stop_loss"), 0)),
+                numberConfig(common.get("upnl_loss"), 0));
+            if (lossLimit > 0) {
+                double pnl = strategyPnlService.totalPnl(request.strategyId());
+                if (pnl <= -lossLimit) {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "strategy loss limit reached: " + pnl);
+                }
             }
         }
 
@@ -189,6 +197,7 @@ public class StrategyOrderService {
             out.put("status", duplicate.get("status"));
             out.put("filledQty", duplicate.get("filled_qty"));
             out.put("duplicate", true);
+            out.put("requestId", requestId);
             return out;
         }
 
@@ -203,6 +212,7 @@ public class StrategyOrderService {
         orderRow.put("qty", request.qty());
         orderRow.put("venue", venueId);
         orderRow.put("strategyId", request.strategyId());
+        orderRow.put("requestId", requestId);
         mapper.insertOrder(orderRow);
 
         boolean simVenue = "SIM".equals(venueType) || "SIMLOCAL".equals(venueId);
@@ -213,10 +223,12 @@ public class StrategyOrderService {
         out.put("accountId", accountId);
         out.put("venue", venueId);
         out.put("offset", resolution.offset());
+        out.put("requestId", requestId);
 
         if (simVenue) {
             SimExchangeService.Result result = simExchange.submit(
-                accountId, request.instrumentId(), side, request.price(), request.qty());
+                accountId, request.instrumentId(), side, request.price(), request.qty(),
+                request.timeInForce(), nextId);
             mapper.updateOrderStatus(nextId, result.status(), result.filledQty());
             int fillIndex = 0;
             for (SimExchangeService.FillView fill : result.fills()) {
@@ -227,6 +239,7 @@ public class StrategyOrderService {
                 tradeRow.put("side", fill.side());
                 tradeRow.put("price", fill.price());
                 tradeRow.put("qty", fill.qty());
+                tradeRow.put("requestId", requestId);
                 mapper.insertTrade(tradeRow);
                 simExchange.applyFillPosition(accountId, request.instrumentId(),
                     side, resolution.offset(), fill.qty());
@@ -251,13 +264,14 @@ public class StrategyOrderService {
             out.put("aeronPublished", published.published());
         }
 
-        auditMapper.insert(principal == null ? "runtime-runner" : principal.getName(),
+        auditMapper.insertWithRequest(principal == null ? "runtime-runner" : principal.getName(),
             "STRATEGY_ORDER", request.strategyId(),
             CommonConfigPayload.toJson(Map.of(
                 "clientOrderId", nextId,
                 "instrument", request.instrumentId(),
                 "side", side,
-                "signal", request.signal() == null ? "" : request.signal())));
+                "signal", request.signal() == null ? "" : request.signal())),
+            requestId);
         return out;
     }
 

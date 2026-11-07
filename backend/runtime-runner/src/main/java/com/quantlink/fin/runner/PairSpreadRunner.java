@@ -405,7 +405,11 @@ public final class PairSpreadRunner {
             double price = sellLeg2
                 ? t2.bidPrice() - slopTicks * leg2TickSize
                 : t2.askPrice() + slopTicks * leg2TickSize;
-            int hedgeQty = sized(Math.max(1, (int) Math.round(Math.abs(hedgeDr))));
+            double absDr = Math.abs(hedgeDr);
+            int hedgeQty = absDr - Math.floor(absDr) > hedgeThres
+                ? (int) Math.ceil(absDr)
+                : (int) Math.floor(absDr);
+            hedgeQty = sized(Math.max(1, hedgeQty));
             Long id = submit(leg2, side, price, hedgeQty, "OPEN", TimeInForce.FAK);
             if (id != null) {
                 hedgeOrderId = id;
