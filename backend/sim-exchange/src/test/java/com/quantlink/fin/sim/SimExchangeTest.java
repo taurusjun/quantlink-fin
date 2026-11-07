@@ -64,6 +64,24 @@ class SimExchangeTest {
     }
 
     @Test
+    void restingBuyFillsWhenMarketAskCrosses() {
+        SimOrderUpdate resting = exchange.submit(
+            order(7L, SimSide.BUY, 99.0, 2, false, SimTimeInForce.DAY), 7L);
+        assertEquals(SimOrderStatus.OPEN, resting.status());
+        assertEquals(0, exchange.position("au2612").netQty());
+
+        var results = exchange.updateMarketData(new SimMarketData(
+            "au2612",
+            new double[]{98.0}, new int[]{5},
+            new double[]{99.0}, new int[]{2}
+        ));
+        assertEquals(1, results.size());
+        assertEquals(SimOrderStatus.FILLED, results.get(0).update().status());
+        assertEquals(2, results.get(0).update().filledQty());
+        assertEquals(2, exchange.position("au2612").netQty());
+    }
+
+    @Test
     void sellFillsAtBestBid() {
         SimOrderUpdate update = exchange.submit(order(5L, SimSide.SELL, 100.0, 4, false, SimTimeInForce.DAY), 5L);
         assertEquals(SimOrderStatus.FILLED, update.status());

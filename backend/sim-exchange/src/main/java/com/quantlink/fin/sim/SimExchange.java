@@ -60,8 +60,73 @@ public final class SimExchange {
         this.feeRate = feeRate;
     }
 
-    public void updateMarketData(SimMarketData data) {
+    public List<SimResult> updateMarketData(SimMarketData data) {
         books.computeIfAbsent(data.instrumentId(), ignored -> new Book()).update(data);
+        return matchResting(data.instrumentId());
+    }
+
+    /**
+     * Re-match resting DAY orders whenever the market book updates. The simple
+     * rule is: BUY crosses ask and SELL crosses bid; fill the crossed quantity.
+     */
+    private List<SimResult> matchResting(String instrumentId) {
+        Book book = books.get(instrumentId);
+        if (book == null || resting.isEmpty()) {
+            return List.of();
+        }
+        List<SimResult> results = new ArrayList<>();
+        long timestamp = System.nanoTime();
+        for (Map.Entry<Long, RestingOrder> entry : new ArrayList<>(resting.entrySet())) {
+            RestingOrder order = entry.getValue();
+            if (!order.request.instrumentId().equals(instrumentId)) {
+                continue;
+            }
+            List<SimFill> fills = new ArrayList<>();
+            int remaining = order.remaining;
+            if (order.request.side() == SimSide.BUY) {
+                for (int i = 0; i < book.askPrices.length && remaining > 0; i++) {
+                    double price = book.askPrices[i];
+                    if (book.askQtys[i] <= 0 || (!order.request.market() && order.request.price() < price)) {
+                        continue;
+                    }
+                    int qty = Math.min(remaining, book.askQtys[i]);
+                    book.askQtys[i] -= qty;
+                    remaining -= qty;
+                    fills.add(new SimFill(order.request.clientOrderId(), instrumentId,
+                        order.request.side(), price, qty, timestamp));
+                }
+            } else {
+                for (int i = 0; i < book.bidPrices.length && remaining > 0; i++) {
+                    double price = book.bidPrices[i];
+                    if (book.bidQtys[i] <= 0 || (!order.request.market() && order.request.price() > price)) {
+                        continue;
+                    }
+                    int qty = Math.min(remaining, book.bidQtys[i]);
+                    book.bidQtys[i] -= qty;
+                    remaining -= qty;
+                    fills.add(new SimFill(order.request.clientOrderId(), instrumentId,
+                        order.request.side(), price, qty, timestamp));
+                }
+            }
+            if (fills.isEmpty()) {
+                continue;
+            }
+            int filled = order.remaining - remaining;
+            for (SimFill fill : fills) {
+                applyFill(instrumentId, fill);
+            }
+            double avgPrice = fills.stream().mapToDouble(f -> f.price() * f.qty()).sum() / filled;
+            if (remaining == 0) {
+                resting.remove(entry.getKey());
+            } else {
+                resting.put(entry.getKey(), new RestingOrder(order.request, remaining));
+            }
+            results.add(new SimResult(new SimOrderUpdate(order.request.clientOrderId(), instrumentId,
+                order.request.side(),
+                remaining == 0 ? SimOrderStatus.FILLED : SimOrderStatus.PARTIAL,
+                filled, remaining, avgPrice, ""), fills));
+        }
+        return results;
     }
 
     public SimOrderUpdate submit(SimOrderRequest request, long timestampNanos) {
