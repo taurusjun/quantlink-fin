@@ -180,9 +180,8 @@ private:
         while (!(subscription = aeron_->findSubscription(id))) {
             std::this_thread::yield();
         }
-        while (!subscription->isConnected()) {
-            std::this_thread::yield();
-        }
+        // A subscription is usable before the first publisher connects. Not
+        // waiting here lets ORS come up before strategy runners are started.
         return subscription;
     }
 
