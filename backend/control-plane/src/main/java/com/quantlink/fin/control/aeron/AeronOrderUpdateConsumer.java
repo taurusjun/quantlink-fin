@@ -96,13 +96,14 @@ public class AeronOrderUpdateConsumer {
     private void applyTrade(TradeDecoder trade) {
         long clientOrderId = trade.clientOrderId();
         var orderRows = jdbc.queryForList(
-            "SELECT account_id, instrument_id, side FROM orders WHERE client_order_id = ?", clientOrderId);
+            "SELECT account_id, instrument_id, side, offset_flag FROM orders WHERE client_order_id = ?", clientOrderId);
         if (orderRows.isEmpty()) {
             return;
         }
         String accountId = String.valueOf(orderRows.get(0).get("account_id"));
         String instrumentId = String.valueOf(orderRows.get(0).get("instrument_id"));
         String side = String.valueOf(orderRows.get(0).get("side"));
+        String offset = String.valueOf(orderRows.get(0).get("offset_flag"));
         int qty = trade.qty();
         int inserted = jdbc.update("""
             INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
@@ -115,11 +116,16 @@ public class AeronOrderUpdateConsumer {
             return;
         }
         var positionRows = jdbc.queryForList("""
-            SELECT long_qty, short_qty, avg_price FROM positions
+            SELECT long_qty, short_qty, today_long, today_short,
+                   yesterday_long, yesterday_short, avg_price FROM positions
             WHERE account_id = ? AND instrument_id = ?
             """, accountId, instrumentId);
         int longQty = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("long_qty")).intValue();
         int shortQty = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("short_qty")).intValue();
+        int todayLong = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("today_long")).intValue();
+        int todayShort = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("today_short")).intValue();
+        int yesterdayLong = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("yesterday_long")).intValue();
+        int yesterdayShort = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("yesterday_short")).intValue();
         double avg = positionRows.isEmpty() ? 0 : ((Number) positionRows.get(0).get("avg_price")).doubleValue();
         if ("B".equals(side)) {
             int closed = Math.min(qty, shortQty);
@@ -140,13 +146,48 @@ public class AeronOrderUpdateConsumer {
                 shortQty += opened;
             }
         }
+        int remaining = qty;
+        if ("B".equals(side)) {
+            if ("OPEN".equals(offset)) {
+                todayLong += qty;
+            } else if ("CLOSE_TODAY".equals(offset)) {
+                todayShort = Math.max(0, todayShort - qty);
+            } else if ("CLOSE_YESTERDAY".equals(offset)) {
+                yesterdayShort = Math.max(0, yesterdayShort - qty);
+            } else {
+                int closeToday = Math.min(remaining, todayShort);
+                todayShort -= closeToday;
+                remaining -= closeToday;
+                yesterdayShort = Math.max(0, yesterdayShort - remaining);
+            }
+        } else {
+            if ("OPEN".equals(offset)) {
+                todayShort += qty;
+            } else if ("CLOSE_TODAY".equals(offset)) {
+                todayLong = Math.max(0, todayLong - qty);
+            } else if ("CLOSE_YESTERDAY".equals(offset)) {
+                yesterdayLong = Math.max(0, yesterdayLong - qty);
+            } else {
+                int closeToday = Math.min(remaining, todayLong);
+                todayLong -= closeToday;
+                remaining -= closeToday;
+                yesterdayLong = Math.max(0, yesterdayLong - remaining);
+            }
+        }
+        longQty = todayLong + yesterdayLong;
+        shortQty = todayShort + yesterdayShort;
         jdbc.update("""
-            INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price, updated_at)
-            VALUES (?, ?, ?, ?, ?, now())
+            INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
+                                   today_long, today_short, yesterday_long, yesterday_short,
+                                   avg_price, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
             ON CONFLICT (account_id, instrument_id) DO UPDATE SET
                 long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
+                today_long = EXCLUDED.today_long, today_short = EXCLUDED.today_short,
+                yesterday_long = EXCLUDED.yesterday_long, yesterday_short = EXCLUDED.yesterday_short,
                 avg_price = EXCLUDED.avg_price, updated_at = now()
-            """, accountId, instrumentId, longQty, shortQty, avg);
+            """, accountId, instrumentId, longQty, shortQty,
+            todayLong, todayShort, yesterdayLong, yesterdayShort, avg);
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"trade\"}");
     }
 

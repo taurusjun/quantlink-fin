@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
+import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.market.SimExchangeService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -150,6 +151,7 @@ public class TradingController {
         }
         String side = request.side() == null ? "" : request.side().toUpperCase();
         String offset = normalizeOffset(request.offset());
+        String resolvedOffset = String.valueOf(preview.getOrDefault("resolvedOffset", offset));
         String venue = request.exchange() == null || request.exchange().isBlank()
             ? "SIMLOCAL" : request.exchange().toUpperCase();
         if ("CTP".equals(venue)) {
@@ -182,10 +184,11 @@ public class TradingController {
             INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                                 price, qty, filled_qty, status, source, venue)
             VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'NEW', 'manual', ?)
-            """, nextId, request.accountId(), request.instrumentId(), side, offset,
+            """, nextId, request.accountId(), request.instrumentId(), side, resolvedOffset,
             request.price(), request.qty(), venue);
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
-            Map.of("clientOrderId", nextId, "side", side, "price", request.price(), "qty", request.qty()));
+            Map.of("clientOrderId", nextId, "side", side, "requestedOffset", offset,
+                "resolvedOffset", resolvedOffset, "price", request.price(), "qty", request.qty()));
         boolean simVenue = "SIM".equals(venueType) || "REPLAY".equals(venue);
         SimExchangeService.Result simResult = simVenue
             ? simExchange.submit(request.accountId(), request.instrumentId(), side, request.price(), request.qty())
@@ -206,20 +209,64 @@ public class TradingController {
                     request.instrumentId(), fill.side(), fill.price(), fill.qty());
             }
             var position = simExchange.position(request.instrumentId());
-            int longQty = Math.max(0, position.netQty());
-            int shortQty = Math.max(0, -position.netQty());
+            List<Map<String, Object>> existing = jdbc.queryForList("""
+                SELECT COALESCE(today_long, 0) AS today_long, COALESCE(today_short, 0) AS today_short,
+                       COALESCE(yesterday_long, 0) AS yesterday_long,
+                       COALESCE(yesterday_short, 0) AS yesterday_short
+                FROM positions WHERE account_id = ? AND instrument_id = ?
+                """, request.accountId(), request.instrumentId());
+            int todayLong = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("today_long")).intValue();
+            int todayShort = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("today_short")).intValue();
+            int yesterdayLong = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("yesterday_long")).intValue();
+            int yesterdayShort = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("yesterday_short")).intValue();
+            int remaining = filledQty;
+            if ("B".equals(side)) {
+                if ("OPEN".equals(resolvedOffset)) {
+                    todayLong += filledQty;
+                } else if ("CLOSE_TODAY".equals(resolvedOffset)) {
+                    todayShort = Math.max(0, todayShort - filledQty);
+                } else if ("CLOSE_YESTERDAY".equals(resolvedOffset)) {
+                    yesterdayShort = Math.max(0, yesterdayShort - filledQty);
+                } else {
+                    int closeToday = Math.min(remaining, todayShort);
+                    todayShort -= closeToday;
+                    remaining -= closeToday;
+                    yesterdayShort = Math.max(0, yesterdayShort - remaining);
+                }
+            } else {
+                if ("OPEN".equals(resolvedOffset)) {
+                    todayShort += filledQty;
+                } else if ("CLOSE_TODAY".equals(resolvedOffset)) {
+                    todayLong = Math.max(0, todayLong - filledQty);
+                } else if ("CLOSE_YESTERDAY".equals(resolvedOffset)) {
+                    yesterdayLong = Math.max(0, yesterdayLong - filledQty);
+                } else {
+                    int closeToday = Math.min(remaining, todayLong);
+                    todayLong -= closeToday;
+                    remaining -= closeToday;
+                    yesterdayLong = Math.max(0, yesterdayLong - remaining);
+                }
+            }
+            int longQty = todayLong + yesterdayLong;
+            int shortQty = todayShort + yesterdayShort;
             jdbc.update("""
-                INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price, updated_at)
-                VALUES (?, ?, ?, ?, ?, now())
+                INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
+                                       today_long, today_short, yesterday_long, yesterday_short,
+                                       avg_price, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
                 ON CONFLICT (account_id, instrument_id) DO UPDATE SET
                     long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
+                    today_long = EXCLUDED.today_long, today_short = EXCLUDED.today_short,
+                    yesterday_long = EXCLUDED.yesterday_long,
+                    yesterday_short = EXCLUDED.yesterday_short,
                     avg_price = EXCLUDED.avg_price, updated_at = now()
-                """, request.accountId(), request.instrumentId(), longQty, shortQty, position.avgPrice());
+                """, request.accountId(), request.instrumentId(), longQty, shortQty,
+                todayLong, todayShort, yesterdayLong, yesterdayShort, position.avgPrice());
         }
         ManualOrderPublisher.Result published = simResult.enabled()
             ? new ManualOrderPublisher.Result(false, 0)
             : manualOrderPublisher.publish(nextId, request.accountId(), request.instrumentId(),
-                side, offset, request.price(), request.qty());
+                side, resolvedOffset, request.price(), request.qty());
         java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("clientOrderId", nextId);
         out.put("status", status);
@@ -279,15 +326,31 @@ public class TradingController {
             instrumentType = String.valueOf(instrument.get("instrument_type"));
             exchange = String.valueOf(instrument.get("exchange"));
         }
-        if (!"INVALID".equals(offset) && !instruments.isEmpty()) {
-            boolean splitTodayYesterday = "SHFE".equalsIgnoreCase(exchange)
-                || "INE".equalsIgnoreCase(exchange);
-            if (splitTodayYesterday && "CLOSE".equals(offset)) {
-                reasons.add(exchange + " 区分平今/平昨，请选择 CLOSE_TODAY 或 CLOSE_YESTERDAY");
+        int todayLong = 0;
+        int todayShort = 0;
+        int yesterdayLong = 0;
+        int yesterdayShort = 0;
+        if (!instruments.isEmpty()) {
+            List<Map<String, Object>> posRows = jdbc.queryForList("""
+                SELECT COALESCE(today_long, 0) AS today_long,
+                       COALESCE(today_short, 0) AS today_short,
+                       COALESCE(yesterday_long, 0) AS yesterday_long,
+                       COALESCE(yesterday_short, 0) AS yesterday_short
+                FROM positions WHERE account_id = ? AND instrument_id = ?
+                """, request.accountId(), request.instrumentId());
+            if (!posRows.isEmpty()) {
+                Map<String, Object> pos = posRows.get(0);
+                todayLong = ((Number) pos.get("today_long")).intValue();
+                todayShort = ((Number) pos.get("today_short")).intValue();
+                yesterdayLong = ((Number) pos.get("yesterday_long")).intValue();
+                yesterdayShort = ((Number) pos.get("yesterday_short")).intValue();
             }
-            if (!splitTodayYesterday && ("CLOSE_TODAY".equals(offset) || "CLOSE_YESTERDAY".equals(offset))) {
-                reasons.add(exchange + " 不支持平今/平昨，请选择 CLOSE");
-            }
+        }
+        ExecutionOffsetPolicy.Resolution resolution = ExecutionOffsetPolicy.resolve(
+            exchange, offset, side, request.qty(), todayLong, todayShort, yesterdayLong, yesterdayShort);
+        String resolvedOffset = resolution.offset();
+        if (!resolution.allowed()) {
+            reasons.add(resolution.reason());
         }
         if (tick > 0 && request.price() > 0) {
             double remainder = Math.abs(request.price() - Math.round(request.price() / tick) * tick);
@@ -315,24 +378,8 @@ public class TradingController {
         }
         String reduceOnly = jdbc.queryForObject(
             "SELECT value FROM system_state WHERE key = 'reduce_only'", String.class);
-        if ("true".equalsIgnoreCase(reduceOnly)) {
-            if ("OPEN".equals(offset)) {
-                reasons.add("系统处于只减仓模式，禁止开仓");
-            } else if (!"INVALID".equals(offset) && !instruments.isEmpty()) {
-                List<Map<String, Object>> posRows = jdbc.queryForList("""
-                    SELECT COALESCE(long_qty, 0) AS long_qty, COALESCE(short_qty, 0) AS short_qty
-                    FROM positions WHERE account_id = ? AND instrument_id = ?
-                    """, request.accountId(), request.instrumentId());
-                int closeable = 0;
-                if (!posRows.isEmpty()) {
-                    closeable = "B".equals(side)
-                        ? ((Number) posRows.get(0).get("short_qty")).intValue()
-                        : ((Number) posRows.get(0).get("long_qty")).intValue();
-                }
-                if (request.qty() > closeable) {
-                    reasons.add("可平仓位不足：需要 " + request.qty() + "，可平 " + closeable);
-                }
-            }
+        if ("true".equalsIgnoreCase(reduceOnly) && "OPEN".equals(resolvedOffset)) {
+            reasons.add("系统处于只减仓模式，禁止开仓");
         }
         double notional = request.price() * request.qty() * multiplier;
         double margin = notional * 0.10;
@@ -360,6 +407,7 @@ public class TradingController {
         out.put("multiplier", multiplier);
         out.put("reduceOnly", "true".equalsIgnoreCase(reduceOnly));
         out.put("offset", offset);
+        out.put("resolvedOffset", resolvedOffset);
         out.put("exchange", exchange);
         return out;
     }

@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS positions (
     instrument_id   TEXT NOT NULL REFERENCES instruments(id),
     long_qty        INTEGER NOT NULL DEFAULT 0,
     short_qty       INTEGER NOT NULL DEFAULT 0,
+    today_long      INTEGER NOT NULL DEFAULT 0,
+    today_short     INTEGER NOT NULL DEFAULT 0,
+    yesterday_long  INTEGER NOT NULL DEFAULT 0,
+    yesterday_short INTEGER NOT NULL DEFAULT 0,
     avg_price       NUMERIC(20, 6) NOT NULL DEFAULT 0,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (account_id, instrument_id)

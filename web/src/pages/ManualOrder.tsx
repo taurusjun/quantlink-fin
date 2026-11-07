@@ -54,11 +54,12 @@ type Preview = {
   multiplier: number
   reduceOnly: boolean
   offset?: string
+  resolvedOffset?: string
 }
 
 const OFFSETS: Array<[string, string]> = [
   ['OPEN', '开仓'],
-  ['CLOSE', '平仓'],
+  ['CLOSE', '平仓（自动）'],
   ['CLOSE_TODAY', '平今'],
   ['CLOSE_YESTERDAY', '平昨'],
 ]
@@ -88,7 +89,7 @@ export default function ManualOrder() {
   const selectedInstrument = instruments.find((instrument) => instrument.id === instrumentId)
   const splitTodayYesterday = ['SHFE', 'INE'].includes((selectedInstrument?.exchange ?? '').toUpperCase())
   const availableOffsets = splitTodayYesterday
-    ? OFFSETS.filter(([value]) => value !== 'CLOSE')
+    ? OFFSETS
     : OFFSETS.filter(([value]) => value === 'OPEN' || value === 'CLOSE')
 
   useEffect(() => {
@@ -257,7 +258,9 @@ export default function ManualOrder() {
                     label={preview.allowed ? '风控通过' : '风控拒绝'} />
                   {preview.requiresConfirmation && <Chip size="small" color="warning" label="需二次确认" />}
                   {preview.reduceOnly && <Chip size="small" color="warning" label="只减仓" />}
-                  <Chip size="small" variant="outlined" label={`开平 ${offsetLabel(preview.offset ?? offset)}`} />
+                  <Chip size="small" variant="outlined" label={`请求 ${offsetLabel(preview.offset ?? offset)}`} />
+                  <Chip size="small" color="primary" variant="outlined"
+                    label={`解析 ${offsetLabel(preview.resolvedOffset ?? preview.offset ?? offset)}`} />
                 </Stack>
                 {preview.reasons.map((reason) => <Alert key={reason} severity="error">{reason}</Alert>)}
                 {preview.warnings.map((warning) => <Alert key={warning} severity="warning">{warning}</Alert>)}
