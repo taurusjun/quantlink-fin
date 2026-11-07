@@ -1,4 +1,5 @@
 package com.quantlink.fin.runner;
+import java.time.Instant;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -178,7 +179,7 @@ public final class ControlPlaneClient {
         Map<String, Object> body = new LinkedHashMap<>(state);
         body.put("strategyId", config.strategyId());
         body.put("orsId", config.orsId());
-        body.put("updatedAt", java.time.Instant.now().toString());
+        body.put("updatedAt", Instant.now().toString());
         try {
             post("/api/v1/strategy/pair-state", mapper.writeValueAsString(body));
         } catch (Exception ignored) {
@@ -209,7 +210,7 @@ public final class ControlPlaneClient {
         body.put("exitSpread", snapshot.exitSpread());
         body.put("avgSpreadAway", snapshot.avgSpreadAway());
         body.put("tickSize", snapshot.tickSize());
-        body.put("updatedAt", java.time.Instant.now().toString());
+        body.put("updatedAt", Instant.now().toString());
         try {
             post("/api/v1/strategy/pair-state", mapper.writeValueAsString(body));
         } catch (Exception ignored) {

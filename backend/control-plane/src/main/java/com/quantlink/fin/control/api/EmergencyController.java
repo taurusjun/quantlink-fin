@@ -1,4 +1,6 @@
 package com.quantlink.fin.control.api;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.mapper.AuditMapper;
@@ -66,8 +68,8 @@ public class EmergencyController {
         String scope = request == null || request.scope() == null ? "ALL" : request.scope();
         if (!"ALL".equalsIgnoreCase(scope) && !scope.startsWith("account:")
             && !scope.startsWith("instrument:")) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST,
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
                 "scope must be ALL, account:<id> or instrument:<id>");
         }
         String scopeType = null;

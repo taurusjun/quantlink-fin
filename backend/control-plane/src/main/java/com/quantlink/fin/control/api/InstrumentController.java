@@ -1,4 +1,5 @@
 package com.quantlink.fin.control.api;
+import org.springframework.dao.DuplicateKeyException;
 
 import com.quantlink.fin.control.mapper.InstrumentMapper;
 import org.springframework.http.HttpStatus;
@@ -63,7 +64,7 @@ public class InstrumentController {
         row.put("active", request.active() == null || request.active());
         try {
             mapper.insert(row);
-        } catch (org.springframework.dao.DuplicateKeyException ex) {
+        } catch (DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "instrument already exists: " + id);
         }
         return Map.of("id", id, "created", true);

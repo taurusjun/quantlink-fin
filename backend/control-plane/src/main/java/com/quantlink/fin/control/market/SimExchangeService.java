@@ -1,4 +1,5 @@
 package com.quantlink.fin.control.market;
+import java.util.List;
 
 import com.quantlink.fin.control.mapper.SimExchangeMapper;
 import com.quantlink.fin.sim.SimExchange;
@@ -25,7 +26,7 @@ public class SimExchangeService {
         int filledQty,
         int remainingQty,
         double avgPrice,
-        java.util.List<FillView> fills
+        List<FillView> fills
     ) {
     }
 
@@ -132,7 +133,7 @@ public class SimExchangeService {
 
     public Result submit(String accountId, String instrumentId, String side, double price, int qty) {
         if (!enabled) {
-            return new Result(false, "DISABLED", 0, qty, 0, java.util.List.of());
+            return new Result(false, "DISABLED", 0, qty, 0, List.of());
         }
         SimExchange.SimResult result = exchange(accountId).submitOrder(new SimOrderRequest(
             0, instrumentId,

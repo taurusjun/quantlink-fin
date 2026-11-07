@@ -1,4 +1,5 @@
 package com.quantlink.fin.runner;
+import java.time.LocalDateTime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runtime.order.OrderIntent;
@@ -280,9 +281,9 @@ public final class PairSpreadRunner {
             }
             return;
         }
-        java.time.LocalDateTime nowDateTime = java.time.LocalDateTime.now(ZONE);
+        LocalDateTime nowDateTime = LocalDateTime.now(ZONE);
         LocalDate sessionDate = sessionStartDate(session, nowTime, LocalDate.now(ZONE));
-        java.time.LocalDateTime sessionEnd = java.time.LocalDateTime.of(
+        LocalDateTime sessionEnd = LocalDateTime.of(
             sessionDate.plusDays(session.end().isAfter(session.start()) ? 0 : 1),
             session.end());
         String sessionKey = session.type() + ":" + sessionDate;

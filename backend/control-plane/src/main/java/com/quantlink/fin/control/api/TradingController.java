@@ -1,4 +1,7 @@
 package com.quantlink.fin.control.api;
+import java.util.ArrayList;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
@@ -86,7 +89,7 @@ public class TradingController {
     }
 
     @GetMapping("/strategies/{id}")
-    public Map<String, Object> strategy(@org.springframework.web.bind.annotation.PathVariable String id) {
+    public Map<String, Object> strategy(@PathVariable String id) {
         Map<String, Object> row = mapper.findStrategy(id);
         if (row == null) {
             throw new EmptyResultDataAccessException(1);
@@ -104,8 +107,8 @@ public class TradingController {
         return Map.of("id", request.name(), "status", request.status() == null ? "DRAFT" : request.status());
     }
 
-    @org.springframework.web.bind.annotation.PutMapping("/strategies/{id}")
-    public Map<String, Object> updateStrategy(@org.springframework.web.bind.annotation.PathVariable String id,
+    @PutMapping("/strategies/{id}")
+    public Map<String, Object> updateStrategy(@PathVariable String id,
                                                @RequestBody StrategyRequest request, Principal principal) {
         int updated = mapper.updateStrategy(id, request.name(), request.strategyType(),
             request.status(), request.version(), request.configJson());
@@ -117,7 +120,7 @@ public class TradingController {
     }
 
     @PostMapping("/strategies/{id}/status")
-    public Map<String, Object> strategyStatus(@org.springframework.web.bind.annotation.PathVariable String id,
+    public Map<String, Object> strategyStatus(@PathVariable String id,
                                                @RequestBody StrategyStatusRequest request, Principal principal) {
         String status = request.status() == null ? "" : request.status().trim().toUpperCase();
         if (!List.of("DRAFT", "SHADOW", "ACTIVE", "PAUSED", "STOPPED").contains(status)) {
@@ -185,7 +188,7 @@ public class TradingController {
         boolean simVenue = "SIM".equals(venueType) || "REPLAY".equals(venue);
         SimExchangeService.Result simResult = simVenue
             ? simExchange.submit(request.accountId(), request.instrumentId(), side, request.price(), request.qty())
-            : new SimExchangeService.Result(false, "SENT", 0, request.qty(), 0, java.util.List.of());
+            : new SimExchangeService.Result(false, "SENT", 0, request.qty(), 0, List.of());
         String status = "NEW";
         int filledQty = 0;
         if (simResult.enabled()) {
@@ -241,7 +244,7 @@ public class TradingController {
             ? new ManualOrderPublisher.Result(false, 0)
             : manualOrderPublisher.publish(nextId, request.accountId(), request.instrumentId(),
                 side, resolvedOffset, request.price(), request.qty());
-        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        Map<String, Object> out = new LinkedHashMap<>();
         out.put("clientOrderId", nextId);
         out.put("status", status);
         out.put("source", "manual");
@@ -264,8 +267,8 @@ public class TradingController {
     }
 
     private Map<String, Object> validateOrder(ManualOrderRequest request) {
-        List<String> reasons = new java.util.ArrayList<>();
-        List<String> warnings = new java.util.ArrayList<>();
+        List<String> reasons = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         if (request.qty() <= 0 || request.price() <= 0) {
             reasons.add("价格和数量必须大于 0");
         }
@@ -360,7 +363,7 @@ public class TradingController {
         if (notional >= 500_000) {
             warnings.add("大额手工单：建议拆分或使用算法执行");
         }
-        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        Map<String, Object> out = new LinkedHashMap<>();
         out.put("allowed", reasons.isEmpty());
         out.put("reasons", reasons);
         out.put("warnings", warnings);

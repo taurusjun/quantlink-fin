@@ -1,4 +1,6 @@
 package com.quantlink.fin.control.market;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 import com.quantlink.fin.control.mapper.StrategyDailyStateMapper;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -93,7 +95,7 @@ public class PairDailyStateService {
     private static double jsonNumber(Object json, String key) {
         if (json == null) return 0;
         String text = String.valueOf(json);
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+        Matcher matcher = Pattern.compile(
             "\\\"" + key + "\\\"\\s*:\\s*(-?[0-9.]+)").matcher(text);
         return matcher.find() ? Double.parseDouble(matcher.group(1)) : 0;
     }

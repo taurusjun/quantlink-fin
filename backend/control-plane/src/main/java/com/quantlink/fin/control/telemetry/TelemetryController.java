@@ -1,4 +1,5 @@
 package com.quantlink.fin.control.telemetry;
+import java.util.LinkedHashMap;
 
 import com.quantlink.fin.telemetry.AlertEngine;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,7 +35,7 @@ public class TelemetryController {
     @PostMapping("/metrics")
     public Map<String, Object> metric(@RequestBody MetricRequest request) {
         AlertEngine.Alert alert = alerts.onMetric(request.name(), request.value());
-        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        Map<String, Object> out = new LinkedHashMap<>();
         out.put("name", request.name());
         out.put("value", request.value());
         out.put("state", alerts.status().get("states"));
