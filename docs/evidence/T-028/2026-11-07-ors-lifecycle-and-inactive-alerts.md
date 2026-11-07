@@ -269,3 +269,38 @@ python3 tools/trading_calendar/update_trading_days.py --online --year 2026
 ```text
 POST /api/v1/calendar/reload
 ```
+
+## 13. PAIR 专用 Runner
+
+新增：
+
+```text
+PairSpreadRunner
+```
+
+职责：
+
+```text
+腿1 被动 DAY
+挂单查询/撤单
+腿1 成交后腿2 FAK 对冲
+价差回归平仓
+AVG_SPREAD_AWAY 撤单/平仓
+14:55 收盘前平仓
+pair_state 上报
+```
+
+当前：
+
+```text
+sim-local-pair UP
+TEST-STRAT-PAIR-01 INACTIVE
+腿1=ag2612 腿2=ag2706
+```
+
+PAIR 提醒：
+
+```text
+同一策略/合约/方向 NEW 未确认前只保留一条
+确认后才允许下一条
+```
