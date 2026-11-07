@@ -235,7 +235,7 @@ public class PairConfigController {
                    advanced_json::text AS advanced_json, updated_at
             FROM strategy_common_configs WHERE strategy_id = ?
             """, strategyId);
-        return rows.isEmpty() ? Map.of() : rows.get(0);
+        return rows.isEmpty() ? CommonConfigDefaults.of(strategyId) : rows.get(0);
     }
 
     private List<Map<String, Object>> feesForStrategy(String strategyId, String accountId) {

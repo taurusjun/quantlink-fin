@@ -31,7 +31,7 @@ public class StrategyCommonConfigController {
             FROM strategy_common_configs WHERE strategy_id = ?
             """, id);
         if (rows.isEmpty()) {
-            return Map.of("strategy_id", id);
+            return CommonConfigDefaults.of(id);
         }
         return rows.get(0);
     }

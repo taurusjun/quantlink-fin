@@ -6,7 +6,6 @@ import { useRole } from '../hooks/useRole'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
 import PairConfigDialog from '../components/PairConfigDialog'
-import CommonConfigDialog from '../components/CommonConfigDialog'
 import {
   Alert,
   Box,
@@ -102,29 +101,6 @@ const PAIR_ADVANCED_FIELDS = [
   ['hedgeSizeRatio', 'HEDGE_SIZE_RATIO'],
 ] as const
 
-// Common keys only (strategy_common_configs).
-const COMMON_WIZARD_FIELDS = [
-  ['slopTicks', 'SLOP_TICKS'],
-  ['maxSize', 'MAX_SIZE'],
-  ['bidSize', 'BID_SIZE'],
-  ['askSize', 'ASK_SIZE'],
-  ['bidMaxSize', 'BID_MAX_SIZE'],
-  ['askMaxSize', 'ASK_MAX_SIZE'],
-  ['maxQuoteLevel', 'MAX_QUOTE_LEVEL'],
-  ['supportingOrders', 'SUPPORTING_ORDERS'],
-  ['fixSize', 'FIX_SIZE'],
-  ['oppQty', 'OPP_QTY'],
-  ['maxOrders', 'MAX_ORDERS'],
-  ['maxTradedQty', 'MAX_TRADED_QTY'],
-  ['cross', 'CROSS'],
-  ['pilFactor', 'PIL_FACTOR'],
-  ['absposThres', 'ABSPOS_THRES'],
-  ['upnlLoss', 'UPNL_LOSS'],
-  ['stopLoss', 'STOP_LOSS'],
-  ['closeoutTime', '收盘停止时间'],
-  ['aggressiveFlatTime', '强制平仓时间'],
-] as const
-
 const DEFAULT_PAIR_ADVANCED: Record<string, string> = {
   beginPlace: '0.2', longPlace: '0.3', shortPlace: '0.1',
   beginRemove: '0.08', longRemove: '0.12', shortRemove: '0.04',
@@ -186,10 +162,10 @@ export default function Strategies() {
   const { venues } = useVenues()
   const [deployOrs, setDeployOrs] = useState('')
   const [pairTarget, setPairTarget] = useState<string | null>(null)
-  const [commonTarget, setCommonTarget] = useState<string | null>(null)
   const steps = form.template === 'FUTURES_PAIR'
-    ? ['模板', '两腿与价差', '通用参数', '部署']
+    ? ['模板', '两腿与价差', '部署']
     : STEPS
+  const maxStep = steps.length - 1
 
   const reload = useCallback(async () => {
     try {
@@ -321,33 +297,6 @@ export default function Strategies() {
           cooldownMillis: Number(form.pairAdvanced.cooldownMillis) || 60000,
           advanced: pairAdvanced,
         })
-        // Common execution/risk only.
-        await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/common-config`, {
-          size: Number(form.qty) || 1,
-          maxSize: Number(form.pairAdvanced.maxSize) || 16,
-          bidSize: Number(form.pairAdvanced.bidSize) || 4,
-          askSize: Number(form.pairAdvanced.askSize) || 4,
-          bidMaxSize: Number(form.pairAdvanced.bidMaxSize) || 32,
-          askMaxSize: Number(form.pairAdvanced.askMaxSize) || 32,
-          maxQuoteLevel: Number(form.pairAdvanced.maxQuoteLevel) || 3,
-          supportingOrders: Number(form.pairAdvanced.supportingOrders) || 2,
-          maxOrders: Number(form.pairAdvanced.maxOrders) || 2,
-          maxTradedQty: Number(form.pairAdvanced.maxTradedQty) || 0,
-          crossValue: Number(form.pairAdvanced.cross) || 3,
-          slopTicks: Number(form.pairAdvanced.slopTicks) || 0.5,
-          maxOpenOrders: Number(form.maxOpenOrders) || 2,
-          maxLoss: Number(form.maxLoss) || 0,
-          upnlLoss: Number(form.pairAdvanced.upnlLoss) || 0,
-          stopLoss: Number(form.pairAdvanced.stopLoss) || 0,
-          closeoutTime: form.pairAdvanced.closeoutTime || '14:57',
-          aggressiveFlatTime: form.pairAdvanced.aggressiveFlatTime || '14:59',
-          advanced: {
-            fixSize: Number(form.pairAdvanced.fixSize) || 1,
-            oppQty: Number(form.pairAdvanced.oppQty) || 1000,
-            pilFactor: Number(form.pairAdvanced.pilFactor) || 0,
-            absposThres: Number(form.pairAdvanced.absposThres) || 0,
-          },
-        })
       }
       let deployWarning = ''
       if (form.mode !== 'DRAFT') {
@@ -443,7 +392,7 @@ export default function Strategies() {
         <Box>
           <Typography variant="h5">策略配置</Typography>
           <Typography variant="caption" color="text.secondary">
-            模板 → 标的/期权链 → 报价 → 风险 → 部署；JSON 只作为只读导出
+            策略只配置私有参数；通用执行/风控参数在「通用配置」维护
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
@@ -511,7 +460,6 @@ export default function Strategies() {
                     {s.type === 'futures_pair' && (
                       <Button size="small" onClick={() => setPairTarget(s.id)}>PAIR参数</Button>
                     )}
-                    <Button size="small" onClick={() => setCommonTarget(s.id)}>通用参数</Button>
                     <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade}>部署</Button>
                     {s.deploymentStatus === 'ACTIVE' ? (
                       <Button size="small" color="error"
@@ -555,7 +503,7 @@ export default function Strategies() {
       </Card>
 
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="md">
-        <DialogTitle>新建策略 · 4 步向导</DialogTitle>
+        <DialogTitle>新建策略 · {steps.length} 步向导</DialogTitle>
         <DialogContent>
           <Stepper activeStep={step} sx={{ my: 2 }}>
             {steps.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
@@ -587,60 +535,75 @@ export default function Strategies() {
 
           {step === 1 && form.template === 'FUTURES_PAIR' && (
             <Stack spacing={2}>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" select fullWidth label="腿1 合约" value={form.leg1}
+              <Alert severity="info">
+                这里只保存 PAIR 私有参数到 strategy_pair_configs。
+                通用执行/风控参数请到独立的「通用配置」页面维护。
+              </Alert>
+              <Box sx={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
+                gap: 1.5,
+              }}>
+                <TextField size="small" select label="腿1 合约" value={form.leg1}
+                  sx={{ gridColumn: 'span 6' }}
                   onChange={(e) => setForm({ ...form, leg1: e.target.value })}>
                   {instruments.filter((instrument) => instrument.active).map((instrument) => (
                     <MenuItem key={instrument.id} value={instrument.id}>{instrument.id}</MenuItem>
                   ))}
                 </TextField>
-                <TextField size="small" select fullWidth label="腿2 合约" value={form.leg2}
+                <TextField size="small" select label="腿2 合约" value={form.leg2}
+                  sx={{ gridColumn: 'span 6' }}
                   onChange={(e) => setForm({ ...form, leg2: e.target.value })}>
                   {instruments.filter((instrument) => instrument.active).map((instrument) => (
                     <MenuItem key={instrument.id} value={instrument.id}>{instrument.id}</MenuItem>
                   ))}
                 </TextField>
-              </Stack>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="入场价差" value={form.pairEntry}
+
+                <TextField size="small" label="入场价差" value={form.pairEntry}
+                  sx={{ gridColumn: 'span 4' }}
                   onChange={(e) => setForm({ ...form, pairEntry: e.target.value })} />
-                <TextField size="small" fullWidth label="出场价差" value={form.pairExit}
+                <TextField size="small" label="出场价差" value={form.pairExit}
+                  sx={{ gridColumn: 'span 4' }}
                   onChange={(e) => setForm({ ...form, pairExit: e.target.value })} />
-                <TextField size="small" fullWidth label="撤单价差" value={form.pairRemove}
+                <TextField size="small" label="撤单价差" value={form.pairRemove}
+                  sx={{ gridColumn: 'span 4' }}
                   onChange={(e) => setForm({ ...form, pairRemove: e.target.value })} />
-              </Stack>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="AVG_SPREAD_AWAY" value={form.pairAvgAway}
+
+                <TextField size="small" label="AVG_SPREAD_AWAY" value={form.pairAvgAway}
+                  sx={{ gridColumn: 'span 3' }}
                   onChange={(e) => setForm({ ...form, pairAvgAway: e.target.value })} />
-                <TextField size="small" fullWidth label="alpha" value={form.pairAlpha}
+                <TextField size="small" label="alpha" value={form.pairAlpha}
+                  sx={{ gridColumn: 'span 3' }}
                   onChange={(e) => setForm({ ...form, pairAlpha: e.target.value })} />
-                <TextField size="small" fullWidth label="tick size" value={form.pairTick}
+                <TextField size="small" label="tick size" value={form.pairTick}
+                  sx={{ gridColumn: 'span 3' }}
                   onChange={(e) => setForm({ ...form, pairTick: e.target.value })} />
-                <TextField size="small" fullWidth label="价格比例" value={form.pairRatio}
+                <TextField size="small" label="价格比例" value={form.pairRatio}
+                  sx={{ gridColumn: 'span 3' }}
                   onChange={(e) => setForm({ ...form, pairRatio: e.target.value })} />
-              </Stack>
-              <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="最大价差持仓" value={form.maxPosition}
+
+                <TextField size="small" label="最大价差持仓" value={form.maxPosition}
+                  sx={{ gridColumn: 'span 4' }}
                   onChange={(e) => setForm({ ...form, maxPosition: e.target.value })} />
-                <TextField size="small" fullWidth label="对冲超时 ms" value={form.pairAdvanced.hedgeTimeoutMillis ?? ''}
+                <TextField size="small" label="对冲超时 ms" value={form.pairAdvanced.hedgeTimeoutMillis ?? ''}
+                  sx={{ gridColumn: 'span 4' }}
                   onChange={(event) => setForm({
                     ...form,
                     pairAdvanced: { ...form.pairAdvanced, hedgeTimeoutMillis: event.target.value },
                   })} />
-                <TextField size="small" fullWidth label="冷却 ms" value={form.pairAdvanced.cooldownMillis ?? ''}
+                <TextField size="small" label="冷却 ms" value={form.pairAdvanced.cooldownMillis ?? ''}
+                  sx={{ gridColumn: 'span 4' }}
                   onChange={(event) => setForm({
                     ...form,
                     pairAdvanced: { ...form.pairAdvanced, cooldownMillis: event.target.value },
                   })} />
-              </Stack>
-              <Alert severity="info">
-                这里只保存 PAIR 私有参数到 strategy_pair_configs。
-                通用执行/风控参数在下一步，保存到 strategy_common_configs。
-              </Alert>
-              <Typography variant="subtitle2">PAIR 私有高级参数</Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
+
+                <Typography variant="subtitle2" sx={{ gridColumn: 'span 12' }}>
+                  PAIR 私有高级参数
+                </Typography>
                 {PAIR_ADVANCED_FIELDS.map(([key, label]) => (
                   <TextField key={key} size="small" label={label}
+                    sx={{ gridColumn: 'span 3' }}
                     value={form.pairAdvanced[key] ?? ''}
                     onChange={(event) => setForm({
                       ...form,
@@ -682,47 +645,6 @@ export default function Strategies() {
             </Stack>
           )}
 
-          {step === 2 && form.template === 'FUTURES_PAIR' && (
-            <Stack spacing={2}>
-              <Alert severity="info">
-                以下参数保存到 strategy_common_configs，适用于所有策略，不属于 PAIR 私有配置。
-              </Alert>
-              <Typography variant="subtitle2">通用执行参数</Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
-                <TextField size="small" label="SIZE 下单数量" value={form.qty}
-                  onChange={(e) => setForm({ ...form, qty: e.target.value })} />
-                {COMMON_WIZARD_FIELDS
-                  .filter(([key]) => !['upnlLoss', 'stopLoss', 'closeoutTime', 'aggressiveFlatTime'].includes(key))
-                  .map(([key, label]) => (
-                    <TextField key={key} size="small" label={label}
-                      value={form.pairAdvanced[key] ?? ''}
-                      onChange={(event) => setForm({
-                        ...form,
-                        pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
-                      })} />
-                  ))}
-              </Box>
-              <Typography variant="subtitle2">通用风控参数</Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.2 }}>
-                <TextField size="small" label="最大挂单" value={form.maxOpenOrders}
-                  onChange={(e) => setForm({ ...form, maxOpenOrders: e.target.value })} />
-                <TextField size="small" label="MAX_LOSS" value={form.maxLoss}
-                  onChange={(e) => setForm({ ...form, maxLoss: e.target.value })} />
-                {['upnlLoss', 'stopLoss', 'closeoutTime', 'aggressiveFlatTime'].map((key) => {
-                  const label = COMMON_WIZARD_FIELDS.find(([field]) => field === key)?.[1] ?? key
-                  return (
-                    <TextField key={key} size="small" label={label}
-                      value={form.pairAdvanced[key] ?? ''}
-                      onChange={(event) => setForm({
-                        ...form,
-                        pairAdvanced: { ...form.pairAdvanced, [key]: event.target.value },
-                      })} />
-                  )
-                })}
-              </Box>
-            </Stack>
-          )}
-
           {step === 2 && form.template !== 'FUTURES_PAIR' && (
             <Stack spacing={2}>
               <Stack direction="row" spacing={2}>
@@ -761,7 +683,7 @@ export default function Strategies() {
             </Stack>
           )}
 
-          {step === 3 && form.template === 'FUTURES_PAIR' && (
+          {step === 2 && form.template === 'FUTURES_PAIR' && (
             <Stack spacing={2}>
               <Typography variant="subtitle2">部署</Typography>
               <TextField size="small" select label="部署模式" value={form.mode}
@@ -810,8 +732,8 @@ export default function Strategies() {
         <DialogActions>
           <Button onClick={() => setOpen(false)}>取消</Button>
           <Button disabled={step === 0} onClick={() => setStep((v) => Math.max(0, v - 1))}>上一步</Button>
-          {step < 3 ? (
-            <Button variant="contained" onClick={() => setStep((v) => Math.min(3, v + 1))}>下一步</Button>
+          {step < maxStep ? (
+            <Button variant="contained" onClick={() => setStep((v) => Math.min(maxStep, v + 1))}>下一步</Button>
           ) : (
             <Button variant="contained" onClick={() => void createStrategy()}>创建并部署</Button>
           )}
@@ -851,14 +773,7 @@ export default function Strategies() {
         />
       )}
 
-      {commonTarget && (
-        <CommonConfigDialog
-          strategyId={commonTarget}
-          open={commonTarget !== null}
-          onClose={() => setCommonTarget(null)}
-          onSaved={() => void reload()}
-        />
-      )}
+
     </Stack>
   )
 }

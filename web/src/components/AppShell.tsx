@@ -64,6 +64,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
       { to: '/strategies', label: '策略配置', icon: <TuneIcon fontSize="small" /> },
+      { to: '/common-config', label: '通用配置', icon: <TuneIcon fontSize="small" /> },
       { to: '/meta', label: '合约配置', icon: <SettingsIcon fontSize="small" /> },
       { to: '/venues', label: '柜台与账户', icon: <SettingsIcon fontSize="small" /> },
       { to: '/fees', label: '费率配置', icon: <SettingsIcon fontSize="small" /> },

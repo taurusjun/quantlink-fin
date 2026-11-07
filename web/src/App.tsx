@@ -4,6 +4,7 @@ import AppShell from './components/AppShell'
 import Alerts from './pages/Alerts'
 import Audit from './pages/Audit'
 import Calendar from './pages/Calendar'
+import CommonConfig from './pages/CommonConfig'
 import Dashboard from './pages/Dashboard'
 import Execution from './pages/Execution'
 import Fees from './pages/Fees'
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/manual" element={<ManualOrder />} />
         <Route path="/indicators" element={<Indicators />} />
         <Route path="/strategies" element={<Strategies />} />
+        <Route path="/common-config" element={<CommonConfig />} />
         <Route path="/strategy-view" element={<StrategyView />} />
         <Route path="/meta" element={<MetaConfig />} />
         <Route path="/fees" element={<Fees />} />
