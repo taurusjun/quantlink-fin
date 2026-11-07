@@ -160,6 +160,7 @@ const EMPTY_FORM = {
   pairAvgAway: '100',
   pairAlpha: '0.0000240672',
   pairTick: '1',
+  pairRatio: '1',
   pairAdvanced: { ...DEFAULT_PAIR_ADVANCED },
 }
 
@@ -298,7 +299,7 @@ export default function Strategies() {
         await apiPut(`/api/v1/strategies/${encodeURIComponent(form.name)}/pair-config`, {
           leg1: form.leg1,
           leg2: form.leg2,
-          priceRatio: 1,
+          priceRatio: Number(form.pairRatio) || 1,
           tickSize: Number(form.pairTick),
           alpha: Number(form.pairAlpha),
           avgSpreadAway: Number(form.pairAvgAway),
@@ -649,6 +650,8 @@ export default function Strategies() {
                   onChange={(e) => setForm({ ...form, pairAlpha: e.target.value })} />
                 <TextField size="small" fullWidth label="tick size" value={form.pairTick}
                   onChange={(e) => setForm({ ...form, pairTick: e.target.value })} />
+                <TextField size="small" fullWidth label="价格比例" value={form.pairRatio}
+                  onChange={(e) => setForm({ ...form, pairRatio: e.target.value })} />
               </Stack>
               <Alert severity="info">以下是 trading PAIR 的完整阈值；核心参数和高级参数都会写入数据库。</Alert>
               <Typography variant="subtitle2">完整 PAIR 参数</Typography>
