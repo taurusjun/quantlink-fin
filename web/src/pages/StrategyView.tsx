@@ -337,7 +337,8 @@ export default function StrategyView() {
   const selectedAlerts = (historyAlerts.length > 0
     ? historyAlerts
     : alerts.filter((alert) => alert.strategy_id === selected))
-  const latestAlert = selectedAlerts[0]
+  const unreadAlerts = selectedAlerts.filter((alert) => alert.status === 'NEW')
+  const latestAlert = unreadAlerts[0]
 
   useEffect(() => {
     if (!data || !selected || !latestAlert) return
@@ -351,7 +352,6 @@ export default function StrategyView() {
       .then(loadHistory)
       .catch(() => { /* next poll retries */ })
   }, [data, selected, latestAlert, alerts, ack, loadHistory])
-  const triggered = selectedAlerts.length > 0
 
   const ackTriggered = async () => {
     setStatusBusy(true)
@@ -448,7 +448,7 @@ export default function StrategyView() {
 
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
 
-      {triggered && (
+      {unreadAlerts.length > 0 && (
         <Alert
           severity="warning"
           action={data?.strategy.deployment_status === 'ACTIVE' ? (

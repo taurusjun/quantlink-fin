@@ -23,6 +23,7 @@ import {
   Typography,
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
+import Accounts from './Accounts'
 
 type Venue = {
   id: string
@@ -141,9 +142,9 @@ export default function Venues() {
     <Stack spacing={2} data-testid="venues-page">
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Box>
-          <Typography variant="h5">交易所柜台</Typography>
+          <Typography variant="h5">柜台与账户</Typography>
           <Typography variant="caption" color="text.secondary">
-            柜台是连接通道；与合约基础数据、账户、费率分开配置。
+            交易所柜台与归属账户一起配置；合约基础数据和费率仍独立。
           </Typography>
         </Box>
         <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={openCreate}>
@@ -199,6 +200,8 @@ export default function Venues() {
           </Table>
         </CardContent>
       </Card>
+
+      <Accounts />
 
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>{editing ? `编辑柜台 ${editing}` : '新增交易所柜台'}</DialogTitle>

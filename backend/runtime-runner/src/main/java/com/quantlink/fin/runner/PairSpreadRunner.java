@@ -50,6 +50,7 @@ public final class PairSpreadRunner {
     private long lastCloseAt;
     private LocalDate closedDate;
     private LocalDate aggressiveClosedDate;
+    private boolean alertLatched;
 
     private PairSpreadRunner(RunnerConfig config) {
         this.config = config;
@@ -248,9 +249,14 @@ public final class PairSpreadRunner {
         }
 
         if ("INACTIVE".equals(mode)) {
-            if (pairPosition == 0 && leg1Net == 0 && leg2Net == 0
-                && leg1OrderId == 0 && (spread < avg - entrySpread || spread > avg + entrySpread)) {
+            boolean trigger = pairPosition == 0 && leg1Net == 0 && leg2Net == 0
+                && leg1OrderId == 0 && (spread < avg - entrySpread || spread > avg + entrySpread);
+            if (!trigger) {
+                // Re-arm only after the spread returns inside the entry band.
+                alertLatched = false;
+            } else if (!alertLatched) {
                 alert(t1, "PAIR spread trigger", spread);
+                alertLatched = true;
                 lastActionAt = now + Math.max(30_000, cooldownMillis);
             }
             return;
@@ -409,6 +415,7 @@ public final class PairSpreadRunner {
         state.put("entryPending", leg1OrderId != 0);
         state.put("entrySide", "B".equals(leg1OrderSide) ? "LONG"
             : "S".equals(leg1OrderSide) ? "SHORT" : "");
+        state.put("alertLatched", alertLatched);
         state.put("openOrders", openOrders);
         client.updatePairState(state);
     }

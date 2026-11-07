@@ -41,7 +41,8 @@ public class AccountConfigController {
                    a.balance, a.available, a.margin, a.status, a.updated_at
             FROM accounts a
             LEFT JOIN venue_configs v ON v.id = a.venue_id
-            ORDER BY a.account_type, a.id
+            WHERE a.account_type = 'TRADING'
+            ORDER BY a.id
             """);
     }
 
