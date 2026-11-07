@@ -54,8 +54,20 @@ session:        day session only (night front is closed)
 gateway config: /etc/quantlink-fin/ctp/ors_server_shengli.cfg
 ```
 
-The password/auth code live only in the server-side config file above; do not
-commit or echo them.
+SimShengli is a **day-session-only** venue; its night front is closed. Do not
+start it at night for validation.
+
+CTP secrets are being moved to the local encrypted store:
+
+```text
+/etc/quantlink-fin/secrets/ctp.key   root:quantlink 0640
+/etc/quantlink-fin/secrets/ctp.enc   root:quantlink 0640
+```
+
+`tools/security/ctp_secrets.py` imports/renders them. The SimShengli agent uses
+`deploy/run-ors-secure.sh` to render `/opt/quantlink-fin/run/ors-shengli.cfg`
+before starting ORS. Plaintext `.cfg` remains only as a fallback until day-session
+validation. Do not commit or echo secrets.
 
 ## Execution ownership invariant
 

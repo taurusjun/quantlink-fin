@@ -18,9 +18,10 @@ OUT_DIR=/opt/quantlink-fin/run
 OUT="$OUT_DIR/ors-${NAME}.cfg"
 mkdir -p "$OUT_DIR"
 
-/opt/quantlink-fin/tools/security/ctp_secrets.py render \
+/opt/quantlink-fin/tools/security/ctp_secrets.py \
   --key /etc/quantlink-fin/secrets/ctp.key \
   --file /etc/quantlink-fin/secrets/ctp.enc \
+  render \
   --account "$ACCOUNT" \
   --template "$TEMPLATE" \
   --out "$OUT" >/dev/null
