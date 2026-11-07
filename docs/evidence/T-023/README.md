@@ -1,6 +1,6 @@
 # T-023 Electron Desktop Shell — 阶段证据
 
-- 状态：DOING（macOS 应用已打包，未做启动截图）
+- 状态：DOING（macOS 应用已打包；启动冒烟已完成，见 macos-smoke.md）
 - 单实例锁
 - 主窗口 + 监控窗口 + 期权链/订单窗口
 - 窗口位置/大小持久化

@@ -14,8 +14,12 @@ import path from 'node:path'
 import { checkForUpdates } from './update'
 import { OfflineCache } from './offline'
 
+if (process.env.QF_INSECURE_TLS === '1') {
+  app.commandLine.appendSwitch('ignore-certificate-errors')
+}
+
 const isDev = !app.isPackaged
-const WEB_URL = process.env.QF_WEB_URL ?? 'http://127.0.0.1:5173'
+const WEB_URL = process.env.QF_WEB_URL ?? (app.isPackaged ? 'https://101.43.54.190:8443' : 'http://127.0.0.1:5173')
 
 type WindowState = { width: number; height: number; x?: number; y?: number }
 
@@ -48,11 +52,11 @@ function saveState(win: BrowserWindow) {
 }
 
 function routeTo(win: BrowserWindow, route: string) {
-  if (isDev) {
+  if (WEB_URL.startsWith('http://') || WEB_URL.startsWith('https://')) {
     void win.loadURL(`${WEB_URL}${route}`)
     return
   }
-  void win.loadFile(path.join(app.getAppPath(), 'web/dist/index.html')).then(() => {
+  void win.loadFile(path.join(app.getAppPath(), 'web/index.html')).then(() => {
     if (route !== '/') {
       void win.webContents.executeJavaScript(
         `window.history.pushState({}, '', '${route}');window.dispatchEvent(new PopStateEvent('popstate'));`,
