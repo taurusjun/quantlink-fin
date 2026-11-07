@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { alpha, useTheme } from '@mui/material/styles'
 import {
   Alert,
   Box,
@@ -9,9 +10,15 @@ import {
   CardContent,
   Chip,
   Divider,
+  IconButton,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material'
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
+import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import EventAvailableIcon from '@mui/icons-material/EventAvailable'
+import NightsStayIcon from '@mui/icons-material/NightsStay'
 
 type CalendarStatus = {
   available: boolean
@@ -36,17 +43,22 @@ type CalendarDay = {
   past: boolean
 }
 
-type CalendarMonth = {
-  year: number
-  month: number
-  days: CalendarDay[]
-}
-
+type CalendarMonth = { year: number; month: number; days: CalendarDay[] }
 type UpcomingDay = { date: string; weekday: string }
 
-const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+
+function dateLabel(value: string) {
+  const date = new Date(`${value}T00:00:00`)
+  return `${date.getMonth() + 1}月${date.getDate()}日`
+}
+
+function weekdayLabel(value: string) {
+  return weekdays[(new Date(`${value}T00:00:00`).getDay() + 6) % 7]
+}
 
 export default function Calendar() {
+  const theme = useTheme()
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
@@ -61,7 +73,7 @@ export default function Calendar() {
     Promise.all([
       apiGet<CalendarStatus>('/api/v1/calendar/status'),
       apiGet<CalendarMonth>(`/api/v1/calendar/month?year=${year}&month=${month}`),
-      apiGet<UpcomingDay[]>('/api/v1/calendar/upcoming?limit=10'),
+      apiGet<UpcomingDay[]>('/api/v1/calendar/upcoming?limit=12'),
     ])
       .then(([nextStatus, nextView, nextUpcoming]) => {
         if (cancelled) return
@@ -87,108 +99,185 @@ export default function Calendar() {
 
   const firstWeekday = view ? (new Date(year, month - 1, 1).getDay() + 6) % 7 : 0
   const blanks = Array.from({ length: firstWeekday }, (_, i) => i)
+  const tradingCount = view?.days.filter((day) => day.trading).length ?? 0
 
   return (
     <Stack spacing={2} data-testid="calendar-page">
-      <Box>
-        <Typography variant="h5">交易日历</Typography>
-        <Typography variant="caption" color="text.secondary">
-          数据源与 quantlink-trading 共用：trading_days.txt（周一~周五 − 休市日）
-        </Typography>
-      </Box>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1.5}>
+        <Box>
+          <Typography variant="h5">交易日历</Typography>
+          <Typography variant="caption" color="text.secondary">
+            与 quantlink-trading 共用 trading_days.txt · 交易日、夜盘与下一交易日
+          </Typography>
+        </Box>
+        {status && (
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`${status.firstDay} ~ ${status.lastDay} · ${status.totalDays} 个交易日`}
+          />
+        )}
+      </Stack>
 
       {error && <Alert severity="error">{error}</Alert>}
-
-      {status && !status.available && (
-        <Alert severity="error">交易日历不可用：{status.error}</Alert>
-      )}
-
+      {status && !status.available && <Alert severity="error">交易日历不可用：{status.error}</Alert>}
       {status?.expired && (
-        <Alert severity="error">交易日历已过期：最后一天 {status.lastDay}，请更新 trading_days.txt</Alert>
+        <Alert severity="error">交易日历已过期：最后一天 {status.lastDay}，请更新日历</Alert>
       )}
 
       {status && (
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.5 }}>
-          {[
-            ['今天', status.today],
-            ['今日状态', status.todayTradingDay ? '交易日' : '非交易日'],
-            ['下一交易日', status.nextTradingDay || '无'],
-            ['距下一交易日', status.nextGapDays == null ? '—' : `${status.nextGapDays} 天`],
-          ].map(([label, value]) => (
-            <Card key={label} variant="outlined">
-              <CardContent sx={{ py: 1.2, '&:last-child': { pb: 1.2 } }}>
-                <Typography variant="caption" color="text.secondary">{label}</Typography>
-                <Typography sx={{ fontSize: 20, fontWeight: 700 }}>{value}</Typography>
-              </CardContent>
-            </Card>
-          ))}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1.3fr 1fr 1fr' }, gap: 1.5 }}>
+          <Card
+            variant="outlined"
+            sx={{
+              background: status.todayTradingDay
+                ? `linear-gradient(135deg, ${alpha(theme.palette.success.main, 0.18)}, ${alpha(theme.palette.success.main, 0.03)})`
+                : `linear-gradient(135deg, ${alpha(theme.palette.warning.main, 0.16)}, ${alpha(theme.palette.warning.main, 0.02)})`,
+            }}
+          >
+            <CardContent>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <EventAvailableIcon color={status.todayTradingDay ? 'success' : 'warning'} />
+                <Typography variant="caption" color="text.secondary">今天</Typography>
+              </Stack>
+              <Typography sx={{ mt: 1, fontSize: 28, fontWeight: 700 }}>
+                {dateLabel(status.today)} · {weekdayLabel(status.today)}
+              </Typography>
+              <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                <Chip
+                  size="small"
+                  color={status.todayTradingDay ? 'success' : 'warning'}
+                  label={status.todayTradingDay ? '交易日' : '休市'}
+                />
+                <Chip
+                  size="small"
+                  icon={<NightsStayIcon />}
+                  color={status.nightSessionOk ? 'success' : 'default'}
+                  variant="outlined"
+                  label={status.nightSessionOk ? '夜盘允许' : '夜盘取消'}
+                />
+              </Stack>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="caption" color="text.secondary">下一交易日</Typography>
+              <Typography sx={{ mt: 1, fontSize: 26, fontWeight: 700 }}>
+                {status.nextTradingDay ? dateLabel(status.nextTradingDay) : '无'}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {status.nextTradingDay ? weekdayLabel(status.nextTradingDay) : '—'}
+                {status.nextGapDays != null ? ` · ${status.nextGapDays} 天后` : ''}
+              </Typography>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="caption" color="text.secondary">本月交易日</Typography>
+              <Typography sx={{ mt: 1, fontSize: 26, fontWeight: 700 }}>{tradingCount} 天</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {year} 年 {month} 月
+              </Typography>
+            </CardContent>
+          </Card>
         </Box>
       )}
 
       <Card variant="outlined">
-        <CardContent>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Button size="small" onClick={() => shiftMonth(-1)}>上月</Button>
-              <Typography variant="subtitle1">{year} 年 {month} 月</Typography>
-              <Button size="small" onClick={() => shiftMonth(1)}>下月</Button>
+        <CardContent sx={{ p: { xs: 1.5, md: 2 } }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              <IconButton size="small" onClick={() => shiftMonth(-1)}><ChevronLeftIcon /></IconButton>
+              <Typography variant="h6" sx={{ minWidth: 130, textAlign: 'center' }}>
+                {year} 年 {month} 月
+              </Typography>
+              <IconButton size="small" onClick={() => shiftMonth(1)}><ChevronRightIcon /></IconButton>
+              <Button size="small" onClick={() => {
+                setYear(now.getFullYear())
+                setMonth(now.getMonth() + 1)
+              }}>回到本月</Button>
             </Stack>
-            <Stack direction="row" spacing={1}>
-              <Chip size="small" color={status?.todayTradingDay ? 'success' : 'default'}
-                label={status?.todayTradingDay ? '今天是交易日' : '今天休市'} />
-              <Chip size="small" color={status?.nightSessionOk ? 'success' : 'warning'}
-                label={status?.nightSessionOk ? '夜盘允许' : '夜盘取消'} />
-              <Chip size="small" variant="outlined"
-                label={`${status?.firstDay ?? '—'} ~ ${status?.lastDay ?? '—'} · ${status?.totalDays ?? 0} 天`} />
+            <Stack direction="row" spacing={1} sx={{ display: { xs: 'none', sm: 'flex' } }}>
+              <Chip size="small" variant="outlined" color="success" label="交易日" />
+              <Chip size="small" variant="outlined" color="warning" label="休市" />
+              <Chip size="small" variant="outlined" label="周末" />
             </Stack>
           </Stack>
           <Divider sx={{ mb: 1 }} />
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.5 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.75 }}>
             {weekdays.map((day) => (
-              <Typography key={day} variant="caption" align="center" color="text.secondary">{day}</Typography>
+              <Typography key={day} variant="caption" align="center" color="text.secondary" sx={{ py: 0.5 }}>
+                {day}
+              </Typography>
             ))}
-            {blanks.map((i) => <Box key={`blank-${i}`} />)}
-            {view?.days.map((day) => {
-              const date = new Date(`${day.date}T00:00:00`)
-              const color = day.trading ? 'success.main' : day.weekend ? 'text.disabled' : 'warning.main'
-              const background = day.trading ? 'success.light' : day.weekend ? 'action.hover' : 'warning.light'
-              return (
+            {blanks.map((i) => <Box key={`blank-${i}`} sx={{ minHeight: { xs: 58, md: 76 } }} />)}
+            {view?.days.map((day) => (
+              <Tooltip key={day.date} title={
+                `${day.date} · ${day.trading ? '交易日' : day.weekend ? '周末' : '休市'}`
+              }>
                 <Box
-                  key={day.date}
                   sx={{
-                    minHeight: 54,
-                    borderRadius: 1,
-                    p: 0.75,
-                    bgcolor: background,
-                    border: day.today ? 2 : 1,
-                    borderColor: day.today ? 'primary.main' : 'transparent',
-                    opacity: day.past ? 0.55 : 1,
+                    minHeight: { xs: 58, md: 76 },
+                    borderRadius: 1.5,
+                    p: { xs: 0.6, md: 1 },
+                    border: 1,
+                    borderColor: day.today ? 'primary.main' : 'divider',
+                    bgcolor: day.trading
+                      ? alpha(theme.palette.success.main, day.today ? 0.18 : 0.07)
+                      : day.weekend
+                        ? alpha(theme.palette.text.disabled, 0.05)
+                        : alpha(theme.palette.warning.main, 0.08),
+                    opacity: day.past && !day.today ? 0.55 : 1,
+                    transition: 'transform 120ms ease, box-shadow 120ms ease',
+                    '&:hover': { transform: 'translateY(-1px)', boxShadow: 2 },
+                    boxShadow: day.today ? 1 : 0,
                   }}
                 >
-                  <Typography variant="caption" sx={{ color, fontWeight: day.today ? 700 : 500 }}>
-                    {date.getDate()}
-                  </Typography>
-                  <Typography variant="caption" display="block" color="text.secondary">
-                    {day.trading ? '交易' : day.weekend ? '周末' : '休市'}
-                  </Typography>
+                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        fontWeight: day.today ? 800 : 600,
+                        color: day.today ? 'primary.main' : 'text.primary',
+                      }}
+                    >
+                      {new Date(`${day.date}T00:00:00`).getDate()}
+                    </Typography>
+                    {day.today && <Chip size="small" color="primary" label="今天" sx={{ height: 18, fontSize: 10 }} />}
+                  </Stack>
+                  {day.trading ? (
+                    <Typography variant="caption" color="success.main" sx={{ fontWeight: 600 }}>交易</Typography>
+                  ) : (
+                    <Typography variant="caption" color={day.weekend ? 'text.disabled' : 'warning.main'}>
+                      {day.weekend ? '周末' : '休市'}
+                    </Typography>
+                  )}
                 </Box>
-              )
-            })}
+              </Tooltip>
+            ))}
           </Box>
         </CardContent>
       </Card>
 
       <Card variant="outlined">
         <CardContent>
-          <Typography variant="subtitle2" sx={{ mb: 1 }}>接下来的交易日</Typography>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          <Typography variant="subtitle2" sx={{ mb: 1.5 }}>接下来的交易日</Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(6, 1fr)' }, gap: 1 }}>
             {upcoming.map((day) => (
-              <Chip key={day.date} label={`${day.date} · 周${weekdays[(new Date(`${day.date}T00:00:00`).getDay() + 6) % 7]}`} />
+              <Box key={day.date} sx={{ p: 1.25, borderRadius: 1.5, border: 1, borderColor: 'divider' }}>
+                <Typography variant="caption" color="text.secondary">{weekdayLabel(day.date)}</Typography>
+                <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{dateLabel(day.date)}</Typography>
+                <Typography variant="caption" color="text.secondary">{day.date}</Typography>
+              </Box>
             ))}
-            {upcoming.length === 0 && <Typography variant="body2" color="text.secondary">日历中没有后续交易日</Typography>}
-          </Stack>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-            夜盘规则沿用 trading：今天是交易日且下一交易日距今 ≤ 3 自然日才允许夜盘。
+            {upcoming.length === 0 && (
+              <Typography variant="body2" color="text.secondary">日历中没有后续交易日</Typography>
+            )}
+          </Box>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+            夜盘规则：今天是交易日且下一交易日距今 ≤ 3 自然日才允许夜盘。
           </Typography>
         </CardContent>
       </Card>
