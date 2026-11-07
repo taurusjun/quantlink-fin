@@ -27,6 +27,7 @@ public final class PairSpreadRunner {
 
     private final RunnerConfig config;
     private final ControlPlaneClient client;
+    private final MarketDataProvider marketData;
     private String leg1;
     private String leg2;
     private double priceRatio;
@@ -80,8 +81,13 @@ public final class PairSpreadRunner {
     }
 
     private PairSpreadRunner(RunnerConfig config) {
+        this(config, new ControlPlaneClient(config));
+    }
+
+    private PairSpreadRunner(RunnerConfig config, ControlPlaneClient client) {
         this.config = config;
-        this.client = new ControlPlaneClient(config);
+        this.client = client;
+        this.marketData = MarketDataProviderFactory.create(config, client);
         this.leg1 = config.get("leg1", "");
         this.leg2 = config.get("leg2", "");
         this.priceRatio = config.getDouble("priceRatio", 1);
@@ -113,8 +119,12 @@ public final class PairSpreadRunner {
 
     public static void run(RunnerConfig config) throws Exception {
         PairSpreadRunner runner = new PairSpreadRunner(config);
-        runner.refreshConfig();
-        runner.loop();
+        try {
+            runner.refreshConfig();
+            runner.loop();
+        } finally {
+            runner.marketData.close();
+        }
     }
 
     private void loop() throws Exception {
@@ -271,7 +281,7 @@ public final class PairSpreadRunner {
     private void tick() throws Exception {
         ControlPlaneClient.DeploymentState deployment = client.deploymentState();
         mode = deployment.status();
-        List<ControlPlaneClient.Tick> ticks = client.ticks();
+        List<ControlPlaneClient.Tick> ticks = marketData.ticks();
         Map<String, ControlPlaneClient.Tick> byInstrument = new HashMap<>();
         for (ControlPlaneClient.Tick tick : ticks) {
             byInstrument.put(tick.instrumentId(), tick);

@@ -45,6 +45,7 @@ public final class RuntimeRunnerMain {
             return;
         }
         ControlPlaneClient controlPlane = new ControlPlaneClient(config);
+        MarketDataProvider marketData = MarketDataProviderFactory.create(config, controlPlane);
         ControlPlaneClient.DeploymentState initial = controlPlane.deploymentState();
         AtomicReference<ControlPlaneClient.DeploymentState> deployment =
             new AtomicReference<>(initial);
@@ -94,7 +95,7 @@ public final class RuntimeRunnerMain {
                     controlPlane.updatePairState(pair.snapshot(), deployment.get().status());
                     nextPairState = now + 2000;
                 }
-                for (ControlPlaneClient.Tick tick : controlPlane.ticks()) {
+                for (ControlPlaneClient.Tick tick : marketData.ticks()) {
                     if (tick.instrumentId() == null || tick.instrumentId().isBlank()) {
                         continue;
                     }
@@ -116,6 +117,7 @@ public final class RuntimeRunnerMain {
             }
         }
         engine.stop();
+        marketData.close();
     }
 
     private static void refreshPositions(Portfolio portfolio, ControlPlaneClient controlPlane) {

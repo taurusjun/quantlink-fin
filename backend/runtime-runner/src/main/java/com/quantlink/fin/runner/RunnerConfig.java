@@ -66,6 +66,14 @@ public final class RunnerConfig {
         return getLong("orderThrottleMillis", 3000);
     }
 
+    public String aeronDir() {
+        return get("aeronDir", "");
+    }
+
+    public int mdStream() {
+        return getInt("mdStream", 0);
+    }
+
     public String get(String key, String fallback) {
         String value = properties.getProperty(key);
         return value == null || value.isBlank() ? fallback : value.trim();
