@@ -242,3 +242,30 @@ runner 状态更新时间
 ```
 
 PAIR 状态由 runner 每 2 秒写入 `pair_state`。
+
+## 12. PAIR 页面与在线日历
+
+PAIR 专用面板已验证：
+
+```text
+/strategy-view?strategy=TEST-STRAT-PAIR-01
+leg1=ag2612 / leg2=ag2706
+spread=-56 / avg=-50
+entryPending=true / entrySide=LONG
+PAIR deployment=INACTIVE
+```
+
+PAIR runner 每 2 秒写 `pair_state`。
+
+在线日历：
+
+```bash
+python3 tools/trading_calendar/update_trading_days.py --online --year 2026
+```
+
+使用 `timor.tech` 公共节假日 API，失败回退内嵌 `HOLIDAYS`。
+更新外部文件后可 reload：
+
+```text
+POST /api/v1/calendar/reload
+```
