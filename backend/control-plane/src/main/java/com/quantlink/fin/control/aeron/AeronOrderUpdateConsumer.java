@@ -71,6 +71,10 @@ public class AeronOrderUpdateConsumer {
                     if ("NEW".equals(status) && "ACCEPTED".equals(reason)) {
                         status = "OPEN";
                     }
+                    if (reason.startsWith("CANCEL_FAILED:")) {
+                        status = "CANCEL_FAILED";
+                        reason = reason.substring("CANCEL_FAILED:".length());
+                    }
                     jdbc.update("""
                         UPDATE orders SET status = ?, filled_qty = ?,
                             error_msg = CASE WHEN ? = '' OR ? = 'ACCEPTED' THEN error_msg ELSE ? END

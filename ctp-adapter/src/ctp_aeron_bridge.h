@@ -160,7 +160,9 @@ private:
             .filledQty(report.filledQty)
             .remainingQty(report.remainingQty)
             .avgPrice(report.avgPrice)
-            .putReason(report.status == "OPEN" ? "ACCEPTED" : report.reason.c_str())
+            .putReason(report.status == "OPEN" ? "ACCEPTED"
+                : report.status == "CANCEL_FAILED" ? ("CANCEL_FAILED:" + report.reason).c_str()
+                : report.reason.c_str())
             .timestamp(0);
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
@@ -189,7 +191,7 @@ private:
         if (value == "FILLED") return quantlink_fin_sbe::OrderStatus::FILLED;
         if (value == "PARTIAL") return quantlink_fin_sbe::OrderStatus::PARTIAL;
         if (value == "CANCELED") return quantlink_fin_sbe::OrderStatus::CANCELED;
-        if (value == "REJECTED") return quantlink_fin_sbe::OrderStatus::REJECTED;
+        if (value == "REJECTED" || value == "CANCEL_FAILED") return quantlink_fin_sbe::OrderStatus::REJECTED;
         if (value == "OPEN") return quantlink_fin_sbe::OrderStatus::NEW;
         return quantlink_fin_sbe::OrderStatus::NEW;
     }

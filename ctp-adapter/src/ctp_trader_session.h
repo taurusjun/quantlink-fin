@@ -344,10 +344,18 @@ private:
             }
         }
 
-        void OnRspOrderAction(CThostFtdcInputOrderActionField*, CThostFtdcRspInfoField* info,
+        void OnRspOrderAction(CThostFtdcInputOrderActionField* input, CThostFtdcRspInfoField* info,
                               int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
                 std::cerr << "[ctp] cancel rejected: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                if (owner_.orderHandler_ && input != nullptr) {
+                    OrderReport report;
+                    report.clientOrderId = std::strtoull(input->OrderRef, nullptr, 10);
+                    report.instrumentId = input->InstrumentID;
+                    report.status = "CANCEL_FAILED";
+                    report.reason = std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
+                    owner_.orderHandler_(report);
+                }
             }
         }
 
