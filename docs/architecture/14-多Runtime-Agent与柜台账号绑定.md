@@ -196,6 +196,60 @@ source=STRATEGY 策略单
 - 策略部署还没有绑定 route generation
 - Phase 1 只完成了手工单和撤单的 route 化，策略路径需要继续改造
 
+
+## 5.2 参考 quantlink-trading 的订单路径
+
+参考项目的策略并不直接连接 CTP，也不决定 offset 或 Aeron stream。
+
+路径：
+
+```text
+Strategy
+  → ExecutionStrategy::SendNewOrder(... m_account ...)
+  → CommonClient::SendNewOrder(...)
+  → RequestMsg { AccountID, StrategyID, Product, Symbol, Side, Price, Qty }
+  → Connector::SendNewOrder
+  → m_requestQueue[Exchange_Type]
+  → ORS
+  → CTP
+```
+
+关键代码：
+
+```text
+tbsrc/Strategies/ExecutionStrategy.cpp:1563
+tbsrc/main/CommonClient.cpp:957
+C++_deps/hftbase/Connector/include/connector.h:275
+ors/China/src/ORSServer.cpp:406
+```
+
+对应关系：
+
+- 策略只提供账户、策略号、合约、方向、价格、数量
+- `AccountID` 和 `StrategyID` 放在 RequestMsg 里
+- ORS 进程从配置读取 `BROKER_ID` / `INVESTOR_ID`
+- offset 由 ORS 的 `SetCombOffsetFlag` 按今昨仓自动解析
+- 人工后台 `tbadmin` 也是构造 RequestMsg 入队，不直接调 CTP
+
+因此参考项目里“业务不感知底层”的本质是：
+
+```text
+策略/手工 → RequestMsg → 队列/ORS → CTP
+```
+
+它的队列主要按 `Exchange_Type` 划分，隐含假设是一个 ORS 部署对应一个柜台/账户。
+
+我们的多 Agent 场景不能只按交易所分队列，因为同一交易所可能有多个账户、多个 Agent，所以要把队列/流升级为：
+
+```text
+account_id
+  → 唯一 ACTIVE OrderRoute
+  → binding/agent
+  → order_stream
+```
+
+也就是说：**route 就是参考项目 RequestMsg 队列在多账户/多 Agent 下的升级版。**
+
 ## 6. 分阶段实施
 
 ### Phase 0：模型 + 只读拓扑
