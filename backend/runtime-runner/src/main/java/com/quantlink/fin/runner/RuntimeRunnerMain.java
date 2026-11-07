@@ -139,12 +139,30 @@ public final class RuntimeRunnerMain {
             tick.lastPrice(),
             0,
             0,
-            new double[]{bid, 0, 0, 0, 0},
-            new int[]{Math.max(0, tick.bidQty()), 0, 0, 0, 0},
-            new double[]{ask, 0, 0, 0, 0},
-            new int[]{Math.max(0, tick.askQty()), 0, 0, 0, 0},
+            depthPrices(tick.bidPrices(), bid, 5),
+            depthQtys(tick.bidQtys(), Math.max(0, tick.bidQty()), 5),
+            depthPrices(tick.askPrices(), ask, 5),
+            depthQtys(tick.askQtys(), Math.max(0, tick.askQty()), 5),
             "simulated".equals(tick.source()) || "fixed".equals(tick.source())
         );
+    }
+
+    private static double[] depthPrices(double[] values, double fallback, int depth) {
+        double[] out = new double[depth];
+        for (int i = 0; i < depth; i++) {
+            out[i] = values != null && i < values.length && values[i] > 0 ? values[i]
+                : (i == 0 ? fallback : 0);
+        }
+        return out;
+    }
+
+    private static int[] depthQtys(int[] values, int fallback, int depth) {
+        int[] out = new int[depth];
+        for (int i = 0; i < depth; i++) {
+            out[i] = values != null && i < values.length ? Math.max(0, values[i])
+                : (i == 0 ? fallback : 0);
+        }
+        return out;
     }
 
     private static final class ModeAwareOrderSink implements OrderSink {

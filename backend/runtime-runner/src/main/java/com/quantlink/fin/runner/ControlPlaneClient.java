@@ -29,8 +29,37 @@ public final class ControlPlaneClient {
         int bidQty,
         int askQty,
         long timestampMs,
-        String source
+        String source,
+        double[] bidPrices,
+        int[] bidQtys,
+        double[] askPrices,
+        int[] askQtys
     ) {
+        public Tick(String instrumentId, double lastPrice, double bidPrice, double askPrice,
+                    int bidQty, int askQty, long timestampMs, String source) {
+            this(instrumentId, lastPrice, bidPrice, askPrice, bidQty, askQty,
+                timestampMs, source, new double[]{bidPrice}, new int[]{bidQty},
+                new double[]{askPrice}, new int[]{askQty});
+        }
+
+        public Tick {
+            if (bidPrices == null || bidPrices.length == 0) bidPrices = new double[]{bidPrice};
+            if (bidQtys == null || bidQtys.length == 0) bidQtys = new int[]{bidQty};
+            if (askPrices == null || askPrices.length == 0) askPrices = new double[]{askPrice};
+            if (askQtys == null || askQtys.length == 0) askQtys = new int[]{askQty};
+            bidPrices = bidPrices.clone();
+            bidQtys = bidQtys.clone();
+            askPrices = askPrices.clone();
+            askQtys = askQtys.clone();
+        }
+
+        public double bidPrice(int level) {
+            return level >= 0 && level < bidPrices.length ? bidPrices[level] : 0;
+        }
+
+        public double askPrice(int level) {
+            return level >= 0 && level < askPrices.length ? askPrices[level] : 0;
+        }
     }
 
     public record Position(String instrumentId, int netQty, double avgPrice) {

@@ -10,6 +10,8 @@ import java.util.Map;
 public interface AeronOrderMapper {
     List<Map<String, Object>> listActiveStreams();
 
+    List<Integer> listMdStreams();
+
     Map<String, Object> findRunningRoute(@Param("accountId") String accountId);
 
     int applyOrderUpdate(@Param("status") String status,

@@ -2,6 +2,7 @@ package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
+import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
@@ -24,6 +25,7 @@ import java.util.Map;
 @Component
 public class AeronOrderUpdateConsumer {
     private final AeronOrderMapper orders;
+    private final StrategyPositionService strategyPositions;
     private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
     private final String aeronDir;
@@ -35,10 +37,13 @@ public class AeronOrderUpdateConsumer {
     private Thread worker;
     private volatile boolean running;
 
-    public AeronOrderUpdateConsumer(AeronOrderMapper orders, MarketDataBroadcaster broadcaster,
+    public AeronOrderUpdateConsumer(AeronOrderMapper orders,
+                                    StrategyPositionService strategyPositions,
+                                    MarketDataBroadcaster broadcaster,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
         this.orders = orders;
+        this.strategyPositions = strategyPositions;
         this.broadcaster = broadcaster;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
@@ -133,6 +138,8 @@ public class AeronOrderUpdateConsumer {
         String instrumentId = String.valueOf(order.get("instrument_id"));
         String side = String.valueOf(order.get("side"));
         String offset = String.valueOf(order.get("offset_flag"));
+        String strategyId = order.get("strategy_id") == null ? null
+            : String.valueOf(order.get("strategy_id"));
         int qty = trade.qty();
         int inserted = orders.insertTradeIfAbsent(
             trade.tradeId(), clientOrderId, instrumentId, side, trade.price(), qty);
@@ -140,6 +147,10 @@ public class AeronOrderUpdateConsumer {
             // Replayed Aeron message: the trade is already in the ledger.
             // Do not apply it to the position a second time.
             return;
+        }
+        if (strategyId != null && !strategyId.isBlank()) {
+            strategyPositions.applyFill(strategyId, accountId, instrumentId,
+                side, offset, qty, trade.price());
         }
         Map<String, Object> position = orders.findPosition(accountId, instrumentId);
         int longQty = position == null ? 0 : ((Number) position.get("long_qty")).intValue();

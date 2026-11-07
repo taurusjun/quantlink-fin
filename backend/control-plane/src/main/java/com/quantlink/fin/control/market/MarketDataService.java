@@ -27,8 +27,37 @@ public class MarketDataService {
         int askQty,
         long timestampMs,
         String source,
-        double changePct
+        double changePct,
+        double[] bidPrices,
+        int[] bidQtys,
+        double[] askPrices,
+        int[] askQtys
     ) {
+        public Tick(String instrumentId, double lastPrice, double bidPrice, double askPrice,
+                    int bidQty, int askQty, long timestampMs, String source, double changePct) {
+            this(instrumentId, lastPrice, bidPrice, askPrice, bidQty, askQty, timestampMs,
+                source, changePct, new double[]{bidPrice}, new int[]{bidQty},
+                new double[]{askPrice}, new int[]{askQty});
+        }
+
+        public Tick {
+            if (bidPrices == null || bidPrices.length == 0) bidPrices = new double[]{bidPrice};
+            if (bidQtys == null || bidQtys.length == 0) bidQtys = new int[]{bidQty};
+            if (askPrices == null || askPrices.length == 0) askPrices = new double[]{askPrice};
+            if (askQtys == null || askQtys.length == 0) askQtys = new int[]{askQty};
+            bidPrices = bidPrices.clone();
+            bidQtys = bidQtys.clone();
+            askPrices = askPrices.clone();
+            askQtys = askQtys.clone();
+        }
+
+        public double bidPrice(int level) {
+            return level >= 0 && level < bidPrices.length ? bidPrices[level] : 0;
+        }
+
+        public double askPrice(int level) {
+            return level >= 0 && level < askPrices.length ? askPrices[level] : 0;
+        }
     }
 
     private final MarketDataBroadcaster broadcaster;
@@ -114,8 +143,30 @@ public class MarketDataService {
             + ",\"askPrice\":" + tick.askPrice()
             + ",\"bidQty\":" + tick.bidQty()
             + ",\"askQty\":" + tick.askQty()
+            + ",\"bidPrices\":" + array(tick.bidPrices())
+            + ",\"bidQtys\":" + array(tick.bidQtys())
+            + ",\"askPrices\":" + array(tick.askPrices())
+            + ",\"askQtys\":" + array(tick.askQtys())
             + ",\"timestampMs\":" + tick.timestampMs()
             + ",\"source\":\"" + tick.source()
             + "\",\"changePct\":" + tick.changePct() + "}";
+    }
+
+    private static String array(double[] values) {
+        StringBuilder out = new StringBuilder("[");
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) out.append(',');
+            out.append(values[i]);
+        }
+        return out.append(']').toString();
+    }
+
+    private static String array(int[] values) {
+        StringBuilder out = new StringBuilder("[");
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) out.append(',');
+            out.append(values[i]);
+        }
+        return out.append(']').toString();
     }
 }

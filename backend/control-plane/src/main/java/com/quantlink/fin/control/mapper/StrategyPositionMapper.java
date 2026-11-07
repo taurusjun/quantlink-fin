@@ -15,4 +15,6 @@ public interface StrategyPositionMapper {
     int upsert(@Param("row") Map<String, Object> row);
 
     List<Map<String, Object>> listByStrategy(@Param("strategyId") String strategyId);
+
+    List<String> listStrategyIds();
 }

@@ -20,7 +20,11 @@ public class MarketDataController {
         double askPrice,
         int bidQty,
         int askQty,
-        String source
+        String source,
+        double[] bidPrices,
+        int[] bidQtys,
+        double[] askPrices,
+        int[] askQtys
     ) {
     }
 
@@ -51,7 +55,8 @@ public class MarketDataController {
             request.askQty(),
             Instant.now().toEpochMilli(),
             request.source() == null ? "external" : request.source(),
-            0.0
+            0.0, request.bidPrices(), request.bidQtys(),
+            request.askPrices(), request.askQtys()
         ));
         return Map.of("accepted", true);
     }
