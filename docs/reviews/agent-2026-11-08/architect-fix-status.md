@@ -1,7 +1,9 @@
 # 架构师审查修复状态（新分支）
 
 分支：`feature/architect-review-fixes`  
-基线：已 rebase 到 `main@1f98fa1`（包含 sim-venue、7x24、场所对账、健康 fail-closed）
+基线：已合并 `main@fb9f828`（日志重构）
+
+合并提交：`200c5aa`（已推送 main）（包含 sim-venue、7x24、场所对账、健康 fail-closed）
 
 ## P0 状态
 
