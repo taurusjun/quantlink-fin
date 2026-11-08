@@ -79,10 +79,23 @@ async function installMocks(page: Page): Promise<MockState> {
     if (path === '/api/v1/calendar/status') return json({
       available: true, todayTradingDay: true, nextTradingDay: '20261109', nextGapDays: 1,
     })
-    if (path === '/api/v1/instruments') return json([{
-      id: 'au2612', exchange: 'SHFE', product: 'au', instrument_type: 'FUTURE',
-      underlying_id: null, expiry: 202612, strike: null, call_put: null,
-      multiplier: 1000, tick_size: 0.02, lot_size: 1, active: true,
+    if (path === '/api/v1/instruments') return json([
+      { id: 'au2612', exchange: 'SHFE', product: 'au', instrument_type: 'FUTURE',
+        underlying_id: null, expiry: 202612, strike: null, call_put: null,
+        multiplier: 1000, tick_size: 0.02, lot_size: 1, active: true },
+      { id: 'au2612C920', exchange: 'SHFE', product: 'au', instrument_type: 'OPTION',
+        underlying_id: 'au2612', expiry: 202612, strike: 920, call_put: 'C',
+        multiplier: 1000, tick_size: 0.02, lot_size: 1, active: true },
+      { id: 'au2612P920', exchange: 'SHFE', product: 'au', instrument_type: 'OPTION',
+        underlying_id: 'au2612', expiry: 202612, strike: 920, call_put: 'P',
+        multiplier: 1000, tick_size: 0.02, lot_size: 1, active: true },
+    ])
+    if (path === '/api/v1/option-chain') return json([{
+      strike: 920, callInstrument: 'au2612C920', putInstrument: 'au2612P920',
+      callBid: 1.00, callAsk: 1.02, callIV: 0.2, callDelta: 0.5,
+      callGamma: 0.01, callVega: 1, callOI: null, callVol: null,
+      putBid: 1.00, putAsk: 1.02, putIV: 0.2, putDelta: -0.5,
+      putGamma: 0.01, putVega: 1, putOI: null, putVol: null,
     }])
     if (path === '/api/v1/market/ticks') return json([{
       instrumentId: 'au2612', lastPrice: 900, bidPrice: 899.98, askPrice: 900.02,
@@ -128,6 +141,15 @@ test('UX interaction: ACK removes strategy banner and is idempotent', async ({ p
   await expect(page.getByText('策略已触发')).toBeHidden()
   await expect.poll(() => state.ackPosts).toBe(1)
   await expect(page.getByText('策略已触发')).toBeHidden()
+})
+
+test('UX interaction: option submit disabled before preview', async ({ page }) => {
+  await installMocks(page)
+  await page.goto('/options')
+  await expect(page.getByTestId('option-chain-table')).toBeVisible()
+  await page.getByTestId('option-chain-table').getByText('1.00').first().click()
+  await expect(page.getByTestId('quick-order-drawer')).toBeVisible()
+  await expect(page.getByRole('button', { name: '提交' })).toBeDisabled()
 })
 
 test('UX interaction: system alerts page exposes ack/silence/runbook', async ({ page }) => {
