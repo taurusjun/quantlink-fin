@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.config;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
@@ -21,8 +22,12 @@ public class WsAuthInterceptor implements HandshakeInterceptor {
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {
-        String ticket = UriComponentsBuilder.fromUri(request.getURI()).build()
-            .getQueryParams().getFirst("ticket");
+        String ticket = cookieTicket(request);
+        if (ticket == null) {
+            // Backward-compatible query fallback for older clients.
+            ticket = UriComponentsBuilder.fromUri(request.getURI()).build()
+                .getQueryParams().getFirst("ticket");
+        }
         String username = tickets.consume(ticket);
         if (username == null) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
@@ -30,6 +35,18 @@ public class WsAuthInterceptor implements HandshakeInterceptor {
         }
         attributes.put("username", username);
         return true;
+    }
+
+    private static String cookieTicket(ServerHttpRequest request) {
+        String header = request.getHeaders().getFirst(HttpHeaders.COOKIE);
+        if (header == null) return null;
+        for (String part : header.split(";")) {
+            String value = part.trim();
+            if (value.startsWith("QF_WS_TICKET=")) {
+                return value.substring("QF_WS_TICKET=".length());
+            }
+        }
+        return null;
     }
 
     @Override

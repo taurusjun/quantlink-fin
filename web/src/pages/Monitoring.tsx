@@ -128,10 +128,10 @@ export default function Monitoring() {
     let socket: WebSocket | null = null
     const connect = async () => {
       try {
-        const ticket = await fetchWsTicket()
+        await fetchWsTicket()
         if (cancelled) return
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-        socket = new WebSocket(`${protocol}//${window.location.host}/ws/telemetry?ticket=${encodeURIComponent(ticket)}`)
+        socket = new WebSocket(`${protocol}//${window.location.host}/ws/telemetry`)
         socket.onmessage = () => {
           if (pausedRef.current) return
           apiGet<TelemetryStatus>('/api/v1/telemetry/status')

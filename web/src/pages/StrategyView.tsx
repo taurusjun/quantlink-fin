@@ -522,16 +522,15 @@ export default function StrategyView() {
 
     const connect = async () => {
       if (cancelled) return
-      let ticket = ''
       try {
-        ticket = await fetchWsTicket()
+        await fetchWsTicket()
       } catch {
         if (!cancelled) retryTimer = window.setTimeout(connect, 2000)
         return
       }
       if (cancelled) return
       const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-      socket = new WebSocket(`${protocol}://${window.location.host}/ws/market?ticket=${encodeURIComponent(ticket)}`)
+      socket = new WebSocket(`${protocol}://${window.location.host}/ws/market`)
       socket.onopen = () => {
         setWsConnected(true)
         if (fallbackTimer) window.clearInterval(fallbackTimer)

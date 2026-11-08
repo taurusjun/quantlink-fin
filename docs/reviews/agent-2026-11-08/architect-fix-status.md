@@ -43,6 +43,7 @@
 | P2-05 SimExchange 状态 | 已修 | snapshot 增加 cash/fees/orders/realisedPnl，启动恢复 open orders/account/positions |
 | P2-07 模板默认 | 已修 | 模板改为 `QF_AERON_ENABLED=true`、`QF_RECON_GATE_ENABLED=true`、canary=false |
 | P2-06 结算/手工审批 | 已修 | 结算写入审计并接 LIVE 四眼；手工大单接 LIVE 四眼 |
+| P2-04 WS ticket/CORS | 已修 | WS ticket 改 HttpOnly SameSite cookie，不再放 URL；CORS 收敛到固定开发/生产源；审计 SHA-256 |
 | P2-08 Aeron 背压 | 已修 | Sim/ORS/CTP publish 改为 5 秒有界等待，超时抛错而非无限自旋 |
 
 ## 验证
