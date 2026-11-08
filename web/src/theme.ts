@@ -57,6 +57,16 @@ export function buildTheme(mode: ThemeMode): Theme {
           },
         },
       },
+      MuiButtonBase: {
+        styleOverrides: {
+          root: {
+            '&:focus-visible': {
+              outline: '2px solid #f5a623',
+              outlineOffset: 2,
+            },
+          },
+        },
+      },
       MuiPaper: {
         styleOverrides: {
           root: { backgroundImage: 'none' },

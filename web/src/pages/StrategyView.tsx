@@ -444,6 +444,9 @@ export default function StrategyView() {
   const [error, setError] = useState('')
   const [lastUpdated, setLastUpdated] = useState('')
   const [statusOpen, setStatusOpen] = useState(false)
+  const [approvedChanges, setApprovedChanges] = useState<Array<Record<string, unknown>>>([])
+  const [approvalId, setApprovalId] = useState('')
+  const ackLock = useRef(false)
   const [statusBusy, setStatusBusy] = useState(false)
   const { alerts, ack } = useStrategyAlerts(5000)
   const [historyAlerts, setHistoryAlerts] = useState<import('../hooks/useStrategyAlerts').StrategyAlert[]>([])
@@ -604,6 +607,18 @@ export default function StrategyView() {
     void loadHistory()
   }, [loadHistory])
 
+  useEffect(() => {
+    if (!statusOpen) return
+    const deploymentId = data?.strategy.deployment_id
+    if (!deploymentId) return
+    void apiGet<Array<Record<string, unknown>>>('/api/v1/approvals?status=APPROVED')
+      .then((rows) => setApprovedChanges(rows.filter((row) =>
+        String(row.action) === 'DEPLOY_ACTIVATE'
+        && String(row.target) === String(deploymentId))))
+      .catch(() => setApprovedChanges([]))
+    setApprovalId('')
+  }, [statusOpen, data?.strategy.deployment_id])
+
   const pair = parsePairState(data?.pair?.state_json)
   const pairDeviation = (pair.spread ?? 0) - (pair.avgSpread ?? 0)
   const pairDeviationTicks = pairDeviation / (pair.tickSize || 1)
@@ -614,8 +629,10 @@ export default function StrategyView() {
   const latestAlert = unreadAlerts[0]
 
   const ackTriggered = async () => {
+    if (ackLock.current) return
+    ackLock.current = true
     setStatusBusy(true)
-    const ids = selectedAlerts.filter((item) => item.status === 'NEW').map((item) => item.alert_id)
+    const ids = Array.from(new Set(selectedAlerts.filter((item) => item.status === 'NEW').map((item) => item.alert_id)))
     try {
       for (const id of ids) {
         await ack(id)
@@ -628,27 +645,7 @@ export default function StrategyView() {
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '确认提醒失败')
     } finally {
-      setStatusBusy(false)
-    }
-  }
-
-  const activateTriggered = async () => {
-    if (!data?.strategy.deployment_id) {
-      setError('策略尚未部署，无法激活')
-      return
-    }
-    setStatusBusy(true)
-    setError('')
-    try {
-      await apiPost(`/api/v1/strategy-deployments/${data.strategy.deployment_id}/activate`, {})
-      for (const alert of selectedAlerts.filter((item) => item.status === 'NEW')) {
-        await ack(alert.alert_id)
-      }
-      await loadHistory()
-      await load(false)
-    } catch (ex) {
-      setError(ex instanceof Error ? ex.message : '手动激活失败')
-    } finally {
+      ackLock.current = false
       setStatusBusy(false)
     }
   }
@@ -664,7 +661,8 @@ export default function StrategyView() {
     setStatusBusy(true)
     setError('')
     try {
-      await apiPost(`/api/v1/strategy-deployments/${data.strategy.deployment_id}/${action}`, {})
+      await apiPost(`/api/v1/strategy-deployments/${data.strategy.deployment_id}/${action}`, {},
+        approvalId ? { 'X-Approval-Id': approvalId } : undefined)
       setStatusOpen(false)
       await load(false)
     } catch (ex) {
@@ -729,9 +727,11 @@ export default function StrategyView() {
                 onClick={() => void ackTriggered()}>
                 确认提醒
               </Button>
-              {data?.strategy.deployment_status !== 'ACTIVE' && (
+              {data?.strategy.deployment_id
+                && (data.strategy.deployment_status === 'INACTIVE'
+                  || data.strategy.deployment_status === 'FAILED') && (
                 <Button color="inherit" size="small" disabled={statusBusy}
-                  onClick={() => void activateTriggered()}>
+                  onClick={() => setStatusOpen(true)}>
                   手动激活
                 </Button>
               )}
@@ -1063,6 +1063,17 @@ export default function StrategyView() {
               ? `停止 ${data?.strategy.id} 后不再产生新订单；已有订单不会自动撤销，需要单独处理。`
               : `激活 ${data?.strategy.id} 后策略可能开始产生订单。请确认部署、限额和账户都正确。`}
           </Typography>
+          {data?.strategy.deployment_status !== 'ACTIVE' && approvedChanges.length > 0 && (
+            <TextField select fullWidth size="small" label="LIVE 审批" value={approvalId}
+              onChange={(event) => setApprovalId(event.target.value)} sx={{ mt: 2 }}>
+              <MenuItem value="">不指定（SHADOW 可省略）</MenuItem>
+              {approvedChanges.map((row) => (
+                <MenuItem key={String(row.approval_id)} value={String(row.approval_id)}>
+                  #{String(row.approval_id)} · {String(row.requested_by)} → {String(row.approved_by)}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setStatusOpen(false)} disabled={statusBusy}>取消</Button>

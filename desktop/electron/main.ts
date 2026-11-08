@@ -107,7 +107,7 @@ function ensureMainWindow() {
 
 function openMonitor() {
   if (!monitorWindow || monitorWindow.isDestroyed()) {
-    monitorWindow = createWindow('/monitor', true)
+    monitorWindow = createWindow('/monitor?kiosk=1', true)
   } else {
     monitorWindow.show()
     monitorWindow.focus()

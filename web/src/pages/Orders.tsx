@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
+import { formatDateTime } from '../utils/format'
 import { useVenues } from '../hooks/useVenues'
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
 import type { Dayjs } from 'dayjs'
@@ -51,6 +52,7 @@ type OrderRow = {
   time: string
   venue?: string
   accountId?: string
+  source?: string
   error?: string
 }
 
@@ -135,7 +137,7 @@ export default function Orders() {
   const [orderSize, setOrderSize] = useState(20)
   const [orderFilter, setOrderFilter] = useState<OrderStatusFilter>(() => {
     const saved = localStorage.getItem('qf_orders_filter')
-    return saved === 'OPEN' || saved === 'FILLED' || saved === 'CANCELED' ? saved : 'ALL'
+    return saved === 'ALL' || saved === 'FILLED' || saved === 'CANCELED' ? saved : 'OPEN'
   })
   const [orderCounts, setOrderCounts] = useState<OrderCounts>({ total: 0, open: 0, filled: 0, canceled: 0 })
   const [startValue, setStartValue] = useState<Dayjs | null>(null)
@@ -152,6 +154,8 @@ export default function Orders() {
   const [dataError, setDataError] = useState('')
   const [cancelBusy, setCancelBusy] = useState<number | null>(null)
   const [cancelMessage, setCancelMessage] = useState('')
+  const [search, setSearch] = useState('')
+  const [refreshTick, setRefreshTick] = useState(0)
 
   const rangeQuery = `${range.start != null ? `&startMs=${range.start}` : ''}${range.end != null ? `&endMs=${range.end}` : ''}`
 
@@ -161,6 +165,11 @@ export default function Orders() {
   }, [])
 
   const accountQuery = accountFilter ? `&accountId=${encodeURIComponent(accountFilter)}` : ''
+  useEffect(() => {
+    const timer = window.setInterval(() => setRefreshTick((value) => value + 1), 5000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   useEffect(() => {
     localStorage.setItem('qf_orders_filter', orderFilter)
     localStorage.setItem('qf_orders_account', accountFilter)
@@ -184,6 +193,7 @@ export default function Orders() {
           time: row.created_at ?? '-',
           venue: row.venue ?? '-',
           accountId: row.account_id ?? '-',
+          source: row.source ?? '-',
           error: row.error_msg ?? '',
         })))
         setOrderTotal(result.total)
@@ -201,7 +211,7 @@ export default function Orders() {
       })
       .finally(() => { if (!cancelled) setLoading(false) })
   return () => { cancelled = true }
-  }, [orderPage, orderSize, orderFilter, rangeQuery, accountQuery])
+  }, [orderPage, orderSize, orderFilter, rangeQuery, accountQuery, refreshTick])
 
   useEffect(() => {
     let cancelled = false
@@ -386,6 +396,8 @@ export default function Orders() {
                 <MenuItem key={account.id} value={account.id}>{account.id} · {account.name}</MenuItem>
               ))}
             </TextField>
+            <TextField size="small" label="搜索订单/合约" value={search}
+              onChange={(event) => setSearch(event.target.value)} sx={{ minWidth: 180 }} />
             <Box sx={{ flex: 1 }} />
             <Button size="small" variant="outlined" onClick={() => {
               const next = density === 'small' ? 'medium' : 'small'
@@ -415,16 +427,17 @@ export default function Orders() {
                 <TableCell align="right">数量</TableCell>
                 <TableCell align="right">已成交</TableCell>
                 <TableCell>状态</TableCell>
+                <TableCell>来源</TableCell>
                 {!hiddenColumns.has('venue') && <TableCell>场所</TableCell>}
                 <TableCell align="right">操作</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {orders.map((o) => (
+              {orders.filter((o) => !search || o.id.includes(search) || o.symbol.includes(search)).map((o) => (
                 <TableRow key={`${o.id}-${o.time}`} hover>
                   <TableCell>{o.id}</TableCell>
                   {!hiddenColumns.has('accountId') && <TableCell>{o.accountId}</TableCell>}
-                  {!hiddenColumns.has('time') && <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.time}</TableCell>}
+                  {!hiddenColumns.has('time') && <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatDateTime(o.time)}</TableCell>}
                   <TableCell>{o.symbol}</TableCell>
                   <TableCell sx={{ color: o.side === 'BUY' ? 'success.main' : 'error.main' }}>{o.side}</TableCell>
                   <TableCell align="right">{o.price.toFixed(2)}</TableCell>

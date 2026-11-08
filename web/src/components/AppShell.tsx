@@ -188,8 +188,15 @@ export default function AppShell() {
     setMessage('')
     const label = NAV_GROUPS.flatMap((group) => group.items)
       .find((item) => item.to === location.pathname)?.label
-    document.title = label ? `${label} · quantlink-fin` : 'quantlink-fin'
-  }, [location.pathname])
+    if (location.pathname === '/strategy-view') {
+      const strategy = new URLSearchParams(location.search).get('strategy')
+      document.title = strategy
+        ? `策略详情 · ${strategy} · quantlink-fin`
+        : '策略详情 · quantlink-fin'
+    } else {
+      document.title = label ? `${label} · quantlink-fin` : 'quantlink-fin'
+    }
+  }, [location.pathname, location.search])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -246,7 +253,7 @@ export default function AppShell() {
               </MenuItem>
             ))}
           </Select>
-          <Box sx={{ display: { xs: 'none', xl: 'flex' }, flexShrink: 0 }}>
+          <Box sx={{ display: { xs: 'none', lg: 'flex' }, flexShrink: 0 }}>
             <MarketTicker />
           </Box>
           <Chip
@@ -350,6 +357,8 @@ export default function AppShell() {
                   component={NavLink}
                   to={item.to}
                   end={item.to === '/'}
+                  className={item.to === '/strategies'
+                    && location.pathname === '/strategy-view' ? 'active' : undefined}
                   sx={{
                     borderRadius: 1,
                     mb: 0.5,
@@ -357,14 +366,11 @@ export default function AppShell() {
                   }}
                 >
                   <ListItemIcon sx={{ minWidth: 32 }}>
-                    <Badge
-                      color="warning"
-                      badgeContent={(item.to === '/strategy-view' || item.to === '/alerts') ? count : 0}
-                      max={99}
-                      invisible={(item.to !== '/strategy-view' && item.to !== '/alerts') || count === 0}
-                    >
-                      {item.icon}
-                    </Badge>
+                    {item.to === '/alerts' && count > 0 ? (
+                      <Badge color="warning" badgeContent={count} max={99}>
+                        {item.icon}
+                      </Badge>
+                    ) : item.icon}
                   </ListItemIcon>
                   <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 13 }} />
                 </ListItemButton>

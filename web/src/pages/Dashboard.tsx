@@ -102,6 +102,7 @@ export default function Dashboard() {
   const navigate = useNavigate()
   const { alerts } = useStrategyAlerts(5000)
   const [calendar, setCalendar] = useState<CalendarStatus | null>(null)
+  const [environment, setEnvironment] = useState('ENV?')
   const [positions, setPositions] = useState<PositionRow[]>([])
   const [source, setSource] = useState<'API' | 'OFFLINE' | 'ERROR'>('API')
   const [dataError, setDataError] = useState('')
@@ -112,6 +113,12 @@ export default function Dashboard() {
   const [portfolio, setPortfolio] = useState<ApiPortfolio | null>(null)
   const [strategies, setStrategies] = useState<StrategyRow[]>([])
   const [events, setEvents] = useState<AuditRow[]>([])
+
+  useEffect(() => {
+    apiGet<{ environment?: string }>('/api/v1/system/status')
+      .then((status) => setEnvironment(status.environment ?? 'ENV?'))
+      .catch(() => setEnvironment('ENV?'))
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -195,7 +202,7 @@ export default function Dashboard() {
         <Typography variant="h5">交易驾驶舱</Typography>
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography variant="caption" color="text.secondary">
-            SHADOW · 数据源：控制面快照 + 实时行情
+            {environment} · 数据源：控制面快照 + 实时行情
           </Typography>
           <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'error'} label={source} />
         </Stack>
@@ -219,7 +226,7 @@ export default function Dashboard() {
           { label: '组合 Delta', value: portfolio.delta.toFixed(1), hint: `Gamma ${portfolio.gamma.toFixed(2)}`, tone: Math.abs(portfolio.delta) < 200 ? 'success' as const : 'warning' as const },
           { label: '组合 Vega', value: portfolio.vega.toFixed(1), hint: `Theta ${portfolio.theta.toFixed(1)}`, tone: Math.abs(portfolio.vega) < 5000 ? 'success' as const : 'warning' as const },
           { label: '组合浮动 PNL', value: portfolio.pnl.toLocaleString('zh-CN', { maximumFractionDigits: 2 }), hint: `权益 ${portfolio.balance.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: portfolio.pnl >= 0 ? 'success' as const : 'error' as const },
-          { label: '保证金占用', value: `${(portfolio.margin / portfolio.balance * 100).toFixed(1)}%`, hint: `可用 ${portfolio.available.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: 'warning' as const },
+          { label: '保证金占用', value: portfolio.balance > 0 ? `${(portfolio.margin / portfolio.balance * 100).toFixed(1)}%` : '—', hint: `可用 ${portfolio.available.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: (portfolio.balance > 0 && portfolio.margin / portfolio.balance > 0.8 ? 'warning' : 'success') as 'warning' | 'success' },
         ] : []).map((m) => (
           <Card key={m.label} variant="outlined">
             <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>

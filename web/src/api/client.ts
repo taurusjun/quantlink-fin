@@ -58,10 +58,11 @@ export async function apiGet<T>(path: string): Promise<T> {
   return (await response.json()) as T
 }
 
-export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+export async function apiPost<T>(path: string, body: unknown,
+                                 extraHeaders?: Record<string, string>): Promise<T> {
   const response = await fetch(path, {
     method: 'POST',
-    headers: { ...headers(), 'Content-Type': 'application/json' },
+    headers: { ...headers(), 'Content-Type': 'application/json', ...(extraHeaders ?? {}) },
     body: JSON.stringify(body),
   })
   if (!response.ok) {

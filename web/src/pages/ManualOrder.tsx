@@ -129,12 +129,16 @@ export default function ManualOrder() {
   }, [])
 
   useEffect(() => {
-    if (lastPrice != null) setPrice(String(lastPrice))
+    // Never carry a previous instrument's price into a contract without a tick.
+    setPrice(lastPrice != null ? String(lastPrice) : '')
+    setPreview(null)
+    setConfirmOpen(false)
+    setConfirmText('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instrumentId])
 
   useEffect(() => {
-    if (lastPrice != null) setPrice((current) => current || String(lastPrice))
+    if (lastPrice != null) setPrice(String(lastPrice))
   }, [lastPrice])
 
   useEffect(() => {
@@ -163,6 +167,10 @@ export default function ManualOrder() {
       setError('离线只读，禁止下单')
       return
     }
+    if (lastPrice == null || !Number.isFinite(lastPrice)) {
+      setError('当前合约无实时行情，禁止下单')
+      return
+    }
     setError('')
     setResult(null)
     setBusy(true)
@@ -185,6 +193,12 @@ export default function ManualOrder() {
   }
 
   const submit = async (confirm: boolean) => {
+    if (busy) return
+    if (!preview || !preview.allowed) {
+      setError('预检已失效，请重新预检')
+      setConfirmOpen(false)
+      return
+    }
     setError('')
     setBusy(true)
     try {
@@ -279,8 +293,8 @@ export default function ManualOrder() {
                 </Alert>
               )}
               <Button variant="contained" onClick={() => void check()}
-                disabled={busy || !online || !canTrade} data-testid="manual-submit">
-                {busy ? '校验中…' : '预检并提交'}
+                disabled={busy || !online || !canTrade || lastPrice == null} data-testid="manual-submit">
+                {busy ? '校验中…' : '预检'}
               </Button>
               {!online && <Alert severity="error">离线只读：恢复网络后才能下单。</Alert>}
               {!canTrade && <Alert severity="warning">当前角色 {role} 无交易权限，仅可查看。</Alert>}
@@ -363,9 +377,10 @@ export default function ManualOrder() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setConfirmOpen(false)}>取消</Button>
-          <Button variant="contained" color="warning" disabled={confirmText !== instrumentId}
+          <Button variant="contained" color="warning"
+            disabled={busy || confirmText !== instrumentId}
             onClick={() => void submit(true)}>
-            确认下单
+            {busy ? '提交中…' : '确认下单'}
           </Button>
         </DialogActions>
       </Dialog>

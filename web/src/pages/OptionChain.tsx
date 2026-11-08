@@ -88,6 +88,8 @@ export default function OptionChain() {
   const [result, setResult] = useState('')
   const [error, setError] = useState('')
   const [confirmText, setConfirmText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [previewKey, setPreviewKey] = useState('')
 
   const { ticks, connected, indicators } = useMarketData()
   const { venue, venues } = useVenues()
@@ -201,19 +203,32 @@ export default function OptionChain() {
     setPrice(priceValue.toFixed(2))
     setQty('1')
     setPreview(null)
+    setPreviewKey('')
     setResult('')
     setError('')
     setConfirmText('')
   }
 
+  const currentPreviewKey = selected
+    ? `${selected.instrument}|${selected.action}|${price}|${qty}`
+    : ''
+
+  const resetPreview = () => {
+    setPreview(null)
+    setPreviewKey('')
+    setConfirmText('')
+  }
+
   const runPreview = async () => {
-    if (!selected) return
+    if (!selected || busy) return
     if (!accountId) {
       setError('当前场所没有绑定账户，禁止下单')
       return
     }
     setError('')
+    setBusy(true)
     try {
+      const key = currentPreviewKey
       const response = await apiPost<Preview>('/api/v1/manual/orders/preview', {
         accountId,
         instrumentId: selected.instrument,
@@ -224,19 +239,27 @@ export default function OptionChain() {
         qty: Number(qty),
       })
       setPreview(response)
+      setPreviewKey(key)
       if (!response.allowed) setError(response.reasons.join('；'))
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '预检失败')
+    } finally {
+      setBusy(false)
     }
   }
 
   const submit = async () => {
-    if (!selected) return
+    if (!selected || busy) return
+    if (!preview || previewKey !== currentPreviewKey || !preview.allowed) {
+      setError('价格/数量/方向已变化或尚未预检，请重新预检')
+      return
+    }
     if (!accountId) {
       setError('当前场所没有绑定账户，禁止下单')
       return
     }
     setError('')
+    setBusy(true)
     try {
       const response = await apiPost<{ clientOrderId: number; status: string }>('/api/v1/manual/orders', {
         accountId,
@@ -249,8 +272,11 @@ export default function OptionChain() {
         confirm: Boolean(preview?.requiresConfirmation) && confirmText === selected.instrument,
       })
       setResult(`订单 ${response.clientOrderId} · ${response.status}`)
+      resetPreview()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '下单失败')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -389,7 +415,8 @@ export default function OptionChain() {
         </CardContent>
       </Card>
 
-      <Drawer anchor="right" open={Boolean(selected)} onClose={() => setSelected(null)}>
+      <Drawer anchor="right" open={Boolean(selected)} onClose={() => setSelected(null)}
+        PaperProps={{ sx: { top: 56 } }}>
         <Box sx={{ width: 380, p: 3 }} data-testid="quick-order-drawer">
           <Typography variant="h6">快捷下单</Typography>
           <Typography variant="caption" color="text.secondary">
@@ -397,13 +424,20 @@ export default function OptionChain() {
           </Typography>
           <Stack spacing={2} sx={{ mt: 2 }}>
             <TextField size="small" select label="方向" value={selected?.action ?? 'B'}
-              onChange={(e) => setSelected((current) => current ? { ...current, action: e.target.value as 'B' | 'S' } : current)}>
+              onChange={(e) => {
+                setSelected((current) => current ? { ...current, action: e.target.value as 'B' | 'S' } : current)
+                resetPreview()
+              }}>
               <MenuItem value="B">买入</MenuItem>
               <MenuItem value="S">卖出</MenuItem>
             </TextField>
-            <TextField size="small" label="价格" value={price} onChange={(e) => setPrice(e.target.value)} />
-            <TextField size="small" label="数量" value={qty} onChange={(e) => setQty(e.target.value)} />
-            <Button variant="outlined" onClick={() => void runPreview()}>风控预检</Button>
+            <TextField size="small" label="价格" value={price}
+              onChange={(e) => { setPrice(e.target.value); resetPreview() }} />
+            <TextField size="small" label="数量" value={qty}
+              onChange={(e) => { setQty(e.target.value); resetPreview() }} />
+            <Button variant="outlined" disabled={busy} onClick={() => void runPreview()}>
+              {busy ? '预检中…' : '风控预检'}
+            </Button>
             {preview && (
               <Stack spacing={0.5}>
                 <Typography variant="body2">名义金额 {preview.notional.toLocaleString('zh-CN')}</Typography>
@@ -421,7 +455,8 @@ export default function OptionChain() {
             {error && <Alert severity="error">{error}</Alert>}
             {result && <Alert severity="success">{result}</Alert>}
             <Button variant="contained" onClick={() => void submit()}
-              disabled={!canTrade || Boolean(preview && !preview.allowed)}>提交</Button>
+              disabled={!canTrade || busy || !preview || previewKey !== currentPreviewKey
+                || !preview.allowed}>提交</Button>
           </Stack>
         </Box>
       </Drawer>

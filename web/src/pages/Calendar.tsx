@@ -189,11 +189,11 @@ export default function Calendar() {
         <CardContent sx={{ p: { xs: 1.5, md: 2 } }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
             <Stack direction="row" spacing={0.5} alignItems="center">
-              <IconButton size="small" onClick={() => shiftMonth(-1)}><ChevronLeftIcon /></IconButton>
+              <IconButton size="small" aria-label="上个月" onClick={() => shiftMonth(-1)}><ChevronLeftIcon /></IconButton>
               <Typography variant="h6" sx={{ minWidth: 130, textAlign: 'center' }}>
                 {year} 年 {month} 月
               </Typography>
-              <IconButton size="small" onClick={() => shiftMonth(1)}><ChevronRightIcon /></IconButton>
+              <IconButton size="small" aria-label="下个月" onClick={() => shiftMonth(1)}><ChevronRightIcon /></IconButton>
               <Button size="small" onClick={() => {
                 setYear(now.getFullYear())
                 setMonth(now.getMonth() + 1)

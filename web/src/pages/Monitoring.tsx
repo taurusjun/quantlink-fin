@@ -122,6 +122,16 @@ export default function Monitoring() {
 
   useEffect(() => { pausedRef.current = paused }, [paused])
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (pausedRef.current) return
+      apiGet<SystemStatus>('/api/v1/system/status').then(setSystem).catch(() => setSystem(null))
+      apiGet<Consistency>('/api/v1/reconciliation/consistency').then(setConsistency).catch(() => setConsistency(null))
+      apiGet<ScopedStatus[]>('/api/v1/reconciliation/status').then(setScoped).catch(() => setScoped([]))
+      apiGet<TelemetryStatus>('/api/v1/telemetry/status').then(setTelemetry).catch(() => setTelemetry(null))
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [])
+  useEffect(() => {
     if (!telemetry) return
     const values = Object.values(telemetry.runtime ?? {})
     const p99 = values.length ? Math.max(...values.map((row) => Number(row.tickToDecisionP99Ns ?? 0))) / 1_000_000 : 0
@@ -263,7 +273,7 @@ export default function Monitoring() {
         <CardContent>
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="subtitle2">策略级对账 Gate</Typography>
-            <Chip size="small" color={scoped.every((row) => row.passed) ? 'success' : 'warning'}
+            <Chip size="small" color={scoped.length === 0 ? 'default' : scoped.every((row) => row.passed) ? 'success' : 'warning'}
               label={scoped.length === 0 ? '未接入' : `${scoped.filter((row) => !row.passed).length} 个失败`} />
           </Stack>
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
