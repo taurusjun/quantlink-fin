@@ -89,6 +89,17 @@ class SimVenueGatewayTest {
                 assertEquals(SimOrderStatus.FILLED, updates.get(0).status());
                 assertTrue(store.latest() != null && store.latest().sequence() == 1);
                 assertEquals(1, store.latest().positions().size());
+
+                // A retried request with the same clientOrderId must not refill
+                // or create a second journal entry.
+                while (orderPublisher.offer(buffer, 0, length) < 0) {
+                    gateway.poll(10);
+                }
+                long duplicateDeadline = System.nanoTime() + 2_000_000_000L;
+                while (System.nanoTime() < duplicateDeadline) {
+                    gateway.poll(10);
+                }
+                assertEquals(1, store.latest().sequence());
             }
         }
     }

@@ -53,10 +53,15 @@ public class StrategyOrderController {
             return Map.of("clientOrderId", id, "status", status, "canceled", false);
         }
         String venue = String.valueOf(order.get("venue"));
+        // Mark the intent before publishing: the venue may emit CANCELED before
+        // publishCancel returns, and an after-publish update would overwrite it.
+        mapper.updateOrderStatus(id, "CANCEL_REQUESTED", null);
         boolean canceled = publisher.publishCancel(id, String.valueOf(order.get("account_id")),
             String.valueOf(order.get("instrument_id"))).published();
+        if (!canceled) {
+            mapper.updateOrderStatus(id, "CANCEL_FAILED", null);
+        }
         String next = canceled ? "CANCEL_REQUESTED" : "CANCEL_FAILED";
-        mapper.updateOrderStatus(id, next, null);
         return Map.of("clientOrderId", id, "status", next, "canceled", canceled);
     }
 }

@@ -24,6 +24,9 @@ import org.agrona.concurrent.UnsafeBuffer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /** Formal Aeron/SBE boundary of a standalone simulated venue. */
 public final class SimVenueGateway implements AutoCloseable {
@@ -61,9 +64,22 @@ public final class SimVenueGateway implements AutoCloseable {
     private final Publication trades;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[8192]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
+    private static final int RECENT_ORDER_LIMIT = 10_000;
+    private static final long PUBLISH_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
+    private final Map<Long, SimOrderUpdate> recentUpdates = new LinkedHashMap<>();
     private long sequence;
     private volatile long lastEventAt = System.currentTimeMillis();
     private volatile long lastHealthAt;
+    private long duplicateOrders;
+    private long backpressureEvents;
+    private long persistenceErrors;
+    private volatile String lastPersistenceError = "";
+    private long ordersReceived;
+    private long ordersRejected;
+    private long tradesFilled;
+    private volatile long lastMatchLatencyNanos;
+    private volatile long maxMatchLatencyNanos;
+    private volatile long lastSnapshotAt;
 
     public SimVenueGateway(Aeron aeron, SimExchange exchange, VenueStore store, Config config) {
         this.config = config;
@@ -77,6 +93,19 @@ public final class SimVenueGateway implements AutoCloseable {
         this.cancelRequests = aeron.addSubscription(config.cancelChannel(), config.cancelStream());
         this.orderUpdates = aeron.addPublication(config.updateChannel(), config.updateStream());
         this.trades = aeron.addPublication(config.tradeChannel(), config.tradeStream());
+        seedRecentOrders();
+    }
+
+    private void seedRecentOrders() {
+        for (SimExchange.OpenOrder order : exchange.openOrders()) {
+            SimOrderRequest request = order.request();
+            recentUpdates.put(request.clientOrderId(), new SimOrderUpdate(
+                request.clientOrderId(), request.instrumentId(), request.side(),
+                order.filled() > 0 ? SimOrderStatus.PARTIAL : SimOrderStatus.OPEN,
+                order.filled(), order.remaining(),
+                order.filled() == 0 ? 0.0 : order.filledAmount() / order.filled(),
+                "", request.requestId(), request.strategyKey()));
+        }
     }
 
     public boolean isConnected() {
@@ -106,6 +135,7 @@ public final class SimVenueGateway implements AutoCloseable {
     }
 
     private void onMarketData(MarketDataMessage message) {
+        long matchStart = System.nanoTime();
         java.util.List<SimExchange.SimResult> results = exchange.updateMarketData(
             new com.quantlink.fin.sim.SimMarketData(
                 message.instrumentId(), message.bidPrices(), message.bidQtys(),
@@ -114,12 +144,17 @@ public final class SimVenueGateway implements AutoCloseable {
             marketDataOut.publish(message);
         }
         for (SimExchange.SimResult result : results) {
+            remember(result.update());
             publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), buffer, 0));
             for (SimFill fill : result.fills()) {
                 publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
             }
         }
         if (!results.isEmpty()) {
+            recordMatchLatency(matchStart);
+            for (SimExchange.SimResult result : results) {
+                tradesFilled += result.fills().size();
+            }
             lastEventAt = System.currentTimeMillis();
             persist();
         }
@@ -131,13 +166,25 @@ public final class SimVenueGateway implements AutoCloseable {
             reject(request, "ACCOUNT_AGENT_OR_FENCING_MISMATCH");
             return;
         }
+        SimOrderUpdate duplicate = recentUpdates.get(request.clientOrderId());
+        if (duplicate != null) {
+            duplicateOrders++;
+            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(duplicate, buffer, 0));
+            return;
+        }
         SimOrderRequest order = new SimOrderRequest(
             request.clientOrderId(), request.instrumentId(),
             request.side() == com.quantlink.fin.sbe.Side.BUY ? SimSide.BUY : SimSide.SELL,
             request.price(), request.qty(), request.orderType() == com.quantlink.fin.sbe.OrderType.MARKET,
             tif(request.timeInForce()), request.requestId(), request.strategyKey(),
             account, offset(request.offsetFlag()));
+        ordersReceived++;
+        long matchStart = System.nanoTime();
         SimExchange.SimResult result = exchange.submitOrder(order, System.nanoTime());
+        recordMatchLatency(matchStart);
+        if (result.update().status() == SimOrderStatus.REJECTED) ordersRejected++;
+        tradesFilled += result.fills().size();
+        remember(result.update());
         publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), buffer, 0));
         for (SimFill fill : result.fills()) {
             publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
@@ -155,12 +202,14 @@ public final class SimVenueGateway implements AutoCloseable {
             return;
         }
         SimOrderUpdate update = exchange.cancel(request.clientOrderId());
+        remember(update);
         publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, buffer, 0));
         lastEventAt = System.currentTimeMillis();
         persist();
     }
 
     private void reject(OrderRequestDecoder request, String reason) {
+        ordersRejected++;
         SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), request.instrumentId(),
             request.side() == com.quantlink.fin.sbe.Side.BUY ? SimSide.BUY : SimSide.SELL,
             SimOrderStatus.REJECTED, 0, request.qty(), 0.0, reason,
@@ -194,6 +243,16 @@ public final class SimVenueGateway implements AutoCloseable {
                 + ",\"reportConnected\":" + orderUpdates.isConnected()
                 + ",\"orders\":" + exchange.openOrders().size()
                 + ",\"positions\":" + exchange.positionsSnapshot().size()
+                + ",\"duplicateOrders\":" + duplicateOrders
+                + ",\"ordersReceived\":" + ordersReceived
+                + ",\"ordersRejected\":" + ordersRejected
+                + ",\"tradesFilled\":" + tradesFilled
+                + ",\"lastMatchLatencyMs\":" + nanosToMillis(lastMatchLatencyNanos)
+                + ",\"maxMatchLatencyMs\":" + nanosToMillis(maxMatchLatencyNanos)
+                + ",\"snapshotAgeMs\":" + (lastSnapshotAt == 0 ? 0 : now - lastSnapshotAt)
+                + ",\"backpressureEvents\":" + backpressureEvents
+                + ",\"persistenceErrors\":" + persistenceErrors
+                + ",\"lastPersistenceError\":\"" + json(lastPersistenceError) + "\""
                 + "}";
             Files.writeString(config.healthFile(), json, java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException ex) {
@@ -205,18 +264,47 @@ public final class SimVenueGateway implements AutoCloseable {
         return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
+    private void recordMatchLatency(long startNanos) {
+        long latency = Math.max(0, System.nanoTime() - startNanos);
+        lastMatchLatencyNanos = latency;
+        if (latency > maxMatchLatencyNanos) maxMatchLatencyNanos = latency;
+    }
+
+    private static long nanosToMillis(long nanos) {
+        return nanos / 1_000_000L;
+    }
+
+    private void remember(SimOrderUpdate update) {
+        recentUpdates.remove(update.clientOrderId());
+        recentUpdates.put(update.clientOrderId(), update);
+        while (recentUpdates.size() > RECENT_ORDER_LIMIT) {
+            Long oldest = recentUpdates.keySet().iterator().next();
+            recentUpdates.remove(oldest);
+        }
+    }
+
     private void persist() {
         if (store == null) return;
         try {
             sequence++;
             store.save(VenueStore.capture(config.accountId(), sequence, exchange));
+            lastSnapshotAt = System.currentTimeMillis();
         } catch (IOException ex) {
-            System.err.println("[sim-venue] persistence failed: " + ex.getMessage());
+            persistenceErrors++;
+            lastPersistenceError = ex.getMessage() == null ? "persistence failed" : ex.getMessage();
+            System.err.println("[sim-venue] persistence failed: " + lastPersistenceError);
         }
     }
 
     private void publish(Publication publication, UnsafeBuffer src, int length) {
+        long deadline = System.nanoTime() + PUBLISH_TIMEOUT_NANOS;
         while (publication.offer(src, 0, length) < 0) {
+            if (System.nanoTime() >= deadline) {
+                backpressureEvents++;
+                System.err.println("[sim-venue] publication backpressure: "
+                    + publication.channel() + " stream=" + publication.streamId());
+                return;
+            }
             idle.idle();
         }
     }

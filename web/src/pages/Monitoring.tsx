@@ -37,6 +37,16 @@ type SystemStatus = {
     sequence?: number
     sequenceGap?: number
     journalBytes?: number
+    ordersReceived?: number
+    ordersRejected?: number
+    tradesFilled?: number
+    lastMatchLatencyMs?: number
+    maxMatchLatencyMs?: number
+    snapshotAgeMs?: number
+    duplicateOrders?: number
+    backpressureEvents?: number
+    persistenceErrors?: number
+    lastPersistenceError?: string
     journalLagMs?: number
     lastEventAgeMs?: number
     lastEventAt?: number
@@ -63,6 +73,20 @@ type Consistency = {
   issues: Array<{ type: string; instrumentId: string; detail: string; severity: string }>
 }
 
+type VenueReconResult = {
+  passed: boolean
+  scope: string
+  available: boolean
+  localOrders: number
+  venueOrders: number
+  differences: string[]
+}
+
+type VenueRecon = {
+  simLocal: VenueReconResult
+  simVenue: VenueReconResult
+}
+
 function Sparkline({ values }: { values: number[] }) {
   if (values.length === 0) return <Typography variant="caption" color="text.secondary">—</Typography>
   const max = Math.max(...values, 1)
@@ -84,6 +108,7 @@ export default function Monitoring() {
   const pausedRef = useRef(false)
   const [consistency, setConsistency] = useState<Consistency | null>(null)
   const [scoped, setScoped] = useState<ScopedStatus[]>([])
+  const [venueRecon, setVenueRecon] = useState<VenueRecon | null>(null)
   const [loading, setLoading] = useState(true)
   const { venues } = useVenues()
   const kiosk = new URLSearchParams(useLocation().search).get('kiosk') === '1'
@@ -117,6 +142,9 @@ export default function Monitoring() {
     apiGet<ScopedStatus[]>('/api/v1/reconciliation/status')
       .then((result) => { if (!cancelled) setScoped(result) })
       .catch(() => { if (!cancelled) setScoped([]) })
+    apiGet<VenueRecon>('/api/v1/reconciliation/venue')
+      .then((result) => { if (!cancelled) setVenueRecon(result) })
+      .catch(() => { if (!cancelled) setVenueRecon(null) })
     Promise.all([
       fetch('/api/v1/health')
         .then((response) => response.ok ? response.json() : null)
@@ -144,6 +172,7 @@ export default function Monitoring() {
       apiGet<SystemStatus>('/api/v1/system/status').then(setSystem).catch(() => setSystem(null))
       apiGet<Consistency>('/api/v1/reconciliation/consistency').then(setConsistency).catch(() => setConsistency(null))
       apiGet<ScopedStatus[]>('/api/v1/reconciliation/status').then(setScoped).catch(() => setScoped([]))
+      apiGet<VenueRecon>('/api/v1/reconciliation/venue').then(setVenueRecon).catch(() => setVenueRecon(null))
       apiGet<TelemetryStatus>('/api/v1/telemetry/status').then(setTelemetry).catch(() => setTelemetry(null))
     }, 5000)
     return () => window.clearInterval(timer)
@@ -180,7 +209,7 @@ export default function Monitoring() {
       status: system.simVenue.connected ? 'RUNNING' : 'DOWN',
       detail: system.simVenue.error
         ? `health error: ${system.simVenue.error}`
-        : `seq=${system.simVenue.sequence ?? '—'} · gap=${system.simVenue.sequenceGap ?? 0} · journalLag=${system.simVenue.journalLagMs ?? '—'}ms · eventAge=${system.simVenue.lastEventAgeMs ?? '—'}ms · journal=${system.simVenue.journalBytes ?? 0}B · orders=${system.simVenue.orders ?? 0}`
+        : `seq=${system.simVenue.sequence ?? '—'} · gap=${system.simVenue.sequenceGap ?? 0} · match=${system.simVenue.lastMatchLatencyMs ?? '—'}ms · reject=${system.simVenue.ordersRejected ?? 0} · trades=${system.simVenue.tradesFilled ?? 0} · journalLag=${system.simVenue.journalLagMs ?? '—'}ms · snapshotAge=${system.simVenue.snapshotAgeMs ?? '—'}ms`
     }] : []),
     { name: 'Market', status: system?.marketFresh ? 'FRESH' : 'STALE',
       detail: system?.marketAgeMs == null ? '行情年龄未知' : `行情年龄 ${system.marketAgeMs} ms` },
@@ -332,6 +361,36 @@ export default function Monitoring() {
                 {issue.instrumentId} · {issue.detail}
               </Typography>
             </Stack>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card variant="outlined">
+        <CardContent>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+            <Typography variant="subtitle2">场所级对账</Typography>
+            <Chip size="small"
+              color={!venueRecon ? 'default' : venueRecon.simLocal.passed && venueRecon.simVenue.passed ? 'success' : 'warning'}
+              label={!venueRecon ? '未接入'
+                : venueRecon.simLocal.passed && venueRecon.simVenue.passed ? '全部一致' : '存在差异'} />
+          </Stack>
+          <Divider sx={{ mb: 1 }} />
+          {!venueRecon && <Typography variant="body2" color="text.secondary">场所对账接口不可用</Typography>}
+          {venueRecon && [venueRecon.simLocal, venueRecon.simVenue].map((row) => (
+            <Box key={row.scope} sx={{ mb: 1 }}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Chip size="small" color={row.available ? (row.passed ? 'success' : 'error') : 'default'}
+                  label={`${row.scope} ${row.available ? (row.passed ? 'PASS' : 'FAIL') : 'N/A'}`} />
+                <Typography variant="caption" color="text.secondary">
+                  localOrders={row.localOrders} · venueOrders={row.venueOrders}
+                </Typography>
+              </Stack>
+              {row.differences.map((difference, index) => (
+                <Typography key={`${row.scope}-${index}`} variant="caption" color="error" sx={{ display: 'block', ml: 1 }}>
+                  {difference}
+                </Typography>
+              ))}
+            </Box>
           ))}
         </CardContent>
       </Card>

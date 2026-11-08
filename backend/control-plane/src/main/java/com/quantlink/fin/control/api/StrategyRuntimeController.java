@@ -6,6 +6,8 @@ import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.ScopedReconciliationService;
 import com.quantlink.fin.control.market.StrategyPnlService;
 import com.quantlink.fin.control.market.SimLocalVenueReconciler;
+import com.quantlink.fin.control.market.SimVenueReconciler;
+import com.quantlink.fin.control.market.VenueReconciler;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,6 +27,7 @@ public class StrategyRuntimeController {
     private final StrategyOrderMapper orders;
     private final ReconciliationController reconciliation;
     private final SimLocalVenueReconciler venueReconciler;
+    private final SimVenueReconciler simVenueReconciler;
     private final TradingCalendarService tradingCalendar;
     private final MarketDataService marketData;
     private final AccountRiskLimitMapper accountRiskLimits;
@@ -37,6 +40,7 @@ public class StrategyRuntimeController {
                                      StrategyOrderMapper orders,
                                      ReconciliationController reconciliation,
                                      SimLocalVenueReconciler venueReconciler,
+                                     SimVenueReconciler simVenueReconciler,
                                      TradingCalendarService tradingCalendar,
                                      MarketDataService marketData,
                                      AccountRiskLimitMapper accountRiskLimits,
@@ -49,6 +53,7 @@ public class StrategyRuntimeController {
         this.orders = orders;
         this.reconciliation = reconciliation;
         this.venueReconciler = venueReconciler;
+        this.simVenueReconciler = simVenueReconciler;
         this.tradingCalendar = tradingCalendar;
         this.marketData = marketData;
         this.accountRiskLimits = accountRiskLimits;
@@ -96,7 +101,10 @@ public class StrategyRuntimeController {
         out.put("reduceOnly", "true".equalsIgnoreCase(orders.findSystemState("reduce_only")));
         ScopedReconciliationService.State local = scopedReconciliation.check(strategyId);
         boolean localPass = local.passed();
-        SimLocalVenueReconciler.Result venue = venueReconciler.check();
+        String venueId = account == null || account.get("venue_id") == null
+            ? "" : String.valueOf(account.get("venue_id"));
+        VenueReconciler.Result venue = "SIMVENUE".equalsIgnoreCase(venueId)
+            ? simVenueReconciler.check() : venueReconciler.check();
         out.put("reconciliationGateEnabled", reconciliationGateEnabled);
         out.put("localReconciliationScope", "STRATEGY");
         out.put("localReconciliationPass", localPass);

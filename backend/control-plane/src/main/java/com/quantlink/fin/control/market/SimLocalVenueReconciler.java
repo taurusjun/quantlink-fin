@@ -18,11 +18,7 @@ import java.util.Map;
  * snapshot with the control-plane materialized view. CTP keeps its own gate.
  */
 @Service
-public class SimLocalVenueReconciler {
-    public record Result(boolean passed, String scope, boolean available,
-                         int localOrders, int venueOrders, List<String> differences) {
-    }
-
+public class SimLocalVenueReconciler implements VenueReconciler {
     private final ApiMapper mapper;
     private final ObjectMapper json = new ObjectMapper();
     private final boolean enabled;
@@ -41,12 +37,13 @@ public class SimLocalVenueReconciler {
         this.snapshotPath = Path.of(snapshot);
     }
 
+    @Override
     public Result check() {
         if (!enabled) {
-            return new Result(true, "LOCAL_ONLY", false, 0, 0, List.of());
+            return new VenueReconciler.Result(true, "LOCAL_ONLY", false, 0, 0, List.of());
         }
         if (!Files.isRegularFile(snapshotPath)) {
-            return new Result(false, "SIMLOCAL_VENUE", false, 0, 0,
+            return new VenueReconciler.Result(false, "SIMLOCAL_VENUE", false, 0, 0,
                 List.of("snapshot missing: " + snapshotPath));
         }
         try {
@@ -111,10 +108,10 @@ public class SimLocalVenueReconciler {
                         + " local=" + local + " venue=" + venueNet);
                 }
             }
-            return new Result(differences.isEmpty(), "SIMLOCAL_VENUE", true,
+            return new VenueReconciler.Result(differences.isEmpty(), "SIMLOCAL_VENUE", true,
                 localOrders.size(), venueOrders.size(), differences);
         } catch (Exception ex) {
-            return new Result(false, "SIMLOCAL_VENUE", false, 0, 0,
+            return new VenueReconciler.Result(false, "SIMLOCAL_VENUE", false, 0, 0,
                 List.of("reconciliation error: " + ex.getMessage()));
         }
     }
