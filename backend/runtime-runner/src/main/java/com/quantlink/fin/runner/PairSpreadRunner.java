@@ -546,9 +546,7 @@ public final class PairSpreadRunner {
         }
         LocalDateTime nowDateTime = LocalDateTime.now(ZONE);
         LocalDate sessionDate = sessionStartDate(session, nowTime, LocalDate.now(ZONE));
-        LocalDateTime sessionEnd = LocalDateTime.of(
-            sessionDate.plusDays(session.end().isAfter(session.start()) ? 0 : 1),
-            session.end());
+        LocalDateTime sessionEnd = sessionEnd(session, nowTime);
         String sessionKey = session.type() + ":" + sessionDate;
         boolean closeout = !nowDateTime.isBefore(
             sessionEnd.minusMinutes(closeoutBeforeEndMinutes))
@@ -710,8 +708,21 @@ public final class PairSpreadRunner {
 
     private TradingSession activeSession(LocalTime now) {
         TradingSession first = firstActive(leg1Sessions, now);
-        if (first != null) return first;
-        return firstActive(leg2Sessions, now);
+        TradingSession second = firstActive(leg2Sessions, now);
+        // A pair is only tradeable while both legs are inside their sessions.
+        // If one leg is closed, the pair is closed: no new entry and no hedge.
+        if (first == null || second == null) {
+            return null;
+        }
+        LocalDateTime firstEnd = sessionEnd(first, now);
+        LocalDateTime secondEnd = sessionEnd(second, now);
+        return firstEnd.isBefore(secondEnd) ? first : second;
+    }
+
+    private static LocalDateTime sessionEnd(TradingSession session, LocalTime now) {
+        LocalDate sessionDate = sessionStartDate(session, now, LocalDate.now(ZONE));
+        return LocalDateTime.of(sessionDate.plusDays(
+            session.end().isAfter(session.start()) ? 0 : 1), session.end());
     }
 
     static TradingSession firstActive(List<TradingSession> sessions, LocalTime now) {

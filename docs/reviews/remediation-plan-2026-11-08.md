@@ -128,7 +128,7 @@ R-P0-15 DOING: stop-all 同步暂停 deployments 并触发 cancel-all；flatten 
 R-P0-16 DOING: 手续费已按 instrument_fees 计算并扣减账户；instrument_margins 静态表/import API 已落地；margin_refresh/结算/double-entry 仍待补
 R-P0-17 DOING: Aeron Archive 服务与录制器已运行，1001/2001-2004/2120-2123 正在录制；replay/消费位点待完成
 R-P0-18 DOING: 交易日历、行情龄门禁已接入；账户级聚合限额/价格笼子/频率限制仍待补
-R-P0-19 DOING: runner 通过 risk snapshot 检查交易日；两腿时段交集仍待补
+R-P0-19 DONE: runner/手工单统一交易日历；PAIR 两腿时段取交集并按较早收盘 closeout；夜盘日期归属已单测
 ```
 
 ## 2. 建议执行顺序
