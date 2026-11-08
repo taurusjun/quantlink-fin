@@ -250,6 +250,18 @@ public final class SimExchange {
         return new SimPosition(instrumentId, p.netQty, p.avgPrice);
     }
 
+    public synchronized void seedPosition(String instrumentId, int netQty, double avgPrice) {
+        PositionState state = positions.computeIfAbsent(instrumentId, ignored -> new PositionState());
+        state.netQty = netQty;
+        state.avgPrice = avgPrice;
+    }
+
+    public synchronized void seedOrder(SimOrderRequest request, int remaining) {
+        if (request != null && remaining > 0) {
+            resting.put(request.clientOrderId(), new RestingOrder(request, remaining));
+        }
+    }
+
     public synchronized List<OpenOrder> openOrders() {
         return resting.values().stream()
             .map(order -> new OpenOrder(order.request, order.remaining))

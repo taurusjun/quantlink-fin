@@ -42,3 +42,19 @@ clientOrderId / instrument / side / price / qty / remaining
 该演练验证了对账框架、差异分类和 SimLocal 场所数据对齐。
 真实 CTP 场所级对账仍需交易日完成；当前 `QF_RECON_GATE_ENABLED=true`
 使用本地一致性作为门禁。
+
+## 网关重启恢复
+
+```text
+systemctl restart quantlink-fin-sim-exchange
+[sim-exchange] seeded positions/orders from snapshot
+```
+
+重启后再次对账：
+
+```json
+{"passed": true, "openOrders": 3, "venueOrders": 3, "positions": 1, "differences": []}
+```
+
+说明：SimLocal 网关会从 `sim-exchange-snapshot.json` 恢复持仓和挂单，
+避免网关重启后控制面与场所持仓发散。
