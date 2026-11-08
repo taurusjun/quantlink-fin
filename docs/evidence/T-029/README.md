@@ -381,3 +381,29 @@ AeronUdpLoopbackTest: PASS（同机双 media driver，aeron:udp）
 
 时钟偏移/真实磁盘慢盘未做（需要第二主机或受控内核/磁盘故障注入）；单机 journal 写失败已由
 `persistenceErrors` 测试覆盖。
+
+## 11. 最终运行状态（2026-11-08 17:20 CST）
+
+```text
+quantlink-fin-control              active
+quantlink-fin-runtime-agent        active
+quantlink-fin-runtime-agent-simvenue active（无策略 deployment 时保持空闲）
+quantlink-fin-sim-venue            active
+```
+
+SimVenue：
+
+```text
+sequence=0 sequenceGap=0 orders=0 positions=0
+reconciliation/venue.simVenue.passed=true
+```
+
+SimLocal 旧路径仍运行，其旧快照有 2 笔未被当前控制面索引的 open orders，因此
+`reconciliation/venue.simLocal.passed=false`；这是 SimLocal 退役前遗留状态，不影响
+SimVenue 验收。全量退役/清理需在切换确认后执行。
+
+下一交易日：
+
+```text
+2026-11-09
+```
