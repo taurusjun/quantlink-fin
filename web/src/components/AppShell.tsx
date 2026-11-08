@@ -55,7 +55,7 @@ const NAV_GROUPS = [
       { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
       { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
-      { to: '/calendar', label: '交易日历', icon: <CalendarMonthIcon fontSize="small" /> },
+      { to: '/strategies', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
     ],
   },
   {
@@ -66,12 +66,12 @@ const NAV_GROUPS = [
       { to: '/meta', label: '合约配置', icon: <SettingsIcon fontSize="small" /> },
       { to: '/venues', label: '柜台与账户', icon: <SettingsIcon fontSize="small" /> },
       { to: '/fees', label: '费率配置', icon: <SettingsIcon fontSize="small" /> },
+      { to: '/calendar', label: '交易日历', icon: <CalendarMonthIcon fontSize="small" /> },
     ],
   },
   {
     label: '策略',
     items: [
-      { to: '/strategies', label: '策略配置', icon: <TuneIcon fontSize="small" /> },
       { to: '/execution', label: '执行拓扑', icon: <MonitorHeartIcon fontSize="small" /> },
     ],
   },

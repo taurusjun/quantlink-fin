@@ -494,7 +494,7 @@ export default function Strategies() {
     <Stack spacing={2} data-testid="strategies-page">
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Box>
-          <Typography variant="h5">策略配置</Typography>
+          <Typography variant="h5">策略中心</Typography>
           <Typography variant="caption" color="text.secondary">
             策略只配置私有参数；通用执行/风控参数在「通用配置」维护
           </Typography>
