@@ -47,8 +47,10 @@ clientOrderId / instrument / side / price / qty / remaining
 
 ```text
 systemctl restart quantlink-fin-sim-exchange
-[sim-exchange] seeded positions/orders from snapshot
+[sim-exchange] seeded positions from snapshot
 ```
+
+挂单不在网关重启后恢复，由策略重新报价；约 30 秒后控制面与网关重新对齐。
 
 重启后再次对账：
 
@@ -56,5 +58,5 @@ systemctl restart quantlink-fin-sim-exchange
 {"passed": true, "openOrders": 3, "venueOrders": 3, "positions": 1, "differences": []}
 ```
 
-说明：SimLocal 网关会从 `sim-exchange-snapshot.json` 恢复持仓和挂单，
-避免网关重启后控制面与场所持仓发散。
+说明：SimLocal 网关从 `sim-exchange-snapshot.json` 恢复持仓，避免持仓发散；
+挂单由策略重新报价，避免恢复已取消的陈旧挂单。

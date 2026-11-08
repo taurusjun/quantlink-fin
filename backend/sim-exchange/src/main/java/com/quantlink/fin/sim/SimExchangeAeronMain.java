@@ -70,19 +70,7 @@ public final class SimExchangeAeronMain {
                     Integer.parseInt(positions.group(2)),
                     Double.parseDouble(positions.group(3)));
             }
-            Matcher orders = Pattern.compile(
-                "\\{\"clientOrderId\":(\\d+),\"instrumentId\":\"([^\"]*)\",\"side\":\"([BS])\","
-                    + "\"price\":([-0-9.eE]+),\"qty\":(\\d+),\"remaining\":(\\d+),\"strategyKey\":\"([^\"]*)\"\\}")
-                .matcher(json);
-            while (orders.find()) {
-                long id = Long.parseLong(orders.group(1));
-                exchange.seedOrder(new SimOrderRequest(id, orders.group(2),
-                    "B".equals(orders.group(3)) ? SimSide.BUY : SimSide.SELL,
-                    Double.parseDouble(orders.group(4)), Integer.parseInt(orders.group(5)),
-                    false, SimTimeInForce.DAY, "", orders.group(7)),
-                    Integer.parseInt(orders.group(6)));
-            }
-            System.out.println("[sim-exchange] seeded positions/orders from " + snapshot);
+            System.out.println("[sim-exchange] seeded positions from " + snapshot);
         } catch (Exception ex) {
             System.err.println("[sim-exchange] snapshot seed failed: " + ex.getMessage());
         }
