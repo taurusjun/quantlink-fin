@@ -4,6 +4,7 @@ After=network.target quantlink-fin-aeron-archive.service
 
 [Service]
 Type=oneshot
+WorkingDirectory=/opt/quantlink-fin
 User=quantlink
 Group=quantlink
 EnvironmentFile=-/etc/quantlink-fin/db-backup.env
