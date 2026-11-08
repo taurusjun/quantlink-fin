@@ -48,12 +48,18 @@ public class SimLocalVenueReconciler implements VenueReconciler {
         }
         try {
             JsonNode venue = json.readTree(Files.readString(snapshotPath));
+            long snapshotTs = venue.path("ts").asLong(0);
+            if (snapshotTs > 0 && System.currentTimeMillis() - snapshotTs > 5_000) {
+                return new VenueReconciler.Result(false, "SIMLOCAL_VENUE", true, 0, 0,
+                    List.of("snapshot stale: ageMs=" + (System.currentTimeMillis() - snapshotTs)));
+            }
             Map<Long, JsonNode> venueOrders = new LinkedHashMap<>();
             for (JsonNode order : venue.path("orders")) {
                 venueOrders.put(order.path("clientOrderId").asLong(), order);
             }
             Map<Long, Map<String, Object>> localOrders = new LinkedHashMap<>();
             for (Map<String, Object> order : mapper.listOrders()) {
+                if (!accountId.equals(String.valueOf(order.get("account_id")))) continue;
                 String status = String.valueOf(order.get("status"));
                 if (List.of("NEW", "OPEN", "PARTIAL", "SENT").contains(status)) {
                     localOrders.put(((Number) order.get("client_order_id")).longValue(), order);

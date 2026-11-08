@@ -494,7 +494,7 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
     currency        TEXT NOT NULL DEFAULT 'CNY',
     description     TEXT NOT NULL DEFAULT '',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (trade_id, entry_type, direction)
+    UNIQUE (account_id, trade_id, entry_type, direction)
 );
 
 CREATE INDEX IF NOT EXISTS idx_ledger_account_created
@@ -637,3 +637,9 @@ CREATE TABLE IF NOT EXISTS system_alerts (
     silenced_until  TIMESTAMPTZ,
     resolved_at     TIMESTAMPTZ
 );
+
+
+ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_trade_id_entry_type_direction_key;
+ALTER TABLE ledger_entries
+    ADD CONSTRAINT ledger_entries_account_trade_type_direction_key
+    UNIQUE (account_id, trade_id, entry_type, direction);

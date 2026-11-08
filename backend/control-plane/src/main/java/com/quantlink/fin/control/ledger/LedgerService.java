@@ -24,30 +24,35 @@ public class LedgerService {
     @Transactional
     public void recordFee(String accountId, String tradeId, double fee) {
         if (fee <= 0) return;
-        insertPair(accountId, tradeId, "TRADE_FEE", "FEE_EXPENSE", "CASH", fee,
-            "trade fee");
-        orders.applyCashDelta(accountId, -fee);
+        if (insertPair(accountId, tradeId, "TRADE_FEE", "FEE_EXPENSE", "CASH", fee,
+            "trade fee")) {
+            orders.applyCashDelta(accountId, -fee);
+        }
     }
 
     @Transactional
     public void recordRealizedPnl(String accountId, String tradeId, double pnl) {
         if (Math.abs(pnl) < 1e-9) return;
         if (pnl > 0) {
-            insertPair(accountId, tradeId, "REALIZED_PNL", "CASH", "REALIZED_PNL", pnl,
-                "realised pnl");
+            if (insertPair(accountId, tradeId, "REALIZED_PNL", "CASH", "REALIZED_PNL", pnl,
+                "realised pnl")) {
+                orders.applyCashDelta(accountId, pnl);
+            }
         } else {
-            insertPair(accountId, tradeId, "REALIZED_PNL", "REALIZED_PNL", "CASH", -pnl,
-                "realised pnl");
+            if (insertPair(accountId, tradeId, "REALIZED_PNL", "REALIZED_PNL", "CASH", -pnl,
+                "realised pnl")) {
+                orders.applyCashDelta(accountId, pnl);
+            }
         }
-        orders.applyCashDelta(accountId, pnl);
     }
 
-    private void insertPair(String accountId, String tradeId, String type,
-                            String debitAccount, String creditAccount, double amount,
-                            String description) {
-        orders.insertLedgerEntry(accountId, tradeId, type, "DEBIT", debitAccount,
+    private boolean insertPair(String accountId, String tradeId, String type,
+                               String debitAccount, String creditAccount, double amount,
+                               String description) {
+        int debit = orders.insertLedgerEntry(accountId, tradeId, type, "DEBIT", debitAccount,
             amount, description);
-        orders.insertLedgerEntry(accountId, tradeId, type, "CREDIT", creditAccount,
+        int credit = orders.insertLedgerEntry(accountId, tradeId, type, "CREDIT", creditAccount,
             amount, description);
+        return debit > 0 && credit > 0;
     }
 }

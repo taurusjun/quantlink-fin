@@ -18,7 +18,7 @@
 
     <update id="pauseActiveDeployments">
         UPDATE strategy_deployments
-        SET status = 'INACTIVE', desired_state = 'INACTIVE', updated_at = now()
+        SET status = 'PAUSED', desired_state = 'STOPPED', updated_at = now()
         WHERE status = 'ACTIVE'
     </update>
 
@@ -42,7 +42,7 @@
                     AND 1 = 0
                 </when>
             </choose>
-            AND status IN ('NEW', 'OPEN', 'PARTIAL', 'CANCEL_REQUESTED')
+            AND status IN ('NEW','OPEN','PARTIAL','SENT','CANCEL_REQUESTED','ACK_TIMEOUT','CANCEL_FAILED')
         </where>
         ORDER BY client_order_id
     </select>
@@ -53,6 +53,10 @@
         WHERE strategy_id = #{strategyId}
           AND status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT','ACK_TIMEOUT','CANCEL_FAILED')
         ORDER BY client_order_id
+    </select>
+
+    <select id="listActiveStrategyIds" resultType="string">
+        SELECT DISTINCT strategy_id FROM strategy_deployments WHERE status = 'ACTIVE'
     </select>
 
     <select id="findStrategyOrs" resultType="string">

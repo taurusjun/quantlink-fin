@@ -36,6 +36,11 @@ public class SettlementService {
 
     @Transactional
     public Result settle(String accountId, int tradingDay, Map<String, Double> prices) {
+        Map<String, Object> existing = orders.findSettlement(accountId, tradingDay);
+        if (existing != null) {
+            return new Result(accountId, tradingDay, number(existing.get("total_pnl")),
+                number(existing.get("margin")), 0);
+        }
         List<Map<String, Object>> positions = orders.listPositions(accountId);
         double totalPnl = 0;
         double margin = 0;
@@ -78,7 +83,7 @@ public class SettlementService {
             row.put("pnl", pnl);
             settled.add(row);
             ledger.recordRealizedPnl(accountId,
-                "SETTLE-" + tradingDay + "-" + instrument, pnl);
+                "SETTLE-" + accountId + "-" + tradingDay + "-" + instrument, pnl);
         }
         orders.updateAccountMargin(accountId, margin);
         orders.insertSettlement(accountId, tradingDay, totalPnl, margin,

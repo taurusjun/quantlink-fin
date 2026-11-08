@@ -77,6 +77,9 @@ public interface AeronOrderMapper {
 
     List<Map<String, Object>> listConsumerPositions();
 
+    Map<String, Object> findSettlement(@Param("accountId") String accountId,
+                                       @Param("tradingDay") int tradingDay);
+
     int insertSettlement(@Param("accountId") String accountId,
                          @Param("tradingDay") int tradingDay,
                          @Param("totalPnl") double totalPnl,

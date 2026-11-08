@@ -151,7 +151,10 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         json.append("]}");
         try {
             Files.createDirectories(snapshotFile.toAbsolutePath().getParent());
-            Files.writeString(snapshotFile, json.toString(), StandardCharsets.UTF_8);
+            Path tmp = snapshotFile.resolveSibling(snapshotFile.getFileName() + ".tmp");
+        Files.writeString(tmp, json.toString(), StandardCharsets.UTF_8);
+        Files.move(tmp, snapshotFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException ex) {
             System.err.println("[sim-exchange] snapshot write failed: " + ex.getMessage());
         }

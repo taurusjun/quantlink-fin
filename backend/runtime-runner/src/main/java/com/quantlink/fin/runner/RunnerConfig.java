@@ -41,6 +41,11 @@ public final class RunnerConfig {
         if (loopSleepNanos() < 0) {
             throw new ConfigException("loopSleepNanos", "must be >= 0");
         }
+        if ("aeron".equalsIgnoreCase(get("orderMode", ""))
+            && mdStream() <= 0 && !getBoolean("allowHttpMarketData", false)) {
+            throw new ConfigException("mdStream",
+                "Aeron order mode requires direct Aeron market data (mdStream > 0)");
+        }
     }
 
     public String strategyId() {

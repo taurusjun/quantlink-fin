@@ -718,7 +718,9 @@ public final class AeronOrderGateway implements OrderGateway {
                     controlPlaneLagMs = Math.max(0, System.currentTimeMillis() - serverTime);
                 }
                 Object rows = snapshot.get("positions");
-                if (!riskLoaded && rows instanceof List<?> list) {
+                if (rows instanceof List<?> list) {
+                    // Reconcile local risk positions to the authoritative
+                    // control-plane snapshot every refresh, not just at boot.
                     Map<String, LocalPosition> next = new LinkedHashMap<>();
                     for (Object item : list) {
                         if (!(item instanceof Map<?, ?> row)) continue;
@@ -729,6 +731,7 @@ public final class AeronOrderGateway implements OrderGateway {
                         next.put(instrument, new LocalPosition(longQty - shortQty,
                             number(row.get("avg_price"), 0)));
                     }
+                    positions.clear();
                     positions.putAll(next);
                 }
                 reconcileOpenOrders();

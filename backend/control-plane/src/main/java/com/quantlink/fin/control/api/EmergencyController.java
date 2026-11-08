@@ -67,17 +67,30 @@ public class EmergencyController {
 
     @PostMapping("/stop-all")
     public Map<String, Object> stopAll(Principal principal) {
+        List<String> activeStrategies = mapper.listActiveStrategyIds();
         int strategies = mapper.pauseActiveStrategies();
         int deployments = mapper.pauseActiveDeployments();
-        int instances = mapper.requestStopActiveInstances();
         Map<String, Object> cancellations = cancelAll(new CancelAllRequest("ALL"), principal);
+        List<Map<String, Object>> flattenResults = new ArrayList<>();
+        for (String strategyId : activeStrategies) {
+            try {
+                flattenResults.add(flattenStrategy(Map.of("strategyId", strategyId), principal));
+            } catch (Exception ex) {
+                flattenResults.add(Map.of("strategyId", strategyId, "status", "FAILED",
+                    "error", ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+            }
+        }
+        // Stop the processes only after cancel/flatten attempts; the Agent's
+        // drain remains the final safety net.
+        int instances = mapper.requestStopActiveInstances();
         audit(principal, "STOP_ALL", strategies + " strategies / " + deployments + " deployments");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("strategiesPaused", strategies);
         out.put("deploymentsPaused", deployments);
         out.put("instancesRequested", instances);
         out.put("cancellations", cancellations);
-        out.put("note", "STOP_ALL pauses strategies/deployments and requests cancel-all; call flatten-strategy for closeout");
+        out.put("flatten", flattenResults);
+        out.put("note", "STOP_ALL pauses strategies/deployments, cancel-all, then flatten each active strategy");
         return out;
     }
 

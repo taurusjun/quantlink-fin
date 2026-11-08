@@ -28,4 +28,6 @@ public interface EmergencyMapper {
     List<Map<String, Object>> listCancelableOrdersByStrategy(@Param("strategyId") String strategyId);
 
     String findStrategyOrs(@Param("strategyId") String strategyId);
+
+    List<String> listActiveStrategyIds();
 }

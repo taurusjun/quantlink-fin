@@ -44,12 +44,15 @@
     </insert>
 
     <update id="applyOrderUpdate">
-        UPDATE orders SET status = #{status}, filled_qty = #{filledQty},
+        UPDATE orders SET status = #{status},
+            filled_qty = GREATEST(filled_qty, #{filledQty}),
             request_id = CASE WHEN request_id IS NULL OR request_id = '' THEN #{requestId} ELSE request_id END,
             error_msg = CASE WHEN #{reason} = '' OR #{reason} = 'ACCEPTED' THEN error_msg ELSE #{reason} END,
-            last_update_ts = #{eventTimestamp}
+            last_update_ts = GREATEST(last_update_ts, #{eventTimestamp})
         WHERE client_order_id = #{clientOrderId}
           AND (last_update_ts = 0 OR last_update_ts &lt;= #{eventTimestamp})
+          AND NOT (status IN ('FILLED', 'CANCELED', 'REJECTED', 'FAILED')
+                   AND #{eventTimestamp} = 0 AND #{status} IN ('NEW', 'OPEN', 'PARTIAL'))
     </update>
 
     <select id="findOrder" resultType="java.util.Map">
@@ -109,7 +112,7 @@
             (account_id, trade_id, entry_type, direction, ledger_account, amount, description)
         VALUES (#{accountId}, #{tradeId}, #{entryType}, #{direction}, #{ledgerAccount},
                 #{amount}, #{description})
-        ON CONFLICT (trade_id, entry_type, direction) DO NOTHING
+        ON CONFLICT (account_id, trade_id, entry_type, direction) DO NOTHING
     </insert>
 
     <select id="listLedger" resultType="java.util.Map">
@@ -160,6 +163,13 @@
     <select id="listConsumerPositions" resultType="java.util.Map">
         SELECT consumer, stream_id, position, updated_at
         FROM aeron_consumer_positions ORDER BY consumer, stream_id
+    </select>
+
+    <select id="findSettlement" resultType="java.util.Map">
+        SELECT account_id, trading_day, total_pnl, margin, details_json::text AS details_json,
+               created_at
+        FROM account_daily_settlements
+        WHERE account_id = #{accountId} AND trading_day = #{tradingDay}
     </select>
 
     <insert id="insertSettlement">

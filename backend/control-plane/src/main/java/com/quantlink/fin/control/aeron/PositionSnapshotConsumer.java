@@ -1,7 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
-import com.quantlink.fin.control.mapper.PositionSnapshotMapper;
+import com.quantlink.fin.control.market.PositionSnapshotService;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.PositionSnapshotDecoder;
 import io.aeron.Aeron;
@@ -22,23 +22,20 @@ import java.util.Map;
  */
 @Component
 public class PositionSnapshotConsumer {
-    private final PositionSnapshotMapper positions;
+    private final PositionSnapshotService positionSnapshots;
     private final boolean enabled;
     private final String aeronDir;
-    private record Row(String instrument, int longQty, int shortQty, int todayLong,
-                       int todayShort, int yesterdayLong, int yesterdayShort, double avgPrice) {
-    }
-
-    private final Map<String, List<Row>> buffers = new HashMap<>();
+    private final Map<String, List<PositionSnapshotService.Row>> buffers = new HashMap<>();
+    private final Map<String, Long> lastSnapshotTs = new HashMap<>();
     private Aeron aeron;
     private Subscription subscription;
     private Thread worker;
     private volatile boolean running;
 
-    public PositionSnapshotConsumer(PositionSnapshotMapper positions,
+    public PositionSnapshotConsumer(PositionSnapshotService positionSnapshots,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
-        this.positions = positions;
+        this.positionSnapshots = positionSnapshots;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
     }
@@ -71,10 +68,12 @@ public class PositionSnapshotConsumer {
                     if (instrument.isEmpty()) {
                         apply(account);
                     } else {
-                        buffers.computeIfAbsent(account, ignored -> new ArrayList<>()).add(new Row(
-                            instrument, decoder.longQty(), decoder.shortQty(),
-                            decoder.todayLong(), decoder.todayShort(),
-                            decoder.yesterdayLong(), decoder.yesterdayShort(), decoder.avgPrice()));
+                        buffers.computeIfAbsent(account, ignored -> new ArrayList<>()).add(
+                            new PositionSnapshotService.Row(
+                                instrument, decoder.longQty(), decoder.shortQty(),
+                                decoder.todayLong(), decoder.todayShort(),
+                                decoder.yesterdayLong(), decoder.yesterdayShort(),
+                                decoder.avgPrice()));
                     }
                 } catch (RuntimeException ex) {
                     System.err.println("[position-snapshot] " + ex.getMessage());
@@ -90,15 +89,9 @@ public class PositionSnapshotConsumer {
     }
 
     private void apply(String account) {
-        List<Row> rows = buffers.remove(account);
+        List<PositionSnapshotService.Row> rows = buffers.remove(account);
         if (rows == null) return;
-        positions.insertHistory(account);
-        positions.deletePositions(account);
-        for (Row row : rows) {
-            positions.upsertPosition(account, row.instrument(), row.longQty(), row.shortQty(),
-                row.todayLong(), row.todayShort(), row.yesterdayLong(), row.yesterdayShort(),
-                row.avgPrice());
-        }
+        positionSnapshots.replace(account, rows);
     }
 
     private static String trim(String value) {

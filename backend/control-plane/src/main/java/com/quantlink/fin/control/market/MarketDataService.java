@@ -76,7 +76,7 @@ public class MarketDataService {
 
     public MarketDataService(MarketDataBroadcaster broadcaster, IndicatorEngine indicatorEngine,
                              SimExchangeService simExchange, TelemetryService telemetry,
-                             @Value("${qf.market.auto:true}") boolean autoSimulate,
+                             @Value("${qf.market.auto:false}") boolean autoSimulate,
                              @Value("${qf.telemetry.tick-sample:10}") int tickSample) {
         this.broadcaster = broadcaster;
         this.indicatorEngine = indicatorEngine;
@@ -101,6 +101,12 @@ public class MarketDataService {
     }
 
     public synchronized void accept(Tick tick) {
+        Tick existing = latest.get(tick.instrumentId());
+        if (isSyntheticSource(tick.source()) && existing != null
+            && isRealSource(existing.source())) {
+            // A simulated/replay tick must never overwrite a live venue source.
+            return;
+        }
         latest.put(tick.instrumentId(), tick);
         broadcaster.broadcast(toJson(tick));
         simExchange.onTick(tick);
@@ -144,7 +150,7 @@ public class MarketDataService {
         for (Map.Entry<String, Double> entry : basePrices.entrySet()) {
             String instrument = entry.getKey();
             Tick existing = latest.get(instrument);
-            if (existing != null && "external".equals(existing.source())
+            if (existing != null && isRealSource(existing.source())
                 && now - existing.timestampMs() < 5_000) {
                 continue;
             }
@@ -169,6 +175,19 @@ public class MarketDataService {
                 bidPrices, bidQtys, askPrices, askQtys);
             accept(tickValue);
         }
+    }
+
+    private static boolean isSyntheticSource(String source) {
+        if (source == null) return true;
+        String value = source.toLowerCase(java.util.Locale.ROOT);
+        return value.contains("sim") || value.contains("synthetic") || value.contains("replay");
+    }
+
+    private static boolean isRealSource(String source) {
+        if (source == null) return false;
+        String value = source.toLowerCase(java.util.Locale.ROOT);
+        return value.contains("aeron") || value.contains("ctp")
+            || value.contains("external");
     }
 
     private static String toJson(Tick tick) {

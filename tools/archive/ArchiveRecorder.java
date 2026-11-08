@@ -37,7 +37,7 @@ public final class ArchiveRecorder {
             }
         }
         if (streams.isEmpty()) {
-            streams = List.of(1001, 2001, 2002, 2003, 2004, 2120, 2121, 2122, 2123);
+            streams = List.of(1001, 2001, 2002, 2003, 2004, 2006, 2100, 2101, 2102, 2103, 2110, 2111, 2112, 2113, 2120, 2121, 2122, 2123);
         }
         Aeron.Context aeronContext = new Aeron.Context();
         if (!aeronDir.isBlank()) aeronContext.aeronDirectoryName(aeronDir);
