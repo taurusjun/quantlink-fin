@@ -122,7 +122,7 @@ R-P0-12 DONE: SimLocal 价格-时间优先排序
 R-P0-13 DONE: control-plane UNKNOWN 不再触发撤单/停策略
 R-P0-14 DOING: SimLocal venue snapshot gate 代码完成；因 cancel/挂单同步仍有差异，当前 QF_RECON_SIMLOCAL_ENABLED=false
 R-P0-15 DOING: stop-all 已同步暂停 deployments；flatten 允许 PAUSED；Pair runner 已在 SIGTERM 执行 cancel→flatten→flat 确认；agent 停止等待 180s；local kill switch/cancel-on-disconnect 待补
-R-P0-08 DOING: 期权链不再过滤 ATM；到期选择器/真实链仍待接
+R-P0-08 DOING: 期权链已改为真实 instruments/ticks；到期/标的绑定数据；移除合成行；IV/Greeks/OI/成交量数据源仍待接
 R-P0-14 DOING: venue snapshot gate 已实现；因 SimLocal cancel/挂单仍有同步差异，暂时关闭 venue 分支
 R-P0-15 DOING: stop-all 同步暂停 deployments 并触发 cancel-all；flatten 允许 PAUSED；Pair runner 已实现 drain；local kill switch/cancel-on-disconnect 待补
 R-P0-16 DOING: 手续费已按 instrument_fees 计算并扣减账户；instrument_margins 静态表/import API 已落地；margin_refresh/结算/double-entry 仍待补

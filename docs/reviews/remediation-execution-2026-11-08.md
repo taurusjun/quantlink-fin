@@ -142,8 +142,9 @@ reconciliationPass=true
 ### 3.5 R-P0-08
 
 ```text
-已完成：ATM 不再被过滤、数值格式
-未完成：真实期权链、到期选择器绑定、sticky strike/列布局
+已完成：删除合成期权行；标的/到期从 instruments 绑定；行来自真实合约 + 实时 ticks
+已完成：ATM 按标的实时价计算；无真实报价显示 —；未启用合约禁止下单
+未完成：IV/Greeks/OI/成交量真实数据源；sticky strike/列布局细化
 ```
 
 ### 3.6 P1/P2

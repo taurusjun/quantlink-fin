@@ -19,29 +19,30 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import VolSmileChart from '../components/VolSmileChart'
 import { useMarketData } from '../hooks/useMarketData'
 import { useVenues } from '../hooks/useVenues'
 import { useRole } from '../hooks/useRole'
 
 type Row = {
   strike: number
+  callInstrument: string
+  putInstrument: string
   callBid: number
   callAsk: number
-  callIV: number
-  callDelta: number
-  callGamma: number
-  callVega: number
-  callOI: number
-  callVol: number
+  callIV: number | null
+  callDelta: number | null
+  callGamma: number | null
+  callVega: number | null
+  callOI: number | null
+  callVol: number | null
   putBid: number
   putAsk: number
-  putIV: number
-  putDelta: number
-  putGamma: number
-  putVega: number
-  putOI: number
-  putVol: number
+  putIV: number | null
+  putDelta: number | null
+  putGamma: number | null
+  putVega: number | null
+  putOI: number | null
+  putVol: number | null
 }
 
 type Preview = {
@@ -54,41 +55,9 @@ type Preview = {
   available: number
 }
 
-const SPOT = 918.42
-
-function buildRows(spot: number): Row[] {
-  return [860, 880, 900, 910, 920, 930, 940, 960, 980, 1000].map((strike) => {
-    const moneyness = (strike - spot) / spot
-    const callMid = Math.max(spot - strike, 0) + 18 * Math.exp(-Math.abs(moneyness) * 18)
-    const putMid = Math.max(strike - spot, 0) + 18 * Math.exp(-Math.abs(moneyness) * 18)
-    const callIV = 0.185 + Math.max(moneyness, 0) * 0.20 + Math.max(-moneyness, 0) * 0.08
-    const putIV = 0.185 + Math.max(-moneyness, 0) * 0.24 + Math.max(moneyness, 0) * 0.05
-    const callDelta = Math.min(0.98, Math.max(0.02, 0.5 - moneyness * 5))
-    const putDelta = callDelta - 1
-    return {
-      strike,
-      callBid: callMid - 0.2,
-      callAsk: callMid + 0.2,
-      callIV,
-      callDelta,
-      callGamma: 0.08 * Math.exp(-Math.abs(moneyness) * 30),
-      callVega: 7.5 * Math.exp(-Math.abs(moneyness) * 14),
-      callOI: Math.round(1200 * Math.exp(-Math.abs(moneyness) * 12)),
-      callVol: Math.round(240 * Math.exp(-Math.abs(moneyness) * 15)),
-      putBid: putMid - 0.2,
-      putAsk: putMid + 0.2,
-      putIV,
-      putDelta,
-      putGamma: 0.08 * Math.exp(-Math.abs(moneyness) * 30),
-      putVega: 7.5 * Math.exp(-Math.abs(moneyness) * 14),
-      putOI: Math.round(1400 * Math.exp(-Math.abs(moneyness) * 11)),
-      putVol: Math.round(260 * Math.exp(-Math.abs(moneyness) * 13)),
-    }
-  })
-}
-
-const fmt = (v: number) => v.toFixed(2)
-const pct = (v: number) => `${(v * 100).toFixed(1)}%`
+const fmt = (v: number) => v > 0 ? v.toFixed(2) : '—'
+const pct = (v: number | null) => v == null ? '—' : `${(v * 100).toFixed(1)}%`
+const num = (v: number | null, digits: number) => v == null ? '—' : v.toFixed(digits)
 
 type Selected = {
   side: 'C' | 'P'
@@ -102,11 +71,16 @@ type InstrumentOption = {
   id: string
   instrument_type: string
   active: boolean
+  underlying_id?: string | null
+  expiry?: number | null
+  strike?: number | null
+  call_put?: string | null
 }
 
 export default function OptionChain() {
-  const [expiry, setExpiry] = useState('202612')
-  const [onlyTwoSided, setOnlyTwoSided] = useState(true)
+  const [expiry, setExpiry] = useState('')
+  const [underlying, setUnderlying] = useState('au2612')
+  const [onlyTwoSided, setOnlyTwoSided] = useState(false)
   const [selected, setSelected] = useState<Selected | null>(null)
   const [qty, setQty] = useState('1')
   const [price, setPrice] = useState('')
@@ -119,31 +93,110 @@ export default function OptionChain() {
   const { venue, venues } = useVenues()
   const { canTrade, role } = useRole()
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
-  const liveSpot = ticks['au2612']?.lastPrice ?? SPOT
-  const allRows = useMemo(() => buildRows(liveSpot), [liveSpot])
-  const atm = useMemo(() => allRows.reduce((best, row) =>
-    Math.abs(row.strike - liveSpot) < Math.abs(best.strike - liveSpot) ? row : best, allRows[0]), [allRows, liveSpot])
-  const rows = onlyTwoSided ? allRows.filter((row) => row.callBid > 0 && row.putBid > 0) : allRows
-  const ivRank = indicators['iv_rank_au']?.value ?? 0
-  const rr25 = indicators['rr25_au']?.value ?? 0
-  const delta = indicators['delta_pf']?.value ?? 0
-  const vega = indicators['vega_pf']?.value ?? 0
-  const tradeable = useMemo(() => new Set(instruments.filter((item) => item.active && item.instrument_type === 'OPTION').map((item) => item.id)), [instruments])
-  // Keep every strike visible; untradeable instruments are rejected by openOrder().
-  const tradeableRows = rows
+
+  const optionInstruments = useMemo(
+    () => instruments.filter((item) => item.instrument_type === 'OPTION'),
+    [instruments])
+  const underlyings = useMemo(
+    () => Array.from(new Set(optionInstruments.map((item) => item.underlying_id).filter(Boolean) as string[])),
+    [optionInstruments])
+  const expiries = useMemo(
+    () => Array.from(new Set(optionInstruments
+      .filter((item) => item.underlying_id === underlying && item.expiry != null)
+      .map((item) => String(item.expiry))))
+      .sort(),
+    [optionInstruments, underlying])
 
   useEffect(() => {
-    void apiGet<InstrumentOption[]>('/api/v1/instruments').then(setInstruments).catch(() => setInstruments([]))
+    void apiGet<InstrumentOption[]>('/api/v1/instruments')
+      .then((rows) => {
+        setInstruments(rows)
+        setError('')
+      })
+      .catch((ex) => {
+        setInstruments([])
+        setError(ex instanceof Error ? ex.message : '品种/期权链数据加载失败')
+      })
   }, [])
+
+  useEffect(() => {
+    if (underlyings.length > 0 && !underlyings.includes(underlying)) {
+      setUnderlying(underlyings[0])
+    }
+  }, [underlyings, underlying])
+
+  useEffect(() => {
+    if (expiries.length > 0 && !expiries.includes(expiry)) {
+      setExpiry(expiries[0])
+    }
+  }, [expiries, expiry])
+
+  const liveSpot = ticks[underlying]?.lastPrice ?? 0
+  const allRows = useMemo(() => {
+    const byStrike = new Map<number, Row>()
+    for (const item of optionInstruments) {
+      if (item.underlying_id !== underlying || String(item.expiry) !== expiry
+        || item.strike == null || !item.call_put) {
+        continue
+      }
+      const strike = Number(item.strike)
+      const row = byStrike.get(strike) ?? {
+        strike,
+        callInstrument: '',
+        putInstrument: '',
+        callBid: 0, callAsk: 0, callIV: null, callDelta: null,
+        callGamma: null, callVega: null, callOI: null, callVol: null,
+        putBid: 0, putAsk: 0, putIV: null, putDelta: null,
+        putGamma: null, putVega: null, putOI: null, putVol: null,
+      }
+      const tick = ticks[item.id]
+      const isCall = item.call_put.toUpperCase().startsWith('C')
+      if (isCall) {
+        row.callInstrument = item.id
+        row.callBid = tick?.bidPrice ?? 0
+        row.callAsk = tick?.askPrice ?? 0
+      } else {
+        row.putInstrument = item.id
+        row.putBid = tick?.bidPrice ?? 0
+        row.putAsk = tick?.askPrice ?? 0
+      }
+      byStrike.set(strike, row)
+    }
+    return Array.from(byStrike.values()).sort((a, b) => a.strike - b.strike)
+  }, [optionInstruments, underlying, expiry, ticks])
+
+  const atm = useMemo(() => {
+    if (allRows.length === 0 || liveSpot <= 0) return null
+    return allRows.reduce((best, row) =>
+      Math.abs(row.strike - liveSpot) < Math.abs(best.strike - liveSpot) ? row : best, allRows[0])
+  }, [allRows, liveSpot])
+  const rows = onlyTwoSided
+    ? allRows.filter((row) => row.callBid > 0 && row.putBid > 0)
+    : allRows
+  const ivRank = indicators['iv_rank_au']?.value ?? null
+  const rr25 = indicators['rr25_au']?.value ?? null
+  const delta = indicators['delta_pf']?.value ?? null
+  const vega = indicators['vega_pf']?.value ?? null
+  const tradeable = useMemo(() => new Set(optionInstruments
+    .filter((item) => item.active)
+    .map((item) => item.id)), [optionInstruments])
 
   const openOrder = (side: 'C' | 'P', row: Row, priceValue: number, action: 'B' | 'S') => {
     if (!canTrade) {
       setError(`当前角色 ${role} 无交易权限，仅可查看期权链`)
       return
     }
-    const instrument = `au2612${side}${row.strike}`
-    if (tradeable.size > 0 && !tradeable.has(instrument)) {
+    const instrument = side === 'C' ? row.callInstrument : row.putInstrument
+    if (!instrument) {
+      setError(`${side === 'C' ? 'Call' : 'Put'} K${row.strike} 没有真实合约，不能下单`)
+      return
+    }
+    if (!tradeable.has(instrument)) {
       setError(`${instrument} 未在品种配置中启用，不能下单`)
+      return
+    }
+    if (!(priceValue > 0)) {
+      setError(`${instrument} 没有实时双边报价，不能下单`)
       return
     }
     setSelected({ side, strike: row.strike, instrument, price: priceValue, action })
@@ -201,14 +254,20 @@ export default function OptionChain() {
         <Box>
           <Typography variant="h5">期权链</Typography>
           <Typography variant="caption" color="text.secondary">
-            au2612 · 标的 {liveSpot.toFixed(2)} · ATM {atm.strike} · 理论价/IV/Greeks/OI/成交量
+            {underlying} · 到期 {expiry || '—'} · 标的 {liveSpot > 0 ? liveSpot.toFixed(2) : '—'}
+            · ATM {atm ? atm.strike : '—'} · 真实合约/行情
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
+          <TextField size="small" select label="标的" value={underlying}
+            onChange={(e) => setUnderlying(e.target.value)} sx={{ width: 140 }}>
+            {underlyings.length === 0 && <MenuItem value={underlying} disabled>无期权标的</MenuItem>}
+            {underlyings.map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
+          </TextField>
           <TextField size="small" select label="到期" value={expiry}
             onChange={(e) => setExpiry(e.target.value)} sx={{ width: 120 }}>
-            <MenuItem value="202612">2026-12</MenuItem>
-            <MenuItem value="202703">2027-03</MenuItem>
+            {expiries.length === 0 && <MenuItem value="" disabled>无到期</MenuItem>}
+            {expiries.map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
           </TextField>
           <Chip
             label={onlyTwoSided ? '仅双边报价' : '全部档位'}
@@ -221,17 +280,23 @@ export default function OptionChain() {
 
       <Stack direction="row" spacing={1}>
         <Chip size="small" variant="outlined" label={`标的 ${liveSpot.toFixed(2)}`} />
-        <Chip size="small" variant="outlined" label={`ATM ${atm.strike}`} />
-        <Chip size="small" variant="outlined" label={`IV Rank ${Number(ivRank).toFixed(1)}`} />
-        <Chip size="small" variant="outlined" label={`25Δ RR ${Number(rr25).toFixed(2)}`} />
-        <Chip size="small" variant="outlined" label={`组合 Delta ${delta.toFixed(1)}`} />
-        <Chip size="small" variant="outlined" label={`组合 Vega ${vega.toFixed(0)}`} />
+        <Chip size="small" variant="outlined" label={`ATM ${atm ? atm.strike : '—'}`} />
+        <Chip size="small" variant="outlined" label={`IV Rank ${ivRank == null ? '—' : Number(ivRank).toFixed(1)}`} />
+        <Chip size="small" variant="outlined" label={`25Δ RR ${rr25 == null ? '—' : Number(rr25).toFixed(2)}`} />
+        <Chip size="small" variant="outlined" label={`组合 Delta ${delta == null ? '—' : delta.toFixed(1)}`} />
+        <Chip size="small" variant="outlined" label={`组合 Vega ${vega == null ? '—' : vega.toFixed(0)}`} />
         <Chip size="small" variant="outlined" label={`场所 ${venues.find((item) => item.id === venue)?.name ?? venue}`} />
       </Stack>
 
-      <Alert severity="info">
-        期权链价格 / IV / Greeks 为合成理论值，仅用于展示；只有品种配置中已启用的期权合约可以下单。
-      </Alert>
+      {error && <Alert severity="error">{error}</Alert>}
+      {!error && allRows.length === 0 && (
+        <Alert severity="warning">当前标的/到期没有真实期权合约数据。</Alert>
+      )}
+      {allRows.length > 0 && (
+        <Alert severity="info">
+          价格来自实时行情；IV/Greeks/OI/成交量数据源未接入时显示 —，不会生成合成值。
+        </Alert>
+      )}
 
       <Card variant="outlined">
         <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
@@ -258,8 +323,8 @@ export default function OptionChain() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {tradeableRows.map((row) => {
-                  const isAtm = row.strike === atm.strike
+                {rows.map((row) => {
+                  const isAtm = atm?.strike === row.strike
                   return (
                     <TableRow key={row.strike} hover sx={isAtm ? { bgcolor: 'action.selected' } : undefined}>
                       <TableCell align="right" sx={{ cursor: 'pointer', color: 'success.main' }}
@@ -267,11 +332,11 @@ export default function OptionChain() {
                       <TableCell align="right" sx={{ cursor: 'pointer', color: 'success.main' }}
                         onClick={() => openOrder('C', row, row.callAsk, 'B')}>{fmt(row.callAsk)}</TableCell>
                       <TableCell align="right">{pct(row.callIV)}</TableCell>
-                      <TableCell align="right">{row.callDelta.toFixed(2)}</TableCell>
-                      <TableCell align="right">{row.callGamma.toFixed(3)}</TableCell>
-                      <TableCell align="right">{row.callVega.toFixed(1)}</TableCell>
-                      <TableCell align="right">{row.callOI}</TableCell>
-                      <TableCell align="right">{row.callVol}</TableCell>
+                      <TableCell align="right">{num(row.callDelta, 2)}</TableCell>
+                      <TableCell align="right">{num(row.callGamma, 3)}</TableCell>
+                      <TableCell align="right">{num(row.callVega, 1)}</TableCell>
+                      <TableCell align="right">{row.callOI ?? '—'}</TableCell>
+                      <TableCell align="right">{row.callVol ?? '—'}</TableCell>
                       <TableCell align="center" sx={{ fontWeight: 700, borderLeft: 1, borderRight: 1, borderColor: 'divider' }}>
                         {row.strike}
                         {isAtm && <Chip size="small" color="primary" label="ATM" sx={{ ml: 0.5, height: 16, fontSize: 9 }} />}
@@ -281,11 +346,11 @@ export default function OptionChain() {
                       <TableCell align="right" sx={{ cursor: 'pointer', color: 'error.main' }}
                         onClick={() => openOrder('P', row, row.putAsk, 'B')}>{fmt(row.putAsk)}</TableCell>
                       <TableCell align="right">{pct(row.putIV)}</TableCell>
-                      <TableCell align="right">{row.putDelta.toFixed(2)}</TableCell>
-                      <TableCell align="right">{row.putGamma.toFixed(3)}</TableCell>
-                      <TableCell align="right">{row.putVega.toFixed(1)}</TableCell>
-                      <TableCell align="right">{row.putOI}</TableCell>
-                      <TableCell align="right">{row.putVol}</TableCell>
+                      <TableCell align="right">{num(row.putDelta, 2)}</TableCell>
+                      <TableCell align="right">{num(row.putGamma, 3)}</TableCell>
+                      <TableCell align="right">{num(row.putVega, 1)}</TableCell>
+                      <TableCell align="right">{row.putOI ?? '—'}</TableCell>
+                      <TableCell align="right">{row.putVol ?? '—'}</TableCell>
                     </TableRow>
                   )
                 })}
@@ -298,33 +363,25 @@ export default function OptionChain() {
         </CardContent>
       </Card>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
-        <Card variant="outlined">
-          <CardContent>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>波动率微笑</Typography>
-            <VolSmileChart data={rows} />
-          </CardContent>
-        </Card>
-        <Card variant="outlined">
-          <CardContent>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>偏斜与期限</Typography>
-            <Stack spacing={1}>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">ATM IV</Typography>
-                <Typography variant="body2">{pct(atm.callIV)}</Typography>
-              </Stack>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2">25Δ Risk Reversal</Typography>
-                <Typography variant="body2">{rr25} vol pt</Typography>
-              </Stack>
-              <Divider />
-              <Typography variant="caption" color="text.secondary">
-                报价状态：双边 · 未穿价 · 库存偏置 -0.02
-              </Typography>
+      <Card variant="outlined">
+        <CardContent>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>偏斜与期限</Typography>
+          <Stack spacing={1}>
+            <Stack direction="row" justifyContent="space-between">
+              <Typography variant="body2">ATM IV</Typography>
+              <Typography variant="body2">{atm ? pct(atm.callIV) : '—'}</Typography>
             </Stack>
-          </CardContent>
-        </Card>
-      </Box>
+            <Stack direction="row" justifyContent="space-between">
+              <Typography variant="body2">25Δ Risk Reversal</Typography>
+              <Typography variant="body2">{rr25 == null ? '—' : `${rr25} vol pt`}</Typography>
+            </Stack>
+            <Divider />
+            <Typography variant="caption" color="text.secondary">
+              IV/Greeks 数据源未接入时保持空值，不使用合成理论值。
+            </Typography>
+          </Stack>
+        </CardContent>
+      </Card>
 
       <Drawer anchor="right" open={Boolean(selected)} onClose={() => setSelected(null)}>
         <Box sx={{ width: 380, p: 3 }} data-testid="quick-order-drawer">
