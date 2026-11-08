@@ -2,6 +2,7 @@ package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.config.AgentTokenVerifier;
 import com.quantlink.fin.control.config.ApprovalGuard;
+import com.quantlink.fin.control.mapper.PairConfigMapper;
 import com.quantlink.fin.control.mapper.StrategyDeploymentMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -43,13 +44,19 @@ public class StrategyDeploymentController {
     };
 
     private final StrategyDeploymentMapper mapper;
+    private final PairConfigMapper pairConfigs;
+    private final CommonConfigStore commonConfigs;
     private final AgentTokenVerifier agentToken;
     private final ApprovalGuard approvalGuard;
 
     public StrategyDeploymentController(StrategyDeploymentMapper mapper,
+                                        PairConfigMapper pairConfigs,
+                                        CommonConfigStore commonConfigs,
                                         AgentTokenVerifier agentToken,
                                         ApprovalGuard approvalGuard) {
         this.mapper = mapper;
+        this.pairConfigs = pairConfigs;
+        this.commonConfigs = commonConfigs;
         this.agentToken = agentToken;
         this.approvalGuard = approvalGuard;
     }
@@ -206,9 +213,13 @@ public class StrategyDeploymentController {
     private String configHash(String strategyId, String version, String orsId) {
         try {
             String config = mapper.strategyConfig(strategyId);
+            Map<String, Object> pair = pairConfigs.findPairConfig(strategyId);
+            Map<String, Object> common = commonConfigs.effective(strategyId);
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             digest.update((strategyId + "|" + version + "|" + orsId + "|"
-                + (config == null ? "" : config)).getBytes(StandardCharsets.UTF_8));
+                + (config == null ? "" : config) + "|"
+                + new java.util.TreeMap<>(pair == null ? Map.of() : pair) + "|"
+                + new java.util.TreeMap<>(common)).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest.digest());
         } catch (Exception ex) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,

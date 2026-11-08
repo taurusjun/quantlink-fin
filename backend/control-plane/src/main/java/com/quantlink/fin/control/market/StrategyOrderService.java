@@ -55,6 +55,7 @@ public class StrategyOrderService {
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
     private final TradingCalendarService tradingCalendar;
+    private final boolean requireAccountLimits;
 
     public StrategyOrderService(StrategyOrderMapper mapper,
                                 AccountRiskLimitMapper accountRiskLimits,
@@ -63,7 +64,10 @@ public class StrategyOrderService {
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore,
                                 StrategyPnlService strategyPnlService,
-                                TradingCalendarService tradingCalendar) {
+                                TradingCalendarService tradingCalendar,
+                                @org.springframework.beans.factory.annotation.Value(
+                                    "${qf.risk.require-account-limits:true}")
+                                boolean requireAccountLimits) {
         this.mapper = mapper;
         this.accountRiskLimits = accountRiskLimits;
         this.auditMapper = auditMapper;
@@ -72,6 +76,7 @@ public class StrategyOrderService {
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
         this.tradingCalendar = tradingCalendar;
+        this.requireAccountLimits = requireAccountLimits;
     }
 
     public Map<String, Object> submit(Request request, Principal principal) {
@@ -177,6 +182,10 @@ public class StrategyOrderService {
                     "order qty exceeds MAX_SIZE: " + request.qty() + " > " + maxSize);
             }
             Map<String, Object> accountLimit = accountRiskLimits.find(accountId);
+            if (accountLimit == null && requireAccountLimits) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "account risk limits are not configured: " + accountId);
+            }
             if (accountLimit != null) {
                 int accountMaxOpen = intConfig(accountLimit.get("max_open_orders"), 0);
                 if (accountMaxOpen > 0

@@ -405,7 +405,7 @@ public final class AeronOrderGateway implements OrderGateway {
             }
         }
         Map<String, Object> accountLimits = map(risk.get("accountLimits"));
-        if (accountLimits.isEmpty() && config.getBoolean("requireAccountLimits", false)) {
+        if (accountLimits.isEmpty() && config.getBoolean("requireAccountLimits", true)) {
             throw new IllegalStateException("account risk limits are not configured");
         }
         if (!accountLimits.isEmpty()) {

@@ -712,12 +712,37 @@ public final class PairSpreadRunner {
         if (wasLong) {
             Long id1 = submit(leg1, Side.SELL, t1.bidPrice(), qty, "CLOSE", TimeInForce.FAK);
             Long id2 = submit(leg2, Side.BUY, t2.askPrice(), qty, "CLOSE", TimeInForce.FAK);
+            id1 = retryClose(id1, leg1, Side.SELL, t1.bidPrice(), qty);
+            id2 = retryClose(id2, leg2, Side.BUY, t2.askPrice(), qty);
             if (id1 != null || id2 != null) lastCloseAt = System.currentTimeMillis();
         } else {
             Long id1 = submit(leg1, Side.BUY, t1.askPrice(), qty, "CLOSE", TimeInForce.FAK);
             Long id2 = submit(leg2, Side.SELL, t2.bidPrice(), qty, "CLOSE", TimeInForce.FAK);
+            id1 = retryClose(id1, leg1, Side.BUY, t1.askPrice(), qty);
+            id2 = retryClose(id2, leg2, Side.SELL, t2.bidPrice(), qty);
             if (id1 != null || id2 != null) lastCloseAt = System.currentTimeMillis();
         }
+    }
+
+    /**
+     * A pair close must not leave a naked leg. Retry only the failed leg; the
+     * successfully closed leg is already flat and must not be reversed.
+     */
+    private Long retryClose(Long id, String instrument, Side side, double price, int qty) {
+        if (id != null) return id;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+            id = submit(instrument, side, price, qty, "CLOSE", TimeInForce.FAK);
+            if (id != null) return id;
+        }
+        System.err.println("[pair] close leg failed after retries: " + instrument
+            + " side=" + side);
+        return null;
     }
 
     private TradingSession activeSession(LocalTime now) {

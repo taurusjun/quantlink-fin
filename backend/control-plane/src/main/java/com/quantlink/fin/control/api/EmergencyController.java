@@ -6,6 +6,7 @@ import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.EmergencyMapper;
 import com.quantlink.fin.control.mapper.StrategyPositionMapper;
+import com.quantlink.fin.control.mapper.TradingMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.StrategyOrderService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,18 +35,21 @@ public class EmergencyController {
     private final ManualOrderPublisher publisher;
     private final StrategyPositionMapper positionMapper;
     private final StrategyOrderService orderService;
+    private final TradingMapper trading;
     private final MarketDataService marketData;
 
     public EmergencyController(EmergencyMapper mapper, AuditMapper auditMapper,
                                ManualOrderPublisher publisher,
                                StrategyPositionMapper positionMapper,
                                StrategyOrderService orderService,
+                               TradingMapper trading,
                                MarketDataService marketData) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.publisher = publisher;
         this.positionMapper = positionMapper;
         this.orderService = orderService;
+        this.trading = trading;
         this.marketData = marketData;
     }
 
@@ -181,40 +185,62 @@ public class EmergencyController {
 
         List<Map<String, Object>> closeReceipts = new ArrayList<>();
         for (Map<String, Object> position : positionMapper.listByStrategy(strategyId)) {
+            String instrumentId = String.valueOf(position.get("instrument_id"));
             int longQty = intValue(position.get("long_qty"));
             int shortQty = intValue(position.get("short_qty"));
-            int net = longQty - shortQty;
-            if (net == 0) continue;
-            String instrumentId = String.valueOf(position.get("instrument_id"));
+            if (longQty <= 0 && shortQty <= 0) continue;
+            List<Map<String, Object>> instruments = trading.findInstrument(instrumentId);
+            String exchange = instruments.isEmpty() ? ""
+                : String.valueOf(instruments.get(0).get("exchange"));
+            boolean split = "SHFE".equalsIgnoreCase(exchange)
+                || "INE".equalsIgnoreCase(exchange);
             MarketDataService.Tick tick = marketData.tick(instrumentId);
-            double price;
-            String side;
-            if (net > 0) {
-                side = "S";
-                price = tick == null ? number(position.get("avg_price"))
-                    : tick.bidPrice();
-            } else {
-                side = "B";
-                price = tick == null ? number(position.get("avg_price"))
-                    : tick.askPrice();
-            }
-            if (price <= 0) {
+            if (tick == null) {
                 closeReceipts.add(Map.of("instrumentId", instrumentId,
                     "status", "SKIPPED_NO_PRICE"));
                 continue;
             }
-            try {
-                Map<String, Object> result = orderService.submit(
-                    new StrategyOrderService.Request(strategyId, orsId, null, instrumentId,
-                        side, price, Math.abs(net), "CLOSE", "FAK", "EMERGENCY_FLATTEN"),
-                    principal);
-                closeReceipts.add(Map.of("instrumentId", instrumentId,
-                    "status", result.get("status"),
-                    "clientOrderId", result.get("clientOrderId")));
-            } catch (Exception ex) {
-                closeReceipts.add(Map.of("instrumentId", instrumentId,
-                    "status", "FAILED",
-                    "error", ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+            List<CloseLeg> legs = new ArrayList<>();
+            if (split) {
+                int todayLong = intValue(position.get("today_long"));
+                int todayShort = intValue(position.get("today_short"));
+                int yesterdayLong = intValue(position.get("yesterday_long"));
+                int yesterdayShort = intValue(position.get("yesterday_short"));
+                if (todayLong > 0) legs.add(new CloseLeg("S", "CLOSE_TODAY", todayLong));
+                if (yesterdayLong > 0) {
+                    legs.add(new CloseLeg("S", "CLOSE_YESTERDAY", yesterdayLong));
+                }
+                if (todayShort > 0) legs.add(new CloseLeg("B", "CLOSE_TODAY", todayShort));
+                if (yesterdayShort > 0) {
+                    legs.add(new CloseLeg("B", "CLOSE_YESTERDAY", yesterdayShort));
+                }
+            } else {
+                if (longQty > 0) legs.add(new CloseLeg("S", "CLOSE", longQty));
+                if (shortQty > 0) legs.add(new CloseLeg("B", "CLOSE", shortQty));
+            }
+            for (CloseLeg leg : legs) {
+                double price = "S".equals(leg.side()) ? tick.bidPrice() : tick.askPrice();
+                if (price <= 0) {
+                    closeReceipts.add(Map.of("instrumentId", instrumentId,
+                        "side", leg.side(), "offset", leg.offset(),
+                        "status", "SKIPPED_NO_PRICE"));
+                    continue;
+                }
+                try {
+                    Map<String, Object> result = orderService.submit(
+                        new StrategyOrderService.Request(strategyId, orsId, null, instrumentId,
+                            leg.side(), price, leg.qty(), leg.offset(), "FAK",
+                            "EMERGENCY_FLATTEN"), principal);
+                    closeReceipts.add(Map.of("instrumentId", instrumentId,
+                        "side", leg.side(), "offset", leg.offset(), "qty", leg.qty(),
+                        "status", result.get("status"),
+                        "clientOrderId", result.get("clientOrderId")));
+                } catch (Exception ex) {
+                    closeReceipts.add(Map.of("instrumentId", instrumentId,
+                        "side", leg.side(), "offset", leg.offset(), "qty", leg.qty(),
+                        "status", "FAILED",
+                        "error", ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+                }
             }
         }
         audit(principal, "FLATTEN_STRATEGY", strategyId);
@@ -223,6 +249,9 @@ public class EmergencyController {
         out.put("canceled", cancelReceipts);
         out.put("closed", closeReceipts);
         return out;
+    }
+
+    private record CloseLeg(String side, String offset, int qty) {
     }
 
     private static int intValue(Object value) {

@@ -75,6 +75,7 @@ public class TradingController {
     private final StrategyOrderMapper strategyOrders;
     private final InstrumentSessionMapper sessionMapper;
     private final MarketDataService marketData;
+    private final boolean requireAccountLimits;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
                              ManualOrderPublisher manualOrderPublisher,
@@ -82,7 +83,10 @@ public class TradingController {
                              AccountRiskLimitMapper accountRiskLimits,
                              StrategyOrderMapper strategyOrders,
                              InstrumentSessionMapper sessionMapper,
-                             MarketDataService marketData) {
+                             MarketDataService marketData,
+                             @org.springframework.beans.factory.annotation.Value(
+                                 "${qf.risk.require-account-limits:true}")
+                             boolean requireAccountLimits) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.manualOrderPublisher = manualOrderPublisher;
@@ -91,6 +95,7 @@ public class TradingController {
         this.strategyOrders = strategyOrders;
         this.sessionMapper = sessionMapper;
         this.marketData = marketData;
+        this.requireAccountLimits = requireAccountLimits;
     }
 
     @GetMapping("/deployments")
@@ -414,6 +419,9 @@ public class TradingController {
         if ("OPEN".equals(resolvedOffset) && !accounts.isEmpty()) {
             String accountId = request.accountId();
             Map<String, Object> limit = accountRiskLimits.find(accountId);
+            if (limit == null && requireAccountLimits) {
+                reasons.add("账户风控限额未配置: " + accountId);
+            }
             if (limit != null) {
                 int maxOpen = accountRiskLimitsValue(limit.get("max_open_orders"));
                 int maxTraded = accountRiskLimitsValue(limit.get("max_traded_qty"));
