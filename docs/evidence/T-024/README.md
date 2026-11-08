@@ -55,3 +55,5 @@ bash tools/update-server/rollback.sh 0.1.0
 ```
 
 `publish.sh` 会把每次发布写入 `history/<version>.json`，rollback 只切换 `latest.json`，不重传安装包。
+
+- 离线只读/禁止下单/更新回滚：见 `offline-smoke.md`、`update-rollback.md`
