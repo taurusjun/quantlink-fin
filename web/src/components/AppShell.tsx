@@ -119,6 +119,25 @@ export default function AppShell() {
   const [search, setSearch] = useState('')
 
   useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (event.altKey && event.key.toLowerCase() === 'c') {
+        event.preventDefault()
+        setEmergency('cancel')
+      } else if (event.altKey && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        setEmergency('stop')
+      } else if (event.key === '/' && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault()
+        setSearchOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
     const loadCalendar = () => {
       apiGet<{ todayTradingDay: boolean; nextTradingDay: string; nextGapDays: number | null }>(
         '/api/v1/calendar/status')

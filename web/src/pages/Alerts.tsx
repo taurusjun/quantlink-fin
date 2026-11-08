@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   Stack,
   Table,
@@ -15,6 +16,7 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material'
 
@@ -41,6 +43,9 @@ export default function Alerts() {
   const [todayOnly, setTodayOnly] = useState(true)
   const [busy, setBusy] = useState(false)
   const [pendingCount, setPendingCount] = useState(0)
+  const [strategyFilter, setStrategyFilter] = useState('')
+  const [instrumentFilter, setInstrumentFilter] = useState('')
+  const [selected, setSelected] = useState<number[]>([])
 
   const load = useCallback(async () => {
     try {
@@ -69,8 +74,14 @@ export default function Alerts() {
     return () => window.clearInterval(timer)
   }, [load])
 
+  const visible = alerts.filter((alert) =>
+    (!strategyFilter || alert.strategy_id.toLowerCase().includes(strategyFilter.toLowerCase()))
+    && (!instrumentFilter || alert.instrument_id.toLowerCase().includes(instrumentFilter.toLowerCase())))
+
   const ackAll = async () => {
-    const targets = alerts.filter((item) => item.status === 'NEW')
+    const targets = selected.length > 0
+      ? visible.filter((item) => selected.includes(item.alert_id) && item.status === 'NEW')
+      : visible.filter((item) => item.status === 'NEW')
     if (targets.length === 0 || busy) return
     if (!window.confirm(`确认 ${targets.length} 条提醒？`)) return
     setBusy(true)
@@ -82,6 +93,7 @@ export default function Alerts() {
         failed++
       }
     }
+    setSelected([])
     await load()
     setBusy(false)
     if (failed > 0) setError(`${failed} 条确认失败`)
@@ -108,7 +120,7 @@ export default function Alerts() {
 
   if (loading) return <PageSkeleton cards={2} />
 
-  const newCount = alerts.filter((alert) => alert.status === 'NEW').length
+  const newCount = visible.filter((alert) => alert.status === 'NEW').length
 
   return (
     <Stack spacing={2} data-testid="alerts-page">
@@ -123,7 +135,7 @@ export default function Alerts() {
 
       <Stack direction="row" spacing={1} alignItems="center">
         <Chip size="small" color="warning" label={`待处理 ${pendingCount}`} />
-        <Chip size="small" variant="outlined" label={`当前 ${alerts.length}`} />
+        <Chip size="small" variant="outlined" label={`当前 ${visible.length}/${alerts.length}`} />
         {(['NEW', 'ACK', 'ALL'] as const).map((value) => (
           <Chip key={value} size="small" clickable
             color={statusFilter === value ? 'primary' : 'default'}
@@ -131,6 +143,10 @@ export default function Alerts() {
             label={value === 'NEW' ? '待处理' : value === 'ACK' ? '已确认' : '全部'}
             onClick={() => setStatusFilter(value)} />
         ))}
+        <TextField size="small" label="策略" value={strategyFilter}
+          onChange={(event) => setStrategyFilter(event.target.value)} sx={{ width: 160 }} />
+        <TextField size="small" label="合约" value={instrumentFilter}
+          onChange={(event) => setInstrumentFilter(event.target.value)} sx={{ width: 140 }} />
         <Box sx={{ flex: 1 }} />
         <Button size="small" variant="outlined" onClick={() => void load()}>刷新</Button>
         <Chip size="small" clickable variant={todayOnly ? 'filled' : 'outlined'}
@@ -144,6 +160,12 @@ export default function Alerts() {
           <Table size="small">
             <TableHead>
               <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox size="small"
+                    checked={visible.length > 0 && visible.every((alert) => selected.includes(alert.alert_id))}
+                    indeterminate={selected.length > 0 && !visible.every((alert) => selected.includes(alert.alert_id))}
+                    onChange={(_, checked) => setSelected(checked ? visible.map((alert) => alert.alert_id) : [])} />
+                </TableCell>
                 <TableCell>策略</TableCell>
                 <TableCell>合约</TableCell>
                 <TableCell>方向</TableCell>
@@ -157,8 +179,14 @@ export default function Alerts() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {alerts.map((alert) => (
+              {visible.map((alert) => (
                 <TableRow key={alert.alert_id} hover>
+                  <TableCell padding="checkbox">
+                    <Checkbox size="small" checked={selected.includes(alert.alert_id)}
+                      onChange={(_, checked) => setSelected((current) => checked
+                        ? [...current, alert.alert_id]
+                        : current.filter((id) => id !== alert.alert_id))} />
+                  </TableCell>
                   <TableCell>{alert.strategy_id}</TableCell>
                   <TableCell>{alert.instrument_id}</TableCell>
                   <TableCell>{alert.side}</TableCell>
@@ -184,8 +212,8 @@ export default function Alerts() {
                   </TableCell>
                 </TableRow>
               ))}
-              {alerts.length === 0 && (
-                <TableRow><TableCell colSpan={11} align="center">
+              {visible.length === 0 && (
+                <TableRow><TableCell colSpan={12} align="center">
                   暂无策略提醒 · <Button size="small" onClick={() => void load()}>刷新</Button>
                 </TableCell></TableRow>
               )}

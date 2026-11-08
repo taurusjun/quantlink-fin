@@ -23,6 +23,8 @@ export default function Approvals() {
   const [error, setError] = useState('')
   const [action, setAction] = useState('DEPLOY_ACTIVATE')
   const [target, setTarget] = useState('')
+  const [beforeJson, setBeforeJson] = useState('{}')
+  const [afterJson, setAfterJson] = useState('{}')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [detail, setDetail] = useState<Approval | null>(null)
@@ -42,7 +44,13 @@ export default function Approvals() {
 
   const create = async () => {
     try {
-      await apiPost('/api/v1/approvals', { action, target, payloadJson: '{}' })
+      await apiPost('/api/v1/approvals', {
+        action, target,
+        payloadJson: JSON.stringify({
+          before: JSON.parse(beforeJson || '{}'),
+          after: JSON.parse(afterJson || '{}'),
+        }),
+      })
       setNotice('审批请求已创建')
       await load()
     } catch (ex) {
@@ -102,6 +110,14 @@ export default function Approvals() {
             <Button variant="outlined" disabled={!target} onClick={() => void create()}>发起审批</Button>
             <Button variant="outlined" onClick={() => void load()}>刷新</Button>
           </Stack>
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+            <TextField size="small" multiline minRows={3} label="变更前 JSON"
+              value={beforeJson} onChange={(event) => setBeforeJson(event.target.value)}
+              sx={{ flex: 1 }} />
+            <TextField size="small" multiline minRows={3} label="变更后 JSON"
+              value={afterJson} onChange={(event) => setAfterJson(event.target.value)}
+              sx={{ flex: 1 }} />
+          </Stack>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -155,7 +171,9 @@ export default function Approvals() {
               ))}
             <Typography variant="caption" color="text.secondary">payload</Typography>
             <Box component="pre" sx={{ p: 1.5, maxHeight: 240, overflow: 'auto', bgcolor: 'action.hover', borderRadius: 1, fontSize: 11 }}>
-              {detail?.payload_json ?? '{}'}
+              {detail?.payload_json
+                ? (() => { try { return JSON.stringify(JSON.parse(detail.payload_json), null, 2) } catch { return detail.payload_json } })()
+                : '{}'}
             </Box>
           </Stack>
         </DialogContent>

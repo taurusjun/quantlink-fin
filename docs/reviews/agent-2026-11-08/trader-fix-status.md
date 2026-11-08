@@ -39,8 +39,9 @@
 
 ## P2
 
-P2 已处理：Dashboard 环境、订单搜索/5s 刷新/CSV、账务结算页、Monitoring 对账 issue 展开、Pair 告警 30s 去重、组合持仓 account key。
-P2 剩余：消息中心多条件筛选、审计高级筛选导出、审批 diff、快捷键。
+P2 已处理：Dashboard 环境、消息中心策略/合约筛选与多选、审计筛选/日期/操作者/CSV、审批 before/after diff、
+订单搜索/5s 刷新/CSV、账务结算页、Monitoring 对账 issue 展开、Pair 告警 30s 去重、组合持仓 account key、
+Alt+C 全撤/Alt+S 停全部并平仓/ / 合约搜索。
 
 ## 验证
 

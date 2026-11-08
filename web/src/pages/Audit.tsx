@@ -5,6 +5,7 @@ import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -35,6 +36,8 @@ export default function Audit() {
   const [dataError, setDataError] = useState('')
   const [search, setSearch] = useState('')
   const [actionFilter, setActionFilter] = useState('ALL')
+  const [actorFilter, setActorFilter] = useState('')
+  const [dateFilter, setDateFilter] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
 
   useEffect(() => {
@@ -57,10 +60,28 @@ export default function Audit() {
   }, [])
 
   const actions = Array.from(new Set(rows.map((row) => row.action))).sort()
-  const visible = rows.filter((row) =>
-    (actionFilter === 'ALL' || row.action === actionFilter)
-    && (!search || [row.actor, row.action, row.target, row.payload_json]
-      .some((value) => String(value).toLowerCase().includes(search.toLowerCase()))))
+  const visible = rows.filter((row) => {
+    const day = String(row.created_at ?? '').slice(0, 10)
+    return (actionFilter === 'ALL' || row.action === actionFilter)
+      && (!actorFilter || row.actor.toLowerCase().includes(actorFilter.toLowerCase()))
+      && (!dateFilter || day === dateFilter)
+      && (!search || [row.actor, row.action, row.target, row.payload_json]
+        .some((value) => String(value).toLowerCase().includes(search.toLowerCase())))
+  })
+
+  const exportCsv = () => {
+    const header = ['created_at', 'actor', 'action', 'target', 'payload_json']
+    const lines = [header.join(',')].concat(visible.map((row) => header
+      .map((key) => `"${String((row as unknown as Record<string, unknown>)[key] ?? '').replace(/"/g, '""')}"`)
+      .join(',')))
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `audit-${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
 
   if (loading) return <PageSkeleton variant="table" />
 
@@ -87,6 +108,12 @@ export default function Audit() {
               <MenuItem value="ALL">全部动作</MenuItem>
               {actions.map((action) => <MenuItem key={action} value={action}>{action}</MenuItem>)}
             </TextField>
+            <TextField size="small" label="操作者" value={actorFilter}
+              onChange={(event) => setActorFilter(event.target.value)} sx={{ width: 150 }} />
+            <TextField size="small" label="日期" type="date" value={dateFilter}
+              onChange={(event) => setDateFilter(event.target.value)} InputLabelProps={{ shrink: true }}
+              sx={{ width: 160 }} />
+            <Button size="small" variant="outlined" onClick={exportCsv}>导出 CSV</Button>
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="audit-table">
