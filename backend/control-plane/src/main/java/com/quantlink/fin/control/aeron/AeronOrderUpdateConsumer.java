@@ -4,6 +4,8 @@ import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.market.StrategyPositionService;
+import com.quantlink.fin.control.telemetry.TelemetryService;
+import com.quantlink.fin.telemetry.TelemetryEvent;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.OrderRequestDecoder;
@@ -31,6 +33,7 @@ public class AeronOrderUpdateConsumer {
     private final AeronOrderMapper orders;
     private final AuditMapper auditMapper;
     private final StrategyPositionService strategyPositions;
+    private final TelemetryService telemetry;
     private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
     private final String aeronDir;
@@ -58,12 +61,14 @@ public class AeronOrderUpdateConsumer {
     public AeronOrderUpdateConsumer(AeronOrderMapper orders,
                                     AuditMapper auditMapper,
                                     StrategyPositionService strategyPositions,
+                                    TelemetryService telemetry,
                                     MarketDataBroadcaster broadcaster,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
         this.orders = orders;
         this.auditMapper = auditMapper;
         this.strategyPositions = strategyPositions;
+        this.telemetry = telemetry;
         this.broadcaster = broadcaster;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
@@ -145,6 +150,7 @@ public class AeronOrderUpdateConsumer {
                             new PendingUpdate(status, decoder.filledQty(), reason,
                                 decoder.requestId()));
                     }
+                    emitOrder(decoder.clientOrderId(), status, reason);
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
                 } catch (RuntimeException ex) {
                     System.err.println("[order-update] failed: " + ex.getMessage());
@@ -208,7 +214,20 @@ public class AeronOrderUpdateConsumer {
                 strategyId == null ? "" : strategyId, "{}", request.requestId());
         }
         replayPending(clientOrderId);
+        emitOrder(clientOrderId, "NEW", "");
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-request\"}");
+    }
+
+    private void emitOrder(long clientOrderId, String status, String reason) {
+        Map<String, Object> order = orders.findOrder(clientOrderId);
+        if (order == null) return;
+        String side = String.valueOf(order.get("side"));
+        String instrument = String.valueOf(order.get("instrument_id"));
+        telemetry.write(new TelemetryEvent.OrderEvent(java.time.Instant.now(), clientOrderId,
+            String.valueOf(order.get("account_id")), instrument, side, "LIMIT", status,
+            ((Number) order.getOrDefault("price", 0)).doubleValue(),
+            ((Number) order.getOrDefault("qty", 0)).intValue(),
+            0, reason == null ? "" : reason, "aeron"));
     }
 
     private void replayPending(long clientOrderId) {
@@ -259,6 +278,8 @@ public class AeronOrderUpdateConsumer {
             strategyPositions.applyFill(strategyId, accountId, instrumentId,
                 side, offset, qty, tradePrice);
         }
+        telemetry.write(new TelemetryEvent.TradeEvent(java.time.Instant.now(), tradeId,
+            clientOrderId, instrumentId, side, tradePrice, qty, "aeron"));
         Map<String, Object> position = orders.findPosition(accountId, instrumentId);
         int longQty = position == null ? 0 : ((Number) position.get("long_qty")).intValue();
         int shortQty = position == null ? 0 : ((Number) position.get("short_qty")).intValue();

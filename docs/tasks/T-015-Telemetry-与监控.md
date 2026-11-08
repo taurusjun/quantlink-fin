@@ -68,3 +68,7 @@ Runtime 状态/事件上报，写 ClickHouse，WebSocket 推送，告警。
 - [x] 可视化证据已归档
 - [x] 任务状态更新为 DONE
 - [x] 里程碑验收清单已更新
+
+## 2026-11-08 接入补充
+
+控制面已接入 AsyncTelemetrySink + ClickHouse，行情/订单/成交/策略指标/账户持仓快照均已写入；UI Monitoring 展示 Runtime p99、队列/背压和 ClickHouse 写入状态。证据：`docs/evidence/T-015/telemetry-integration.md`。

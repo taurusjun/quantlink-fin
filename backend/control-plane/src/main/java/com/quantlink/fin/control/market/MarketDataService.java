@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.fin.control.telemetry.TelemetryService;
+import com.quantlink.fin.telemetry.TelemetryEvent;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -10,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * In-memory market data hub. It accepts external ticks (CTP bridge / replay)
@@ -63,17 +66,23 @@ public class MarketDataService {
     private final MarketDataBroadcaster broadcaster;
     private final IndicatorEngine indicatorEngine;
     private final SimExchangeService simExchange;
+    private final TelemetryService telemetry;
+    private final int tickSample;
+    private final AtomicLong tickCounter = new AtomicLong();
     private final boolean autoSimulate;
     private final Map<String, Tick> latest = new LinkedHashMap<>();
     private final Map<String, Double> basePrices = new LinkedHashMap<>();
     private final Random random = new Random(42);
 
     public MarketDataService(MarketDataBroadcaster broadcaster, IndicatorEngine indicatorEngine,
-                             SimExchangeService simExchange,
-                             @Value("${qf.market.auto:true}") boolean autoSimulate) {
+                             SimExchangeService simExchange, TelemetryService telemetry,
+                             @Value("${qf.market.auto:true}") boolean autoSimulate,
+                             @Value("${qf.telemetry.tick-sample:10}") int tickSample) {
         this.broadcaster = broadcaster;
         this.indicatorEngine = indicatorEngine;
         this.simExchange = simExchange;
+        this.telemetry = telemetry;
+        this.tickSample = Math.max(1, tickSample);
         this.autoSimulate = autoSimulate;
         basePrices.put("au2612", 873.86);
         basePrices.put("ag2612", 11800.0);
@@ -96,6 +105,16 @@ public class MarketDataService {
         broadcaster.broadcast(toJson(tick));
         simExchange.onTick(tick);
         indicatorEngine.onTick(tick);
+        if (tickCounter.incrementAndGet() % tickSample == 0) {
+            boolean synthetic = tick.source() != null
+                && (tick.source().contains("sim") || tick.source().contains("synthetic"));
+            telemetry.write(new TelemetryEvent.MarketDataTick(
+                Instant.ofEpochMilli(tick.timestampMs() <= 0 ? System.currentTimeMillis()
+                    : tick.timestampMs()),
+                tick.instrumentId(), tick.lastPrice(), 0, 0, synthetic,
+                tick.bidPrice(), tick.bidQty(), tick.askPrice(), tick.askQty(),
+                tick.source() == null ? "" : tick.source()));
+        }
     }
 
     public synchronized List<Tick> snapshot() {

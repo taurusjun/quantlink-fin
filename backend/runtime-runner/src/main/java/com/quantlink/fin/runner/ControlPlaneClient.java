@@ -185,6 +185,18 @@ public final class ControlPlaneClient {
         return mapper.readValue(response.body(), ROWS);
     }
 
+    public void runnerMetrics(Map<String, Object> metrics) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("strategyId", config.strategyId());
+        body.put("orsId", config.orsId());
+        body.put("metrics", metrics);
+        try {
+            post("/api/v1/telemetry/runner", mapper.writeValueAsString(body));
+        } catch (Exception ex) {
+            System.err.println("[metrics] telemetry post failed: " + ex.getMessage());
+        }
+    }
+
     public Map<String, Object> riskSnapshot() throws IOException, InterruptedException {
         HttpResponse<String> response = get("/api/v1/strategy-runtime/risk?strategyId="
             + encode(config.strategyId()));

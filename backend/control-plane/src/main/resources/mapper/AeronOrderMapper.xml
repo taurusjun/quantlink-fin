@@ -40,7 +40,8 @@
     </update>
 
     <select id="findOrder" resultType="java.util.Map">
-        SELECT account_id, instrument_id, side, offset_flag, strategy_id, request_id
+        SELECT account_id, instrument_id, side, offset_flag, strategy_id, request_id,
+               price, qty
         FROM orders WHERE client_order_id = #{clientOrderId}
     </select>
 

@@ -56,10 +56,16 @@ public final class RuntimeRunnerMain {
         RunnerMetrics metrics = new RunnerMetrics(config.strategyId());
         AtomicBoolean stateRunning = new AtomicBoolean(true);
         Thread statePoller = new Thread(() -> {
+            long lastMetricsPost = System.currentTimeMillis();
             while (stateRunning.get() && !Thread.currentThread().isInterrupted()) {
                 try {
                     deployment.set(controlPlane.deploymentState());
                     commonConfig.set(controlPlane.commonRuntimeConfig());
+                    long now = System.currentTimeMillis();
+                    if (now - lastMetricsPost > 30_000) {
+                        controlPlane.runnerMetrics(metrics.snapshot());
+                        lastMetricsPost = now;
+                    }
                 } catch (Exception ex) {
                     System.err.println("[runner] state refresh failed: " + ex.getMessage());
                 }

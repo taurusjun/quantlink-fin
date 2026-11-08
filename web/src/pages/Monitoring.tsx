@@ -7,6 +7,14 @@ import { Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typograph
 type TelemetryStatus = {
   sessions: number
   states: Record<string, string>
+  runtime?: Record<string, Record<string, number>>
+  clickhouse?: {
+    enabled: boolean
+    database: string
+    written?: number
+    dropped?: number
+    queue?: number
+  }
 }
 
 type Health = {
@@ -30,6 +38,13 @@ export default function Monitoring() {
 
   useEffect(() => {
     let cancelled = false
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws/telemetry`)
+    socket.onmessage = () => {
+      apiGet<TelemetryStatus>('/api/v1/telemetry/status')
+        .then((status) => { if (!cancelled) setTelemetry(status) })
+        .catch(() => {})
+    }
     apiGet<TelemetryStatus>('/api/v1/telemetry/status')
       .then((status) => { if (!cancelled) setTelemetry(status) })
       .catch(() => { if (!cancelled) setTelemetry(null) })
@@ -41,12 +56,24 @@ export default function Monitoring() {
       .then((status) => { if (!cancelled) setHealth(status as Health | null) })
       .catch(() => { if (!cancelled) setHealth(null) })
       .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      socket.close()
+    }
   }, [])
 
   if (loading) return <PageSkeleton cards={6} />
 
   const firing = telemetry ? Object.entries(telemetry.states).filter(([, state]) => state === 'FIRING') : []
+  const runtime = Object.values(telemetry?.runtime ?? {})
+  const runtimeP99Ms = runtime.length
+    ? Math.max(...runtime.map((row) => Number(row.tickToDecisionP99Ns ?? 0))) / 1_000_000
+    : null
+  const queueDepth = runtime.length
+    ? Math.max(...runtime.map((row) => Number(row.runnerQueueDepth ?? 0)))
+    : null
+  const backpressure = runtime.reduce((sum, row) => sum + Number(row.aeronBackpressure ?? 0), 0)
+  const clickhouse = telemetry?.clickhouse
   const services = [
     { name: 'Control Plane', status: health?.status === 'UP' ? 'UP' : 'DOWN',
       detail: health?.time ? `健康检查 ${new Date(health.time).toLocaleTimeString('zh-CN')}` : '健康检查不可达' },
@@ -96,23 +123,34 @@ export default function Monitoring() {
               <Box>
                 <Stack direction="row" justifyContent="space-between">
                   <Typography variant="caption">Runtime p99 延迟</Typography>
-                  <Typography variant="caption">未接入</Typography>
+                  <Typography variant="caption">
+                    {runtimeP99Ms == null ? '未接入' : `${runtimeP99Ms.toFixed(2)} ms`}
+                  </Typography>
                 </Stack>
-                <LinearProgress variant="determinate" value={0} />
+                <LinearProgress variant="determinate"
+                  value={runtimeP99Ms == null ? 0 : Math.min(100, runtimeP99Ms / 20 * 100)} />
               </Box>
               <Box>
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="caption">Aeron 队列使用率</Typography>
-                  <Typography variant="caption">未接入</Typography>
+                  <Typography variant="caption">Aeron 队列 / 背压</Typography>
+                  <Typography variant="caption">
+                    {queueDepth == null ? '未接入' : `${queueDepth} / ${backpressure}`}
+                  </Typography>
                 </Stack>
-                <LinearProgress variant="determinate" value={0} color="success" />
+                <LinearProgress variant="determinate"
+                  value={queueDepth == null ? 0 : Math.min(100, queueDepth / 100 * 100)} color="success" />
               </Box>
               <Box>
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="caption">ClickHouse 磁盘</Typography>
-                  <Typography variant="caption">未接入</Typography>
+                  <Typography variant="caption">ClickHouse 遥测</Typography>
+                  <Typography variant="caption">
+                    {clickhouse?.enabled
+                      ? `${clickhouse.written ?? 0} 条 / 队列 ${clickhouse.queue ?? 0}`
+                      : '未接入'}
+                  </Typography>
                 </Stack>
-                <LinearProgress variant="determinate" value={0} color="warning" />
+                <LinearProgress variant="determinate"
+                  value={clickhouse?.enabled ? 100 : 0} color="warning" />
               </Box>
             </Stack>
           </CardContent>

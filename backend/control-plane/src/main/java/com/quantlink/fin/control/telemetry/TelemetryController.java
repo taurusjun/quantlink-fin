@@ -19,17 +19,31 @@ public class TelemetryController {
     public record BroadcastRequest(String type, String message) {
     }
 
+    public record RunnerMetrics(String strategyId, String orsId, Map<String, Object> metrics) {
+    }
+
     private final AlertService alerts;
     private final TelemetryBroadcaster broadcaster;
+    private final TelemetryService telemetry;
 
-    public TelemetryController(AlertService alerts, TelemetryBroadcaster broadcaster) {
+    public TelemetryController(AlertService alerts, TelemetryBroadcaster broadcaster,
+                               TelemetryService telemetry) {
         this.alerts = alerts;
         this.broadcaster = broadcaster;
+        this.telemetry = telemetry;
     }
 
     @GetMapping("/status")
     public Map<String, Object> status() {
-        return alerts.status();
+        Map<String, Object> out = new LinkedHashMap<>(alerts.status());
+        out.putAll(telemetry.status());
+        return out;
+    }
+
+    @PostMapping("/runner")
+    public Map<String, Object> runner(@RequestBody RunnerMetrics request) {
+        telemetry.runnerMetrics(request.strategyId(), request.metrics());
+        return Map.of("accepted", true, "strategyId", request.strategyId());
     }
 
     @PostMapping("/metrics")

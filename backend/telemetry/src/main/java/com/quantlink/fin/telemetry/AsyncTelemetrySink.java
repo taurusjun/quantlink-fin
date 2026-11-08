@@ -68,6 +68,10 @@ public final class AsyncTelemetrySink implements TelemetrySink {
         return written.get();
     }
 
+    public int queueDepth() {
+        return queue.size();
+    }
+
     @Override
     public void close() {
         running = false;

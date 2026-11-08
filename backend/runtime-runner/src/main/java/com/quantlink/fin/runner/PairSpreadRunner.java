@@ -169,6 +169,7 @@ public final class PairSpreadRunner {
                     }
                     if (now - lastMetricsLog > 30_000) {
                         metrics.log();
+                        client.runnerMetrics(metrics.snapshot());
                         lastMetricsLog = now;
                     }
                 } catch (Exception ex) {
