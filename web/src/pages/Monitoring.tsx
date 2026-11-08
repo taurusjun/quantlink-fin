@@ -31,6 +31,18 @@ type SystemStatus = {
   orsRunning?: boolean
   marketFresh?: boolean
   marketAgeMs?: number
+  simVenue?: {
+    venueId?: string
+    accountId?: string
+    sequence?: number
+    journalBytes?: number
+    lastEventAt?: number
+    healthAt?: number
+    connected?: boolean
+    orders?: number
+    positions?: number
+    error?: string
+  } | null
 }
 
 type ScopedStatus = {
@@ -160,6 +172,13 @@ export default function Monitoring() {
       detail: system ? `agentOnline=${system.agentOnline}` : 'system/status 不可用' },
     { name: 'ORS', status: system?.orsRunning ? 'RUNNING' : 'STOPPED',
       detail: system ? `orsRunning=${system.orsRunning}` : 'system/status 不可用' },
+    ...(system?.simVenue ? [{
+      name: 'Sim Venue',
+      status: system.simVenue.connected ? 'RUNNING' : 'DOWN',
+      detail: system.simVenue.error
+        ? `health error: ${system.simVenue.error}`
+        : `seq=${system.simVenue.sequence ?? '—'} · lag=${system.simVenue.healthAt ? Math.max(0, Date.now() - system.simVenue.healthAt) : '—'}ms · journal=${system.simVenue.journalBytes ?? 0}B · orders=${system.simVenue.orders ?? 0}`
+    }] : []),
     { name: 'Market', status: system?.marketFresh ? 'FRESH' : 'STALE',
       detail: system?.marketAgeMs == null ? '行情年龄未知' : `行情年龄 ${system.marketAgeMs} ms` },
     ...venues.map((item) => ({

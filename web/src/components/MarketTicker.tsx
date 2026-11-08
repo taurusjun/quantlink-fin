@@ -1,5 +1,6 @@
 import { Chip, Stack, Typography } from '@mui/material'
 import { useMarketData } from '../hooks/useMarketData'
+import { tokens } from '../theme/tokens'
 
 export default function MarketTicker() {
   const { ticks, connected } = useMarketData()
@@ -35,11 +36,11 @@ export default function MarketTicker() {
             <Typography variant="caption" color="text.secondary">{instrument}</Typography>
             <Typography
               variant="caption"
-              sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: up ? 'error.main' : 'success.main' }}
+              sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: up ? tokens.up : tokens.down }}
             >
               {tick.lastPrice.toFixed(2)}
             </Typography>
-            <Typography variant="caption" sx={{ color: up ? 'error.main' : 'success.main' }}>
+            <Typography variant="caption" sx={{ color: up ? tokens.up : tokens.down }}>
               {up ? '+' : ''}{tick.changePct.toFixed(2)}%
             </Typography>
             <Typography variant="caption" color="text.secondary">

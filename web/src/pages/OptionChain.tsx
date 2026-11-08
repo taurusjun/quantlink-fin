@@ -22,6 +22,7 @@ import {
 import { useMarketData } from '../hooks/useMarketData'
 import { useVenues } from '../hooks/useVenues'
 import { useRole } from '../hooks/useRole'
+import { tokens } from '../theme/tokens'
 
 type Row = {
   strike: number
@@ -359,10 +360,10 @@ export default function OptionChain() {
                   return (
                     <TableRow key={row.strike} hover sx={isAtm ? { bgcolor: 'action.selected' } : undefined}>
                       <TableCell align="right" aria-disabled={row.callBid <= 0}
-                        sx={{ cursor: row.callBid > 0 ? 'pointer' : 'default', color: row.callBid > 0 ? 'success.main' : 'text.disabled' }}
+                        sx={{ cursor: row.callBid > 0 ? 'pointer' : 'default', color: row.callBid > 0 ? tokens.sideBuy : 'text.disabled' }}
                         onClick={() => row.callBid > 0 && openOrder('C', row, row.callBid, 'S')}>{fmt(row.callBid)}</TableCell>
                       <TableCell align="right" aria-disabled={row.callAsk <= 0}
-                        sx={{ cursor: row.callAsk > 0 ? 'pointer' : 'default', color: row.callAsk > 0 ? 'success.main' : 'text.disabled' }}
+                        sx={{ cursor: row.callAsk > 0 ? 'pointer' : 'default', color: row.callAsk > 0 ? tokens.sideBuy : 'text.disabled' }}
                         onClick={() => row.callAsk > 0 && openOrder('C', row, row.callAsk, 'B')}>{fmt(row.callAsk)}</TableCell>
                       <TableCell align="right">{pct(row.callIV)}</TableCell>
                       <TableCell align="right">{num(row.callDelta, 2)}</TableCell>
@@ -375,10 +376,10 @@ export default function OptionChain() {
                         {isAtm && <Chip size="small" color="primary" label="ATM" sx={{ ml: 0.5, height: 16, fontSize: 9 }} />}
                       </TableCell>
                       <TableCell align="right" aria-disabled={row.putBid <= 0}
-                        sx={{ cursor: row.putBid > 0 ? 'pointer' : 'default', color: row.putBid > 0 ? 'error.main' : 'text.disabled' }}
+                        sx={{ cursor: row.putBid > 0 ? 'pointer' : 'default', color: row.putBid > 0 ? tokens.sideSell : 'text.disabled' }}
                         onClick={() => row.putBid > 0 && openOrder('P', row, row.putBid, 'S')}>{fmt(row.putBid)}</TableCell>
                       <TableCell align="right" aria-disabled={row.putAsk <= 0}
-                        sx={{ cursor: row.putAsk > 0 ? 'pointer' : 'default', color: row.putAsk > 0 ? 'error.main' : 'text.disabled' }}
+                        sx={{ cursor: row.putAsk > 0 ? 'pointer' : 'default', color: row.putAsk > 0 ? tokens.sideSell : 'text.disabled' }}
                         onClick={() => row.putAsk > 0 && openOrder('P', row, row.putAsk, 'B')}>{fmt(row.putAsk)}</TableCell>
                       <TableCell align="right">{pct(row.putIV)}</TableCell>
                       <TableCell align="right">{num(row.putDelta, 2)}</TableCell>

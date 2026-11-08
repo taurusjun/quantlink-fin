@@ -5,6 +5,8 @@ export const tokens = {
   up: '#26a69a',
   down: '#ef5350',
   neutral: '#9aa4b2',
+  sideBuy: '#4fc3f7',
+  sideSell: '#ffb74d',
   warning: '#ffb74d',
   danger: '#ef5350',
   spacing: (n: number) => `${n * 4}px`,

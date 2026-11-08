@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import { formatDateTime } from '../utils/format'
+import { tokens } from '../theme/tokens'
 import { useVenues } from '../hooks/useVenues'
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
 import type { Dayjs } from 'dayjs'
@@ -484,7 +485,7 @@ export default function Orders() {
                   {!hiddenColumns.has('accountId') && <TableCell>{o.accountId}</TableCell>}
                   {!hiddenColumns.has('time') && <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatDateTime(o.time)}</TableCell>}
                   <TableCell>{o.symbol}</TableCell>
-                  <TableCell sx={{ color: o.side === 'BUY' ? 'success.main' : 'error.main' }}>{o.side}</TableCell>
+                  <TableCell sx={{ color: o.side === 'BUY' ? tokens.sideBuy : tokens.sideSell }}>{o.side}</TableCell>
                   <TableCell align="right">{o.price.toFixed(2)}</TableCell>
                   <TableCell align="right">{o.qty}</TableCell>
                   <TableCell align="right">{o.filled}</TableCell>
@@ -575,7 +576,7 @@ export default function Orders() {
                   <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatDateTime(t.time)}</TableCell>
                   <TableCell>{t.orderId}</TableCell>
                   <TableCell>{t.symbol}</TableCell>
-                  <TableCell sx={{ color: t.side === 'BUY' ? 'success.main' : 'error.main' }}>{t.side}</TableCell>
+                  <TableCell sx={{ color: t.side === 'BUY' ? tokens.sideBuy : tokens.sideSell }}>{t.side}</TableCell>
                   <TableCell align="right">{t.price.toFixed(2)}</TableCell>
                   <TableCell align="right">{t.qty}</TableCell>
                 </TableRow>
