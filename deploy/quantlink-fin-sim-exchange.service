@@ -7,6 +7,7 @@ Type=simple
 User=quantlink
 Group=quantlink
 WorkingDirectory=/opt/quantlink-fin
+ExecStartPost=/bin/sh -c 'touch /var/lib/quantlink-fin/archive-rearm || true'
 ExecStart=/opt/quantlink-fin/sim-exchange/bin/sim-exchange --aeron-dir /var/lib/quantlink-fin/aeron --order-stream 2120 --cancel-stream 2121 --update-stream 2122 --trade-stream 2123 --snapshot-file /var/lib/quantlink-fin/sim-exchange-snapshot.json --account SIMLOCAL-001
 Restart=always
 RestartSec=3

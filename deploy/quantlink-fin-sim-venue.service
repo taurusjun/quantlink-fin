@@ -7,6 +7,7 @@ Type=simple
 User=quantlink
 Group=quantlink
 EnvironmentFile=/etc/quantlink-fin/sim-venue.env
+ExecStartPost=/bin/sh -c 'touch /var/lib/quantlink-fin/archive-rearm || true'
 ExecStartPre=/usr/bin/mkdir -p ${QF_SIM_VENUE_STATE_DIR}
 ExecStart=/opt/quantlink-fin/sim-venue/bin/sim-venue \
   --aeron-dir ${QF_SIM_VENUE_AERON_DIR} \
