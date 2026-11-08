@@ -97,3 +97,34 @@ trading247=true
 - 一个 account 只能有一个 ACTIVE ORS
 - health.json 由 SimVenue 每秒更新，Control Plane 通过 system/status 读取
 ```
+
+## 健康与场所对账
+
+```bash
+curl -s -u "$QF_USER:$QF_PASS" \
+  http://127.0.0.1:18081/api/v1/system/status | jq '.simVenue'
+curl -s -u "$QF_USER:$QF_PASS" \
+  http://127.0.0.1:18081/api/v1/reconciliation/venue | jq .
+```
+
+`simVenue.sequenceGap` 是 journal 恢复时检测到的序号缺口；`journalLagMs` 同步写入为 0；
+`lastEventAgeMs` 空闲时增大是正常的。`available=false` 或 `venueReconciliationPass=false`
+时，SimVenue Runner 会拒绝新增风险订单。
+
+## 受控切换 / 回滚
+
+前提：新旧 deployment 均已创建，且目标账户只有一个 ACTIVE ORS。
+
+```bash
+export QF_CONTROL_URL=http://127.0.0.1:18081
+export QF_CONTROL_USER=test_admin
+export QF_CONTROL_PASSWORD=test
+
+# 旧 owner -> 新 owner
+tools/sim-venue/cutover.sh <oldDeploymentId> <newDeploymentId>
+
+# 回滚
+tools/sim-venue/rollback.sh <newDeploymentId> <oldDeploymentId>
+```
+
+切换前先确认旧策略无未完成订单/持仓，并确认 `reconciliation/venue` 为 0 差异。

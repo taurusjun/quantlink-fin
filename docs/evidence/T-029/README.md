@@ -256,3 +256,128 @@ SimVenue snapshot/journal/health     重置，恢复后 sequence=0、positions=0
 ```
 
 `ledger_entries` 和 `audit_log` 是追加式审计表，按设计未删除；它们保留测试动作的审计痕迹。
+
+## 10. 第二轮验证（2026-11-08）
+
+### 10.1 场所级对账
+
+新增 `GET /api/v1/reconciliation/venue`，同时返回 SimLocal 与 SimVenue：
+
+```json
+{
+  "simLocal": {"passed": true, "scope": "SIMLOCAL_VENUE", "available": true,
+               "localOrders": 0, "venueOrders": 0, "differences": []},
+  "simVenue": {"passed": true, "scope": "SIMVENUE_VENUE", "available": true,
+               "localOrders": 0, "venueOrders": 0, "differences": []}
+}
+```
+
+比较内容：
+
+- 控制面 open orders vs SimVenue snapshot open orders
+- remaining / filled / price / side
+- 控制面净持仓 vs SimVenue `positions[].netQty`
+- SimVenue health `sequenceGap`
+- health 新鲜度（10s）与行情连接状态
+
+测试过程中发现并修复了撤单竞态：`StrategyOrderController.cancel` 原先在发布撤单后无条件写
+`CANCEL_REQUESTED`，可能覆盖 SimVenue 已回传的 `CANCELED`。现在先写意图，再发布；失败才写
+`CANCEL_FAILED`。
+
+### 10.2 Health 指标
+
+`SimVenue` health 已包含：
+
+```text
+sequence / sequenceGap / journalBytes / journalLagMs / lastEventAgeMs
+ordersReceived / ordersRejected / tradesFilled
+lastMatchLatencyMs / maxMatchLatencyMs / snapshotAgeMs
+duplicateOrders / backpressureEvents / persistenceErrors
+```
+
+其中：
+
+- `journalLagMs=0`：journal 同步写入
+- `snapshotAgeMs`：最近一次 snapshot 写入年龄
+- `backpressureEvents`：5s publication 超时计数
+- `persistenceErrors`：journal/snapshot 写失败计数
+
+Monitoring 已展示 Sim Venue 卡及 `seq / gap / match / reject / trades / journalLag / snapshotAge`。
+
+### 10.3 单机故障测试
+
+已通过：
+
+```text
+SimVenueGatewayTest.orderFlowsAcrossConfiguredChannelsAndPersists
+SimVenueGatewayTest.persistenceFailureIsVisibleInHealth
+SimVenueGatewayTest.publicationBackpressureIsBoundedAndVisibleInHealth
+SimVenueGatewaySecurityTest.rejectsWrongAccountAndFencingBeforeMatching
+VenueStoreTest.snapshotSurvivesRestart
+VenueStoreTest.journalSequenceGapIsReported
+AeronUdpLoopbackTest.twoMediaDriversCommunicateOverUdp
+```
+
+重启恢复实测：SimVenue 在存在 resting order 时重启，恢复 `sequence=6`、open order=1、
+position=1，对账仍为 0 差异；重启后可继续撤单。
+
+### 10.4 Runner 直连与切换 pilot
+
+SimVenue 独立 agent（`agent-simvenue-01`）已启动：
+
+```text
+runner -> Aeron 3120/3121
+SimVenue -> 3122/3123
+Control Plane 索引订单与成交
+```
+
+实测订单（历史数据，已清理）：
+
+```text
+428120943001 OPEN
+428120953002 FILLED
+428125978003 OPEN
+...
+```
+
+受控切换：
+
+```text
+旧 SimLocal OPT deployment 4  STOPPED
+新 SimVenue OPT deployment 9  ACTIVE / RUNNING
+runtime_instances: sim-local-opt STOPPED, sim-venue-opt UP
+```
+
+对账通过；随后 rollback：
+
+```text
+SimVenue deployment 9 STOPPED
+SimLocal deployment 4 ACTIVE / RUNNING
+```
+
+切换/回滚脚本：
+
+```text
+tools/sim-venue/cutover.sh
+tools/sim-venue/rollback.sh
+```
+
+### 10.5 长稳与跨主机边界
+
+1 小时行情长时间运行：
+
+```text
+qf-sim-long --seconds 3600 --interval-ms 100
+16:18:11 → 17:18:11（3600s）正常结束
+期间 marketFresh=true，marketAge 持续为数十 ms，无 API/服务异常
+```
+
+新增两 media driver 的 UDP loopback 测试通过，但真实跨主机仍缺第二台 Linux 主机：
+
+```text
+AeronUdpLoopbackTest: PASS（同机双 media driver，aeron:udp）
+真实 host-to-host UDP: BLOCKED（环境无第二主机）
+```
+
+时钟偏移/真实磁盘慢盘未做（需要第二主机或受控内核/磁盘故障注入）；单机 journal 写失败已由
+`persistenceErrors` 测试覆盖。

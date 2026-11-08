@@ -173,6 +173,15 @@ public class StrategyDeploymentController {
         return Map.of("deploymentId", id, "status", "INACTIVE");
     }
 
+    @PostMapping("/{id}/stop")
+    public Map<String, Object> stop(@PathVariable long id, Principal principal) {
+        int updated = mapper.stop(id, principal == null ? "system" : principal.getName());
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
+        }
+        return Map.of("deploymentId", id, "status", "STOPPED");
+    }
+
     @PostMapping("/{id}/ack")
     public Map<String, Object> ack(@PathVariable long id, @RequestBody AckRequest request,
                                    HttpServletRequest http) {

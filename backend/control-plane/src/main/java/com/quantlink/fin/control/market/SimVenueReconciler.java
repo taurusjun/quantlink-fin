@@ -75,9 +75,9 @@ public class SimVenueReconciler implements VenueReconciler {
                     venuePositions.put(position.path("instrumentId").asText(),
                         position.path("netQty").asInt());
                 }
-                appendHealthGap(accountDifferences);
+                boolean healthFresh = appendHealthGap(accountDifferences);
                 return compare(venueOrders, venuePositions, accountDifferences,
-                    "SIMVENUE_VENUE", true);
+                    "SIMVENUE_VENUE", healthFresh);
             }
 
             // A freshly reset venue has no snapshot until its first event. Its
@@ -98,7 +98,7 @@ public class SimVenueReconciler implements VenueReconciler {
                 }
                 if (venueOrderCount == 0 && venuePositionCount == 0) {
                     return compare(Map.of(), Map.of(), accountDifferences,
-                        "SIMVENUE_VENUE", true);
+                        "SIMVENUE_VENUE", healthFresh(health, accountDifferences));
                 }
             }
             return new Result(false, "SIMVENUE_VENUE", false, 0, 0,
@@ -109,13 +109,31 @@ public class SimVenueReconciler implements VenueReconciler {
         }
     }
 
-    private void appendHealthGap(List<String> differences) throws IOException {
-        if (!Files.isRegularFile(healthPath)) return;
+    private boolean appendHealthGap(List<String> differences) throws IOException {
+        if (!Files.isRegularFile(healthPath)) {
+            differences.add("venue health missing: " + healthPath);
+            return false;
+        }
         JsonNode health = json.readTree(Files.readString(healthPath));
         long sequenceGap = health.path("sequenceGap").asLong(0);
         if (sequenceGap > 0) {
             differences.add("venue sequenceGap=" + sequenceGap);
         }
+        return healthFresh(health, differences);
+    }
+
+    private boolean healthFresh(JsonNode health, List<String> differences) {
+        long healthAt = health.path("healthAt").asLong(0);
+        long age = healthAt == 0 ? Long.MAX_VALUE : Math.max(0, System.currentTimeMillis() - healthAt);
+        if (age > 10_000) {
+            differences.add("venue health stale ageMs=" + age);
+            return false;
+        }
+        if (!health.path("connected").asBoolean(false)) {
+            differences.add("venue market data disconnected");
+            return false;
+        }
+        return true;
     }
 
     private Result compare(Map<Long, JsonNode> venueOrders,

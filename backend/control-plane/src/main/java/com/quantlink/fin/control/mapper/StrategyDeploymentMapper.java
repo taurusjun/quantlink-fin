@@ -51,6 +51,9 @@ public interface StrategyDeploymentMapper {
     int deactivate(@Param("deploymentId") long deploymentId,
                    @Param("requestedBy") String requestedBy);
 
+    int stop(@Param("deploymentId") long deploymentId,
+             @Param("requestedBy") String requestedBy);
+
     int pauseStrategyIfNoActiveDeployments(@Param("deploymentId") long deploymentId);
 
     int insertHistory(@Param("deploymentId") long deploymentId,

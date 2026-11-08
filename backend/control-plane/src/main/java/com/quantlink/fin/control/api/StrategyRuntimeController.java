@@ -90,6 +90,7 @@ public class StrategyRuntimeController {
             ? "" : String.valueOf(account.get("venue_type"));
         boolean simulatedVenue = "SIM".equalsIgnoreCase(venueType);
         out.put("venueType", venueType);
+        out.put("venueId", account == null ? null : account.get("venue_id"));
         out.put("simulatedVenue", simulatedVenue);
         out.put("calendarRequired", !simulatedVenue);
         if (accountId != null) {
@@ -112,6 +113,7 @@ public class StrategyRuntimeController {
         out.put("localReconciliationLastSuccess", local.lastSuccessAt());
         out.put("localReconciliationFailures", local.consecutiveFailures());
         out.put("reconciliationScope", venue.scope());
+        out.put("venueAvailable", venue.available());
         out.put("venueReconciliationAvailable", venue.available());
         out.put("venueReconciliationPass", venue.passed());
         out.put("venueDifferences", venue.differences());

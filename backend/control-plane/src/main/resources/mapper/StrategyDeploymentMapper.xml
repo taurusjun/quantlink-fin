@@ -89,6 +89,13 @@
         WHERE deployment_id = #{deploymentId}
     </update>
 
+    <update id="stop">
+        UPDATE strategy_deployments
+        SET status = 'STOPPED', desired_state = 'STOPPED', actual_state = 'STOPPED',
+            generation = generation + 1, error = '', requested_by = #{requestedBy}, updated_at = now()
+        WHERE deployment_id = #{deploymentId}
+    </update>
+
     <update id="pauseStrategyIfNoActiveDeployments">
         UPDATE strategies s SET status = 'PAUSED'
         WHERE s.id = (SELECT strategy_id FROM strategy_deployments WHERE deployment_id = #{deploymentId})
