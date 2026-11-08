@@ -619,6 +619,14 @@ GET /api/v1/reconciliation/status
 
 Monitoring 增加“策略级对账 Gate”卡片，显示 PASS/FAIL 和 issue 数。
 
+### 告警消失补充
+
+```text
+StrategyView 确认后重新加载 ALL 历史，但“触发提醒”区域只渲染 NEW；
+Alerts 页 ACK 后先乐观移除再 reload；
+ACK 接口幂等，重复确认返回 duplicate=true。
+```
+
 ### 当前证据
 
 ```text
