@@ -591,6 +591,8 @@ RETURNS trigger AS $audit_hash$
 DECLARE
     previous TEXT;
 BEGIN
+    -- Serialize the chain: concurrent writers must not share a prev_hash.
+    PERFORM pg_advisory_xact_lock(hashtextextended('audit_log_hash_chain', 0));
     SELECT entry_hash INTO previous FROM audit_log ORDER BY id DESC LIMIT 1;
     NEW.prev_hash := COALESCE(previous, '');
     NEW.entry_hash := md5(

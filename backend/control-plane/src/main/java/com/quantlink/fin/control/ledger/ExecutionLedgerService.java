@@ -43,9 +43,15 @@ public class ExecutionLedgerService {
         String offset = String.valueOf(order.get("offset_flag"));
         String strategyId = order.get("strategy_id") == null ? null
             : String.valueOf(order.get("strategy_id"));
+        String tradingDay = order.get("trading_day") == null
+            ? java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()
+            : String.valueOf(order.get("trading_day"));
+        // Namespace the venue trade id by account and trading day. CTP TradeID
+        // is only unique within a session/day, while trades.trade_id is global.
+        String storageTradeId = accountId + "|" + tradingDay + "|" + tradeId;
         double fee = feeFor(accountId, instrumentId, side, tradePrice, tradeQty);
         int inserted = orders.insertTradeIfAbsent(
-            tradeId, clientOrderId, instrumentId, side, tradePrice, tradeQty, fee,
+            storageTradeId, clientOrderId, instrumentId, side, tradePrice, tradeQty, fee,
             tradeRequestId);
         if (inserted == 0) {
             // Replayed Aeron message: already committed atomically.
@@ -53,8 +59,8 @@ public class ExecutionLedgerService {
         }
         orders.reconcileOrderFillFromTrades(clientOrderId);
         double realized = realizedPnl(accountId, instrumentId, side, tradeQty, tradePrice);
-        ledger.recordFee(accountId, tradeId, fee);
-        ledger.recordRealizedPnl(accountId, tradeId, realized);
+        ledger.recordFee(accountId, storageTradeId, fee);
+        ledger.recordRealizedPnl(accountId, storageTradeId, realized);
         if (strategyId != null && !strategyId.isBlank()) {
             strategyPositions.applyFill(strategyId, accountId, instrumentId,
                 side, offset, tradeQty, tradePrice);

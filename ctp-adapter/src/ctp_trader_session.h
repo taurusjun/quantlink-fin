@@ -12,6 +12,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <cstring>
 #include <iostream>
 #include <map>
@@ -33,6 +35,7 @@ class CtpLiveSession final : public qf::CtpSession {
 public:
     explicit CtpLiveSession(qf::CtpConfig config)
         : config_(std::move(config)) {
+        loadOrderMeta();
     }
 
     ~CtpLiveSession() override {
@@ -121,6 +124,7 @@ public:
         copy(field.OrderRef, orderRef(request.clientOrderId));
         orderMeta_[request.clientOrderId] = OrderMeta{
             request.instrumentId, request.exchangeId, request.requestId, request.strategyKey};
+        saveOrderMeta();
         field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
         field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
         if (request.offsetFlag == "CLOSE") {
@@ -603,6 +607,37 @@ private:
         std::string requestId;
         std::string strategyKey;
     };
+    static constexpr const char* kOrderMetaFile = "./ctp_order_meta.tsv";
+
+    void loadOrderMeta() {
+        std::ifstream in(kOrderMetaFile);
+        std::string line;
+        while (std::getline(in, line)) {
+            std::istringstream row(line);
+            std::uint64_t id = 0;
+            OrderMeta meta;
+            if (!(row >> id >> meta.instrumentId >> meta.exchangeId
+                  >> meta.requestId >> meta.strategyKey)) {
+                continue;
+            }
+            orderMeta_[id] = std::move(meta);
+        }
+    }
+
+    void saveOrderMeta() const {
+        const std::string tmp = std::string(kOrderMetaFile) + ".tmp";
+        std::ofstream out(tmp, std::ios::trunc);
+        if (!out) return;
+        for (const auto& [id, meta] : orderMeta_) {
+            out << id << ' ' << meta.instrumentId << ' ' << meta.exchangeId << ' '
+                << meta.requestId << ' ' << meta.strategyKey << '\n';
+        }
+        out.flush();
+        if (out.good()) {
+            std::rename(tmp.c_str(), kOrderMetaFile);
+        }
+    }
+
     std::map<std::uint64_t, OrderMeta> orderMeta_;
     mutable std::mutex mutex_;
     std::condition_variable cv_;

@@ -26,6 +26,7 @@ public class StrategyExecutionService {
                                     MarketDataBroadcaster broadcaster,
                                     ManualOrderPublisher orderPublisher,
                                     @Value("${qf.strategy.canary:false}") boolean canaryEnabled,
+                                    @Value("${qf.environment:SHADOW}") String environment,
                                     @Value("${qf.strategy.max-open-orders:20}") int defaultMaxOpenOrders,
                                     @Value("${qf.strategy.max-position:20}") int defaultMaxPosition,
                                     @Value("${qf.strategy.order-ttl-seconds:60}") long orderTtlSeconds) {
@@ -34,7 +35,12 @@ public class StrategyExecutionService {
         this.simExchange = simExchange;
         this.broadcaster = broadcaster;
         this.orderPublisher = orderPublisher;
-        this.canaryEnabled = canaryEnabled;
+        boolean testEnvironment = "TEST".equalsIgnoreCase(environment)
+            || "SIM".equalsIgnoreCase(environment) || "DEV".equalsIgnoreCase(environment);
+        this.canaryEnabled = canaryEnabled && testEnvironment;
+        if (canaryEnabled && !testEnvironment) {
+            System.err.println("[canary] disabled outside TEST environment: " + environment);
+        }
         this.defaultMaxOpenOrders = defaultMaxOpenOrders;
         this.defaultMaxPosition = defaultMaxPosition;
         this.orderTtlSeconds = orderTtlSeconds;

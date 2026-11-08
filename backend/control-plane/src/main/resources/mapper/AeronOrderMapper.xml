@@ -57,7 +57,7 @@
 
     <select id="findOrder" resultType="java.util.Map">
         SELECT account_id, instrument_id, side, offset_flag, strategy_id, request_id,
-               price, qty
+               price, qty, trading_day
         FROM orders WHERE client_order_id = #{clientOrderId}
     </select>
 
