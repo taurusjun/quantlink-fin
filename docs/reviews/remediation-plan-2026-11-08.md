@@ -57,8 +57,8 @@
 | R-P0-13 | 控制面宕机时 Runner 保留 last-known lease | ARCH-P0-01 | DONE | 无 | 控制面 10 分钟故障：不撤单、不停策略；风险快照新鲜期内继续开仓；过期禁止 OPEN，允许 CLOSE/CANCEL |
 | R-P0-14 | 场所级对账 Gate | ARCH-P0-06、UI P0-01 | DONE | SimLocal 快照/CTP 查询 | Gate 使用场所订单/成交/持仓/资金；差异阻断 OPEN；记录 last success；按账户隔离 |
 | R-P0-15 | stop-all / flatten / drain / kill switch | ARCH-P0-07 | DOING | R-P0-05/13 | stop-all 5 秒内停新单、撤单、按策略平仓、确认 flat、停进程；reload 前 drain；本地 kill switch 不依赖控制面 |
-| R-P0-16 | 账户账本、手续费、保证金、结算 | ARCH-P0-04 | TODO | R-P0-09/10 | double-entry ledger；成交更新资金/手续费；`instrument_fees` 按 account+instrument；日结算 today/yesterday；账户权益与 CTP 对账 |
-| R-P0-17 | 执行事件持久化与可重放审计 | ARCH-P0-02 | TODO | 无 | Aeron Archive/WAL；事件唯一 ID + sequence；控制面幂等消费/位点；宕机窗口可重放；审计 append-only |
+| R-P0-16 | 账户账本、手续费、保证金、结算 | ARCH-P0-04 | DOING | R-P0-09/10 | double-entry ledger；成交更新资金/手续费；`instrument_fees` 按 account+instrument；日结算 today/yesterday；账户权益与 CTP 对账 |
+| R-P0-17 | 执行事件持久化与可重放审计 | ARCH-P0-02 | DOING | 无 | Aeron Archive/WAL；事件唯一 ID + sequence；控制面幂等消费/位点；宕机窗口可重放；审计 append-only |
 | R-P0-18 | 本地风控权威化 | ARCH-P0-05 | TODO | R-P0-13/14/16 | 账户/策略/合约三级限额；交易日历；tick 龄；价格笼子；减仓数量校验；报单频率；自成交防护；未配置即拒绝 |
 | R-P0-19 | 交易日历/夜盘/两腿时段交集 | ARCH-P1-08、ARCH-P0-05 | TODO | R-P0-18 | 所有下单入口统一日历；节假日禁 OPEN；两腿取交集；夜盘归属正确 |
 | R-P0-20 | UI 不展示假在线/假账户 | UI P0-02、UI P1-10 | DOING | R-P0-02 | Monitoring 区分 CONFIGURED/ENABLED/HEALTHY；底部账户与顶栏一致；环境/账户不可写死 |
@@ -126,7 +126,7 @@ R-P0-08 DOING: 期权链不再过滤 ATM；到期选择器/真实链仍待接
 R-P0-14 DOING: venue snapshot gate 已实现；因 SimLocal cancel/挂单仍有同步差异，暂时关闭 venue 分支
 R-P0-15 DOING: stop-all 同步暂停 deployments 并触发 cancel-all；flatten 允许 PAUSED；drain/local kill switch 待补
 R-P0-16 DOING: 手续费已按 instrument_fees 计算并扣减账户；保证金/结算/double-entry 仍待补
-R-P0-17 TODO: 执行事件持久化/重放仍需 Archive/WAL 选型
+R-P0-17 DOING: Aeron Archive 服务与录制器代码已落地；recording control 连接/重放待完成
 R-P0-18 DOING: 交易日历、行情龄门禁已接入；账户级聚合限额/价格笼子/频率限制仍待补
 R-P0-19 DOING: runner 通过 risk snapshot 检查交易日；两腿时段交集仍待补
 ```
