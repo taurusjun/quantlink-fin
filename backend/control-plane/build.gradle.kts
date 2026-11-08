@@ -21,6 +21,8 @@ dependencies {
     implementation(project(":backend:sim-exchange"))
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.testcontainers:postgresql:1.20.4")
+    testImplementation("org.testcontainers:junit-jupiter:1.20.4")
     testImplementation(project(":backend:ors-core"))
     testImplementation(project(":backend:sim-exchange"))
 }
