@@ -64,7 +64,7 @@ test.describe('M0 web skeleton', () => {
   test('strategy wizard', async ({ page }) => {
     await page.goto('/strategies')
     await page.getByTestId('create-strategy').click()
-    await expect(page.getByText('新建策略 · 4 步向导')).toBeVisible()
+    await expect(page.getByText('新建策略 · 5 步向导')).toBeVisible()
     await settle(page)
     await expect(page).toHaveScreenshot('strategy-wizard.png', { fullPage: true })
   })

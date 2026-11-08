@@ -7,6 +7,7 @@ import {
   Card,
   CardContent,
   Chip,
+  MenuItem,
   Divider,
   Stack,
   Table,
@@ -14,6 +15,7 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material'
 
@@ -30,6 +32,9 @@ export default function Audit() {
   const [loading, setLoading] = useState(true)
   const [source, setSource] = useState<'API' | 'ERROR'>('API')
   const [dataError, setDataError] = useState('')
+  const [search, setSearch] = useState('')
+  const [actionFilter, setActionFilter] = useState('ALL')
+  const [expanded, setExpanded] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -50,7 +55,13 @@ export default function Audit() {
     return () => { cancelled = true }
   }, [])
 
-  if (loading) return <PageSkeleton cards={3} />
+  const actions = Array.from(new Set(rows.map((row) => row.action))).sort()
+  const visible = rows.filter((row) =>
+    (actionFilter === 'ALL' || row.action === actionFilter)
+    && (!search || [row.actor, row.action, row.target, row.payload_json]
+      .some((value) => String(value).toLowerCase().includes(search.toLowerCase()))))
+
+  if (loading) return <PageSkeleton variant="table" />
 
   return (
     <Stack spacing={2} data-testid="audit-page">
@@ -65,9 +76,16 @@ export default function Audit() {
 
       <Card variant="outlined">
         <CardContent>
-          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
-            <Chip size="small" label={`${rows.length} 条`} color="primary" />
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }} alignItems="center">
+            <Chip size="small" label={`${visible.length}/${rows.length} 条`} color="primary" />
             <Chip size="small" color={source === 'API' ? 'success' : 'error'} label={source} />
+            <TextField size="small" label="搜索" value={search}
+              onChange={(event) => setSearch(event.target.value)} sx={{ minWidth: 180 }} />
+            <TextField size="small" select label="动作" value={actionFilter}
+              onChange={(event) => setActionFilter(event.target.value)} sx={{ minWidth: 180 }}>
+              <MenuItem value="ALL">全部动作</MenuItem>
+              {actions.map((action) => <MenuItem key={action} value={action}>{action}</MenuItem>)}
+            </TextField>
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="audit-table">
@@ -81,7 +99,7 @@ export default function Audit() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {rows.map((row, index) => (
+              {visible.map((row, index) => (
                 <TableRow key={`${row.created_at}-${index}`} hover>
                   <TableCell>{new Date(row.created_at).toLocaleString('zh-CN')}</TableCell>
                   <TableCell>{row.actor}</TableCell>
@@ -89,7 +107,10 @@ export default function Audit() {
                     <Chip size="small" variant="outlined" label={row.action} />
                   </TableCell>
                   <TableCell>{row.target}</TableCell>
-                  <TableCell sx={{ maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <TableCell sx={{ maxWidth: 420, cursor: 'pointer', overflow: 'hidden',
+                    textOverflow: 'ellipsis', whiteSpace: expanded === `${row.created_at}-${index}` ? 'pre-wrap' : 'nowrap' }}
+                    onClick={() => setExpanded(expanded === `${row.created_at}-${index}` ? null : `${row.created_at}-${index}`)}
+                    title="点击展开/收起">
                     {row.payload_json}
                   </TableCell>
                 </TableRow>
