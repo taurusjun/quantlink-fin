@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.SystemAlertMapper">
+    <insert id="raise">
+        INSERT INTO system_alerts
+            (name, severity, status, message, value, runbook_url, first_seen, last_seen)
+        VALUES (#{name}, #{severity}, 'NEW', #{message}, #{value}, #{runbookUrl}, now(), now())
+        ON CONFLICT (name) DO UPDATE SET
+            severity = EXCLUDED.severity,
+            message = EXCLUDED.message,
+            value = EXCLUDED.value,
+            runbook_url = EXCLUDED.runbook_url,
+            last_seen = now(),
+            status = CASE WHEN system_alerts.status = 'RESOLVED' THEN 'NEW'
+                          ELSE system_alerts.status END,
+            resolved_at = CASE WHEN system_alerts.status = 'RESOLVED' THEN NULL
+                               ELSE system_alerts.resolved_at END
+    </insert>
+
+    <update id="resolve">
+        UPDATE system_alerts
+        SET status = 'RESOLVED', resolved_at = now(), last_seen = now()
+        WHERE name = #{name} AND status &lt;&gt; 'RESOLVED'
+    </update>
+
+    <select id="list" resultType="java.util.Map">
+        SELECT id, name, severity, status, message, value, runbook_url,
+               first_seen, last_seen, acked_by, acked_at, silenced_by,
+               silenced_until, resolved_at
+        FROM system_alerts
+        <where>
+            <if test="status != null and status != 'ALL' and status != 'OPEN'">
+                status = #{status}
+            </if>
+            <if test="status == 'OPEN'">status &lt;&gt; 'RESOLVED'</if>
+        </where>
+        ORDER BY CASE severity WHEN 'P0' THEN 1 WHEN 'P1' THEN 2 ELSE 3 END,
+                 last_seen DESC
+        LIMIT 200
+    </select>
+
+    <select id="find" resultType="java.util.Map">
+        SELECT id, name, severity, status, message, value, runbook_url,
+               first_seen, last_seen, acked_by, acked_at, silenced_by,
+               silenced_until, resolved_at
+        FROM system_alerts WHERE id = #{id}
+    </select>
+
+    <update id="ack">
+        UPDATE system_alerts SET status = 'ACK', acked_by = #{ackedBy}, acked_at = now()
+        WHERE id = #{id} AND status IN ('NEW', 'SILENCED')
+    </update>
+
+    <update id="silence">
+        UPDATE system_alerts
+        SET status = 'SILENCED', silenced_by = #{silencedBy},
+            silenced_until = now() + (#{minutes} * interval '1 minute')
+        WHERE id = #{id} AND status &lt;&gt; 'RESOLVED'
+    </update>
+
+    <update id="resolveById">
+        UPDATE system_alerts SET status = 'RESOLVED', resolved_at = now()
+        WHERE id = #{id} AND status &lt;&gt; 'RESOLVED'
+    </update>
+</mapper>

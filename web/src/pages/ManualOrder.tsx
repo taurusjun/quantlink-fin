@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import { useVenues } from '../hooks/useVenues'
 import { useRole } from '../hooks/useRole'
@@ -89,6 +89,7 @@ export default function ManualOrder() {
   const [confirmText, setConfirmText] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const submitLock = useRef(false)
   const online = useOnline()
   const { venue, venues } = useVenues()
   const { canTrade, role } = useRole()
@@ -199,7 +200,8 @@ export default function ManualOrder() {
   }
 
   const submit = async (confirm: boolean) => {
-    if (busy) return
+    if (busy || submitLock.current) return
+    submitLock.current = true
     if (!preview || !preview.allowed) {
       setError('预检已失效，请重新预检')
       setConfirmOpen(false)
@@ -215,6 +217,7 @@ export default function ManualOrder() {
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '下单失败')
     } finally {
+      submitLock.current = false
       setBusy(false)
     }
   }

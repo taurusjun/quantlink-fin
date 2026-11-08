@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.telemetry;
 
 import com.quantlink.fin.telemetry.AlertEngine;
+import com.quantlink.fin.control.mapper.SystemAlertMapper;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -9,11 +10,24 @@ import java.util.Map;
 
 @Service
 public class AlertService {
+    private record Meta(String severity, String runbook) {
+    }
+
+    private static final java.util.Map<String, Meta> META = java.util.Map.of(
+        "latency-p99-ms", new Meta("P1", "/runbooks/system-alerts.md#latency"),
+        "queue-depth", new Meta("P1", "/runbooks/system-alerts.md#queue"),
+        "available-funds", new Meta("P0", "/runbooks/system-alerts.md#funds"),
+        "gateway-last-tick-age-ms", new Meta("P1", "/runbooks/system-alerts.md#tick"),
+        "aeron-backpressure", new Meta("P1", "/runbooks/system-alerts.md#backpressure")
+    );
+
     private final AlertEngine engine;
     private final TelemetryBroadcaster broadcaster;
+    private final SystemAlertMapper systemAlerts;
 
-    public AlertService(TelemetryBroadcaster broadcaster) {
+    public AlertService(TelemetryBroadcaster broadcaster, SystemAlertMapper systemAlerts) {
         this.broadcaster = broadcaster;
+        this.systemAlerts = systemAlerts;
         this.engine = new AlertEngine()
             .add(new AlertEngine.Rule("latency-p99-ms", 100, 3, 2, true))
             .add(new AlertEngine.Rule("queue-depth", 10_000, 3, 2, true))
@@ -25,6 +39,17 @@ public class AlertService {
     public AlertEngine.Alert onMetric(String name, double value) {
         AlertEngine.Alert alert = engine.onMetric(name, value, Instant.now());
         if (alert != null && alert.changed()) {
+            Meta meta = META.getOrDefault(alert.name(), new Meta("P2", "/runbooks/system-alerts.md"));
+            try {
+                if (alert.state() == AlertEngine.State.FIRING) {
+                    systemAlerts.raise(alert.name(), meta.severity(), alert.message(),
+                        alert.value(), meta.runbook());
+                } else {
+                    systemAlerts.resolve(alert.name());
+                }
+            } catch (RuntimeException ex) {
+                System.err.println("[alert] persist failed: " + ex.getMessage());
+            }
             broadcaster.broadcast("{\"type\":\"alert\",\"name\":\"" + alert.name()
                 + "\",\"state\":\"" + alert.state() + "\",\"value\":" + alert.value()
                 + ",\"message\":\"" + alert.message().replace("\"", "\\\"") + "\"}");

@@ -42,6 +42,7 @@ import InsightsIcon from '@mui/icons-material/Insights'
 import SettingsIcon from '@mui/icons-material/Settings'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import NotificationsIcon from '@mui/icons-material/Notifications'
+import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
 
 const DRAWER_WIDTH = 220
@@ -79,6 +80,7 @@ const NAV_GROUPS = [
     label: '运维与审计',
     items: [
       { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
+      { to: '/system-alerts', label: '系统告警', icon: <WarningAmberIcon fontSize="small" /> },
       { to: '/audit', label: '审计日志', icon: <HistoryIcon fontSize="small" /> },
       { to: '/approvals', label: '变更审批', icon: <HistoryIcon fontSize="small" /> },
     ],
