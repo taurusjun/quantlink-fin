@@ -27,6 +27,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.StandardOpenOption;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -77,6 +81,7 @@ public final class AeronOrderGateway implements OrderGateway {
     private final Map<String, List<SessionWindow>> sessions = new ConcurrentHashMap<>();
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private final Set<String> seenTrades = ConcurrentHashMap.newKeySet();
+    private final Path tradeDedupFile;
     private final AtomicLong sequence = new AtomicLong();
     private final Thread pollThread;
     private final Thread riskThread;
@@ -131,6 +136,11 @@ public final class AeronOrderGateway implements OrderGateway {
             longValue(context.get("fencing_token"), 0));
         this.riskMaxAgeMillis = config.getLong("riskMaxAgeMillis", 15_000);
         this.riskRefreshMillis = config.getLong("riskRefreshMillis", 5_000);
+        String dedup = config.get("tradeDedupFile",
+            "/var/lib/quantlink-fin/runner-" + strategyId.replaceAll("[^A-Za-z0-9_.-]", "_")
+                + ".trades");
+        this.tradeDedupFile = Path.of(dedup);
+        loadSeenTrades();
 
         Aeron.Context aeronContext = new Aeron.Context();
         if (!config.aeronDir().isBlank()) {
@@ -659,9 +669,7 @@ public final class AeronOrderGateway implements OrderGateway {
         if (tradeId != null && !tradeId.isBlank() && !seenTrades.add(tradeId)) {
             return;
         }
-        if (seenTrades.size() > 50_000) {
-            seenTrades.clear();
-        }
+        rememberTrade(tradeId);
         LocalOrder order = orders.get(trade.clientOrderId());
         String strategyKey = trade.strategyKey();
         if (strategyKey != null && !strategyKey.isBlank()
@@ -796,6 +804,29 @@ public final class AeronOrderGateway implements OrderGateway {
         orderPublication.close();
         cancelPublication.close();
         aeron.close();
+    }
+
+    private void loadSeenTrades() {
+        try {
+            if (!Files.isRegularFile(tradeDedupFile)) return;
+            Files.readAllLines(tradeDedupFile, StandardCharsets.UTF_8).stream()
+                .map(String::trim).filter(line -> !line.isBlank()).forEach(seenTrades::add);
+            System.out.println("[order] loaded " + seenTrades.size()
+                + " trade ids from " + tradeDedupFile);
+        } catch (Exception ex) {
+            System.err.println("[order] trade dedup load failed: " + ex.getMessage());
+        }
+    }
+
+    private void rememberTrade(String tradeId) {
+        if (tradeId == null || tradeId.isBlank()) return;
+        try {
+            Files.createDirectories(tradeDedupFile.toAbsolutePath().getParent());
+            Files.writeString(tradeDedupFile, tradeId + System.lineSeparator(),
+                StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (Exception ex) {
+            System.err.println("[order] trade dedup persist failed: " + ex.getMessage());
+        }
     }
 
     private static boolean isTerminal(String status) {
