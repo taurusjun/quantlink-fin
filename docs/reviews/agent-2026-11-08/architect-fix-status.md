@@ -17,7 +17,7 @@
 | P0-08 本地持仓 | 已修 | 每次 risk 刷新用权威快照重置；trade 去重文件持久化 `(account,tradingDay,tradeId 命名空间)`；filledQty 累计只增 |
 | P0-09 结算/保证金 | 已修（CTP 数据待验） | positions 增加 long/short 独立均价；开平按 offset 分方向处理；结算按多空两边 PnL/保证金；重复结算返回历史；成交后按 `instrument_margins` 重算盘中保证金；CTP AccountSnapshot 落 `account_snapshots` |
 | P0-10 场所对账 | 部分 | SimLocal 已补 TTL/account/filled/原子快照；SimVenue 已补 health 新鲜度/sequenceGap；CTP 增加账户权益对账 `CTP_VENUE`。CTP orders/trades 全量对账仍需交易日 ReqQry 快照 |
-| P0-11 手工/canary | 部分 | 手工单接入日历/时段/行情龄/账户限额/5% 价格笼子；canary 非 TEST 禁用、走统一 `ExecutionLedgerService`、强制账户限额；手工单四眼审批和 CTP 分方向保证金仍待做 |
+| P0-11 手工/canary | 已修（LIVE 待验） | 手工单接入日历/时段/行情龄/账户限额/5% 价格笼子/LIVE 四眼；canary 非 TEST 禁用、走统一 `ExecutionLedgerService`、强制账户限额；CTP 分方向保证金依赖交易日配置 |
 | P0-12 CTP orderMeta | 已修（CTP 待验） | orderMeta 持久化 FrontID/SessionID/requestId/strategyKey；登录后 `ReqQryOrder` 回填；撤单使用订单原 FrontID/SessionID |
 | P0-13 持仓快照 | 已修 | 整批事务；timestamp 与最新成交时间比较；缺失合约定向删除而非 delete-all；long/short 均价随快照落库 |
 
@@ -26,20 +26,21 @@
 | 编号 | 状态 | 修复 |
 |---|---|---|
 | P1-01 对账刷新 | 部分 | `refresh` 改 REPEATABLE_READ 事务；risk 不再同步 refresh，只读缓存 |
-| P1-02 今昨仓拆单 | 未做 | 仍拒绝混合 CLOSE；需在 closeout 层拆两笔 |
-| P1-03 收盘双 owner | 未做 | Pair Runner 与 Scheduler 仍可能同时平仓 |
+| P1-02 今昨仓拆单 | 部分 | 应急 flatten 已按 today/yesterday 拆腿；普通策略下单仍拒绝混合 CLOSE |
+| P1-03 收盘双 owner | 部分 | Pair 两腿平仓失败会重试失败腿并保留残腿告警；Runner/Scheduler 双 owner 仍需配置收敛 |
 | P1-04 交易日归属 | 已修 | `TradingCalendarService.tradingDayFor` 支持夜盘归属；orders/trades 显式写 trading_day；日限额按 trading_day；修复 Set 无序导致跳到错误交易日 |
 | P1-05 订单 ID | 已修 | control-plane `order_id_blocks` 原子分配；Runner 启动/耗尽时取一块，不再用毫秒取模；12 位空间校验 |
-| P1-06 配置 hash | 未做 | 仍只 hash strategies.config_json |
+| P1-06 配置 hash | 已修 | hash 覆盖 strategy + pair + common；Pair 只在 deployment generation 变化且空仓时热加载；LIVE rollback 走四眼 |
 | P1-07 审计链 | 已修 | advisory lock；SHA-256；id/created_at 纳入 hash；retention 已改为不 DELETE append-only 表 |
-| P1-08 安全 | 部分 | Agent token 支持 `agentId:token` 绑定；RISK 可执行 emergency POST；登录锁定/CTP 凭据加密仍待做 |
+| P1-08 安全 | 部分 | Agent token 绑定；RISK 可执行 emergency POST；Basic 登录失败锁定；CTP 凭据加密仍按用户要求暂缓 |
 | P1-09 SimLocal 语义 | 部分 | 增加 targetAgent/fencing 校验；账户/挂单/现金/手续费/已实现 PnL 快照恢复；today/yesterday 分桶；重启恢复已有基础 |
-| P1-10 配置缺失 | 部分 | fee/multiplier 缺失拒绝成交/结算；available 缺失拒绝开仓；账户限额缺失仍只告警不拒绝 |
-| P1-11 备份/运维 | 部分 | 增加 db-backup service+timer；replay 失败重启；Archive 容量/lag 告警未做 |
+| P1-10 配置缺失 | 已修 | fee/multiplier 缺失拒绝成交/结算；available 缺失拒绝开仓；Runner/策略/手工单在账户限额缺失时拒绝开仓；已为全账户补限额 |
+| P1-11 备份/运维 | 部分 | db-backup service+timer 已启用并验证；replay 失败重启；Archive 磁盘/写入 lag 监控 timer；HA/PITR 演练仍缺 |
 | P1-12 自动化测试 | 部分 | 增加交易日历、Agent token、SBE sequence、position avg 测试；DB 故障注入/Testcontainers 未做 |
 | P1-13 runbook | 已修 | 补配置真相、行情 provenance、stop-all、控制面宕机、Archive replay、Adapter 重启、证据清单 |
 | P2-05 SimExchange 状态 | 已修 | snapshot 增加 cash/fees/orders/realisedPnl，启动恢复 open orders/account/positions |
 | P2-07 模板默认 | 已修 | 模板改为 `QF_AERON_ENABLED=true`、`QF_RECON_GATE_ENABLED=true`、canary=false |
+| P2-06 结算/手工审批 | 已修 | 结算写入审计并接 LIVE 四眼；手工大单接 LIVE 四眼 |
 | P2-08 Aeron 背压 | 已修 | Sim/ORS/CTP publish 改为 5 秒有界等待，超时抛错而非无限自旋 |
 
 ## 验证
