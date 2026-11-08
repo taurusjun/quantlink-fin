@@ -73,7 +73,7 @@ public class PositionSnapshotConsumer {
                                 instrument, decoder.longQty(), decoder.shortQty(),
                                 decoder.todayLong(), decoder.todayShort(),
                                 decoder.yesterdayLong(), decoder.yesterdayShort(),
-                                decoder.avgPrice()));
+                                decoder.avgPrice(), decoder.timestamp()));
                     }
                 } catch (RuntimeException ex) {
                     System.err.println("[position-snapshot] " + ex.getMessage());
@@ -91,6 +91,14 @@ public class PositionSnapshotConsumer {
     private void apply(String account) {
         List<PositionSnapshotService.Row> rows = buffers.remove(account);
         if (rows == null) return;
+        long newest = rows.stream().mapToLong(PositionSnapshotService.Row::timestamp).max().orElse(0);
+        long previous = lastSnapshotTs.getOrDefault(account, 0L);
+        if (newest > 0 && newest < previous) {
+            System.err.println("[position-snapshot] ignoring stale snapshot account=" + account
+                + " ts=" + newest + " last=" + previous);
+            return;
+        }
+        if (newest > 0) lastSnapshotTs.put(account, newest);
         positionSnapshots.replace(account, rows);
     }
 

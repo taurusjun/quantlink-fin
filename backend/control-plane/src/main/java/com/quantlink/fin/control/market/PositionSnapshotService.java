@@ -10,7 +10,8 @@ import java.util.List;
 @Service
 public class PositionSnapshotService {
     public record Row(String instrumentId, int longQty, int shortQty, int todayLong,
-                      int todayShort, int yesterdayLong, int yesterdayShort, double avgPrice) {
+                      int todayShort, int yesterdayLong, int yesterdayShort, double avgPrice,
+                      long timestamp) {
     }
 
     private final PositionSnapshotMapper mapper;
