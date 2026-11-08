@@ -461,3 +461,18 @@ DROP TRIGGER IF EXISTS trg_audit_append_only ON audit_log;
 CREATE TRIGGER trg_audit_append_only
 BEFORE UPDATE OR DELETE ON audit_log
 FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
+
+
+CREATE TABLE IF NOT EXISTS instrument_margins (
+    account_id      TEXT NOT NULL REFERENCES accounts(id),
+    instrument_id   TEXT NOT NULL REFERENCES instruments(id),
+    exchange        TEXT NOT NULL DEFAULT '',
+    hedge_flag      TEXT NOT NULL DEFAULT 'SPECULATION',
+    long_margin_ratio_by_money   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    long_margin_ratio_by_volume  DOUBLE PRECISION NOT NULL DEFAULT 0,
+    short_margin_ratio_by_money  DOUBLE PRECISION NOT NULL DEFAULT 0,
+    short_margin_ratio_by_volume DOUBLE PRECISION NOT NULL DEFAULT 0,
+    is_relative     BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (account_id, instrument_id, hedge_flag)
+);

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.InstrumentMarginMapper">
+    <select id="listAll" resultType="java.util.Map">
+        SELECT account_id, instrument_id, exchange, hedge_flag,
+               long_margin_ratio_by_money, long_margin_ratio_by_volume,
+               short_margin_ratio_by_money, short_margin_ratio_by_volume,
+               is_relative, updated_at
+        FROM instrument_margins
+        ORDER BY account_id, instrument_id, hedge_flag
+    </select>
+
+    <select id="listByAccount" resultType="java.util.Map">
+        SELECT account_id, instrument_id, exchange, hedge_flag,
+               long_margin_ratio_by_money, long_margin_ratio_by_volume,
+               short_margin_ratio_by_money, short_margin_ratio_by_volume,
+               is_relative, updated_at
+        FROM instrument_margins
+        WHERE account_id = #{accountId}
+        ORDER BY instrument_id, hedge_flag
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO instrument_margins
+            (account_id, instrument_id, exchange, hedge_flag,
+             long_margin_ratio_by_money, long_margin_ratio_by_volume,
+             short_margin_ratio_by_money, short_margin_ratio_by_volume,
+             is_relative, updated_at)
+        VALUES (#{row.accountId}, #{row.instrumentId}, #{row.exchange}, #{row.hedgeFlag},
+                #{row.longMarginByMoney}, #{row.longMarginByVolume},
+                #{row.shortMarginByMoney}, #{row.shortMarginByVolume},
+                #{row.isRelative}, now())
+        ON CONFLICT (account_id, instrument_id, hedge_flag) DO UPDATE SET
+            exchange = EXCLUDED.exchange,
+            long_margin_ratio_by_money = EXCLUDED.long_margin_ratio_by_money,
+            long_margin_ratio_by_volume = EXCLUDED.long_margin_ratio_by_volume,
+            short_margin_ratio_by_money = EXCLUDED.short_margin_ratio_by_money,
+            short_margin_ratio_by_volume = EXCLUDED.short_margin_ratio_by_volume,
+            is_relative = EXCLUDED.is_relative,
+            updated_at = now()
+    </insert>
+
+    <select id="countAccount" resultType="int">
+        SELECT count(*) FROM accounts WHERE id = #{accountId}
+    </select>
+
+    <select id="countInstrument" resultType="int">
+        SELECT count(*) FROM instruments WHERE id = #{instrumentId}
+    </select>
+</mapper>

@@ -67,6 +67,8 @@ PAUSED 策略允许 EMERGENCY_FLATTEN
 行情龄门禁
 手续费按 instrument_fees 计算并扣账户
 audit_log append-only trigger
+新增 instrument_margins 静态保证金表 + import API
+保证金与手续费分表：CTP ReqQryInstrumentMarginRate / CommissionRate 两套查询
 ```
 
 ### 1.7 场所对账
@@ -104,18 +106,20 @@ reconciliationPass=true
 ### 3.1 Aeron Archive
 
 ```text
-状态：BLOCKED
-原因：190 上没有 aeron-archive 可执行文件/服务，只有 aeronmd
-需要：安装并配置 Aeron Archive、recording、replay、消费位点
+状态：IN PROGRESS
+已完成：安装 aeron-archive-1.54.0，启动 quantlink-fin-aeron-archive.service
+已完成：ArchiveRecorder 源码与服务单元入库
+未完成：ArchiveRecorder 控制通道连接超时；recording/replay/消费位点未接通
+下一步：调整 archive control/response channel 与 stream 配置
 ```
 
 ### 3.2 完整账本/保证金/结算
 
 ```text
-状态：BLOCKED（需要 CTP 口径）
-已完成：手续费计算、成交扣费
-未完成：double-entry、逐日盯市、保证金公式、today/yesterday 结算
-需要：CTP 保证金率/结算规则或交易日查询数据
+状态：部分完成 / 数据阻塞
+已完成：手续费计算、成交扣费、instrument_margins 静态表、import API
+未完成：margin_refresh CTP 生产者、double-entry、逐日盯市、today/yesterday 结算
+阻塞：非交易日无法查询 CTP 保证金率；margin_refresh 待接入 CTP ReqQryInstrumentMarginRate
 ```
 
 ### 3.3 R-P0-15
