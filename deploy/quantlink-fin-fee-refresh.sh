@@ -10,6 +10,7 @@ fi
 
 BIN=/root/quantlink-trading/deploy_cpp/bin/fee_refresh
 IMPORT=/opt/quantlink-fin/tools/fee/import_fee_csv.py
+MARGIN_IMPORT=/opt/quantlink-fin/tools/margin/import_margin_csv.py
 LOG=/var/log/quantlink-fin/fee_refresh.log
 if [ ! -x "$BIN" ]; then
   logger -t quantlink-fin-fee-refresh "fee_refresh binary missing: $BIN"
@@ -22,11 +23,12 @@ refresh_account() {
   local account="$2"
   local config="$3"
   local out="/tmp/quantlink-fee-${name}.csv"
+  local margin_out="/tmp/quantlink-margin-${name}.csv"
   if [ ! -r "$config" ]; then
     logger -t quantlink-fin-fee-refresh "$name config missing: $config"
     return 1
   fi
-  "$BIN" --config "$config" --out "$out" --timeout 600 >>"$LOG" 2>&1 || {
+  "$BIN" --config "$config" --out "$out" --margin-out "$margin_out" --timeout 600 >>"$LOG" 2>&1 || {
     logger -t quantlink-fin-fee-refresh "$name fee_refresh failed"
     return 1
   }
@@ -34,7 +36,13 @@ refresh_account() {
     logger -t quantlink-fin-fee-refresh "$name fee import failed"
     return 1
   }
-  logger -t quantlink-fin-fee-refresh "$name fee refresh imported for $account"
+  if [ -s "$margin_out" ] && [ -x "$MARGIN_IMPORT" ]; then
+    python3 "$MARGIN_IMPORT" --file "$margin_out" --account "$account" >>"$LOG" 2>&1 || {
+      logger -t quantlink-fin-fee-refresh "$name margin import failed"
+      return 1
+    }
+  fi
+  logger -t quantlink-fin-fee-refresh "$name fee+margin refresh imported for $account"
 }
 
 refresh_account simnow TEST-001 /etc/quantlink-fin/ctp/ors_server_simnow.cfg || failed=1
