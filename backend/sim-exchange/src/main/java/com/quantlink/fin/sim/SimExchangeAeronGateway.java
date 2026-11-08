@@ -33,6 +33,8 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
     private final Publication trades;
     private final Path snapshotFile;
     private final Path updateSequenceFile;
+    private final Path orderDedupFile;
+    private final java.util.Set<Long> seenOrderIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicLong updateSequence =
         new java.util.concurrent.atomic.AtomicLong();
     private volatile long lastSnapshotAt;
@@ -80,7 +82,10 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         this.snapshotFile = snapshotFile;
         this.updateSequenceFile = snapshotFile == null ? null
             : snapshotFile.resolveSibling(snapshotFile.getFileName() + ".update-seq");
+        this.orderDedupFile = snapshotFile == null ? null
+            : snapshotFile.resolveSibling(snapshotFile.getFileName() + ".orders");
         loadUpdateSequence();
+        loadSeenOrderIds();
         this.boundAccount = boundAccount == null ? "" : boundAccount;
         this.boundAgentId = boundAgentId == null ? "" : boundAgentId;
         this.expectedFencingToken = expectedFencingToken;
@@ -102,6 +107,14 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         int[] processed = {0};
         orderRequests.poll((b, offset, length, header) -> {
             SimOrderRequest request = SimOrderCodec.decodeRequest(b, offset, length);
+            if (!seenOrderIds.add(request.clientOrderId())) {
+                // Aeron IPC can re-deliver the current term when the venue
+                // restarts. A clientOrderId is idempotent: never resurrect a
+                // canceled order or double-fill a replayed request.
+                processed[0]++;
+                return;
+            }
+            rememberOrderId(request.clientOrderId());
             String rejectReason = null;
             if (!boundAccount.isBlank() && !request.accountId().isBlank()
                 && !boundAccount.equals(request.accountId())) {
@@ -159,6 +172,32 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             }
         }
         return sequence;
+    }
+
+    private void loadSeenOrderIds() {
+        if (orderDedupFile == null || !Files.isRegularFile(orderDedupFile)) return;
+        try {
+            for (String line : Files.readAllLines(orderDedupFile, StandardCharsets.UTF_8)) {
+                String value = line.trim();
+                if (!value.isEmpty()) {
+                    try { seenOrderIds.add(Long.parseLong(value)); } catch (NumberFormatException ignored) { }
+                }
+            }
+        } catch (IOException ex) {
+            System.err.println("[sim-exchange] order dedup load failed: " + ex.getMessage());
+        }
+    }
+
+    private void rememberOrderId(long clientOrderId) {
+        if (orderDedupFile == null) return;
+        try {
+            Files.createDirectories(orderDedupFile.toAbsolutePath().getParent());
+            Files.writeString(orderDedupFile, clientOrderId + System.lineSeparator(),
+                StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException ex) {
+            System.err.println("[sim-exchange] order dedup persist failed: " + ex.getMessage());
+        }
     }
 
     private void loadUpdateSequence() {

@@ -762,3 +762,17 @@ CREATE TABLE IF NOT EXISTS ctp_snapshot_state (
     snapshot_at     TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (account_id, kind)
 );
+
+
+-- P1-01: reconciliation history for STRATEGY and ACCOUNT scopes.
+CREATE TABLE IF NOT EXISTS reconciliation_runs (
+    id           BIGSERIAL PRIMARY KEY,
+    scope_type   TEXT NOT NULL,
+    scope_id     TEXT NOT NULL,
+    passed       BOOLEAN NOT NULL,
+    issue_count  INTEGER NOT NULL DEFAULT 0,
+    issues_json  JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_reconciliation_runs_scope
+    ON reconciliation_runs (scope_type, scope_id, created_at DESC);

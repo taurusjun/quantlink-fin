@@ -82,7 +82,7 @@ public final class SimExchange {
         this.feeRate = feeRate;
     }
 
-    public List<SimResult> updateMarketData(SimMarketData data) {
+    public synchronized List<SimResult> updateMarketData(SimMarketData data) {
         books.computeIfAbsent(data.instrumentId(), ignored -> new Book()).update(data);
         return matchResting(data.instrumentId());
     }
@@ -188,7 +188,7 @@ public final class SimExchange {
         return submitOrder(request, timestampNanos).update();
     }
 
-    public SimResult submitOrder(SimOrderRequest request, long timestampNanos) {
+    public synchronized SimResult submitOrder(SimOrderRequest request, long timestampNanos) {
         Book book = books.getOrDefault(request.instrumentId(), new Book());
         if (!closeAllowed(request)) {
             SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(),
@@ -289,7 +289,7 @@ public final class SimExchange {
         return available;
     }
 
-    public SimOrderUpdate cancel(long clientOrderId) {
+    public synchronized SimOrderUpdate cancel(long clientOrderId) {
         RestingOrder order = resting.remove(clientOrderId);
         if (order == null) {
             return new SimOrderUpdate(clientOrderId, "", SimSide.BUY,

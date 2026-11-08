@@ -15,6 +15,12 @@ public interface ReconciliationStatusMapper {
 
     List<Map<String, Object>> listAll();
 
+    int insertRun(@Param("scopeType") String scopeType,
+                  @Param("scopeId") String scopeId,
+                  @Param("passed") boolean passed,
+                  @Param("issueCount") int issueCount,
+                  @Param("issuesJson") String issuesJson);
+
     int upsert(@Param("scopeType") String scopeType,
                @Param("scopeId") String scopeId,
                @Param("passed") boolean passed,

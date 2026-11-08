@@ -10,7 +10,7 @@ Restart=on-failure
 RestartSec=30
 User=quantlink
 Group=quantlink
-ExecStart=/usr/lib/jvm/java-25-openjdk/bin/java --add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED -Daeron.dir=/var/lib/quantlink-fin/aeron -cp "/opt/quantlink-fin/archive:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" ArchiveReplayTool --checkpoint-url http://127.0.0.1:18081/api/v1/aeron/consumer-positions --checkpoint-user test_admin --checkpoint-password test --latest-for-stream 2102 --latest-for-stream 2103 --latest-for-stream 2120 --latest-for-stream 2121 --latest-for-stream 2122 --latest-for-stream 2123 --latest-for-stream 3122 --latest-for-stream 3123 --duration-seconds 30
+ExecStart=/usr/lib/jvm/java-25-openjdk/bin/java --add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED -Daeron.dir=/var/lib/quantlink-fin/aeron -cp "/opt/quantlink-fin/archive:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" ArchiveReplayTool --checkpoint-url http://127.0.0.1:18081/api/v1/aeron/consumer-positions --checkpoint-user test_admin --checkpoint-password test --latest-for-stream 2102 --latest-for-stream 2103 --latest-for-stream 2122 --latest-for-stream 2123 --latest-for-stream 3122 --latest-for-stream 3123 --duration-seconds 30
 RemainAfterExit=yes
 
 [Install]

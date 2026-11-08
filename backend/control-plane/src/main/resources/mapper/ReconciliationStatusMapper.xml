@@ -19,6 +19,12 @@
         SELECT id FROM strategies ORDER BY id
     </select>
 
+    <insert id="insertRun">
+        INSERT INTO reconciliation_runs
+            (scope_type, scope_id, passed, issue_count, issues_json)
+        VALUES (#{scopeType}, #{scopeId}, #{passed}, #{issueCount}, #{issuesJson}::jsonb)
+    </insert>
+
     <insert id="upsert">
         INSERT INTO reconciliation_status
             (scope_type, scope_id, passed, issue_count, issues_json,

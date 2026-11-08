@@ -12,7 +12,7 @@
 | P0-01 stop-all | 已修 | deployment 改 `PAUSED`；stop-all 顺序 pause→cancel→flatten→stop；取消状态补齐 `SENT/ACK_TIMEOUT/CANCEL_FAILED` |
 | P0-02 auto-sim | 已修 | `qf.market.auto` 默认 false；simulated 不得覆盖 `aeron/ctp/external`；模板补 `QF_MARKET_AUTO=false` |
 | P0-03 HTTP 行情 | 已修 | 策略配置补 `mdStream`；Aeron order mode 缺 `mdStream` 且未显式允许 HTTP 时启动失败 |
-| P0-04 Archive | 已修 | Recorder 覆盖 2006-2009/2100-2103/2110-2113/2120-2123/3120-3123；启动时重挂；Sim venue 重启通过 archive-rearm 触发重挂；Agent ORS 启动写 rearm；replay 读取 consumer checkpoint 并校验 recording 范围；Runner tradeId 持久化去重 |
+| P0-04 Archive | 已修 | Recorder 覆盖 2006-2009/2100-2103/2110-2113/2120-2123/3120-3123；启动时重挂；venue/ORS 重启写 archive-rearm；replay 读取 checkpoint 且只回放 update/trade 流，不回放 order request；SimExchange orderId 持久化去重 |
 | P0-05 OrderUpdate | 已修 | SBE `OrderUpdate.sequence`；Sim/CTP/SimVenue 持久化单调序号；DB `last_update_seq` 先比序号再比时间；`filled_qty` GREATEST；`filledQty` 本地只增不减 |
 | P0-06 consumer 位点 | 已修 | 失败时 checkpoint 不前进；成功后才推进；持久化 `aeron_consumer_failures`；订单/成交/请求内存重试；checkpoint 取多 image 最大位点 |
 | P0-07 账本键 | 已修 | trades 主键 `(account_id,trading_day,trade_id)`；ledger 唯一键含 account；settlement reference 含 account |
@@ -27,7 +27,7 @@
 
 | 编号 | 状态 | 修复 |
 |---|---|---|
-| P1-01 对账刷新 | 部分 | `refresh` 改 REPEATABLE_READ 事务；risk 不再同步 refresh，只读缓存 |
+| P1-01 对账刷新 | 已修 | `refresh` REPEATABLE_READ；STRATEGY + ACCOUNT scope；reconciliation_runs 历史；grace cycles；risk 只读缓存 |
 | P1-02 今昨仓拆单 | 已修 | 应急 flatten 按 today/yesterday 拆腿；StrategyOrderService 对 SHFE/INE 混合 CLOSE 自动拆两笔 |
 | P1-03 收盘双 owner | 已修 | Pair Runner 独占 futures_pair 收盘；两腿失败重试失败腿并保留残腿日志；Scheduler 跳过 pair |
 | P1-04 交易日归属 | 已修 | `TradingCalendarService.tradingDayFor` 支持夜盘归属；orders/trades 显式写 trading_day；日限额按 trading_day；修复 Set 无序导致跳到错误交易日 |
@@ -38,7 +38,7 @@
 | P1-09 SimLocal 语义 | 已修 | targetAgent/fencing 校验；账户/挂单/现金/手续费/已实现 PnL 快照恢复；today/yesterday 分桶并随快照恢复 |
 | P1-10 配置缺失 | 已修 | fee/multiplier 缺失拒绝成交/结算；available 缺失拒绝开仓；Runner/策略/手工单在账户限额缺失时拒绝开仓；已为全账户补限额 |
 | P1-11 备份/运维 | 部分 | db-backup service+timer 已启用并验证；replay 失败重启；Archive 磁盘/写入 lag 监控 timer；HA/PITR 演练仍受单机资源限制 |
-| P1-12 自动化测试 | 部分 | 增加交易日历、Agent token、SBE sequence、position avg、成交幂等、分方向结算、CTP 快照替换测试；DB 故障注入/Testcontainers 未做 |
+| P1-12 自动化测试 | 部分 | 增加交易日历、Agent token、SBE sequence、position avg、成交幂等、分方向结算、CTP 快照替换测试；Testcontainers/DB 故障注入未做 |
 | P1-13 runbook | 已修 | 补配置真相、行情 provenance、stop-all、控制面宕机、Archive replay、Adapter 重启、证据清单 |
 | P2-05 SimExchange 状态 | 已修 | snapshot 增加 cash/fees/orders/realisedPnl，启动恢复 open orders/account/positions |
 | P2-07 模板默认 | 已修 | 模板改为 `QF_AERON_ENABLED=true`、`QF_RECON_GATE_ENABLED=true`、canary=false |

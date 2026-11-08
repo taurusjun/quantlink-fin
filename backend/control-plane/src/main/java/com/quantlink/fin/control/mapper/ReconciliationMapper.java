@@ -24,6 +24,15 @@ public interface ReconciliationMapper {
 
     List<Map<String, Object>> listStrategyPositionNets(@Param("strategyId") String strategyId);
 
+    List<String> listTradingAccountIds();
+
+    List<Map<String, Object>> listAccountPositionNets(@Param("accountId") String accountId);
+
+    Integer sumAccountTradeNet(@Param("accountId") String accountId,
+                               @Param("instrumentId") String instrumentId);
+
+    List<Map<String, Object>> listAccountFilledWithoutTrade(@Param("accountId") String accountId);
+
     Integer sumStrategyTradeNet(@Param("strategyId") String strategyId,
                                 @Param("instrumentId") String instrumentId);
 

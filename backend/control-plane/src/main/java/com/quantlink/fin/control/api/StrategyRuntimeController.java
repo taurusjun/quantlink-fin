@@ -112,7 +112,10 @@ public class StrategyRuntimeController {
         }
         out.put("reduceOnly", "true".equalsIgnoreCase(orders.findSystemState("reduce_only")));
         ScopedReconciliationService.State local = scopedReconciliation.check(strategyId);
+        ScopedReconciliationService.State accountState = accountId == null ? null
+            : scopedReconciliation.checkAccount(accountId);
         boolean localPass = local.passed();
+        boolean accountPass = accountState == null || accountState.passed();
         String venueId = account == null || account.get("venue_id") == null
             ? "" : String.valueOf(account.get("venue_id"));
         VenueReconciler.Result venue = "SIMVENUE".equalsIgnoreCase(venueId)
@@ -125,12 +128,21 @@ public class StrategyRuntimeController {
         out.put("localReconciliationIssues", local.issues());
         out.put("localReconciliationLastSuccess", local.lastSuccessAt());
         out.put("localReconciliationFailures", local.consecutiveFailures());
+        out.put("accountReconciliationScope", "ACCOUNT");
+        out.put("accountReconciliationPass", accountPass);
+        out.put("accountReconciliationIssues", accountState == null
+            ? java.util.List.of() : accountState.issues());
+        out.put("accountReconciliationLastSuccess", accountState == null
+            ? null : accountState.lastSuccessAt());
+        out.put("accountReconciliationFailures", accountState == null
+            ? 0 : accountState.consecutiveFailures());
         out.put("reconciliationScope", venue.scope());
         out.put("venueAvailable", venue.available());
         out.put("venueReconciliationAvailable", venue.available());
         out.put("venueReconciliationPass", venue.passed());
         out.put("venueDifferences", venue.differences());
-        out.put("reconciliationPass", !reconciliationGateEnabled || (localPass && venue.passed()));
+        out.put("reconciliationPass", !reconciliationGateEnabled
+            || (localPass && accountPass && venue.passed()));
         TradingCalendarService.Status calendar = tradingCalendar.status();
         out.put("calendarAvailable", calendar.available());
         out.put("tradingDay", calendar.todayTradingDay());
