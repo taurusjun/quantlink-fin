@@ -1,0 +1,100 @@
+package com.quantlink.fin.control.ledger;
+
+import com.quantlink.fin.control.mapper.AeronOrderMapper;
+import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
+import com.quantlink.fin.control.market.StrategyPositionService;
+import com.quantlink.fin.control.telemetry.TelemetryService;
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class ExecutionLedgerServiceTest {
+    private final AeronOrderMapper orders = mock(AeronOrderMapper.class);
+    private final InstrumentMarginMapper margins = mock(InstrumentMarginMapper.class);
+    private final StrategyPositionService strategyPositions = mock(StrategyPositionService.class);
+    private final LedgerService ledger = mock(LedgerService.class);
+    private final TelemetryService telemetry = mock(TelemetryService.class);
+    private final ExecutionLedgerService service = new ExecutionLedgerService(
+        orders, margins, strategyPositions, ledger, telemetry);
+
+    @Test
+    void appliesOneTradeAtomicallyAndIgnoresDuplicate() {
+        when(orders.findOrder(1L)).thenReturn(order());
+        when(orders.findFee("SIMLOCAL-001", "ag2612")).thenReturn(fee());
+        when(orders.findMultiplier("ag2612")).thenReturn(15.0);
+        when(orders.findPosition("SIMLOCAL-001", "ag2612")).thenReturn(position(0, 0));
+        when(orders.listPositions("SIMLOCAL-001")).thenReturn(List.of(position(15, 0)));
+        when(orders.insertTradeIfAbsent(anyString(), eq("SIMLOCAL-001"), eq("2026-11-09"),
+            eq(1L), eq("ag2612"), eq("B"), eq(11800.0), eq(15), anyDouble(), eq("req-1")))
+            .thenReturn(1);
+
+        boolean applied = service.applyTrade("CTP-1", 1L, "ag2612", "B",
+            11800.0, 15, "req-1");
+
+        org.junit.jupiter.api.Assertions.assertTrue(applied);
+        verify(orders).reconcileOrderFillFromTrades(1L);
+        verify(ledger).recordFee(eq("SIMLOCAL-001"), anyString(), anyDouble());
+        verify(ledger).recordRealizedPnl(eq("SIMLOCAL-001"), anyString(), anyDouble());
+        verify(strategyPositions).applyFill(eq("TEST-STRAT-PAIR-01"),
+            eq("SIMLOCAL-001"), eq("ag2612"), eq("B"), eq("OPEN"), eq(15), eq(11800.0));
+        verify(orders).upsertPosition(eq("SIMLOCAL-001"), eq("ag2612"),
+            eq(15), eq(0), eq(15), eq(0), eq(0), eq(0),
+            eq(11800.0), eq(11800.0), eq(0.0));
+
+        when(orders.insertTradeIfAbsent(anyString(), anyString(), anyString(),
+            anyLong(), anyString(), anyString(), anyDouble(), anyInt(), anyDouble(),
+            anyString())).thenReturn(0);
+        org.junit.jupiter.api.Assertions.assertFalse(service.applyTrade(
+            "CTP-1", 1L, "ag2612", "B", 11800.0, 15, "req-1"));
+        verify(ledger, never()).recordFee(eq("SIMLOCAL-001"), eq("CTP-1"), anyDouble());
+    }
+
+    private static Map<String, Object> order() {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("account_id", "SIMLOCAL-001");
+        row.put("instrument_id", "ag2612");
+        row.put("side", "B");
+        row.put("offset_flag", "OPEN");
+        row.put("strategy_id", "TEST-STRAT-PAIR-01");
+        row.put("trading_day", "2026-11-09");
+        return row;
+    }
+
+    private static Map<String, Object> fee() {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("fee_money_buy", 0.0);
+        row.put("fee_money_sell", 0.0);
+        row.put("fee_volume_buy", 0.0001);
+        row.put("fee_volume_sell", 0.0001);
+        row.put("multiplier", 15.0);
+        return row;
+    }
+
+    private static Map<String, Object> position(int longQty, int shortQty) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("instrument_id", "ag2612");
+        row.put("long_qty", longQty);
+        row.put("short_qty", shortQty);
+        row.put("today_long", longQty);
+        row.put("today_short", shortQty);
+        row.put("yesterday_long", 0);
+        row.put("yesterday_short", 0);
+        row.put("avg_price", longQty == 0 ? 0.0 : 11800.0);
+        row.put("long_avg_price", longQty == 0 ? 0.0 : 11800.0);
+        row.put("short_avg_price", shortQty == 0 ? 0.0 : 11800.0);
+        return row;
+    }
+}
