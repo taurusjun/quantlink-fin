@@ -14,11 +14,11 @@ public class AlertService {
     }
 
     private static final java.util.Map<String, Meta> META = java.util.Map.of(
-        "latency-p99-ms", new Meta("P1", "/runbooks/system-alerts.md#latency"),
-        "queue-depth", new Meta("P1", "/runbooks/system-alerts.md#queue"),
-        "available-funds", new Meta("P0", "/runbooks/system-alerts.md#funds"),
-        "gateway-last-tick-age-ms", new Meta("P1", "/runbooks/system-alerts.md#tick"),
-        "aeron-backpressure", new Meta("P1", "/runbooks/system-alerts.md#backpressure")
+        "latency-p99-ms", new Meta("P1", "/runbooks/system-alerts#latency"),
+        "queue-depth", new Meta("P1", "/runbooks/system-alerts#queue"),
+        "available-funds", new Meta("P0", "/runbooks/system-alerts#funds"),
+        "gateway-last-tick-age-ms", new Meta("P1", "/runbooks/system-alerts#tick"),
+        "aeron-backpressure", new Meta("P1", "/runbooks/system-alerts#backpressure")
     );
 
     private final AlertEngine engine;
@@ -39,7 +39,7 @@ public class AlertService {
     public AlertEngine.Alert onMetric(String name, double value) {
         AlertEngine.Alert alert = engine.onMetric(name, value, Instant.now());
         if (alert != null && alert.changed()) {
-            Meta meta = META.getOrDefault(alert.name(), new Meta("P2", "/runbooks/system-alerts.md"));
+            Meta meta = META.getOrDefault(alert.name(), new Meta("P2", "/runbooks/system-alerts"));
             try {
                 if (alert.state() == AlertEngine.State.FIRING) {
                     systemAlerts.raise(alert.name(), meta.severity(), alert.message(),

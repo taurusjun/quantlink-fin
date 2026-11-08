@@ -159,3 +159,11 @@ test('UX interaction: system alerts page exposes ack/silence/runbook', async ({ 
   await expect(page.getByText('暂无系统告警')).toBeVisible()
   expect(state.ackPosts).toBe(0)
 })
+
+test('UX interaction: system alert runbook is an in-app page', async ({ page }) => {
+  await installMocks(page)
+  await page.goto('/runbooks/system-alerts')
+  await expect(page.getByTestId('runbook-page')).toBeVisible()
+  await expect(page.getByText('latency-p99-ms')).toBeVisible()
+  await expect(page.getByText('aeron-backpressure')).toBeVisible()
+})

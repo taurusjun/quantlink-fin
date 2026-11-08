@@ -314,7 +314,7 @@ export default function Monitoring() {
                     <Button size="small" onClick={() => void actSystemAlert(alert.id, 'ack')}>确认</Button>
                     <Button size="small" color="warning"
                       onClick={() => void actSystemAlert(alert.id, 'silence')}>静默30m</Button>
-                    <Button size="small" href={alert.runbook_url} target="_blank">Runbook</Button>
+                    <Button size="small" href={alert.runbook_url.replace('/runbooks/system-alerts.md', '/runbooks/system-alerts')} target="_blank">Runbook</Button>
                   </Stack>
                 </Stack>
               ))}

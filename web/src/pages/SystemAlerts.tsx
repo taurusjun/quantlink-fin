@@ -20,6 +20,8 @@ type SystemAlert = {
   silenced_until: string | null
 }
 
+const runbookHref = (url: string) => url.replace('/runbooks/system-alerts.md', '/runbooks/system-alerts').replace('/runbooks/system-alerts', '/runbooks/system-alerts')
+
 const severityColor = (severity: string) =>
   severity === 'P0' ? 'error' : severity === 'P1' ? 'warning' : 'default'
 
@@ -75,6 +77,7 @@ export default function SystemAlerts() {
         <Typography variant="caption" color="text.secondary">
           遥测阈值、行情/执行健康；与策略提醒分开发送，支持 ack、静默和 runbook。
         </Typography>
+        <Button size="small" href="/runbooks/system-alerts" sx={{ ml: 1 }}>Runbook 索引</Button>
       </Box>
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
       {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
@@ -113,7 +116,7 @@ export default function SystemAlerts() {
                   <TableCell>{new Date(row.first_seen).toLocaleString('zh-CN')}</TableCell>
                   <TableCell>{new Date(row.last_seen).toLocaleString('zh-CN')}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    <Button size="small" href={row.runbook_url} target="_blank">Runbook</Button>
+                    <Button size="small" href={runbookHref(row.runbook_url)} target="_blank">Runbook</Button>
                     {row.status !== 'RESOLVED' && (
                       <>
                         <Button size="small" disabled={busy === row.id}

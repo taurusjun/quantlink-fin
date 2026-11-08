@@ -19,6 +19,7 @@ import { MarketDataProvider } from './hooks/useMarketData'
 import Orders from './pages/Orders'
 import Strategies from './pages/Strategies'
 import SystemAlerts from './pages/SystemAlerts'
+import Runbook from './pages/Runbook'
 import StrategyView from './pages/StrategyView'
 import Venues from './pages/Venues'
 
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="/execution" element={<Execution />} />
         <Route path="/monitor" element={<Monitoring />} />
         <Route path="/system-alerts" element={<SystemAlerts />} />
+        <Route path="/runbooks/system-alerts" element={<Runbook />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/calendar" element={<Calendar />} />
