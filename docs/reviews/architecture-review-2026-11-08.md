@@ -1072,4 +1072,145 @@ stop-all / flatten 实测
 
 ---
 
+## 附录 C：Aeron Archive 是什么，是否必须
+
+### C.1 一句话
+
+**Aeron Archive 不是“审美”或日志装饰，它是 Aeron 的持久化录制与回放服务：把 Aeron stream 上的消息按顺序写到磁盘，并支持按位置回放、按 recording 重放，以及 PersistentSubscription 的“断线后从上次位置继续消费”。**
+
+可以把它理解成：
+
+```text
+Aeron 的 Kafka-like durable log
+```
+
+但它不是数据库，也不是业务账本。
+
+### C.2 它解决什么问题
+
+```text
+1. Control Plane 重启/宕机后，能重放错过的 OrderUpdate / Trade
+2. Adapter 重启后，能回放未处理完的执行事件
+3. 审计/复盘：按 recording + position 精确重放某一段时间
+4. 新消费者 late join：从 recording 起点补齐历史，再切到 live
+5. 消费者断开恢复：PersistentSubscription 自动从上次 position 继续
+```
+
+典型 API 概念：
+
+```text
+startRecording(channel, streamId, SourceLocation.LOCAL)
+listRecordings(...)
+replay(recordingId, replayChannel, replayStreamId, ...)
+PersistentSubscription.create(...)
+```
+
+### C.3 它不解决什么问题
+
+```text
+1. 不保证业务 exactly-once
+   → 消费端仍必须用 eventId / sequence / requestId 做幂等
+2. 不替代订单/持仓/资金账本
+   → 账本仍要从事件重建，或由 ledger service 维护
+3. 不保证 publisher 没发出去的消息存在
+   → Adapter 必须在 publish 前/后保证事件已进入可恢复路径
+4. 不做业务查询/索引
+   → 查询仍走 PostgreSQL / ClickHouse
+5. 不自动管理无限保留
+   → recording 需要容量规划、归档、删除策略
+6. IPC 录制通常要求 Archive 与 publisher 在同一媒体驱动/主机
+   → 多机需要 Archive 复制或网络化方案
+```
+
+### C.4 在 quantlink-fin 里的位置
+
+当前问题是：
+
+```text
+Control Plane 异步消费 IPC
+  → 没有持久化
+  → Control Plane 宕机期间的消息丢失
+  → 恢复后无法补审计/补持仓
+```
+
+Aeron Archive 可以补这一层：
+
+```text
+CTP Adapter / SimExchange
+  → 发布 OrderUpdate / Trade 到 Aeron
+  → Aeron Archive 录制这些 stream
+  → Control Plane 用 PersistentSubscription 消费
+  → 本地保存 last_position
+  → 重启后从 last_position 继续
+```
+
+但还必须同时补：
+
+```text
+1. 事件唯一 ID / sequence
+2. Control Plane 幂等消费
+3. 账本重建
+4. 场所级对账
+5. Archive 容量/保留/监控
+```
+
+否则只是“有录像”，不是“有账本”。
+
+### C.5 当前阶段是否必须
+
+| 阶段 | 是否必须 | 建议 |
+|---|---|---|
+| SimLocal 研究 | 不必须 | 先用本地 WAL/JSONL/DB outbox 也能验证流程 |
+| 影子/小资金 | **建议必须** | 至少要有等价的可重放事件日志 |
+| 实盘 | **必须** | 审计、恢复、对账不能依赖 IPC 在线 |
+
+如果当前只做 SimLocal 验证，引入 Archive 可能是**过度设计**；但一旦目标包含实盘/影子试点，**必须有等价能力**，Aeron Archive 是现成方案之一。
+
+### C.6 替代方案
+
+```text
+A. Aeron Archive
+   → 与现有 Aeron 架构最匹配；支持 recording/replay/persistent subscription
+
+B. Adapter 本地 WAL / append-only journal
+   → 实现简单；需要自己处理分段、校验、回放、保留
+
+C. PostgreSQL outbox + 异步 relay
+   → 业务系统常见；但热路径不能同步写库，需要本地 WAL/队列
+
+D. Kafka / Pulsar / Chronicle Queue
+   → 成熟；但增加一套基础设施和运维复杂度
+```
+
+对当前项目，推荐顺序：
+
+```text
+短期：Adapter 本地 WAL / 现有 PostgreSQL 事件表 + 幂等消费
+中期：Aeron Archive（如果继续以 Aeron 为事件总线）
+长期：Archive + 账本 + 场所对账 + HA
+```
+
+### C.7 实施要点
+
+```text
+1. Archive 独立进程/服务，独立磁盘，不与交易日志共用
+2. 录制 OrderRequest / OrderUpdate / Trade / PositionSnapshot
+3. Control Plane 用 PersistentSubscription，不直接 poll live subscription
+4. 保存 last_position（按 account + stream + consumer）
+5. 消费端幂等：event_id / request_id / trade_id 唯一
+6. 监控 recording lag、archive disk、replay 延迟
+7. 保留策略：按交易日/大小/合规要求
+8. Archive 控制接口只对本机/内网开放
+9. 不要用 Archive 替代账本和对账
+```
+
+### C.8 结论
+
+```text
+Aeron Archive = 持久化事件日志/回放基础设施
+不是审美，也不是业务账本
+SimLocal 阶段可以暂缓
+影子/实盘阶段必须有等价能力
+```
+
 *本文档为架构评审记录，不替代交易、风控、合规的正式审批。*
