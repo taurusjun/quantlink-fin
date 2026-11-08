@@ -1,6 +1,6 @@
 # T-028 执行域与多 Runtime Agent
 
-- 状态：DOING
+- 状态：BLOCKED（仅剩多主机 Aeron 与交易日联调）
 - 阶段：M5
 - 依赖：T-020 CTP Adapter、T-023 Electron
 

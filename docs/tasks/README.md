@@ -28,12 +28,12 @@
 | T-019 | Web 管理页（配置/部署/监控） | M3 | DONE | [T-019](T-019-Web-管理页（配置-部署-监控）.md) |
 | T-020 | CTP Adapter（盛立 CTP） | M4 | DONE | [T-020](T-020-CTP-Adapter（盛立-CTP）.md) |
 | T-021 | New ORS Core（期货+期权） | M4 | DONE | [T-021](T-021-New-ORS-Core（期货+期权）.md) |
-| T-022 | 并行验证与对账 | M4 | DOING | [T-022](T-022-并行验证与对账.md) |
-| T-023 | Electron Desktop Shell | M5 | DOING | [T-023](T-023-Electron-Desktop-Shell.md) |
-| T-024 | 离线缓存与更新服务器 | M5 | DOING | [T-024](T-024-离线缓存与更新服务器.md) |
-| T-026 | 影子库与测试数据 | M1 | DOING | [T-026](T-026-影子库与测试数据.md) |
-| T-027 | 模拟交易所（CTP Adapter 接口） | M4 | DOING | [T-027](T-027-模拟交易所（CTP-Adapter-接口）.md) |
-| T-025 | 性能、稳定性与试点 | M6 | DOING | [T-025](T-025-性能、稳定性与试点.md) |
+| T-022 | 并行验证与对账 | M4 | BLOCKED | [T-022](T-022-并行验证与对账.md) |
+| T-023 | Electron Desktop Shell | M5 | DONE | [T-023](T-023-Electron-Desktop-Shell.md) |
+| T-024 | 离线缓存与更新服务器 | M5 | DONE | [T-024](T-024-离线缓存与更新服务器.md) |
+| T-026 | 影子库与测试数据 | M1 | DONE | [T-026](T-026-影子库与测试数据.md) |
+| T-027 | 模拟交易所（CTP Adapter 接口） | M4 | DONE | [T-027](T-027-模拟交易所（CTP-Adapter-接口）.md) |
+| T-025 | 性能、稳定性与试点 | M6 | BLOCKED | [T-025](T-025-性能、稳定性与试点.md) |
 
 ---
 
