@@ -138,7 +138,7 @@ export default function ManualOrder() {
   }, [instrumentId])
 
   useEffect(() => {
-    if (lastPrice != null) setPrice(String(lastPrice))
+    if (lastPrice != null) setPrice((current) => current || String(lastPrice))
   }, [lastPrice])
 
   useEffect(() => {
