@@ -615,10 +615,16 @@ export default function StrategyView() {
 
   const ackTriggered = async () => {
     setStatusBusy(true)
+    const ids = selectedAlerts.filter((item) => item.status === 'NEW').map((item) => item.alert_id)
     try {
-      for (const alert of selectedAlerts.filter((item) => item.status === 'NEW')) {
-        await ack(alert.alert_id)
+      for (const id of ids) {
+        await ack(id)
       }
+      // historyAlerts is the source for the banner; reload it so an ACKed
+      // alert disappears even though the global NEW poll already refreshed.
+      setHistoryAlerts((current) => current.map((alert) =>
+        ids.includes(alert.alert_id) ? { ...alert, status: 'ACK' } : alert))
+      await loadHistory()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '确认提醒失败')
     } finally {
