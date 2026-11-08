@@ -33,5 +33,7 @@ public interface SimExchangeMapper {
                        @Param("todayShort") int todayShort,
                        @Param("yesterdayLong") int yesterdayLong,
                        @Param("yesterdayShort") int yesterdayShort,
-                       @Param("avgPrice") double avgPrice);
+                       @Param("avgPrice") double avgPrice,
+                       @Param("longAvgPrice") double longAvgPrice,
+                       @Param("shortAvgPrice") double shortAvgPrice);
 }

@@ -16,6 +16,7 @@ public class StrategyExecutionService {
     private final SimExchangeService simExchange;
     private final MarketDataBroadcaster broadcaster;
     private final ManualOrderPublisher orderPublisher;
+    private final TradingCalendarService tradingCalendar;
     private final boolean canaryEnabled;
     private final int defaultMaxOpenOrders;
     private final int defaultMaxPosition;
@@ -25,6 +26,7 @@ public class StrategyExecutionService {
                                     SimExchangeService simExchange,
                                     MarketDataBroadcaster broadcaster,
                                     ManualOrderPublisher orderPublisher,
+                                    TradingCalendarService tradingCalendar,
                                     @Value("${qf.strategy.canary:false}") boolean canaryEnabled,
                                     @Value("${qf.environment:SHADOW}") String environment,
                                     @Value("${qf.strategy.max-open-orders:20}") int defaultMaxOpenOrders,
@@ -35,6 +37,7 @@ public class StrategyExecutionService {
         this.simExchange = simExchange;
         this.broadcaster = broadcaster;
         this.orderPublisher = orderPublisher;
+        this.tradingCalendar = tradingCalendar;
         boolean testEnvironment = "TEST".equalsIgnoreCase(environment)
             || "SIM".equalsIgnoreCase(environment) || "DEV".equalsIgnoreCase(environment);
         this.canaryEnabled = canaryEnabled && testEnvironment;
@@ -70,19 +73,12 @@ public class StrategyExecutionService {
             return null;
         }
         Long id = executions.nextOrderId();
-        executions.insertOrder(id, accountId, instrumentId, side, price, qty, strategyId);
+        executions.insertOrder(id, accountId, instrumentId, side, price, qty, strategyId,
+            tradingCalendar.tradingDayForNow().toString());
         SimExchangeService.Result result = simExchange.submit(
             accountId, instrumentId, side, price, qty);
         executions.updateOrderFill(result.status(), result.filledQty(), id);
-        int fillIndex = 0;
-        for (SimExchangeService.FillView fill : result.fills()) {
-            executions.insertTrade("STR-" + id + "-" + (++fillIndex), accountId,
-                java.time.LocalDate.now().toString(), id, instrumentId,
-                fill.side(), fill.price(), fill.qty());
-        }
-        var position = simExchange.position(accountId, instrumentId);
-        executions.upsertPositionNet(accountId, instrumentId,
-            Math.max(0, position.netQty()), Math.max(0, -position.netQty()), position.avgPrice());
+        simExchange.applyImmediateFills(id, result.fills());
         auditMapper.insert("strategy-engine", "CANARY_ORDER", strategyId,
             "{\"clientOrderId\":" + id + ",\"signal\":\"" + signal + "\"}");
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\"" + strategyId + "\",\"reason\":\"order\"}");

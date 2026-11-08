@@ -14,21 +14,49 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class AgentTokenVerifier {
     public static final String HEADER = "X-Agent-Token";
-    private final java.util.List<String> expected;
+    private final java.util.List<String> global;
+    private final java.util.Map<String, java.util.List<String>> bound;
 
     public AgentTokenVerifier(@Value("${qf.agent.token:}") String tokens) {
-        this.expected = tokens == null || tokens.isBlank()
-            ? java.util.List.of()
-            : java.util.Arrays.stream(tokens.split(","))
-                .map(String::trim).filter(value -> !value.isBlank()).toList();
+        java.util.List<String> globals = new java.util.ArrayList<>();
+        java.util.Map<String, java.util.List<String>> perAgent = new java.util.HashMap<>();
+        if (tokens != null && !tokens.isBlank()) {
+            for (String raw : tokens.split(",")) {
+                String value = raw.trim();
+                if (value.isBlank()) continue;
+                int colon = value.indexOf(':');
+                if (colon > 0) {
+                    String agentId = value.substring(0, colon).trim();
+                    String token = value.substring(colon + 1).trim();
+                    if (!agentId.isBlank() && !token.isBlank()) {
+                        perAgent.computeIfAbsent(agentId,
+                            ignored -> new java.util.ArrayList<>()).add(token);
+                    }
+                } else {
+                    globals.add(value);
+                }
+            }
+        }
+        this.global = java.util.List.copyOf(globals);
+        this.bound = java.util.Map.copyOf(perAgent);
     }
 
     public void verify(HttpServletRequest request) {
-        if (expected.isEmpty()) {
+        verify(request, null);
+    }
+
+    /** A token configured as agentId:token is accepted only for that agent. */
+    public void verify(HttpServletRequest request, String agentId) {
+        if (global.isEmpty() && bound.isEmpty()) {
             return;
         }
         String actual = request.getHeader(HEADER);
-        if (actual == null || expected.stream().noneMatch(token -> constantTimeEquals(token, actual))) {
+        if (actual == null || actual.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid agent token");
+        }
+        java.util.List<String> allowed = agentId == null || agentId.isBlank()
+            ? global : bound.getOrDefault(agentId, global);
+        if (allowed.stream().noneMatch(token -> constantTimeEquals(token, actual))) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid agent token");
         }
     }

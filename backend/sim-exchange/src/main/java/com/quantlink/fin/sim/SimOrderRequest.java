@@ -11,19 +11,30 @@ public record SimOrderRequest(
     String requestId,
     String strategyKey,
     String accountId,
-    String offset
+    String offset,
+    String targetAgentId,
+    long fencingToken
 ) {
     public SimOrderRequest(long clientOrderId, String instrumentId, SimSide side,
                            double price, int qty, boolean market,
                            SimTimeInForce timeInForce) {
-        this(clientOrderId, instrumentId, side, price, qty, market, timeInForce, "", "", "", "OPEN");
+        this(clientOrderId, instrumentId, side, price, qty, market, timeInForce,
+            "", "", "", "OPEN", "", 0);
+    }
+
+    public SimOrderRequest(long clientOrderId, String instrumentId, SimSide side,
+                           double price, int qty, boolean market,
+                           SimTimeInForce timeInForce, String requestId, String strategyKey,
+                           String accountId, String offset) {
+        this(clientOrderId, instrumentId, side, price, qty, market, timeInForce,
+            requestId, strategyKey, accountId, offset, "", 0);
     }
 
     public SimOrderRequest(long clientOrderId, String instrumentId, SimSide side,
                            double price, int qty, boolean market,
                            SimTimeInForce timeInForce, String requestId, String strategyKey) {
         this(clientOrderId, instrumentId, side, price, qty, market, timeInForce,
-            requestId, strategyKey, "", "OPEN");
+            requestId, strategyKey, "", "OPEN", "", 0);
     }
 
     public SimOrderRequest {
@@ -41,5 +52,6 @@ public record SimOrderRequest(
         if (strategyKey == null) strategyKey = "";
         if (accountId == null) accountId = "";
         if (offset == null || offset.isBlank()) offset = "OPEN";
+        if (targetAgentId == null) targetAgentId = "";
     }
 }

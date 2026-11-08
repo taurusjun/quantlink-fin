@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.ledger;
 
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
+import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import com.quantlink.fin.telemetry.TelemetryEvent;
@@ -8,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -17,15 +19,18 @@ import java.util.Map;
 @Service
 public class ExecutionLedgerService {
     private final AeronOrderMapper orders;
+    private final InstrumentMarginMapper margins;
     private final StrategyPositionService strategyPositions;
     private final LedgerService ledger;
     private final TelemetryService telemetry;
 
     public ExecutionLedgerService(AeronOrderMapper orders,
+                                  InstrumentMarginMapper margins,
                                   StrategyPositionService strategyPositions,
                                   LedgerService ledger,
                                   TelemetryService telemetry) {
         this.orders = orders;
+        this.margins = margins;
         this.strategyPositions = strategyPositions;
         this.ledger = ledger;
         this.telemetry = telemetry;
@@ -58,7 +63,8 @@ public class ExecutionLedgerService {
             return false;
         }
         orders.reconcileOrderFillFromTrades(clientOrderId);
-        double realized = realizedPnl(accountId, instrumentId, side, tradeQty, tradePrice);
+        double realized = realizedPnl(accountId, instrumentId, side, offset,
+            tradeQty, tradePrice);
         ledger.recordFee(accountId, storageTradeId, fee);
         ledger.recordRealizedPnl(accountId, storageTradeId, realized);
         if (strategyId != null && !strategyId.isBlank()) {
@@ -66,6 +72,7 @@ public class ExecutionLedgerService {
                 side, offset, tradeQty, tradePrice);
         }
         applyAccountPosition(accountId, instrumentId, side, offset, tradeQty, tradePrice);
+        recalculateMargin(accountId, instrumentId, tradePrice);
         telemetry.write(new TelemetryEvent.TradeEvent(Instant.now(), tradeId,
             clientOrderId, instrumentId, side, tradePrice, tradeQty, "aeron"));
         return true;
@@ -80,64 +87,145 @@ public class ExecutionLedgerService {
         int todayShort = position == null ? 0 : intValue(position.get("today_short"));
         int yesterdayLong = position == null ? 0 : intValue(position.get("yesterday_long"));
         int yesterdayShort = position == null ? 0 : intValue(position.get("yesterday_short"));
-        double avg = position == null ? 0 : number(position.get("avg_price"));
-        if ("B".equals(side)) {
-            int closed = Math.min(qty, shortQty);
-            shortQty -= closed;
-            int opened = qty - closed;
-            if (opened > 0) {
-                avg = longQty == 0 ? price
-                    : (avg * longQty + price * opened) / (longQty + opened);
-                longQty += opened;
-            }
-        } else {
-            int closed = Math.min(qty, longQty);
-            longQty -= closed;
-            int opened = qty - closed;
-            if (opened > 0) {
-                avg = shortQty == 0 ? price
-                    : (avg * shortQty + price * opened) / (shortQty + opened);
-                shortQty += opened;
-            }
+        double longAvg = position == null ? 0 : number(position.get("long_avg_price"));
+        double shortAvg = position == null ? 0 : number(position.get("short_avg_price"));
+        if (longAvg <= 0 && shortAvg <= 0) {
+            longAvg = position == null ? 0 : number(position.get("avg_price"));
+            shortAvg = longAvg;
         }
-        int remaining = qty;
-        if ("B".equals(side)) {
-            if ("OPEN".equals(offset)) {
+        boolean buy = "B".equals(side);
+        String normalizedOffset = offset == null ? "OPEN" : offset.toUpperCase(java.util.Locale.ROOT);
+        if ("OPEN".equals(normalizedOffset)) {
+            if (buy) {
+                longAvg = longQty == 0 ? price : (longAvg * longQty + price * qty) / (longQty + qty);
+                longQty += qty;
                 todayLong += qty;
-            } else if ("CLOSE_TODAY".equals(offset)) {
-                todayShort = Math.max(0, todayShort - qty);
-            } else if ("CLOSE_YESTERDAY".equals(offset)) {
-                yesterdayShort = Math.max(0, yesterdayShort - qty);
             } else {
-                int closeToday = Math.min(remaining, todayShort);
-                todayShort -= closeToday;
-                remaining -= closeToday;
-                yesterdayShort = Math.max(0, yesterdayShort - remaining);
+                shortAvg = shortQty == 0 ? price
+                    : (shortAvg * shortQty + price * qty) / (shortQty + qty);
+                shortQty += qty;
+                todayShort += qty;
             }
         } else {
-            if ("OPEN".equals(offset)) {
-                todayShort += qty;
-            } else if ("CLOSE_TODAY".equals(offset)) {
-                todayLong = Math.max(0, todayLong - qty);
-            } else if ("CLOSE_YESTERDAY".equals(offset)) {
-                yesterdayLong = Math.max(0, yesterdayLong - qty);
+            int remaining = qty;
+            if (buy) {
+                if ("CLOSE_TODAY".equals(normalizedOffset)) {
+                    close(todayShort, remaining, "today short");
+                    todayShort -= remaining;
+                    shortQty -= remaining;
+                } else if ("CLOSE_YESTERDAY".equals(normalizedOffset)) {
+                    close(yesterdayShort, remaining, "yesterday short");
+                    yesterdayShort -= remaining;
+                    shortQty -= remaining;
+                } else {
+                    int closeToday = Math.min(remaining, todayShort);
+                    todayShort -= closeToday;
+                    remaining -= closeToday;
+                    close(yesterdayShort, remaining, "short");
+                    yesterdayShort -= remaining;
+                    shortQty -= qty;
+                    if (shortQty < 0) {
+                        throw new IllegalStateException("close exceeds short position");
+                    }
+                }
+                shortAvg = shortQty == 0 ? 0 : shortAvg;
             } else {
-                int closeToday = Math.min(remaining, todayLong);
-                todayLong -= closeToday;
-                remaining -= closeToday;
-                yesterdayLong = Math.max(0, yesterdayLong - remaining);
+                if ("CLOSE_TODAY".equals(normalizedOffset)) {
+                    close(todayLong, remaining, "today long");
+                    todayLong -= remaining;
+                    longQty -= remaining;
+                } else if ("CLOSE_YESTERDAY".equals(normalizedOffset)) {
+                    close(yesterdayLong, remaining, "yesterday long");
+                    yesterdayLong -= remaining;
+                    longQty -= remaining;
+                } else {
+                    int closeToday = Math.min(remaining, todayLong);
+                    todayLong -= closeToday;
+                    remaining -= closeToday;
+                    close(yesterdayLong, remaining, "long");
+                    yesterdayLong -= remaining;
+                    longQty -= qty;
+                    if (longQty < 0) {
+                        throw new IllegalStateException("close exceeds long position");
+                    }
+                }
+                longAvg = longQty == 0 ? 0 : longAvg;
             }
         }
         longQty = todayLong + yesterdayLong;
         shortQty = todayShort + yesterdayShort;
+        if (longQty < 0 || shortQty < 0) {
+            throw new IllegalStateException("negative position after fill");
+        }
+        if (longQty == 0) longAvg = 0;
+        if (shortQty == 0) shortAvg = 0;
+        double displayAvg = longQty + shortQty == 0 ? 0
+            : (longAvg * longQty + shortAvg * shortQty) / (longQty + shortQty);
         orders.upsertPosition(accountId, instrumentId, longQty, shortQty,
-            todayLong, todayShort, yesterdayLong, yesterdayShort, avg);
+            todayLong, todayShort, yesterdayLong, yesterdayShort, displayAvg,
+            longAvg, shortAvg);
+    }
+
+    private static void close(int available, int required, String label) {
+        if (required > available) {
+            throw new IllegalStateException("close exceeds " + label + " position: required="
+                + required + " available=" + available);
+        }
+    }
+
+    private void recalculateMargin(String accountId, String pricedInstrument, double price) {
+        List<Map<String, Object>> positions = orders.listPositions(accountId);
+        double total = 0;
+        for (Map<String, Object> position : positions) {
+            String instrument = String.valueOf(position.get("instrument_id"));
+            int longQty = intValue(position.get("long_qty"));
+            int shortQty = intValue(position.get("short_qty"));
+            if (longQty == 0 && shortQty == 0) continue;
+            Map<String, Object> rate = margins.find(accountId, instrument, "SPECULATION");
+            if (rate == null) {
+                // Do not silently invent a margin rate. Keep the last known
+                // margin until the venue/account margin configuration exists.
+                System.err.println("[margin] rate missing; keeping previous margin account="
+                    + accountId + " instrument=" + instrument);
+                return;
+            }
+            Double multiplier = orders.findMultiplier(instrument);
+            if (multiplier == null || multiplier <= 0) {
+                throw new IllegalStateException("instrument multiplier missing: " + instrument);
+            }
+            double mult = multiplier;
+            double mark = instrument.equals(pricedInstrument) ? price
+                : number(position.get("avg_price"));
+            if (mark <= 0) {
+                System.err.println("[margin] no mark price; keeping previous margin account="
+                    + accountId + " instrument=" + instrument);
+                return;
+            }
+            double longAvg = number(position.get("long_avg_price"));
+            double shortAvg = number(position.get("short_avg_price"));
+            total += marginFor(rate, longQty, longAvg > 0 ? longAvg : mark, mark, mult, true);
+            total += marginFor(rate, shortQty, shortAvg > 0 ? shortAvg : mark, mark, mult, false);
+        }
+        orders.updateAccountMargin(accountId, total);
+    }
+
+    private static double marginFor(Map<String, Object> rate, int qty, double avg,
+                                    double mark, double multiplier, boolean longSide) {
+        if (qty <= 0) return 0;
+        double byMoney = number(rate.get(longSide
+            ? "long_margin_ratio_by_money" : "short_margin_ratio_by_money"));
+        double byVolume = number(rate.get(longSide
+            ? "long_margin_ratio_by_volume" : "short_margin_ratio_by_volume"));
+        return qty * (multiplier * mark * byMoney + byVolume);
     }
 
     private double feeFor(String accountId, String instrumentId, String side,
                           double price, int qty) {
         Map<String, Object> fee = orders.findFee(accountId, instrumentId);
-        if (fee == null) return 0;
+        if (fee == null) {
+            throw new IllegalStateException("fee configuration missing: account="
+                + accountId + " instrument=" + instrumentId);
+        }
         double money = number(fee.get("B".equals(side) ? "fee_money_buy" : "fee_money_sell"));
         double volume = number(fee.get("B".equals(side) ? "fee_volume_buy" : "fee_volume_sell"));
         double multiplier = number(fee.getOrDefault("multiplier", 1));
@@ -145,17 +233,26 @@ public class ExecutionLedgerService {
     }
 
     private double realizedPnl(String accountId, String instrumentId, String side,
-                               int qty, double price) {
+                               String offset, int qty, double price) {
+        if ("OPEN".equalsIgnoreCase(offset)) return 0;
         Map<String, Object> position = orders.findPosition(accountId, instrumentId);
         if (position == null) return 0;
         int longQty = intValue(position.get("long_qty"));
         int shortQty = intValue(position.get("short_qty"));
-        double avg = number(position.get("avg_price"));
-        int closed = "B".equals(side) ? Math.min(qty, shortQty) : Math.min(qty, longQty);
-        if (closed <= 0 || avg <= 0) return 0;
+        double longAvg = number(position.get("long_avg_price"));
+        double shortAvg = number(position.get("short_avg_price"));
+        if (longAvg <= 0 && shortAvg <= 0) {
+            longAvg = number(position.get("avg_price"));
+            shortAvg = longAvg;
+        }
+        boolean buy = "B".equals(side);
+        int closed = buy ? Math.min(qty, shortQty) : Math.min(qty, longQty);
+        if (closed <= 0) return 0;
         Double multiplier = orders.findMultiplier(instrumentId);
-        double mult = multiplier == null || multiplier <= 0 ? 1 : multiplier;
-        return ("B".equals(side) ? avg - price : price - avg) * closed * mult;
+        if (multiplier == null || multiplier <= 0) {
+            throw new IllegalStateException("instrument multiplier missing: " + instrumentId);
+        }
+        return (buy ? shortAvg - price : price - longAvg) * closed * multiplier;
     }
 
     private static int intValue(Object value) {

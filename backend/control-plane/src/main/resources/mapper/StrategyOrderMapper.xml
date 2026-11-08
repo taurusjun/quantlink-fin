@@ -45,13 +45,13 @@
 
     <select id="countOrders" resultType="int">
         SELECT count(*) FROM orders
-        WHERE strategy_id = #{strategyId} AND created_at::date = CURRENT_DATE
+        WHERE strategy_id = #{strategyId} AND trading_day = #{tradingDay}::date
     </select>
 
     <select id="tradedQty" resultType="int">
         SELECT COALESCE(SUM(t.qty), 0)
         FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
-        WHERE o.strategy_id = #{strategyId} AND t.created_at::date = CURRENT_DATE
+        WHERE o.strategy_id = #{strategyId} AND t.trading_day = #{tradingDay}::date
     </select>
 
     <select id="countOpenOrdersByAccount" resultType="int">
@@ -63,7 +63,7 @@
     <select id="tradedQtyByAccount" resultType="long">
         SELECT COALESCE(SUM(t.qty), 0)
         FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
-        WHERE o.account_id = #{accountId} AND t.created_at::date = CURRENT_DATE
+        WHERE o.account_id = #{accountId} AND t.trading_day = #{tradingDay}::date
     </select>
 
     <select id="grossPositionByAccount" resultType="int">
@@ -96,10 +96,11 @@
     <insert id="insertOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                             price, qty, filled_qty, status, source, venue, strategy_id,
-                            request_id)
+                            request_id, trading_day)
         VALUES (#{row.clientOrderId}, #{row.accountId}, #{row.instrumentId}, #{row.side},
                 #{row.offsetFlag}, #{row.price}, #{row.qty}, 0, 'NEW', 'strategy',
-                #{row.venue}, #{row.strategyId}, #{row.requestId})
+                #{row.venue}, #{row.strategyId}, #{row.requestId},
+                #{row.tradingDay}::date)
     </insert>
 
     <update id="updateOrderStatus">

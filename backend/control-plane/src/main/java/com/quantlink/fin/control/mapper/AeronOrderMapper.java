@@ -23,7 +23,8 @@ public interface AeronOrderMapper {
                          @Param("reason") String reason,
                          @Param("clientOrderId") long clientOrderId,
                          @Param("requestId") String requestId,
-                         @Param("eventTimestamp") long eventTimestamp);
+                         @Param("eventTimestamp") long eventTimestamp,
+                         @Param("sequence") long sequence);
 
     Map<String, Object> findOrder(@Param("clientOrderId") long clientOrderId);
 
@@ -66,7 +67,8 @@ public interface AeronOrderMapper {
 
     int countOpenOrdersByAccount(@Param("accountId") String accountId);
 
-    long tradedQtyByAccount(@Param("accountId") String accountId);
+    long tradedQtyByAccount(@Param("accountId") String accountId,
+                            @Param("tradingDay") String tradingDay);
 
     int grossPositionByAccount(@Param("accountId") String accountId);
 
@@ -76,6 +78,16 @@ public interface AeronOrderMapper {
     int upsertConsumerPosition(@Param("consumer") String consumer,
                                @Param("streamId") int streamId,
                                @Param("position") long position);
+
+    int insertConsumerFailure(@Param("consumer") String consumer,
+                              @Param("streamId") int streamId,
+                              @Param("eventType") String eventType,
+                              @Param("eventKey") String eventKey,
+                              @Param("payload") String payload,
+                              @Param("error") String error);
+
+    int resolveConsumerFailure(@Param("eventType") String eventType,
+                               @Param("eventKey") String eventKey);
 
     List<Map<String, Object>> listConsumerPositions();
 
@@ -98,7 +110,8 @@ public interface AeronOrderMapper {
                              @Param("price") double price,
                              @Param("qty") int qty,
                              @Param("venue") String venue,
-                             @Param("orsId") String orsId);
+                             @Param("orsId") String orsId,
+                             @Param("tradingDay") String tradingDay);
 
     Map<String, Object> findPosition(@Param("accountId") String accountId,
                                      @Param("instrumentId") String instrumentId);
@@ -111,5 +124,7 @@ public interface AeronOrderMapper {
                        @Param("todayShort") int todayShort,
                        @Param("yesterdayLong") int yesterdayLong,
                        @Param("yesterdayShort") int yesterdayShort,
-                       @Param("avgPrice") double avgPrice);
+                       @Param("avgPrice") double avgPrice,
+                       @Param("longAvgPrice") double longAvgPrice,
+                       @Param("shortAvgPrice") double shortAvgPrice);
 }

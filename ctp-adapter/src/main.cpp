@@ -40,6 +40,7 @@ int main(int argc, char** argv) {
     int tradeStream = 2003;
     int cancelStream = 2004;
     int positionStream = 2006;
+    int accountStream = 2007;
     int positionIntervalSeconds = 30;
     std::string agentId;
     std::string boundAccount;
@@ -85,6 +86,8 @@ int main(int argc, char** argv) {
             cancelStream = std::atoi(argv[++i]);
         } else if (arg == "--position-stream" && i + 1 < argc) {
             positionStream = std::atoi(argv[++i]);
+        } else if (arg == "--account-stream" && i + 1 < argc) {
+            accountStream = std::atoi(argv[++i]);
         } else if (arg == "--position-interval" && i + 1 < argc) {
             positionIntervalSeconds = std::atoi(argv[++i]);
         } else if (arg == "--agent-id" && i + 1 < argc) {
@@ -239,9 +242,10 @@ int main(int argc, char** argv) {
         if (!aeronDir.empty()) {
             bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session,
                 mdStream, orderStream, updateStream, tradeStream, cancelStream,
-                agentId, boundAccount, expectedFencingToken, positionStream);
+                agentId, boundAccount, expectedFencingToken, positionStream, accountStream);
             if (!boundAccount.empty()) {
                 bridge->publishPositions(boundAccount, session->queryPositions());
+                bridge->publishAccount(boundAccount, session->queryAccount());
             }
         }
         if (streamSeconds > 0 || daemonMode) {
@@ -253,6 +257,7 @@ int main(int argc, char** argv) {
                 if (bridge && !boundAccount.empty() && positionIntervalSeconds > 0
                     && i > 0 && i % (positionIntervalSeconds * 10L) == 0) {
                     bridge->publishPositions(boundAccount, session->queryPositions());
+                    bridge->publishAccount(boundAccount, session->queryAccount());
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }

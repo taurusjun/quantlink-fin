@@ -142,6 +142,8 @@
         <field name="timestamp" id="8" type="uint64"/>
         <field name="requestId" id="9" type="RequestId"/>
         <field name="strategyKey" id="10" type="StrategyKey"/>
+        <!-- Monotonic per-order update sequence, survived adapter restarts. -->
+        <field name="sequence" id="11" type="uint64"/>
     </sbe:message>
 
     <sbe:message name="Trade" id="5" description="Trade/fill event">
@@ -179,6 +181,8 @@
         <field name="yesterdayShort" id="8" type="int32"/>
         <field name="avgPrice" id="9" type="double"/>
         <field name="timestamp" id="10" type="uint64"/>
+        <field name="longAvgPrice" id="11" type="double"/>
+        <field name="shortAvgPrice" id="12" type="double"/>
     </sbe:message>
 
     <sbe:message name="CancelRequest" id="9" description="Cancel an existing order">

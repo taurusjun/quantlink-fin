@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 import java.util.List;
 
+import com.quantlink.fin.control.ledger.ExecutionLedgerService;
 import com.quantlink.fin.control.mapper.SimExchangeMapper;
 import com.quantlink.fin.sim.SimExchange;
 import com.quantlink.fin.sim.SimFill;
@@ -32,11 +33,15 @@ public class SimExchangeService {
 
     private final boolean enabled;
     private final SimExchangeMapper orders;
+    private final ExecutionLedgerService executionLedger;
     private final Map<String, SimExchange> exchanges = new ConcurrentHashMap<>();
 
-    public SimExchangeService(@Value("${qf.sim.enabled:true}") boolean enabled, SimExchangeMapper orders) {
+    public SimExchangeService(@Value("${qf.sim.enabled:true}") boolean enabled,
+                              SimExchangeMapper orders,
+                              ExecutionLedgerService executionLedger) {
         this.enabled = enabled;
         this.orders = orders;
+        this.executionLedger = executionLedger;
     }
 
     public void onTick(MarketDataService.Tick tick) {
@@ -75,12 +80,30 @@ public class SimExchangeService {
         String side = String.valueOf(order.get("side"));
         String offset = String.valueOf(order.get("offset_flag"));
         orders.incrementFill(result.update().status().name(), result.update().filledQty(), clientOrderId);
+        applyFills(clientOrderId, result.fills());
+    }
+
+    /** Apply immediate submit fills. */
+    public void applyImmediateFills(long clientOrderId, List<FillView> fills) {
+        if (!enabled || fills == null || fills.isEmpty()) return;
         int index = 0;
-        for (SimFill fill : result.fills()) {
-            orders.insertTradeIfAbsent("SIM-" + clientOrderId + "-T" + (++index) + "-" + System.nanoTime(),
-                accountId, java.time.LocalDate.now().toString(), clientOrderId, instrumentId,
-                fill.side() == SimSide.BUY ? "B" : "S", fill.price(), fill.qty());
-            applyPosition(accountId, instrumentId, side, offset, fill.qty());
+        for (FillView fill : fills) {
+            executionLedger.applyTrade(
+                "STR-" + clientOrderId + "-" + (++index), clientOrderId, null,
+                fill.side(), fill.price(), fill.qty(), "");
+        }
+    }
+
+    /** Apply fill economics through the single execution ledger. */
+    public void applyFills(long clientOrderId, List<SimFill> fills) {
+        if (!enabled || fills == null || fills.isEmpty()) return;
+        int index = 0;
+        for (SimFill fill : fills) {
+            executionLedger.applyTrade(
+                "SIM-" + clientOrderId + "-T" + (++index) + "-" + fill.timestampNanos(),
+                clientOrderId, fill.instrumentId(),
+                fill.side() == SimSide.BUY ? "B" : "S", fill.price(), fill.qty(),
+                fill.requestId());
         }
     }
 
@@ -123,7 +146,7 @@ public class SimExchangeService {
         int shortQty = todayShort + yesterdayShort;
         double avg = exchange(accountId).position(instrumentId).avgPrice();
         orders.upsertPosition(accountId, instrumentId, longQty, shortQty,
-            todayLong, todayShort, yesterdayLong, yesterdayShort, avg);
+            todayLong, todayShort, yesterdayLong, yesterdayShort, avg, avg, avg);
     }
 
     public void applyFillPosition(String accountId, String instrumentId, String side,

@@ -49,7 +49,8 @@ public interface TradingMapper {
                           @Param("requestId") String requestId,
                           @Param("timeInForce") String timeInForce,
                           @Param("orderType") String orderType,
-                          @Param("reduceOnly") boolean reduceOnly);
+                          @Param("reduceOnly") boolean reduceOnly,
+                          @Param("tradingDay") String tradingDay);
 
     int updateOrderFill(@Param("clientOrderId") Long clientOrderId,
                         @Param("status") String status,

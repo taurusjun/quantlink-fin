@@ -11,6 +11,9 @@ public interface PositionSnapshotMapper {
 
     int deletePositions(@Param("accountId") String accountId);
 
+    int deletePositionsMissing(@Param("accountId") String accountId,
+                               @Param("instrumentIds") java.util.List<String> instrumentIds);
+
     int upsertPosition(@Param("accountId") String accountId,
                        @Param("instrumentId") String instrumentId,
                        @Param("longQty") int longQty,
@@ -19,5 +22,7 @@ public interface PositionSnapshotMapper {
                        @Param("todayShort") int todayShort,
                        @Param("yesterdayLong") int yesterdayLong,
                        @Param("yesterdayShort") int yesterdayShort,
-                       @Param("avgPrice") double avgPrice);
+                       @Param("avgPrice") double avgPrice,
+                       @Param("longAvgPrice") double longAvgPrice,
+                       @Param("shortAvgPrice") double shortAvgPrice);
 }

@@ -10,7 +10,7 @@ import org.agrona.MutableDirectBuffer;
 @SuppressWarnings("all")
 public final class OrderUpdateEncoder
 {
-    public static final int BLOCK_LENGTH = 257;
+    public static final int BLOCK_LENGTH = 265;
     public static final int TEMPLATE_ID = 4;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -872,6 +872,58 @@ public final class OrderUpdateEncoder
 
         return this;
     }
+
+    public static int sequenceId()
+    {
+        return 11;
+    }
+
+    public static int sequenceSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sequenceEncodingOffset()
+    {
+        return 257;
+    }
+
+    public static int sequenceEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sequenceMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sequenceNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sequenceMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sequenceMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public OrderUpdateEncoder sequence(final long value)
+    {
+        buffer.putLong(offset + 257, value, BYTE_ORDER);
+        return this;
+    }
+
 
     public String toString()
     {

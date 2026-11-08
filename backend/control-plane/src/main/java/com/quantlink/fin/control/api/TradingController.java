@@ -206,7 +206,8 @@ public class TradingController {
         String timeInForce = normalizeTimeInForce(request.timeInForce());
         mapper.insertManualOrder(nextId, request.accountId(), request.instrumentId(), side,
             resolvedOffset, request.price(), request.qty(), venue, requestId,
-            timeInForce, "LIMIT", Boolean.TRUE.equals(request.reduceOnly()));
+            timeInForce, "LIMIT", Boolean.TRUE.equals(request.reduceOnly()),
+            tradingCalendar.tradingDayForNow().toString());
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "requestedOffset", offset,
                 "resolvedOffset", resolvedOffset, "price", request.price(), "qty", request.qty()));
@@ -381,7 +382,8 @@ public class TradingController {
                     reasons.add("账户最大挂单数已达上限: " + maxOpen);
                 }
                 if (maxTraded > 0
-                    && strategyOrders.tradedQtyByAccount(accountId) + request.qty() > maxTraded) {
+                    && strategyOrders.tradedQtyByAccount(accountId,
+                        tradingCalendar.tradingDayForNow().toString()) + request.qty() > maxTraded) {
                     reasons.add("账户当日最大成交手数已达上限: " + maxTraded);
                 }
                 if (maxGross > 0

@@ -37,7 +37,8 @@ public final class ArchiveRecorder {
             }
         }
         if (streams.isEmpty()) {
-            streams = List.of(1001, 2001, 2002, 2003, 2004, 2006, 2100, 2101, 2102, 2103, 2110, 2111, 2112, 2113, 2120, 2121, 2122, 2123);
+            streams = List.of(1001, 2001, 2002, 2003, 2004, 2006, 2007,
+                2100, 2101, 2102, 2103, 2110, 2111, 2112, 2113, 2120, 2121, 2122, 2123);
         }
         Aeron.Context aeronContext = new Aeron.Context();
         if (!aeronDir.isBlank()) aeronContext.aeronDirectoryName(aeronDir);
@@ -51,20 +52,51 @@ public final class ArchiveRecorder {
                  .recordingEventsChannel(events)
                  .recordingEventsStreamId(eventsStream))) {
             for (int stream : streams) {
-                try {
-                    long recordingId = archive.startRecording("aeron:ipc", stream, SourceLocation.LOCAL);
-                    System.out.println("[archive] stream=" + stream + " recordingId=" + recordingId);
-                } catch (io.aeron.archive.client.ArchiveException ex) {
-                    if (ex.getMessage() != null && ex.getMessage().contains("recording exists")) {
-                        System.out.println("[archive] stream=" + stream + " already recording");
-                    } else {
-                        throw ex;
-                    }
-                }
+                // A surviving recording may still be marked active while its
+                // source publication vanished during a restart. Force one
+                // re-arm on recorder startup so the live publication attaches.
+                ensureRecording(archive, stream, true);
             }
+            // Re-arm is deliberately startup-only. A periodic retry creates
+            // empty recordings for streams with no live publisher. The agent
+            // restarts this unit after a venue/adapter restart so the new
+            // publication is captured from its current position.
             while (!Thread.currentThread().isInterrupted()) {
                 Thread.sleep(1000);
             }
+        }
+    }
+
+    /**
+     * A recording stops when the source publication restarts. Re-arm it so
+     * the next control-plane outage window is not silently unrecorded.
+     */
+    private static void ensureRecording(AeronArchive archive, int stream, boolean force) {
+        boolean[] active = {false};
+        archive.listRecordingsForUri(0, 200, "aeron:ipc", stream,
+            (controlSessionId, correlationId, id, startTimestamp, stopTimestamp,
+             startPosition, stopPosition, initialTermId, segmentFileLength,
+             termBufferLength, mtuLength, sessionId, streamId, strippedChannel,
+             originalChannel, sourceIdentity) -> {
+                if (stopPosition == AeronArchive.NULL_POSITION
+                    || stopTimestamp == AeronArchive.NULL_TIMESTAMP) {
+                    active[0] = true;
+                }
+            });
+        if (active[0] && !force) return;
+        try {
+            if (archive.tryStopRecording("aeron:ipc", stream)) {
+                Thread.sleep(100);
+            }
+        } catch (Exception ignored) {
+            // No active recording to stop.
+        }
+        try {
+            long recordingId = archive.startRecording("aeron:ipc", stream, SourceLocation.LOCAL);
+            System.out.println("[archive] stream=" + stream + " recordingId=" + recordingId);
+        } catch (io.aeron.archive.client.ArchiveException ex) {
+            System.err.println("[archive] stream=" + stream + " start failed: "
+                + ex.getMessage());
         }
     }
 }

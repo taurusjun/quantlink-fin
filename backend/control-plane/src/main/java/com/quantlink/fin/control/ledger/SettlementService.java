@@ -49,10 +49,6 @@ public class SettlementService {
             String instrument = String.valueOf(position.get("instrument_id"));
             int longQty = intValue(position.get("long_qty"));
             int shortQty = intValue(position.get("short_qty"));
-            int todayLong = intValue(position.get("today_long"));
-            int todayShort = intValue(position.get("today_short"));
-            int yesterdayLong = intValue(position.get("yesterday_long"));
-            int yesterdayShort = intValue(position.get("yesterday_short"));
             double avg = number(position.get("avg_price"));
             int net = longQty - shortQty;
             if (net == 0 && longQty == 0 && shortQty == 0) continue;
@@ -61,24 +57,34 @@ public class SettlementService {
             if (price == null || price <= 0) {
                 throw new IllegalArgumentException("settlement price missing for " + instrument);
             }
-            double multiplier = orders.findMultiplier(instrument) == null
-                ? 1 : orders.findMultiplier(instrument);
-            double pnl = net >= 0
-                ? (price - avg) * net * multiplier
-                : (avg - price) * (-net) * multiplier;
+            Double multiplierValue = orders.findMultiplier(instrument);
+            if (multiplierValue == null || multiplierValue <= 0) {
+                throw new IllegalArgumentException("instrument multiplier missing: " + instrument);
+            }
+            double multiplier = multiplierValue;
+            double longAvg = number(position.get("long_avg_price"));
+            double shortAvg = number(position.get("short_avg_price"));
+            if (longAvg <= 0 && shortAvg <= 0) {
+                longAvg = avg;
+                shortAvg = avg;
+            }
+            double pnl = (price - longAvg) * longQty * multiplier
+                + (shortAvg - price) * shortQty * multiplier;
             totalPnl += pnl;
-            margin += marginFor(accountId, instrument, net, price, multiplier);
+            margin += marginFor(accountId, instrument, longQty, price, multiplier, true)
+                + marginFor(accountId, instrument, shortQty, price, multiplier, false);
 
             // CTP tomorrow: today's positions become yesterday's; average price
             // is reset to the settlement price and the PnL is cash-settled.
-            long nextLong = (long) longQty;
-            long nextShort = (long) shortQty;
-            orders.upsertPosition(accountId, instrument, (int) nextLong, (int) nextShort,
-                0, 0, (int) nextLong, (int) nextShort, price);
+            // Long and short are kept separately because CTP allows both legs.
+            orders.upsertPosition(accountId, instrument, longQty, shortQty,
+                0, 0, longQty, shortQty, price, price, price);
 
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("instrument_id", instrument);
             row.put("net_qty", net);
+            row.put("long_qty", longQty);
+            row.put("short_qty", shortQty);
             row.put("settlement_price", price);
             row.put("pnl", pnl);
             settled.add(row);
@@ -91,19 +97,18 @@ public class SettlementService {
         return new Result(accountId, tradingDay, totalPnl, margin, settled.size());
     }
 
-    private double marginFor(String accountId, String instrument, int net,
-                             double price, double multiplier) {
+    private double marginFor(String accountId, String instrument, int qty,
+                             double price, double multiplier, boolean longSide) {
+        if (qty <= 0) return 0;
         Map<String, Object> rate = margins.find(accountId, instrument, "SPECULATION");
         if (rate == null) {
             throw new IllegalArgumentException("margin rate missing for " + instrument);
         }
-        double byMoney = number(net > 0
-            ? rate.get("long_margin_ratio_by_money")
-            : rate.get("short_margin_ratio_by_money"));
-        double byVolume = number(net > 0
-            ? rate.get("long_margin_ratio_by_volume")
-            : rate.get("short_margin_ratio_by_volume"));
-        return Math.abs(net) * (multiplier * price * byMoney + byVolume);
+        double byMoney = number(rate.get(longSide
+            ? "long_margin_ratio_by_money" : "short_margin_ratio_by_money"));
+        double byVolume = number(rate.get(longSide
+            ? "long_margin_ratio_by_volume" : "short_margin_ratio_by_volume"));
+        return qty * (multiplier * price * byMoney + byVolume);
     }
 
     private static int intValue(Object value) {

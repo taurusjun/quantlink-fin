@@ -167,7 +167,8 @@ public class StrategyOrderService {
                     "strategy max orders reached: " + maxOrders);
             }
             if (maxTradedQty > 0
-                && mapper.tradedQty(request.strategyId()) + request.qty() > maxTradedQty) {
+                && mapper.tradedQty(request.strategyId(),
+                    tradingCalendar.tradingDayForNow().toString()) + request.qty() > maxTradedQty) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "strategy max traded qty reached: " + maxTradedQty);
             }
@@ -185,7 +186,8 @@ public class StrategyOrderService {
                 }
                 int accountMaxTraded = intConfig(accountLimit.get("max_traded_qty"), 0);
                 if (accountMaxTraded > 0
-                    && mapper.tradedQtyByAccount(accountId) + request.qty() > accountMaxTraded) {
+                    && mapper.tradedQtyByAccount(accountId,
+                        tradingCalendar.tradingDayForNow().toString()) + request.qty() > accountMaxTraded) {
                     throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                         "account max traded qty reached: " + accountMaxTraded);
                 }
@@ -254,6 +256,7 @@ public class StrategyOrderService {
         orderRow.put("venue", venueId);
         orderRow.put("strategyId", request.strategyId());
         orderRow.put("requestId", requestId);
+        orderRow.put("tradingDay", tradingCalendar.tradingDayForNow().toString());
         mapper.insertOrder(orderRow);
 
         Map<String, Object> out = new LinkedHashMap<>();

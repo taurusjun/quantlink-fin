@@ -22,7 +22,8 @@ public interface StrategyExecutionMapper {
                     @Param("side") String side,
                     @Param("price") double price,
                     @Param("qty") int qty,
-                    @Param("strategyId") String strategyId);
+                    @Param("strategyId") String strategyId,
+                    @Param("tradingDay") String tradingDay);
 
     int updateOrderFill(@Param("status") String status,
                         @Param("filledQty") int filledQty,

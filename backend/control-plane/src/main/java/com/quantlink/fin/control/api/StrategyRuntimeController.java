@@ -7,6 +7,7 @@ import com.quantlink.fin.control.market.ScopedReconciliationService;
 import com.quantlink.fin.control.market.StrategyPnlService;
 import com.quantlink.fin.control.market.SimLocalVenueReconciler;
 import com.quantlink.fin.control.market.SimVenueReconciler;
+import com.quantlink.fin.control.market.CtpVenueReconciler;
 import com.quantlink.fin.control.market.VenueReconciler;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.market.TradingCalendarService;
@@ -28,6 +29,7 @@ public class StrategyRuntimeController {
     private final ReconciliationController reconciliation;
     private final SimLocalVenueReconciler venueReconciler;
     private final SimVenueReconciler simVenueReconciler;
+    private final CtpVenueReconciler ctpVenueReconciler;
     private final TradingCalendarService tradingCalendar;
     private final MarketDataService marketData;
     private final AccountRiskLimitMapper accountRiskLimits;
@@ -41,6 +43,7 @@ public class StrategyRuntimeController {
                                      ReconciliationController reconciliation,
                                      SimLocalVenueReconciler venueReconciler,
                                      SimVenueReconciler simVenueReconciler,
+                                     CtpVenueReconciler ctpVenueReconciler,
                                      TradingCalendarService tradingCalendar,
                                      MarketDataService marketData,
                                      AccountRiskLimitMapper accountRiskLimits,
@@ -54,6 +57,7 @@ public class StrategyRuntimeController {
         this.reconciliation = reconciliation;
         this.venueReconciler = venueReconciler;
         this.simVenueReconciler = simVenueReconciler;
+        this.ctpVenueReconciler = ctpVenueReconciler;
         this.tradingCalendar = tradingCalendar;
         this.marketData = marketData;
         this.accountRiskLimits = accountRiskLimits;
@@ -79,7 +83,13 @@ public class StrategyRuntimeController {
         out.put("positions", positions.list(strategyId));
         out.put("pnl", pnl.totalPnl(strategyId));
         out.put("openOrders", orders.countOpenOrders(strategyId));
-        out.put("tradedQty", orders.tradedQty(strategyId));
+        String tradingDay = null;
+        try {
+            tradingDay = tradingCalendar.tradingDayForNow().toString();
+        } catch (RuntimeException ex) {
+            // Calendar failure is reported separately and blocks opens.
+        }
+        out.put("tradedQty", tradingDay == null ? 0 : orders.tradedQty(strategyId, tradingDay));
         Integer maxPosition = orders.configInt(strategyId, "maxPosition");
         out.put("maxPosition", maxPosition == null ? 0 : maxPosition);
         Map<String, Object> account = orders.findStrategyAccount(strategyId);
@@ -96,7 +106,8 @@ public class StrategyRuntimeController {
         if (accountId != null) {
             out.put("accountLimits", accountRiskLimits.find(accountId));
             out.put("accountOpenOrders", orders.countOpenOrdersByAccount(accountId));
-            out.put("accountTradedQty", orders.tradedQtyByAccount(accountId));
+            out.put("accountTradedQty", tradingDay == null ? 0
+                : orders.tradedQtyByAccount(accountId, tradingDay));
             out.put("accountGrossPosition", orders.grossPositionByAccount(accountId));
         }
         out.put("reduceOnly", "true".equalsIgnoreCase(orders.findSystemState("reduce_only")));
@@ -105,7 +116,9 @@ public class StrategyRuntimeController {
         String venueId = account == null || account.get("venue_id") == null
             ? "" : String.valueOf(account.get("venue_id"));
         VenueReconciler.Result venue = "SIMVENUE".equalsIgnoreCase(venueId)
-            ? simVenueReconciler.check() : venueReconciler.check();
+            ? simVenueReconciler.check()
+            : simulatedVenue ? venueReconciler.check()
+            : ctpVenueReconciler.check(accountId);
         out.put("reconciliationGateEnabled", reconciliationGateEnabled);
         out.put("localReconciliationScope", "STRATEGY");
         out.put("localReconciliationPass", localPass);

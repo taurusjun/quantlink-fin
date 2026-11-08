@@ -119,7 +119,7 @@ private:
     }
 
 public:
-    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(88);
+    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(104);
     static constexpr std::uint16_t SBE_TEMPLATE_ID = static_cast<std::uint16_t>(7);
     static constexpr std::uint16_t SBE_SCHEMA_ID = static_cast<std::uint16_t>(1);
     static constexpr std::uint16_t SBE_SCHEMA_VERSION = static_cast<std::uint16_t>(0);
@@ -177,7 +177,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint16_t sbeBlockLength() SBE_NOEXCEPT
     {
-        return static_cast<std::uint16_t>(88);
+        return static_cast<std::uint16_t>(104);
     }
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t sbeBlockAndHeaderLength() SBE_NOEXCEPT
@@ -1299,6 +1299,138 @@ public:
         return *this;
     }
 
+    SBE_NODISCARD static const char *longAvgPriceMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t longAvgPriceId() SBE_NOEXCEPT
+    {
+        return 11;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t longAvgPriceSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool longAvgPriceInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t longAvgPriceEncodingOffset() SBE_NOEXCEPT
+    {
+        return 88;
+    }
+
+    static SBE_CONSTEXPR double longAvgPriceNullValue() SBE_NOEXCEPT
+    {
+        return SBE_DOUBLE_NAN;
+    }
+
+    static SBE_CONSTEXPR double longAvgPriceMinValue() SBE_NOEXCEPT
+    {
+        return -1.7976931348623157E308;
+    }
+
+    static SBE_CONSTEXPR double longAvgPriceMaxValue() SBE_NOEXCEPT
+    {
+        return 1.7976931348623157E308;
+    }
+
+    static SBE_CONSTEXPR std::size_t longAvgPriceEncodingLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    SBE_NODISCARD double longAvgPrice() const SBE_NOEXCEPT
+    {
+        union sbe_double_as_uint_u val;
+        std::memcpy(&val, m_buffer + m_offset + 88, sizeof(double));
+        val.uint_value = SBE_LITTLE_ENDIAN_ENCODE_64(val.uint_value);
+        return val.fp_value;
+    }
+
+    PositionSnapshot &longAvgPrice(const double value) SBE_NOEXCEPT
+    {
+        union sbe_double_as_uint_u val;
+        val.fp_value = value;
+        val.uint_value = SBE_LITTLE_ENDIAN_ENCODE_64(val.uint_value);
+        std::memcpy(m_buffer + m_offset + 88, &val, sizeof(double));
+        return *this;
+    }
+
+    SBE_NODISCARD static const char *shortAvgPriceMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t shortAvgPriceId() SBE_NOEXCEPT
+    {
+        return 12;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t shortAvgPriceSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool shortAvgPriceInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t shortAvgPriceEncodingOffset() SBE_NOEXCEPT
+    {
+        return 96;
+    }
+
+    static SBE_CONSTEXPR double shortAvgPriceNullValue() SBE_NOEXCEPT
+    {
+        return SBE_DOUBLE_NAN;
+    }
+
+    static SBE_CONSTEXPR double shortAvgPriceMinValue() SBE_NOEXCEPT
+    {
+        return -1.7976931348623157E308;
+    }
+
+    static SBE_CONSTEXPR double shortAvgPriceMaxValue() SBE_NOEXCEPT
+    {
+        return 1.7976931348623157E308;
+    }
+
+    static SBE_CONSTEXPR std::size_t shortAvgPriceEncodingLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    SBE_NODISCARD double shortAvgPrice() const SBE_NOEXCEPT
+    {
+        union sbe_double_as_uint_u val;
+        std::memcpy(&val, m_buffer + m_offset + 96, sizeof(double));
+        val.uint_value = SBE_LITTLE_ENDIAN_ENCODE_64(val.uint_value);
+        return val.fp_value;
+    }
+
+    PositionSnapshot &shortAvgPrice(const double value) SBE_NOEXCEPT
+    {
+        union sbe_double_as_uint_u val;
+        val.fp_value = value;
+        val.uint_value = SBE_LITTLE_ENDIAN_ENCODE_64(val.uint_value);
+        std::memcpy(m_buffer + m_offset + 96, &val, sizeof(double));
+        return *this;
+    }
+
 template<typename CharT, typename Traits>
 friend std::basic_ostream<CharT, Traits> & operator << (
     std::basic_ostream<CharT, Traits> &builder, const PositionSnapshot &_writer)
@@ -1356,6 +1488,14 @@ friend std::basic_ostream<CharT, Traits> & operator << (
     builder << ", ";
     builder << R"("timestamp": )";
     builder << +writer.timestamp();
+
+    builder << ", ";
+    builder << R"("longAvgPrice": )";
+    builder << +writer.longAvgPrice();
+
+    builder << ", ";
+    builder << R"("shortAvgPrice": )";
+    builder << +writer.shortAvgPrice();
 
     builder << '}';
 

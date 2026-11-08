@@ -48,7 +48,7 @@ public class AgentRegistrationController {
     @PostMapping("/register")
     public Map<String, Object> register(@RequestBody RegisterRequest request,
                                         HttpServletRequest http) {
-        agentToken.verify(http);
+        agentToken.verify(http, request.agentId());
         if (request.agentId() == null || request.agentId().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "agentId is required");
         }
@@ -64,7 +64,7 @@ public class AgentRegistrationController {
     public Map<String, Object> heartbeat(@PathVariable String agentId,
                                          @RequestBody HeartbeatRequest request,
                                          HttpServletRequest http) {
-        agentToken.verify(http);
+        agentToken.verify(http, agentId);
         int updated = mapper.heartbeat(agentId, request.bootId(), toJson(request.load()));
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown agent: " + agentId);

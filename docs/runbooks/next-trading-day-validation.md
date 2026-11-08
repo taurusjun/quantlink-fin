@@ -112,3 +112,85 @@ settlement API 响应
 ledger_entries 双分录
 5 日系统状态/对账结果
 ```
+
+## 6. 配置真相与行情 provenance
+
+```bash
+sudo cat /etc/quantlink-fin/control.env
+curl -s -u test_admin:test http://127.0.0.1:18081/api/v1/market/ticks \
+  | python3 -m json.tool | head -60
+curl -s -u test_admin:test http://127.0.0.1:18081/api/v1/system/status \
+  | python3 -m json.tool
+```
+
+验收：
+
+```text
+QF_AERON_ENABLED=true
+QF_MARKET_AUTO=false
+QF_RECON_GATE_ENABLED=true
+QF_STRATEGY_CANARY=false（SHADOW/LIVE）
+所有行情 source 为 aeron/ctp，不能出现 simulated 覆盖
+停掉行情源 5 秒后 marketFresh=false，OPEN 被拒
+```
+
+## 7. stop-all / 控制面宕机 / Archive 重放
+
+```bash
+# 有持仓和挂单时
+curl -s -u test_admin:test -X POST http://127.0.0.1:18081/api/v1/emergency/stop-all
+```
+
+验收：
+
+```text
+5 秒内无新单
+orders 全部终态
+positions 净额为 0
+Runner/Agent 进程退出
+agent 日志出现 drain complete
+```
+
+控制面宕机：
+
+```bash
+sudo systemctl stop quantlink-fin-control
+# 保持 10 分钟，期间确认 Runner 仍收到 Aeron 行情、能撤单/平仓
+sudo systemctl start quantlink-fin-control
+sudo systemctl restart quantlink-fin-archive-replay
+journalctl -u quantlink-fin-archive-replay --since '-5min'
+```
+
+验收：
+
+```text
+replay 日志从 consumer checkpoint 开始
+宕机期间成交恰好入库一次
+Runner 本地持仓不翻倍
+```
+
+## 8. CTP Adapter 重启
+
+```text
+保留未完成订单，kill -9 CTP Adapter
+重启 Adapter
+```
+
+验收：
+
+```text
+旧订单回报仍带 requestId/strategyKey
+撤单使用原 FrontID/SessionID
+控制面订单归属不变
+account_snapshots 有最新权益，CTP_VENUE 对账通过
+```
+
+## 9. 本次新增证据清单
+
+```text
+order_id_blocks 分配不重复
+aeron_consumer_failures 无 OPEN 行
+aeron_consumer_positions 与 replay 起点一致
+trades 主键 (account_id,trading_day,trade_id) 生效
+positions.long_avg_price/short_avg_price 与 CTP 分方向一致
+```

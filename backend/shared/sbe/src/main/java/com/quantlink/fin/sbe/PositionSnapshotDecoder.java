@@ -10,7 +10,7 @@ import org.agrona.DirectBuffer;
 @SuppressWarnings("all")
 public final class PositionSnapshotDecoder
 {
-    public static final int BLOCK_LENGTH = 88;
+    public static final int BLOCK_LENGTH = 104;
     public static final int TEMPLATE_ID = 7;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -776,6 +776,108 @@ public final class PositionSnapshotDecoder
     }
 
 
+    public static int longAvgPriceId()
+    {
+        return 11;
+    }
+
+    public static int longAvgPriceSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int longAvgPriceEncodingOffset()
+    {
+        return 88;
+    }
+
+    public static int longAvgPriceEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String longAvgPriceMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static double longAvgPriceNullValue()
+    {
+        return Double.NaN;
+    }
+
+    public static double longAvgPriceMinValue()
+    {
+        return -1.7976931348623157E308d;
+    }
+
+    public static double longAvgPriceMaxValue()
+    {
+        return 1.7976931348623157E308d;
+    }
+
+    public double longAvgPrice()
+    {
+        return buffer.getDouble(offset + 88, BYTE_ORDER);
+    }
+
+
+    public static int shortAvgPriceId()
+    {
+        return 12;
+    }
+
+    public static int shortAvgPriceSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int shortAvgPriceEncodingOffset()
+    {
+        return 96;
+    }
+
+    public static int shortAvgPriceEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String shortAvgPriceMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static double shortAvgPriceNullValue()
+    {
+        return Double.NaN;
+    }
+
+    public static double shortAvgPriceMinValue()
+    {
+        return -1.7976931348623157E308d;
+    }
+
+    public static double shortAvgPriceMaxValue()
+    {
+        return 1.7976931348623157E308d;
+    }
+
+    public double shortAvgPrice()
+    {
+        return buffer.getDouble(offset + 96, BYTE_ORDER);
+    }
+
+
     public String toString()
     {
         if (null == buffer)
@@ -852,6 +954,12 @@ public final class PositionSnapshotDecoder
         builder.append('|');
         builder.append("timestamp=");
         builder.append(this.timestamp());
+        builder.append('|');
+        builder.append("longAvgPrice=");
+        builder.append(this.longAvgPrice());
+        builder.append('|');
+        builder.append("shortAvgPrice=");
+        builder.append(this.shortAvgPrice());
 
         limit(originalLimit);
 

@@ -19,12 +19,17 @@ import org.agrona.concurrent.UnsafeBuffer;
 public final class SimExchangeAeronGateway implements AutoCloseable {
     private final SimExchange exchange;
     private final String boundAccount;
+    private final String boundAgentId;
+    private final long expectedFencingToken;
     private final MarketDataSubscriber marketData;
     private final Subscription orderRequests;
     private final Subscription cancelRequests;
     private final Publication orderUpdates;
     private final Publication trades;
     private final Path snapshotFile;
+    private final Path updateSequenceFile;
+    private final java.util.concurrent.atomic.AtomicLong updateSequence =
+        new java.util.concurrent.atomic.AtomicLong();
     private volatile long lastSnapshotAt;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
@@ -58,8 +63,22 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
                                     int orderStream, int cancelStream,
                                     int updateStream, int tradeStream,
                                     Path snapshotFile, String boundAccount) {
+        this(aeron, exchange, orderStream, cancelStream, updateStream, tradeStream,
+            snapshotFile, boundAccount, "", 0);
+    }
+
+    public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange,
+                                    int orderStream, int cancelStream,
+                                    int updateStream, int tradeStream,
+                                    Path snapshotFile, String boundAccount,
+                                    String boundAgentId, long expectedFencingToken) {
         this.snapshotFile = snapshotFile;
+        this.updateSequenceFile = snapshotFile == null ? null
+            : snapshotFile.resolveSibling(snapshotFile.getFileName() + ".update-seq");
+        loadUpdateSequence();
         this.boundAccount = boundAccount == null ? "" : boundAccount;
+        this.boundAgentId = boundAgentId == null ? "" : boundAgentId;
+        this.expectedFencingToken = expectedFencingToken;
         this.exchange = exchange;
         this.marketData = new MarketDataSubscriber(aeron);
         this.orderRequests = aeron.addSubscription(AeronStreams.CHANNEL, orderStream);
@@ -78,18 +97,28 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         int[] processed = {0};
         orderRequests.poll((b, offset, length, header) -> {
             SimOrderRequest request = SimOrderCodec.decodeRequest(b, offset, length);
+            String rejectReason = null;
             if (!boundAccount.isBlank() && !request.accountId().isBlank()
                 && !boundAccount.equals(request.accountId())) {
+                rejectReason = "ACCOUNT_NOT_BOUND";
+            } else if (!boundAgentId.isBlank() && !request.targetAgentId().isBlank()
+                && !boundAgentId.equals(request.targetAgentId())) {
+                rejectReason = "WRONG_AGENT";
+            } else if (expectedFencingToken > 0
+                && request.fencingToken() != expectedFencingToken) {
+                rejectReason = "STALE_FENCING_TOKEN";
+            }
+            if (rejectReason != null) {
                 SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(),
                     request.instrumentId(), request.side(), SimOrderStatus.REJECTED,
-                    0, request.qty(), 0.0, "ACCOUNT_NOT_BOUND",
+                    0, request.qty(), 0.0, rejectReason,
                     request.requestId(), request.strategyKey());
-                publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected, buffer, 0));
+                publishUpdate(rejected);
                 processed[0]++;
                 return;
             }
             SimExchange.SimResult result = exchange.submitOrder(request, System.nanoTime());
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), buffer, 0));
+            publishUpdate(result.update());
             for (SimFill fill : result.fills()) {
                 publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
             }
@@ -101,11 +130,39 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             SimOrderUpdate update = exchange.cancel(request.clientOrderId());
             System.out.println("[sim-exchange] cancel id=" + request.clientOrderId()
                 + " -> " + update.status());
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, buffer, 0));
+            publishUpdate(update);
             processed[0]++;
         }, fragmentLimit);
         writeSnapshot();
         return processed[0];
+    }
+
+    private void publishUpdate(SimOrderUpdate update) {
+        publish(orderUpdates, buffer,
+            SimOrderCodec.encodeUpdate(update, nextUpdateSequence(), buffer, 0));
+    }
+
+    private long nextUpdateSequence() {
+        long sequence = updateSequence.incrementAndGet();
+        if (updateSequenceFile != null) {
+            try {
+                Files.writeString(updateSequenceFile, Long.toString(sequence),
+                    StandardCharsets.UTF_8);
+            } catch (IOException ex) {
+                System.err.println("[sim-exchange] update sequence persist failed: "
+                    + ex.getMessage());
+            }
+        }
+        return sequence;
+    }
+
+    private void loadUpdateSequence() {
+        if (updateSequenceFile == null || !Files.isRegularFile(updateSequenceFile)) return;
+        try {
+            updateSequence.set(Long.parseLong(Files.readString(updateSequenceFile).trim()));
+        } catch (Exception ex) {
+            System.err.println("[sim-exchange] update sequence load failed: " + ex.getMessage());
+        }
     }
 
     private void onMarketData(MarketDataMessage message) {
@@ -124,7 +181,11 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         if (now - lastSnapshotAt < 1000) return;
         lastSnapshotAt = now;
         StringBuilder json = new StringBuilder(4096);
-        json.append("{\"ts\":").append(now).append(",\"orders\":[");
+        SimExchange.SimAccount account = exchange.account();
+        json.append("{\"ts\":").append(now)
+            .append(",\"cash\":").append(account.cash())
+            .append(",\"fees\":").append(account.fees())
+            .append(",\"orders\":[");
         boolean first = true;
         for (SimExchange.OpenOrder order : exchange.openOrders()) {
             if (!first) json.append(',');
@@ -135,8 +196,14 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
                 .append("\",\"side\":\"").append(request.side() == SimSide.BUY ? "B" : "S")
                 .append("\",\"price\":").append(request.price())
                 .append(",\"qty\":").append(request.qty())
+                .append(",\"filled\":").append(order.filled())
                 .append(",\"remaining\":").append(order.remaining())
                 .append(",\"strategyKey\":\"").append(escape(request.strategyKey()))
+                .append("\",\"accountId\":\"").append(escape(request.accountId()))
+                .append("\",\"offset\":\"").append(escape(request.offset()))
+                .append("\",\"timeInForce\":\"").append(request.timeInForce().name())
+                .append("\",\"market\":").append(request.market())
+                .append(",\"requestId\":\"").append(escape(request.requestId()))
                 .append("\"}");
         }
         json.append("],\"positions\":[");
@@ -146,7 +213,9 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             first = false;
             json.append("{\"instrumentId\":\"").append(escape(position.instrumentId()))
                 .append("\",\"netQty\":").append(position.netQty())
-                .append(",\"avgPrice\":").append(position.avgPrice()).append('}');
+                .append(",\"avgPrice\":").append(position.avgPrice())
+                .append(",\"realisedPnl\":").append(exchange.realisedPnl(position.instrumentId()))
+                .append('}');
         }
         json.append("]}");
         try {
@@ -165,13 +234,15 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
     }
 
     private void publish(Publication publication, UnsafeBuffer src, int length) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
         long result;
-        do {
-            result = publication.offer(src, 0, length);
-            if (result < 0) {
-                idle.idle();
+        while ((result = publication.offer(src, 0, length)) < 0) {
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("Aeron backpressure on stream "
+                    + publication.streamId() + " for more than 5s");
             }
-        } while (result < 0);
+            idle.idle();
+        }
     }
 
     @Override

@@ -88,6 +88,8 @@ CREATE TABLE IF NOT EXISTS positions (
     yesterday_long  INTEGER NOT NULL DEFAULT 0,
     yesterday_short INTEGER NOT NULL DEFAULT 0,
     avg_price       NUMERIC(20, 6) NOT NULL DEFAULT 0,
+    long_avg_price  NUMERIC(20, 6) NOT NULL DEFAULT 0,
+    short_avg_price NUMERIC(20, 6) NOT NULL DEFAULT 0,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (account_id, instrument_id)
 );
@@ -579,6 +581,7 @@ CREATE TABLE IF NOT EXISTS change_approvals (
 
 
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS last_update_ts BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS last_update_seq BIGINT NOT NULL DEFAULT 0;
 
 
 ALTER TABLE strategy_alerts ADD COLUMN IF NOT EXISTS silenced_until TIMESTAMPTZ;
@@ -595,12 +598,17 @@ DECLARE
 BEGIN
     -- Serialize the chain: concurrent writers must not share a prev_hash.
     PERFORM pg_advisory_xact_lock(hashtextextended('audit_log_hash_chain', 0));
+    IF NEW.id IS NULL THEN
+        NEW.id := nextval(pg_get_serial_sequence('audit_log', 'id'));
+    END IF;
+    NEW.created_at := COALESCE(NEW.created_at, now());
     SELECT entry_hash INTO previous FROM audit_log ORDER BY id DESC LIMIT 1;
     NEW.prev_hash := COALESCE(previous, '');
-    NEW.entry_hash := md5(
-        COALESCE(NEW.prev_hash, '') || COALESCE(NEW.actor, '') || '|' ||
-        COALESCE(NEW.action, '') || '|' || COALESCE(NEW.target, '') || '|' ||
-        COALESCE(NEW.payload_json::text, '{}') || '|' || COALESCE(NEW.request_id, ''));
+    NEW.entry_hash := encode(sha256((
+        COALESCE(NEW.prev_hash, '') || NEW.id::text || '|' ||
+        COALESCE(NEW.actor, '') || '|' || COALESCE(NEW.action, '') || '|' ||
+        COALESCE(NEW.target, '') || '|' || COALESCE(NEW.payload_json::text, '{}') || '|' ||
+        COALESCE(NEW.request_id, '') || '|' || NEW.created_at::text)::bytea), 'hex');
     RETURN NEW;
 END;
 $audit_hash$ LANGUAGE plpgsql;
@@ -658,3 +666,56 @@ FROM orders o WHERE o.client_order_id = t.client_order_id
   AND (t.account_id = 'UNKNOWN' OR t.trading_day = CURRENT_DATE);
 ALTER TABLE trades DROP CONSTRAINT IF EXISTS trades_pkey;
 ALTER TABLE trades ADD PRIMARY KEY (account_id, trading_day, trade_id);
+
+
+-- P0-09: long and short legs keep independent average prices. A single
+-- avg_price cannot value a locked (long + short) CTP position correctly.
+ALTER TABLE positions ADD COLUMN IF NOT EXISTS long_avg_price NUMERIC(20, 6) NOT NULL DEFAULT 0;
+ALTER TABLE positions ADD COLUMN IF NOT EXISTS short_avg_price NUMERIC(20, 6) NOT NULL DEFAULT 0;
+UPDATE positions SET long_avg_price = avg_price
+WHERE long_qty > 0 AND long_avg_price = 0;
+UPDATE positions SET short_avg_price = avg_price
+WHERE short_qty > 0 AND short_avg_price = 0;
+
+
+-- P0-09: authoritative CTP account-equity snapshots used for venue reconciliation.
+CREATE TABLE IF NOT EXISTS account_snapshots (
+    id              BIGSERIAL PRIMARY KEY,
+    account_id      TEXT NOT NULL,
+    balance         NUMERIC(20, 4) NOT NULL,
+    available       NUMERIC(20, 4) NOT NULL,
+    margin          NUMERIC(20, 4) NOT NULL,
+    commission      NUMERIC(20, 4) NOT NULL DEFAULT 0,
+    snapshot_at     TIMESTAMPTZ NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_account_snapshots_account_time
+    ON account_snapshots (account_id, snapshot_at DESC);
+
+
+-- P1-05: runners allocate disjoint 12-digit client order id blocks at startup.
+CREATE TABLE IF NOT EXISTS order_id_blocks (
+    singleton   BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    next_base   BIGINT NOT NULL
+);
+INSERT INTO order_id_blocks (singleton, next_base)
+VALUES (TRUE, 100000000000)
+ON CONFLICT (singleton) DO NOTHING;
+
+
+-- P0-06: durable consumer failure evidence; replay position is held back until
+-- every in-memory retry succeeds, so these rows are diagnostic, not the only
+-- recovery path.
+CREATE TABLE IF NOT EXISTS aeron_consumer_failures (
+    id           BIGSERIAL PRIMARY KEY,
+    consumer     TEXT NOT NULL,
+    stream_id    INTEGER NOT NULL DEFAULT 0,
+    event_type   TEXT NOT NULL,
+    event_key    TEXT NOT NULL,
+    payload      TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resolved_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_aeron_consumer_failures_open
+    ON aeron_consumer_failures (event_type, event_key) WHERE resolved_at IS NULL;

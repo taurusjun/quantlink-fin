@@ -119,6 +119,31 @@ public class TradingCalendarService {
             first.toString(), last.toString(), sorted.size(), expired);
     }
 
+    /** CTP night session belongs to the next trading day. */
+    public LocalDate tradingDayFor(java.time.LocalDateTime now) {
+        if (days.isEmpty()) {
+            throw new IllegalStateException("trading calendar unavailable: " + error);
+        }
+        LocalDate date = now.toLocalDate();
+        java.time.LocalTime time = now.toLocalTime();
+        boolean afterMidnightNight = time.isBefore(java.time.LocalTime.of(2, 30));
+        boolean beforeNightClose = !time.isBefore(java.time.LocalTime.of(20, 0));
+        LocalDate base = afterMidnightNight ? date.minusDays(1) : date;
+        if (beforeNightClose || afterMidnightNight) {
+            return nextAfter(base);
+        }
+        return days.contains(base) ? base : nextAfter(base);
+    }
+
+    private LocalDate nextAfter(LocalDate base) {
+        return days.stream().filter(day -> day.isAfter(base)).findFirst()
+            .orElseThrow(() -> new IllegalStateException("no trading day after " + base));
+    }
+
+    public LocalDate tradingDayForNow() {
+        return tradingDayFor(java.time.LocalDateTime.now(ZONE));
+    }
+
     public Month month(int year, int month) {
         YearMonth yearMonth = YearMonth.of(year, month);
         LocalDate today = LocalDate.now(ZONE);

@@ -56,11 +56,14 @@ public final class SimOrderCodec {
             decoder.requestId(),
             decoder.strategyKey(),
             decoder.accountId(),
-            offset(decoder.offsetFlag())
+            offset(decoder.offsetFlag()),
+            decoder.targetAgentId(),
+            decoder.fencingToken()
         );
     }
 
-    public static int encodeUpdate(SimOrderUpdate update, MutableDirectBuffer buffer, int offset) {
+    public static int encodeUpdate(SimOrderUpdate update, long sequence,
+                                   MutableDirectBuffer buffer, int offset) {
         OrderUpdateEncoder encoder = new OrderUpdateEncoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
             .clientOrderId(update.clientOrderId())
@@ -72,7 +75,8 @@ public final class SimOrderCodec {
             .reason(update.status() == SimOrderStatus.OPEN ? "ACCEPTED" : update.reason())
             .timestamp(System.currentTimeMillis() * 1_000_000L)
             .requestId(update.requestId())
-            .strategyKey(update.strategyKey());
+            .strategyKey(update.strategyKey())
+            .sequence(sequence);
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 

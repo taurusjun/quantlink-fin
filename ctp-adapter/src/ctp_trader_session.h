@@ -179,8 +179,10 @@ public:
             copy(field.InstrumentID, meta->second.instrumentId);
             copy(field.ExchangeID, meta->second.exchangeId);
         }
-        field.FrontID = frontId_;
-        field.SessionID = sessionId_;
+        field.FrontID = meta != orderMeta_.end() && meta->second.frontId > 0
+            ? meta->second.frontId : frontId_;
+        field.SessionID = meta != orderMeta_.end() && meta->second.sessionId > 0
+            ? meta->second.sessionId : sessionId_;
         field.ActionFlag = THOST_FTDC_AF_Delete;
         field.RequestID = nextRequestId();
         const int rc = trader_->ReqOrderAction(&field, field.RequestID);
@@ -329,6 +331,11 @@ private:
             } else {
                 std::cout << "[ctp] login ready frontId=" << owner_.frontId_
                           << " sessionId=" << owner_.sessionId_ << "\n";
+                CThostFtdcQryOrderField query;
+                std::memset(&query, 0, sizeof(query));
+                copy(query.BrokerID, owner_.config_.brokerId);
+                copy(query.InvestorID, owner_.config_.investorId);
+                owner_.trader_->ReqQryOrder(&query, owner_.nextRequestId());
                 owner_.state_ = SessionState::READY;
             }
             owner_.cv_.notify_all();
@@ -436,6 +443,30 @@ private:
             }
         }
 
+        void OnRspQryOrder(CThostFtdcOrderField* order, CThostFtdcRspInfoField* info,
+                           int, bool isLast) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] order query failed: " << info->ErrorID << " "
+                          << info->ErrorMsg << "\n";
+            } else if (order != nullptr) {
+                const std::uint64_t clientOrderId =
+                    std::strtoull(order->OrderRef, nullptr, 10);
+                auto& meta = owner_.orderMeta_[clientOrderId];
+                if (meta.instrumentId.empty()) meta.instrumentId = order->InstrumentID;
+                if (meta.exchangeId.empty()) meta.exchangeId = order->ExchangeID;
+                if (order->FrontID > 0) meta.frontId = order->FrontID;
+                if (order->SessionID > 0) meta.sessionId = order->SessionID;
+                // requestId/strategyKey remain from the persisted file when
+                // present. The control plane can also attribute by
+                // clientOrderId for orders that predate this adapter process.
+            }
+            if (isLast) {
+                owner_.saveOrderMeta();
+                std::cout << "[ctp] order meta recovered count="
+                          << owner_.orderMeta_.size() << "\n";
+            }
+        }
+
         void OnRspQryTradingAccount(CThostFtdcTradingAccountField* account,
                                     CThostFtdcRspInfoField* info, int, bool isLast) override {
             if (info != nullptr && info->ErrorID != 0) {
@@ -467,6 +498,11 @@ private:
                 snapshot.longQty = position->PosiDirection == THOST_FTDC_PD_Long ? position->Position : 0;
                 snapshot.shortQty = position->PosiDirection == THOST_FTDC_PD_Short ? position->Position : 0;
                 snapshot.avgPrice = position->PositionCost / std::max(position->Position, 1);
+                if (position->PosiDirection == THOST_FTDC_PD_Long) {
+                    snapshot.longAvgPrice = snapshot.avgPrice;
+                } else {
+                    snapshot.shortAvgPrice = snapshot.avgPrice;
+                }
                 snapshot.todayLong = position->PosiDirection == THOST_FTDC_PD_Long ? position->TodayPosition : 0;
                 snapshot.todayShort = position->PosiDirection == THOST_FTDC_PD_Short ? position->TodayPosition : 0;
                 snapshot.yesterdayLong = position->PosiDirection == THOST_FTDC_PD_Long ? position->YdPosition : 0;
@@ -606,6 +642,8 @@ private:
         std::string exchangeId;
         std::string requestId;
         std::string strategyKey;
+        int frontId{0};
+        int sessionId{0};
     };
     static constexpr const char* kOrderMetaFile = "./ctp_order_meta.tsv";
 
@@ -620,6 +658,9 @@ private:
                   >> meta.requestId >> meta.strategyKey)) {
                 continue;
             }
+            // Older files do not contain FrontID/SessionID. Reading them is
+            // optional; the next ReqQryOrder fills them in.
+            row >> meta.frontId >> meta.sessionId;
             orderMeta_[id] = std::move(meta);
         }
     }
@@ -630,7 +671,8 @@ private:
         if (!out) return;
         for (const auto& [id, meta] : orderMeta_) {
             out << id << ' ' << meta.instrumentId << ' ' << meta.exchangeId << ' '
-                << meta.requestId << ' ' << meta.strategyKey << '\n';
+                << meta.requestId << ' ' << meta.strategyKey << ' '
+                << meta.frontId << ' ' << meta.sessionId << '\n';
         }
         out.flush();
         if (out.good()) {

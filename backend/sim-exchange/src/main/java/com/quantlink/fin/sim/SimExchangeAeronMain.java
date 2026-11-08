@@ -27,6 +27,8 @@ public final class SimExchangeAeronMain {
         double cash = 10_000_000;
         String snapshotFile = "";
         String boundAccount = "";
+        String boundAgentId = "";
+        long expectedFencingToken = 0;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--aeron-dir" -> aeronDir = args[++i];
@@ -37,6 +39,8 @@ public final class SimExchangeAeronMain {
                 case "--cash" -> cash = Double.parseDouble(args[++i]);
                 case "--snapshot-file" -> snapshotFile = args[++i];
                 case "--account" -> boundAccount = args[++i];
+                case "--agent-id" -> boundAgentId = args[++i];
+                case "--fencing-token" -> expectedFencingToken = Long.parseLong(args[++i]);
                 default -> throw new IllegalArgumentException("unknown argument: " + args[i]);
             }
         }
@@ -50,7 +54,8 @@ public final class SimExchangeAeronMain {
         try (Aeron aeron = Aeron.connect(context);
              SimExchangeAeronGateway gateway = new SimExchangeAeronGateway(
                  aeron, exchange, orderStream, cancelStream,
-                 updateStream, tradeStream, snapshot)) {
+                 updateStream, tradeStream, snapshot, boundAccount,
+                 boundAgentId, expectedFencingToken)) {
             System.out.println("[sim-exchange] order=" + orderStream
                 + " cancel=" + cancelStream + " update=" + updateStream
                 + " trade=" + tradeStream);
@@ -64,17 +69,66 @@ public final class SimExchangeAeronMain {
         if (snapshot == null || !Files.isRegularFile(snapshot)) return;
         try {
             String json = Files.readString(snapshot);
+            Matcher cash = Pattern.compile("\"cash\":([-0-9.eE]+)").matcher(json);
+            Matcher fees = Pattern.compile("\"fees\":([-0-9.eE]+)").matcher(json);
+            if (cash.find() && fees.find()) {
+                exchange.seedAccount(Double.parseDouble(cash.group(1)),
+                    Double.parseDouble(fees.group(1)));
+            }
             Matcher positions = Pattern.compile(
-                "\\{\"instrumentId\":\"([^\"]*)\",\"netQty\":(-?\\d+),\"avgPrice\":([-0-9.eE]+)\\}")
+                "\\{\"instrumentId\":\"([^\"]*)\",\"netQty\":(-?\\d+),"
+                    + "\"avgPrice\":([-0-9.eE]+)(?:,\"realisedPnl\":([-0-9.eE]+))?\\}")
                 .matcher(json);
             while (positions.find()) {
                 exchange.seedPosition(positions.group(1),
                     Integer.parseInt(positions.group(2)),
-                    Double.parseDouble(positions.group(3)));
+                    Double.parseDouble(positions.group(3)),
+                    positions.group(4) == null ? 0 : Double.parseDouble(positions.group(4)));
             }
-            System.out.println("[sim-exchange] seeded positions from " + snapshot);
+            Matcher orders = Pattern.compile("\\{[^{}]*\"clientOrderId\"[^{}]*\\}")
+                .matcher(json);
+            while (orders.find()) {
+                String row = orders.group();
+                long clientOrderId = longField(row, "clientOrderId");
+                String instrument = textField(row, "instrumentId");
+                String side = textField(row, "side");
+                double price = doubleField(row, "price");
+                int qty = (int) longField(row, "qty");
+                int remaining = (int) longField(row, "remaining");
+                int filled = (int) longField(row, "filled");
+                String account = textField(row, "accountId");
+                String offset = textField(row, "offset");
+                String tif = textField(row, "timeInForce");
+                String strategyKey = textField(row, "strategyKey");
+                String requestId = textField(row, "requestId");
+                boolean market = row.contains("\"market\":true");
+                SimOrderRequest request = new SimOrderRequest(
+                    clientOrderId, instrument,
+                    "B".equalsIgnoreCase(side) ? SimSide.BUY : SimSide.SELL,
+                    price, qty, market,
+                    tif.isBlank() ? SimTimeInForce.DAY : SimTimeInForce.valueOf(tif),
+                    requestId, strategyKey, account,
+                    offset.isBlank() ? "OPEN" : offset);
+                exchange.seedOrder(request, remaining, filled, filled * price);
+            }
+            System.out.println("[sim-exchange] seeded account/orders/positions from " + snapshot);
         } catch (Exception ex) {
             System.err.println("[sim-exchange] snapshot seed failed: " + ex.getMessage());
         }
+    }
+
+    private static long longField(String row, String name) {
+        Matcher matcher = Pattern.compile("\"" + name + "\":(-?\\d+)").matcher(row);
+        return matcher.find() ? Long.parseLong(matcher.group(1)) : 0;
+    }
+
+    private static double doubleField(String row, String name) {
+        Matcher matcher = Pattern.compile("\"" + name + "\":([-0-9.eE]+)").matcher(row);
+        return matcher.find() ? Double.parseDouble(matcher.group(1)) : 0;
+    }
+
+    private static String textField(String row, String name) {
+        Matcher matcher = Pattern.compile("\"" + name + "\":\"([^\"]*)\"").matcher(row);
+        return matcher.find() ? matcher.group(1) : "";
     }
 }

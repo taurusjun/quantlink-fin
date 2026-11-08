@@ -96,6 +96,8 @@ struct PositionSnapshot {
     int longQty{};
     int shortQty{};
     double avgPrice{};
+    double longAvgPrice{};
+    double shortAvgPrice{};
     int todayLong{};
     int todayShort{};
     int yesterdayLong{};

@@ -18,6 +18,13 @@ import java.util.Map;
  * a crash window to be replayed without inventing events.
  */
 public final class ArchiveReplayTool {
+    private static final class Recording {
+        long id = -1;
+        long startPosition;
+        long stopPosition;
+        boolean active;
+    }
+
     private ArchiveReplayTool() {
     }
 
@@ -101,31 +108,61 @@ public final class ArchiveReplayTool {
                     checkpointUser, checkpointPassword);
                 java.util.List<Long> replaySessions = new java.util.ArrayList<>();
                 for (int stream : latestStreams) {
-                    long[] latest = {-1};
+                    Recording latest = new Recording();
                     archive.listRecordingsForUri(0, 1000, "aeron:ipc", stream,
                         (controlSessionId, correlationId, id, startTimestamp, stopTimestamp,
                          startPosition, stopPosition, initialTermId, segmentFileLength,
                          termBufferLength, mtuLength, sessionId, streamId, strippedChannel,
-                         originalChannel, sourceIdentity) -> latest[0] = Math.max(latest[0], id));
-                    if (latest[0] < 0) {
+                         originalChannel, sourceIdentity) -> {
+                            if (id > latest.id) {
+                                latest.id = id;
+                                latest.startPosition = startPosition;
+                                latest.stopPosition = stopPosition;
+                                latest.active = stopTimestamp == 0
+                                    || stopTimestamp == AeronArchive.NULL_TIMESTAMP
+                                    || stopPosition == AeronArchive.NULL_POSITION;
+                            }
+                        });
+                    if (latest.id < 0) {
                         System.out.println("[replay] no recording for stream=" + stream);
                         continue;
                     }
                     long checkpoint = checkpoints.getOrDefault(stream, AeronArchive.NULL_POSITION);
+                    long from = latest.startPosition;
+                    long replayLength = latest.active
+                        || latest.stopPosition <= latest.startPosition
+                        ? Long.MAX_VALUE : latest.stopPosition - latest.startPosition;
+                    String coverage = "start";
+                    if (checkpoint >= latest.startPosition
+                        && (latest.active || checkpoint <= latest.stopPosition)) {
+                        from = checkpoint;
+                        coverage = "checkpoint";
+                        if (!latest.active) {
+                            replayLength = Math.max(1, latest.stopPosition - checkpoint);
+                        }
+                    } else if (checkpoint > latest.stopPosition && !latest.active) {
+                        System.err.println("[replay] checkpoint beyond recording stream=" + stream
+                            + " checkpoint=" + checkpoint + " recordingStop=" + latest.stopPosition
+                            + "; the unrecorded gap cannot be replayed");
+                    }
                     long sessionId;
                     try {
-                        sessionId = archive.startReplay(latest[0], checkpoint,
-                            Long.MAX_VALUE, "aeron:ipc", stream);
+                        sessionId = archive.startReplay(latest.id, from, replayLength,
+                            "aeron:ipc", stream);
                     } catch (RuntimeException ex) {
-                        System.err.println("[replay] checkpoint position rejected stream=" + stream
-                            + " position=" + checkpoint + ": " + ex.getMessage()
-                            + "; replaying from start");
-                        sessionId = archive.startReplay(latest[0], AeronArchive.NULL_POSITION,
-                            Long.MAX_VALUE, "aeron:ipc", stream);
+                        System.err.println("[replay] replay start rejected stream=" + stream
+                            + " position=" + from + ": " + ex.getMessage()
+                            + "; replaying from recording start");
+                        from = latest.startPosition;
+                        length = latest.active || latest.stopPosition <= latest.startPosition
+                            ? Long.MAX_VALUE : latest.stopPosition - latest.startPosition;
+                        sessionId = archive.startReplay(latest.id, from, replayLength,
+                            "aeron:ipc", stream);
                     }
                     replaySessions.add(sessionId);
-                    System.out.println("[replay] recordingId=" + latest[0]
-                        + " stream=" + stream + " from=" + checkpoint + " session=" + sessionId);
+                    System.out.println("[replay] recordingId=" + latest.id
+                        + " stream=" + stream + " from=" + from + " (" + coverage + ")"
+                        + " length=" + replayLength + " session=" + sessionId);
                 }
                 Thread.sleep(Math.max(1, durationSeconds) * 1000L);
                 for (long session : replaySessions) {
@@ -140,7 +177,8 @@ public final class ArchiveReplayTool {
                     strippedChannel, originalChannel, sourceIdentity) -> {
                     System.out.println("recordingId=" + id + " stream=" + streamId
                         + " channel=" + originalChannel + " start=" + startPosition
-                        + " stop=" + stopPosition + " active=" + (stopTimestamp == 0));
+                        + " stop=" + stopPosition + " stopTs=" + stopTimestamp
+                        + " active=" + (stopTimestamp == 0));
                 });
                 return;
             }

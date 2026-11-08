@@ -24,9 +24,10 @@
 
     <insert id="insertOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
-                            price, qty, filled_qty, status, source, venue, strategy_id)
+                            price, qty, filled_qty, status, source, venue, strategy_id,
+                            trading_day)
         VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, 'OPEN', #{price}, #{qty},
-                0, 'NEW', 'strategy', 'SIM', #{strategyId})
+                0, 'NEW', 'strategy', 'SIM', #{strategyId}, #{tradingDay}::date)
     </insert>
 
     <update id="updateOrderFill">
@@ -42,11 +43,15 @@
     </insert>
 
     <insert id="upsertPositionNet">
-        INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price, updated_at)
-        VALUES (#{accountId}, #{instrumentId}, #{longQty}, #{shortQty}, #{avgPrice}, now())
+        INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
+                               avg_price, long_avg_price, short_avg_price, updated_at)
+        VALUES (#{accountId}, #{instrumentId}, #{longQty}, #{shortQty},
+                #{avgPrice}, #{avgPrice}, #{avgPrice}, now())
         ON CONFLICT (account_id, instrument_id) DO UPDATE SET
             long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
-            avg_price = EXCLUDED.avg_price, updated_at = now()
+            avg_price = EXCLUDED.avg_price,
+            long_avg_price = EXCLUDED.long_avg_price,
+            short_avg_price = EXCLUDED.short_avg_price, updated_at = now()
     </insert>
 
     <select id="configInt" resultType="java.lang.Integer">

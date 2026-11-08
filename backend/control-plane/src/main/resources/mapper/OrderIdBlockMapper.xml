@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.OrderIdBlockMapper">
+    <!-- The single row update is atomic. Runners receive disjoint blocks and
+         never generate client order ids from a process-local clock. -->
+    <select id="allocate" resultType="java.lang.Long">
+        UPDATE order_id_blocks
+        SET next_base = next_base + #{size}
+        WHERE singleton = TRUE
+        RETURNING next_base - #{size}
+    </select>
+</mapper>

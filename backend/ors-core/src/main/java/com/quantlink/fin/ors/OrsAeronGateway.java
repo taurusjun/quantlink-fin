@@ -24,6 +24,8 @@ public final class OrsAeronGateway implements AutoCloseable {
     private final Publication trades;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
+    private final java.util.concurrent.atomic.AtomicLong updateSequence =
+        new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis() * 1_000_000L);
 
     public OrsAeronGateway(Aeron aeron, OrsCore core) {
         this.core = core;
@@ -45,7 +47,7 @@ public final class OrsAeronGateway implements AutoCloseable {
         orderRequests.poll((b, offset, length, header) -> {
             SimOrderRequest request = SimOrderCodec.decodeRequest(b, offset, length);
             OrsCore.RouteResult result = core.submit(request, System.nanoTime());
-            publish(orderUpdates, SimOrderCodec.encodeUpdate(result.result().update(), buffer, 0));
+            publish(orderUpdates, SimOrderCodec.encodeUpdate(result.result().update(), updateSequence.incrementAndGet(), buffer, 0));
             for (SimFill fill : result.result().fills()) {
                 publish(trades, SimOrderCodec.encodeTrade(fill, buffer, 0));
             }
@@ -55,20 +57,22 @@ public final class OrsAeronGateway implements AutoCloseable {
         cancelRequests.poll((b, offset, length, header) -> {
             CancelRequestDecoder decoder = new CancelRequestDecoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
-            publish(orderUpdates, SimOrderCodec.encodeUpdate(core.cancel(decoder.clientOrderId()), buffer, 0));
+            publish(orderUpdates, SimOrderCodec.encodeUpdate(core.cancel(decoder.clientOrderId()), updateSequence.incrementAndGet(), buffer, 0));
             cancels[0]++;
         }, fragmentLimit);
         return md + orders[0] + cancels[0];
     }
 
     private void publish(Publication publication, int length) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
         long result;
-        do {
-            result = publication.offer(buffer, 0, length);
-            if (result < 0) {
-                idle.idle();
+        while ((result = publication.offer(buffer, 0, length)) < 0) {
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("Aeron backpressure on stream "
+                    + publication.streamId() + " for more than 5s");
             }
-        } while (result < 0);
+            idle.idle();
+        }
     }
 
     @Override

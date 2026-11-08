@@ -36,10 +36,10 @@
     <insert id="insertOrderFromAeron">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                             price, qty, filled_qty, status, source, venue, strategy_id,
-                            request_id, ors_id)
+                            request_id, ors_id, trading_day)
         VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
                 #{price}, #{qty}, 0, 'NEW', 'strategy', #{venue}, #{strategyId},
-                #{requestId}, #{orsId})
+                #{requestId}, #{orsId}, #{tradingDay}::date)
         ON CONFLICT (client_order_id) DO NOTHING
     </insert>
 
@@ -48,11 +48,19 @@
             filled_qty = GREATEST(filled_qty, #{filledQty}),
             request_id = CASE WHEN request_id IS NULL OR request_id = '' THEN #{requestId} ELSE request_id END,
             error_msg = CASE WHEN #{reason} = '' OR #{reason} = 'ACCEPTED' THEN error_msg ELSE #{reason} END,
+            last_update_seq = GREATEST(last_update_seq, #{sequence}),
             last_update_ts = GREATEST(last_update_ts, #{eventTimestamp})
         WHERE client_order_id = #{clientOrderId}
-          AND (last_update_ts = 0 OR last_update_ts &lt;= #{eventTimestamp})
+          AND (
+                last_update_seq &lt; #{sequence}
+                OR (last_update_seq = #{sequence}
+                    AND (last_update_ts = 0 OR last_update_ts &lt;= #{eventTimestamp}))
+                OR (last_update_seq = 0 AND #{sequence} = 0
+                    AND (last_update_ts = 0 OR last_update_ts &lt;= #{eventTimestamp}))
+              )
           AND NOT (status IN ('FILLED', 'CANCELED', 'REJECTED', 'FAILED')
-                   AND #{eventTimestamp} = 0 AND #{status} IN ('NEW', 'OPEN', 'PARTIAL'))
+                   AND #{sequence} = 0 AND #{eventTimestamp} = 0
+                   AND #{status} IN ('NEW', 'OPEN', 'PARTIAL'))
     </update>
 
     <select id="findOrder" resultType="java.util.Map">
@@ -126,7 +134,7 @@
 
     <select id="listPositions" resultType="java.util.Map">
         SELECT instrument_id, long_qty, short_qty, today_long, today_short,
-               yesterday_long, yesterday_short, avg_price
+               yesterday_long, yesterday_short, avg_price, long_avg_price, short_avg_price
         FROM positions WHERE account_id = #{accountId}
     </select>
 
@@ -140,6 +148,7 @@
         SELECT COALESCE(sum(t.qty), 0)
         FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
         WHERE o.account_id = #{accountId}
+          AND t.trading_day = #{tradingDay}::date
     </select>
 
     <select id="grossPositionByAccount" resultType="int">
@@ -157,8 +166,21 @@
         INSERT INTO aeron_consumer_positions (consumer, stream_id, position, updated_at)
         VALUES (#{consumer}, #{streamId}, #{position}, now())
         ON CONFLICT (consumer, stream_id) DO UPDATE SET
-            position = EXCLUDED.position, updated_at = now()
+            position = GREATEST(aeron_consumer_positions.position, EXCLUDED.position),
+            updated_at = now()
     </insert>
+
+    <insert id="insertConsumerFailure">
+        INSERT INTO aeron_consumer_failures
+            (consumer, stream_id, event_type, event_key, payload, error)
+        VALUES (#{consumer}, #{streamId}, #{eventType}, #{eventKey}, #{payload}, #{error})
+    </insert>
+
+    <update id="resolveConsumerFailure">
+        UPDATE aeron_consumer_failures SET resolved_at = now()
+        WHERE event_type = #{eventType} AND event_key = #{eventKey}
+          AND resolved_at IS NULL
+    </update>
 
     <select id="listConsumerPositions" resultType="java.util.Map">
         SELECT consumer, stream_id, position, updated_at
@@ -183,7 +205,7 @@
 
     <select id="findPosition" resultType="java.util.Map">
         SELECT long_qty, short_qty, today_long, today_short,
-               yesterday_long, yesterday_short, avg_price
+               yesterday_long, yesterday_short, avg_price, long_avg_price, short_avg_price
         FROM positions
         WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
     </select>
@@ -191,14 +213,15 @@
     <insert id="upsertPosition">
         INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
                                today_long, today_short, yesterday_long, yesterday_short,
-                               avg_price, updated_at)
+                               avg_price, long_avg_price, short_avg_price, updated_at)
         VALUES (#{accountId}, #{instrumentId}, #{longQty}, #{shortQty},
                 #{todayLong}, #{todayShort}, #{yesterdayLong}, #{yesterdayShort},
-                #{avgPrice}, now())
+                #{avgPrice}, #{longAvgPrice}, #{shortAvgPrice}, now())
         ON CONFLICT (account_id, instrument_id) DO UPDATE SET
             long_qty = EXCLUDED.long_qty, short_qty = EXCLUDED.short_qty,
             today_long = EXCLUDED.today_long, today_short = EXCLUDED.today_short,
             yesterday_long = EXCLUDED.yesterday_long, yesterday_short = EXCLUDED.yesterday_short,
-            avg_price = EXCLUDED.avg_price, updated_at = now()
+            avg_price = EXCLUDED.avg_price, long_avg_price = EXCLUDED.long_avg_price,
+            short_avg_price = EXCLUDED.short_avg_price, updated_at = now()
     </insert>
 </mapper>

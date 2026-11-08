@@ -7,6 +7,7 @@ import com.quantlink.fin.control.ledger.ExecutionLedgerService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import com.quantlink.fin.telemetry.TelemetryEvent;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
+import com.quantlink.fin.control.market.TradingCalendarService;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.OrderRequestDecoder;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
@@ -36,6 +37,7 @@ public class AeronOrderUpdateConsumer {
     private final ExecutionLedgerService executionLedger;
     private final TelemetryService telemetry;
     private final MarketDataBroadcaster broadcaster;
+    private final TradingCalendarService tradingCalendar;
     private final boolean enabled;
     private final String aeronDir;
     private Aeron aeron;
@@ -49,7 +51,7 @@ public class AeronOrderUpdateConsumer {
     private volatile long lastCheckpointMs;
 
     private record PendingUpdate(String status, int filledQty, String reason,
-                                 String requestId, long eventTimestamp) {
+                                 String requestId, long eventTimestamp, long sequence) {
     }
 
     private record PendingTrade(String tradeId, long clientOrderId, String instrumentId,
@@ -66,6 +68,7 @@ public class AeronOrderUpdateConsumer {
                                     ExecutionLedgerService executionLedger,
                                     TelemetryService telemetry,
                                     MarketDataBroadcaster broadcaster,
+                                    TradingCalendarService tradingCalendar,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
         this.orders = orders;
@@ -73,6 +76,7 @@ public class AeronOrderUpdateConsumer {
         this.executionLedger = executionLedger;
         this.telemetry = telemetry;
         this.broadcaster = broadcaster;
+        this.tradingCalendar = tradingCalendar;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
     }
@@ -126,6 +130,7 @@ public class AeronOrderUpdateConsumer {
                         System.err.println("[order-request] failed; queued for retry: "
                             + ex.getMessage());
                         if (pendingOrderRequests.size() < 1000) pendingOrderRequests.add(raw);
+                        recordFailure("ORDER_REQUEST", clientOrderId(raw), raw, ex);
                     }
                 }, 10);
             }
@@ -144,11 +149,12 @@ public class AeronOrderUpdateConsumer {
                         reason = reason.substring("CANCEL_FAILED:".length());
                     }
                     int updated = orders.applyOrderUpdate(status, decoder.filledQty(), reason,
-                        decoder.clientOrderId(), decoder.requestId(), decoder.timestamp());
+                        decoder.clientOrderId(), decoder.requestId(), decoder.timestamp(),
+                        decoder.sequence());
                     if (updated == 0) {
                         pendingUpdates.put(decoder.clientOrderId(),
                             new PendingUpdate(status, decoder.filledQty(), reason,
-                                decoder.requestId(), decoder.timestamp()));
+                                decoder.requestId(), decoder.timestamp(), decoder.sequence()));
                     }
                     emitOrder(decoder.clientOrderId(), status, reason);
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
@@ -162,7 +168,10 @@ public class AeronOrderUpdateConsumer {
                                 .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                             pendingUpdates.put(decoder.clientOrderId(),
                                 new PendingUpdate(decoder.status().name(), decoder.filledQty(),
-                                    decoder.reason(), decoder.requestId(), decoder.timestamp()));
+                                    decoder.reason(), decoder.requestId(), decoder.timestamp(),
+                                    decoder.sequence()));
+                            recordFailure("ORDER_UPDATE", Long.toString(decoder.clientOrderId()),
+                                copy(buffer, offset, length), ex);
                         } catch (RuntimeException ignored) { }
                     }
                 }
@@ -189,6 +198,8 @@ public class AeronOrderUpdateConsumer {
                                 decoder.instrumentId(), decoder.side() == com.quantlink.fin.sbe.Side.BUY
                                     ? "B" : "S", decoder.price(), decoder.qty(), decoder.requestId()));
                         }
+                        recordFailure("TRADE", decoder.tradeId(),
+                            copy(buffer, offset, length), ex);
                     } catch (RuntimeException ignored) { }
                 }
             }, 10);
@@ -209,8 +220,11 @@ public class AeronOrderUpdateConsumer {
         while ((raw = pendingOrderRequests.poll()) != null) {
             try {
                 UnsafeBuffer buffer = new UnsafeBuffer(raw);
-                applyOrderRequest(new OrderRequestDecoder().wrapAndApplyHeader(
-                    buffer, 0, new MessageHeaderDecoder()));
+                OrderRequestDecoder request = new OrderRequestDecoder().wrapAndApplyHeader(
+                    buffer, 0, new MessageHeaderDecoder());
+                applyOrderRequest(request);
+                orders.resolveConsumerFailure("ORDER_REQUEST",
+                    Long.toString(request.clientOrderId()));
             } catch (RuntimeException ex) {
                 if (pendingOrderRequests.size() < 1000) pendingOrderRequests.add(raw);
                 System.err.println("[order-request] retry failed: " + ex.getMessage());
@@ -221,8 +235,10 @@ public class AeronOrderUpdateConsumer {
             PendingUpdate update = entry.getValue();
             try {
                 if (orders.applyOrderUpdate(update.status(), update.filledQty(), update.reason(),
-                    entry.getKey(), update.requestId(), update.eventTimestamp()) > 0) {
+                    entry.getKey(), update.requestId(), update.eventTimestamp(),
+                    update.sequence()) > 0) {
                     pendingUpdates.remove(entry.getKey());
+                    orders.resolveConsumerFailure("ORDER_UPDATE", Long.toString(entry.getKey()));
                 }
             } catch (RuntimeException ex) {
                 System.err.println("[order-update] retry failed: " + ex.getMessage());
@@ -236,6 +252,7 @@ public class AeronOrderUpdateConsumer {
                 try {
                     applyTrade(trade.tradeId(), trade.clientOrderId(), trade.instrumentId(),
                         trade.side(), trade.price(), trade.qty(), trade.requestId());
+                    orders.resolveConsumerFailure("TRADE", trade.tradeId());
                 } catch (RuntimeException ex) {
                     entry.getValue().add(trade);
                     System.err.println("[trade] retry failed: " + ex.getMessage());
@@ -250,6 +267,10 @@ public class AeronOrderUpdateConsumer {
         long now = System.currentTimeMillis();
         if (now - lastCheckpointMs < 1_000) return;
         lastCheckpointMs = now;
+        // Only advance the durable replay position when every event seen so
+        // far is committed. A failed DB write keeps the checkpoint behind the
+        // failure so a restart replays the event instead of losing it.
+        if (hasPending()) return;
         for (Subscription subscription : updateSubscriptions) {
             recordPosition(subscription);
         }
@@ -261,10 +282,49 @@ public class AeronOrderUpdateConsumer {
         }
     }
 
+    private void recordFailure(String type, String key, byte[] raw, RuntimeException ex) {
+        try {
+            String payload = java.util.Base64.getEncoder().encodeToString(raw);
+            orders.insertConsumerFailure("control-plane", 0, type,
+                key == null ? "" : key, payload,
+                ex.getMessage() == null ? ex.toString() : ex.getMessage());
+        } catch (RuntimeException ignored) {
+            // If the DB is down this insert also fails; the replay checkpoint
+            // still holds back, so recovery does not depend on this row.
+        }
+    }
+
+    private static String clientOrderId(byte[] raw) {
+        try {
+            UnsafeBuffer buffer = new UnsafeBuffer(raw);
+            return Long.toString(new OrderRequestDecoder().wrapAndApplyHeader(
+                buffer, 0, new MessageHeaderDecoder()).clientOrderId());
+        } catch (RuntimeException ex) {
+            return "";
+        }
+    }
+
+    private static byte[] copy(org.agrona.DirectBuffer buffer, int offset, int length) {
+        byte[] raw = new byte[length];
+        buffer.getBytes(offset, raw, 0, length);
+        return raw;
+    }
+
+    private boolean hasPending() {
+        if (!pendingOrderRequests.isEmpty() || !pendingUpdates.isEmpty()) return true;
+        for (ConcurrentLinkedQueue<PendingTrade> queue : pendingTrades.values()) {
+            if (!queue.isEmpty()) return true;
+        }
+        return false;
+    }
+
     private void recordPosition(Subscription subscription) {
         try {
             if (subscription.imageCount() == 0) return;
-            long position = subscription.imageAtIndex(0).position();
+            long position = 0;
+            for (int i = 0; i < subscription.imageCount(); i++) {
+                position = Math.max(position, subscription.imageAtIndex(i).position());
+            }
             if (position > 0) {
                 orders.upsertConsumerPosition("control-plane",
                     subscription.streamId(), position);
@@ -300,7 +360,7 @@ public class AeronOrderUpdateConsumer {
         String orsId = route.get("route_id") == null ? null : String.valueOf(route.get("route_id"));
         int inserted = orders.insertOrderFromAeron(clientOrderId, request.requestId(), strategyId,
             accountId, request.instrumentId(), side, offset, request.price(), request.qty(),
-            venue, orsId);
+            venue, orsId, tradingCalendar.tradingDayForNow().toString());
         if (inserted > 0 && request.requestId() != null && !request.requestId().isBlank()) {
             auditMapper.insertWithRequest("runtime-runner", "STRATEGY_ORDER",
                 strategyId == null ? "" : strategyId, "{}", request.requestId());
@@ -326,7 +386,7 @@ public class AeronOrderUpdateConsumer {
         PendingUpdate update = pendingUpdates.remove(clientOrderId);
         if (update != null) {
             orders.applyOrderUpdate(update.status(), update.filledQty(), update.reason(),
-                clientOrderId, update.requestId(), update.eventTimestamp());
+                clientOrderId, update.requestId(), update.eventTimestamp(), update.sequence());
         }
         ConcurrentLinkedQueue<PendingTrade> trades = pendingTrades.remove(clientOrderId);
         if (trades != null) {

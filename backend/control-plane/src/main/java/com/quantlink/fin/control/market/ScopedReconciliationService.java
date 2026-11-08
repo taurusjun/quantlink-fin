@@ -5,6 +5,8 @@ import com.quantlink.fin.control.mapper.ReconciliationMapper;
 import com.quantlink.fin.control.mapper.ReconciliationStatusMapper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -44,10 +46,6 @@ public class ScopedReconciliationService {
     public State check(String strategyId) {
         Map<String, Object> row = statusMapper.find("STRATEGY", strategyId);
         if (row == null) {
-            refresh(strategyId);
-            row = statusMapper.find("STRATEGY", strategyId);
-        }
-        if (row == null) {
             return new State(false, 1, List.of(Map.of("type", "NO_RECONCILIATION_STATUS",
                 "detail", "no reconciliation status for " + strategyId)), null, 1);
         }
@@ -68,6 +66,7 @@ public class ScopedReconciliationService {
         return new State(passed, issues.size(), issues, lastSuccess, failures);
     }
 
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void refresh(String strategyId) {
         List<Map<String, Object>> issues = new ArrayList<>();
         for (Map<String, Object> position : mapper.listStrategyPositionNets(strategyId)) {

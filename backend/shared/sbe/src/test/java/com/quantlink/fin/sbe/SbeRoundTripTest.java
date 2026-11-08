@@ -167,7 +167,8 @@ class SbeRoundTripTest {
             .reason("")
             .timestamp(1_760_000_000_000_000_000L)
             .requestId("req-update")
-            .strategyKey("TEST-STRAT-PAIR-01");
+            .strategyKey("TEST-STRAT-PAIR-01")
+            .sequence(42L);
 
         OrderUpdateDecoder update = new OrderUpdateDecoder()
             .wrapAndApplyHeader(buf, 0, new MessageHeaderDecoder());
@@ -176,6 +177,7 @@ class SbeRoundTripTest {
         assertEquals("CFFEX200000001", update.exchangeOrderId());
         assertEquals("req-update", update.requestId());
         assertEquals("TEST-STRAT-PAIR-01", update.strategyKey());
+        assertEquals(42L, update.sequence());
 
         UnsafeBuffer tradeBuf = buffer();
         new TradeEncoder()
@@ -234,7 +236,9 @@ class SbeRoundTripTest {
             .yesterdayLong(1)
             .yesterdayShort(0)
             .avgPrice(918.42)
-            .timestamp(1_760_000_000_000_000_000L);
+            .timestamp(1_760_000_000_000_000_000L)
+            .longAvgPrice(918.40)
+            .shortAvgPrice(918.44);
 
         PositionSnapshotDecoder position = new PositionSnapshotDecoder()
             .wrapAndApplyHeader(posBuf, 0, new MessageHeaderDecoder());
@@ -242,6 +246,8 @@ class SbeRoundTripTest {
         assertEquals(2, position.longQty());
         assertEquals(1, position.todayLong());
         assertEquals(918.42, position.avgPrice(), 1e-9);
+        assertEquals(918.40, position.longAvgPrice(), 1e-9);
+        assertEquals(918.44, position.shortAvgPrice(), 1e-9);
 
         UnsafeBuffer healthBuf = buffer();
         new GatewayHealthEncoder()

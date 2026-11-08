@@ -82,7 +82,9 @@ public final class AeronOrderGateway implements OrderGateway {
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private final Set<String> seenTrades = ConcurrentHashMap.newKeySet();
     private final Path tradeDedupFile;
-    private final AtomicLong sequence = new AtomicLong();
+    private long idBlockBase;
+    private long idBlockSize;
+    private long idBlockNext;
     private final Thread pollThread;
     private final Thread riskThread;
     private volatile boolean running = true;
@@ -141,6 +143,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 + ".trades");
         this.tradeDedupFile = Path.of(dedup);
         loadSeenTrades();
+        allocateClientOrderIdBlock();
 
         Aeron.Context aeronContext = new Aeron.Context();
         if (!config.aeronDir().isBlank()) {
@@ -367,7 +370,10 @@ public final class AeronOrderGateway implements OrderGateway {
             throw new IllegalStateException(reconciliationReason());
         }
         double available = number(risk.get("available"), -1);
-        if (available >= 0 && available <= 0) {
+        if (available < 0) {
+            throw new IllegalStateException("account available funds unavailable");
+        }
+        if (available <= 0) {
             throw new IllegalStateException("account has no available funds");
         }
         if (calendarRequired && !sessionOpen(intent.instrumentId(), limits)) {
@@ -649,7 +655,7 @@ public final class AeronOrderGateway implements OrderGateway {
         if (reason != null && reason.startsWith("CANCEL_FAILED:")) {
             status = "OPEN";
         }
-        int filled = decoder.filledQty() > 0 ? decoder.filledQty() : current.filledQty();
+        int filled = Math.max(current.filledQty(), decoder.filledQty());
         LocalOrder updated = new LocalOrder(current.id(), current.instrumentId(),
             current.side(), current.offset(), current.price(), current.qty(), filled,
             status, firstNonBlank(decoder.requestId(), current.requestId(), ""),
@@ -688,7 +694,8 @@ public final class AeronOrderGateway implements OrderGateway {
         if (order != null) {
             orders.computeIfPresent(order.id(), (id, current) -> new LocalOrder(
                 current.id(), current.instrumentId(), current.side(), current.offset(),
-                current.price(), current.qty(), current.filledQty() + qty,
+                current.price(), current.qty(),
+                Math.min(current.qty(), current.filledQty() + qty),
                 current.status(), current.requestId(), current.createdAtMillis()));
         }
     }
@@ -781,11 +788,33 @@ public final class AeronOrderGateway implements OrderGateway {
         }
     }
 
-    private long nextClientOrderId() {
-        // CTP OrderRef is char[13], so keep the numeric id within 12 digits.
-        long base = System.currentTimeMillis() % 900_000_000L;
-        long suffix = sequence.incrementAndGet() % 1_000;
-        return base * 1_000 + suffix;
+    private synchronized long nextClientOrderId() {
+        if (idBlockSize <= 0 || idBlockNext < idBlockBase
+            || idBlockNext >= idBlockBase + idBlockSize) {
+            allocateClientOrderIdBlock();
+        }
+        long id = idBlockNext++;
+        if (id > 999_999_999_999L) {
+            throw new IllegalStateException("client order id space exhausted");
+        }
+        return id;
+    }
+
+    private synchronized void allocateClientOrderIdBlock() {
+        try {
+            ControlPlaneClient.ClientOrderIdBlock block =
+                client.allocateClientOrderIds(1_000_000L);
+            if (block.base() <= 0 || block.size() <= 0
+                || block.base() + block.size() > 900_000_000_000L) {
+                throw new IllegalStateException("invalid client order id block: " + block);
+            }
+            idBlockBase = block.base();
+            idBlockSize = block.size();
+            idBlockNext = block.base();
+        } catch (Exception ex) {
+            throw new IllegalStateException("client order id allocator unavailable: "
+                + ex.getMessage(), ex);
+        }
     }
 
     @Override

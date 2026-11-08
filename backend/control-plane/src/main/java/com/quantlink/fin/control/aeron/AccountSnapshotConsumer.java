@@ -1,0 +1,85 @@
+package com.quantlink.fin.control.aeron;
+
+import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.control.market.AccountSnapshotService;
+import com.quantlink.fin.sbe.AccountSnapshotDecoder;
+import com.quantlink.fin.sbe.MessageHeaderDecoder;
+import io.aeron.Aeron;
+import io.aeron.Subscription;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/** Consumes CTP trading-account snapshots into a reconciliation table. */
+@Component
+public class AccountSnapshotConsumer {
+    private final AccountSnapshotService snapshots;
+    private final boolean enabled;
+    private final String aeronDir;
+    private Aeron aeron;
+    private Subscription subscription;
+    private Thread worker;
+    private volatile boolean running;
+
+    public AccountSnapshotConsumer(AccountSnapshotService snapshots,
+                                   @Value("${qf.aeron.enabled:false}") boolean enabled,
+                                   @Value("${qf.aeron.dir:}") String aeronDir) {
+        this.snapshots = snapshots;
+        this.enabled = enabled;
+        this.aeronDir = aeronDir;
+    }
+
+    @PostConstruct
+    public void start() {
+        if (!enabled) return;
+        try {
+            Aeron.Context context = new Aeron.Context();
+            if (aeronDir != null && !aeronDir.isBlank()) context.aeronDirectoryName(aeronDir);
+            aeron = Aeron.connect(context);
+            subscription = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ACCOUNT_SNAPSHOT);
+            running = true;
+            worker = new Thread(this::run, "qf-account-snapshots");
+            worker.setDaemon(true);
+            worker.start();
+        } catch (Exception ex) {
+            running = false;
+        }
+    }
+
+    private void run() {
+        while (running) {
+            subscription.poll((buffer, offset, length, header) -> {
+                try {
+                    AccountSnapshotDecoder decoder = new AccountSnapshotDecoder()
+                        .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                    snapshots.record(trim(decoder.accountId()), decoder.balance(),
+                        decoder.available(), decoder.margin(), decoder.commission(),
+                        decoder.timestamp());
+                } catch (RuntimeException ex) {
+                    System.err.println("[account-snapshot] " + ex.getMessage());
+                }
+            }, 10);
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private static String trim(String value) {
+        int end = 0;
+        while (end < value.length() && value.charAt(end) != 0) end++;
+        return value.substring(0, end).trim();
+    }
+
+    @PreDestroy
+    public void stop() {
+        running = false;
+        if (worker != null) worker.interrupt();
+        if (subscription != null) subscription.close();
+        if (aeron != null) aeron.close();
+    }
+}

@@ -11,7 +11,7 @@ import java.util.List;
 public class PositionSnapshotService {
     public record Row(String instrumentId, int longQty, int shortQty, int todayLong,
                       int todayShort, int yesterdayLong, int yesterdayShort, double avgPrice,
-                      long timestamp) {
+                      double longAvgPrice, double shortAvgPrice, long timestamp) {
     }
 
     private final PositionSnapshotMapper mapper;
@@ -34,11 +34,18 @@ public class PositionSnapshotService {
             }
         }
         mapper.insertHistory(accountId);
-        mapper.deletePositions(accountId);
+        if (rows.isEmpty()) {
+            mapper.deletePositions(accountId);
+        } else {
+            mapper.deletePositionsMissing(accountId,
+                rows.stream().map(Row::instrumentId).toList());
+        }
         for (Row row : rows) {
             mapper.upsertPosition(accountId, row.instrumentId(), row.longQty(), row.shortQty(),
                 row.todayLong(), row.todayShort(), row.yesterdayLong(), row.yesterdayShort(),
-                row.avgPrice());
+                row.avgPrice(),
+                row.longAvgPrice() > 0 ? row.longAvgPrice() : row.avgPrice(),
+                row.shortAvgPrice() > 0 ? row.shortAvgPrice() : row.avgPrice());
         }
     }
 }

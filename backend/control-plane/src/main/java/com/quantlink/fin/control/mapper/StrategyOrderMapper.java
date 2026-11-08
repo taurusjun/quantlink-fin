@@ -23,9 +23,11 @@ public interface StrategyOrderMapper {
 
     int netTradedQty(@Param("strategyId") String strategyId);
 
-    int countOrders(@Param("strategyId") String strategyId);
+    int countOrders(@Param("strategyId") String strategyId,
+                    @Param("tradingDay") String tradingDay);
 
-    int tradedQty(@Param("strategyId") String strategyId);
+    int tradedQty(@Param("strategyId") String strategyId,
+                  @Param("tradingDay") String tradingDay);
 
     Double findDailyPnl(@Param("strategyId") String strategyId);
 
@@ -56,7 +58,8 @@ public interface StrategyOrderMapper {
 
     int countOpenOrdersByAccount(@Param("accountId") String accountId);
 
-    long tradedQtyByAccount(@Param("accountId") String accountId);
+    long tradedQtyByAccount(@Param("accountId") String accountId,
+                            @Param("tradingDay") String tradingDay);
 
     int grossPositionByAccount(@Param("accountId") String accountId);
 }

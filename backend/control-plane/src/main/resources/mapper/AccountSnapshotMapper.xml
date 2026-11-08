@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.AccountSnapshotMapper">
+
+    <insert id="insert">
+        INSERT INTO account_snapshots
+            (account_id, balance, available, margin, commission, snapshot_at)
+        VALUES (#{accountId}, #{balance}, #{available}, #{margin}, #{commission},
+                to_timestamp(#{snapshotAt} / 1000000000.0))
+    </insert>
+
+    <select id="latest" resultType="java.util.Map">
+        SELECT account_id, balance, available, margin, commission, snapshot_at,
+               EXTRACT(EPOCH FROM (now() - snapshot_at)) AS age_seconds
+        FROM account_snapshots
+        WHERE account_id = #{accountId}
+        ORDER BY snapshot_at DESC
+        LIMIT 1
+    </select>
+</mapper>

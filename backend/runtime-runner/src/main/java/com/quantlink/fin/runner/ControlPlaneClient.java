@@ -73,6 +73,9 @@ public final class ControlPlaneClient {
     public record DeploymentState(String status, long deploymentId, long generation) {
     }
 
+    public record ClientOrderIdBlock(long base, long size) {
+    }
+
     private final RunnerConfig config;
     private volatile String accountId;
     private final ObjectMapper mapper = new ObjectMapper()
@@ -284,6 +287,17 @@ public final class ControlPlaneClient {
         } catch (Exception ignored) {
             // state reporting is best effort; signal/alert path continues
         }
+    }
+
+    public ClientOrderIdBlock allocateClientOrderIds(long size)
+        throws IOException, InterruptedException {
+        HttpResponse<String> response = post("/api/v1/orders/client-id-block?size=" + size, "{}");
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("client order id block HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        Map<String, Object> row = mapper.readValue(response.body(), ROWS2);
+        return new ClientOrderIdBlock(number(row.get("base")), number(row.get("size")));
     }
 
     public Map<String, Object> executionContext() throws IOException, InterruptedException {

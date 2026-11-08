@@ -62,7 +62,7 @@ public class StrategyDeploymentController {
     @GetMapping("/agent")
     public List<Map<String, Object>> forAgent(@RequestParam String agentId,
                                                HttpServletRequest http) {
-        agentToken.verify(http);
+        agentToken.verify(http, agentId);
         return withResponseColumns(mapper.forAgent(agentId), AGENT_DEPLOYMENT_COLUMNS);
     }
 

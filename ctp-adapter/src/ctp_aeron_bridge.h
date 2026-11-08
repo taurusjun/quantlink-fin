@@ -9,11 +9,15 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <atomic>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
+#include "quantlink_fin_sbe/AccountSnapshot.h"
 #include "quantlink_fin_sbe/CancelRequest.h"
 #include "quantlink_fin_sbe/MarketData.h"
 #include "quantlink_fin_sbe/MessageHeader.h"
@@ -41,10 +45,11 @@ public:
                    int updateStream = 2002, int tradeStream = 2003,
                    int cancelStream = 2004, std::string agentId = "",
                    std::string boundAccount = "", long expectedFencingToken = 0,
-                   int positionStream = 2006)
+                   int positionStream = 2006, int accountStream = 2007)
         : session_(session), agentId_(std::move(agentId)),
           boundAccount_(std::move(boundAccount)),
           expectedFencingToken_(expectedFencingToken) {
+        loadOrderSequence();
         aeron::Context context;
         context.aeronDir(dir);
         context.preTouchMappedMemory(true);
@@ -55,6 +60,7 @@ public:
         orderSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", orderStream));
         cancelSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", cancelStream));
         positionPub_ = findPublication(aeron_->addPublication("aeron:ipc", positionStream));
+        accountPub_ = findPublication(aeron_->addPublication("aeron:ipc", accountStream));
 
         session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
         session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
@@ -78,7 +84,9 @@ public:
                 .yesterdayLong(position.yesterdayLong)
                 .yesterdayShort(position.yesterdayShort)
                 .avgPrice(position.avgPrice)
-                .timestamp(epochNanos());
+                .timestamp(epochNanos())
+                .longAvgPrice(position.longAvgPrice)
+                .shortAvgPrice(position.shortAvgPrice);
             offer(*positionPub_, buffer, message.encodedLength() + 8);
         }
         // Sentinel: empty instrumentId = end of this account snapshot.
@@ -91,6 +99,24 @@ public:
             .putInstrumentId("")
             .timestamp(epochNanos());
         offer(*positionPub_, buffer, end.encodedLength() + 8);
+    }
+
+    void publishAccount(const std::string& accountId, const AccountSnapshot& account) {
+        alignas(64) char storage[1024];
+        std::memset(storage, 0, sizeof(storage));
+        aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        quantlink_fin_sbe::AccountSnapshot message;
+        message.wrapAndApplyHeader(storage, 0, sizeof(storage))
+            .putAccountId(accountId)
+            .balance(account.balance)
+            .available(account.available)
+            .margin(account.margin)
+            .frozenMargin(0)
+            .commission(account.commission)
+            .closeProfit(0)
+            .positionProfit(0)
+            .timestamp(epochNanos());
+        offer(*accountPub_, buffer, message.encodedLength() + 8);
     }
 
     void poll() {
@@ -163,6 +189,7 @@ public:
         updatePub_.reset();
         tradePub_.reset();
         positionPub_.reset();
+        accountPub_.reset();
         orderSub_.reset();
         cancelSub_.reset();
         aeron_.reset();
@@ -195,7 +222,12 @@ private:
 
     void offer(aeron::Publication& publication, aeron::AtomicBuffer& buffer, aeron::index_t length) {
         aeron::BusySpinIdleStrategy idle;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (publication.offer(buffer, 0, length) < 0L) {
+            if (std::chrono::steady_clock::now() > deadline) {
+                throw std::runtime_error("Aeron backpressure on stream "
+                    + std::to_string(publication.streamId()) + " for more than 5s");
+            }
             idle.idle();
         }
     }
@@ -241,7 +273,8 @@ private:
             .putReason(reason)
             .timestamp(epochNanos())
             .putRequestId(report.requestId)
-            .putStrategyKey(report.strategyKey);
+            .putStrategyKey(report.strategyKey)
+            .sequence(nextOrderSequence());
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
 
@@ -267,6 +300,28 @@ private:
         offer(*tradePub_, buffer, message.encodedLength() + 8);
     }
 
+    std::uint64_t nextOrderSequence() {
+        const std::uint64_t sequence = orderEventSequence_.fetch_add(1) + 1;
+        const std::string tmp = std::string(kOrderSequenceFile) + ".tmp";
+        std::ofstream out(tmp, std::ios::trunc);
+        if (out) {
+            out << sequence;
+            out.flush();
+            if (out.good()) {
+                std::rename(tmp.c_str(), kOrderSequenceFile);
+            }
+        }
+        return sequence;
+    }
+
+    void loadOrderSequence() {
+        std::ifstream in(kOrderSequenceFile);
+        std::uint64_t sequence = 0;
+        if (in >> sequence) {
+            orderEventSequence_.store(sequence);
+        }
+    }
+
     static quantlink_fin_sbe::OrderStatus::Value status(const std::string& value) {
         if (value == "FILLED") return quantlink_fin_sbe::OrderStatus::FILLED;
         if (value == "PARTIAL") return quantlink_fin_sbe::OrderStatus::PARTIAL;
@@ -282,11 +337,14 @@ private:
     std::shared_ptr<aeron::Publication> updatePub_;
     std::shared_ptr<aeron::Publication> tradePub_;
     std::shared_ptr<aeron::Publication> positionPub_;
+    std::shared_ptr<aeron::Publication> accountPub_;
     std::shared_ptr<aeron::Subscription> orderSub_;
     std::shared_ptr<aeron::Subscription> cancelSub_;
     std::string agentId_;
     std::string boundAccount_;
     long expectedFencingToken_{0};
+    static constexpr const char* kOrderSequenceFile = "./ctp_order_event_seq.tsv";
+    std::atomic<std::uint64_t> orderEventSequence_{0};
 };
 
 }  // namespace qf

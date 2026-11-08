@@ -73,7 +73,8 @@ public class PositionSnapshotConsumer {
                                 instrument, decoder.longQty(), decoder.shortQty(),
                                 decoder.todayLong(), decoder.todayShort(),
                                 decoder.yesterdayLong(), decoder.yesterdayShort(),
-                                decoder.avgPrice(), decoder.timestamp()));
+                                decoder.avgPrice(), decoder.longAvgPrice(),
+                                decoder.shortAvgPrice(), decoder.timestamp()));
                     }
                 } catch (RuntimeException ex) {
                     System.err.println("[position-snapshot] " + ex.getMessage());

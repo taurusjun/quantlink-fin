@@ -68,6 +68,7 @@ public final class SimVenueGateway implements AutoCloseable {
     private static final long PUBLISH_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
     private final Map<Long, SimOrderUpdate> recentUpdates = new LinkedHashMap<>();
     private long sequence;
+    private final java.util.concurrent.atomic.AtomicLong updateSequence;
     private volatile long lastEventAt = System.currentTimeMillis();
     private volatile long lastHealthAt;
     private long duplicateOrders;
@@ -86,6 +87,8 @@ public final class SimVenueGateway implements AutoCloseable {
         this.exchange = exchange;
         this.store = store;
         this.sequence = store == null || store.latest() == null ? 0 : store.latest().sequence();
+        this.updateSequence = new java.util.concurrent.atomic.AtomicLong(
+            this.sequence * 1_000_000L);
         this.marketData = new MarketDataSubscriber(aeron, config.mdChannel(), config.mdStream());
         this.marketDataOut = config.mdOutStream() > 0
             ? new MarketDataPublisher(aeron, config.mdOutChannel(), config.mdOutStream()) : null;
@@ -145,7 +148,7 @@ public final class SimVenueGateway implements AutoCloseable {
         }
         for (SimExchange.SimResult result : results) {
             remember(result.update());
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), buffer, 0));
+            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0));
             for (SimFill fill : result.fills()) {
                 publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
             }
@@ -169,7 +172,7 @@ public final class SimVenueGateway implements AutoCloseable {
         SimOrderUpdate duplicate = recentUpdates.get(request.clientOrderId());
         if (duplicate != null) {
             duplicateOrders++;
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(duplicate, buffer, 0));
+            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(duplicate, updateSequence.incrementAndGet(), buffer, 0));
             return;
         }
         SimOrderRequest order = new SimOrderRequest(
@@ -185,7 +188,7 @@ public final class SimVenueGateway implements AutoCloseable {
         if (result.update().status() == SimOrderStatus.REJECTED) ordersRejected++;
         tradesFilled += result.fills().size();
         remember(result.update());
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), buffer, 0));
+        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0));
         for (SimFill fill : result.fills()) {
             publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
         }
@@ -198,12 +201,12 @@ public final class SimVenueGateway implements AutoCloseable {
             SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), "",
                 SimSide.BUY, SimOrderStatus.REJECTED, 0, 0, 0.0,
                 "ACCOUNT_NOT_BOUND", request.requestId(), "");
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected, buffer, 0));
+            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected, updateSequence.incrementAndGet(), buffer, 0));
             return;
         }
         SimOrderUpdate update = exchange.cancel(request.clientOrderId());
         remember(update);
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, buffer, 0));
+        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, updateSequence.incrementAndGet(), buffer, 0));
         lastEventAt = System.currentTimeMillis();
         persist();
     }
@@ -214,7 +217,7 @@ public final class SimVenueGateway implements AutoCloseable {
             request.side() == com.quantlink.fin.sbe.Side.BUY ? SimSide.BUY : SimSide.SELL,
             SimOrderStatus.REJECTED, 0, request.qty(), 0.0, reason,
             request.requestId(), request.strategyKey());
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected, buffer, 0));
+        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected, updateSequence.incrementAndGet(), buffer, 0));
     }
 
     private boolean allowed(String account, String targetAgent, long fencingToken) {

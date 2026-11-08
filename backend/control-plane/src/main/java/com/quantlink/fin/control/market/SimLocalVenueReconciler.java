@@ -61,7 +61,8 @@ public class SimLocalVenueReconciler implements VenueReconciler {
             for (Map<String, Object> order : mapper.listOrders()) {
                 if (!accountId.equals(String.valueOf(order.get("account_id")))) continue;
                 String status = String.valueOf(order.get("status"));
-                if (List.of("NEW", "OPEN", "PARTIAL", "SENT").contains(status)) {
+                if (List.of("NEW", "OPEN", "PARTIAL", "SENT",
+                    "CANCEL_REQUESTED", "CANCEL_FAILED").contains(status)) {
                     localOrders.put(((Number) order.get("client_order_id")).longValue(), order);
                 }
             }
@@ -83,6 +84,11 @@ public class SimLocalVenueReconciler implements VenueReconciler {
                 if (localRemaining != venueRemaining) {
                     differences.add("remaining order=" + id + " local=" + localRemaining
                         + " venue=" + venueRemaining);
+                }
+                int venueFilled = venueOrder.path("filled").asInt();
+                if (filled != venueFilled) {
+                    differences.add("filled order=" + id + " local=" + filled
+                        + " venue=" + venueFilled);
                 }
                 double localPrice = ((Number) local.get("price")).doubleValue();
                 double venuePrice = venueOrder.path("price").asDouble();
