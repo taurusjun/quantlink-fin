@@ -74,3 +74,9 @@ java -Daeron.dir=/var/lib/quantlink-fin/aeron \
 ```text
 GET /api/v1/aeron/consumer-positions
 ```
+
+## 启动自动重放
+
+`deploy/quantlink-fin-archive-replay.service` 在 control-plane 启动后，重放最新
+2120/2121/2122/2123 recording 到原 stream，持续 30 秒后停止。控制面按
+`client_order_id`/`trade_id` 幂等，OrderUpdate 用 `last_update_ts` 防止旧消息回退状态。
