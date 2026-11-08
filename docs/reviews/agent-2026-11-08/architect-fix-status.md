@@ -17,7 +17,7 @@
 | P0-08 本地持仓 | 部分 | 每次 risk 刷新都按控制面快照重置；replay trade 去重仍只看进程内 |
 | P0-09 结算 | 部分 | 同日重复结算直接返回历史结果；ledger 现金只在插入成功时变动；多空并存/盘中保证金未做 |
 | P0-10 场所对账 | 部分 | 快照 TTL 5s、按 account 过滤、写快照 temp+rename；trades/accounts/CTP 仍缺 |
-| P0-11 手工/canary | 未修 | 仍未完全收敛到统一风控/账本 |
+| P0-11 手工/canary | 部分 | 手工单已接入账户限额与 5% 价格笼子；canary/统一账本仍未收敛 |
 | P0-12 CTP orderMeta | 未修 | 需 C++ Adapter ReqQryOrder 恢复 |
 | P0-13 持仓快照 | 部分 | 整快照事务化 + timestamp 防旧快照；成交位点比较未做 |
 
