@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { isOfflineDemo } from '../api/client'
+import { fetchWsTicket, isOfflineDemo } from '../api/client'
 
 export type MarketTick = {
   instrumentId: string
@@ -78,10 +78,18 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const connect = () => {
+    const connect = async () => {
+      if (cancelled) return
+      let ticket = ''
+      try {
+        ticket = await fetchWsTicket()
+      } catch {
+        if (!cancelled) timer = window.setTimeout(connect, 2000)
+        return
+      }
       if (cancelled) return
       const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-      socket = new WebSocket(`${protocol}://${window.location.host}/ws/market`)
+      socket = new WebSocket(`${protocol}://${window.location.host}/ws/market?ticket=${encodeURIComponent(ticket)}`)
       socket.onopen = () => setConnected(true)
       socket.onclose = () => {
         setConnected(false)
@@ -113,7 +121,7 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
     }
 
     void load()
-    connect()
+    void connect()
     return () => {
       cancelled = true
       if (timer) window.clearTimeout(timer)

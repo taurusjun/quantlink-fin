@@ -576,3 +576,27 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS last_update_ts BIGINT NOT NULL DEFAU
 
 ALTER TABLE strategy_alerts ADD COLUMN IF NOT EXISTS silenced_until TIMESTAMPTZ;
 ALTER TABLE strategy_alerts ADD COLUMN IF NOT EXISTS silenced_by TEXT NOT NULL DEFAULT '';
+
+
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS prev_hash TEXT;
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS entry_hash TEXT;
+
+CREATE OR REPLACE FUNCTION audit_hash_chain()
+RETURNS trigger AS $audit_hash$
+DECLARE
+    previous TEXT;
+BEGIN
+    SELECT entry_hash INTO previous FROM audit_log ORDER BY id DESC LIMIT 1;
+    NEW.prev_hash := COALESCE(previous, '');
+    NEW.entry_hash := md5(
+        COALESCE(NEW.prev_hash, '') || COALESCE(NEW.actor, '') || '|' ||
+        COALESCE(NEW.action, '') || '|' || COALESCE(NEW.target, '') || '|' ||
+        COALESCE(NEW.payload_json::text, '{}') || '|' || COALESCE(NEW.request_id, ''));
+    RETURN NEW;
+END;
+$audit_hash$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_audit_hash_chain ON audit_log;
+CREATE TRIGGER trg_audit_hash_chain
+BEFORE INSERT ON audit_log
+FOR EACH ROW EXECUTE FUNCTION audit_hash_chain();

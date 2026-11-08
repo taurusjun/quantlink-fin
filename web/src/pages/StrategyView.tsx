@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { apiGet, apiPost } from '../api/client'
+import { apiGet, apiPost, fetchWsTicket } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import { useStrategyAlerts, type StrategyAlert } from '../hooks/useStrategyAlerts'
 import {
@@ -517,10 +517,18 @@ export default function StrategyView() {
       refreshTimer = window.setTimeout(() => { void load(false) }, 250)
     }
 
-    const connect = () => {
+    const connect = async () => {
+      if (cancelled) return
+      let ticket = ''
+      try {
+        ticket = await fetchWsTicket()
+      } catch {
+        if (!cancelled) retryTimer = window.setTimeout(connect, 2000)
+        return
+      }
       if (cancelled) return
       const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-      socket = new WebSocket(`${protocol}://${window.location.host}/ws/market`)
+      socket = new WebSocket(`${protocol}://${window.location.host}/ws/market?ticket=${encodeURIComponent(ticket)}`)
       socket.onopen = () => {
         setWsConnected(true)
         if (fallbackTimer) window.clearInterval(fallbackTimer)

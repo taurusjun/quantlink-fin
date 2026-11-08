@@ -116,6 +116,19 @@ export default function ManualOrder() {
   }, [])
 
   useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (event.key.toLowerCase() === 'b') setSide('B')
+      if (event.key.toLowerCase() === 's') setSide('S')
+      if (event.key === 'F2') document.querySelector<HTMLInputElement>('[data-testid="manual-price"]')?.focus()
+      if (event.key === 'Escape') setConfirmOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
     if (lastPrice != null) setPrice(String(lastPrice))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instrumentId])

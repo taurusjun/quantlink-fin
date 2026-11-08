@@ -170,6 +170,8 @@ export default function Strategies() {
   const readOnly = source === 'ERROR' || source === 'OFFLINE'
   const [deployOrs, setDeployOrs] = useState('')
   const [pairTarget, setPairTarget] = useState<string | null>(null)
+  const [historyTarget, setHistoryTarget] = useState<StrategyRow | null>(null)
+  const [historyRows, setHistoryRows] = useState<Array<Record<string, unknown>>>([])
   const [overrideEnabled, setOverrideEnabled] = useState(false)
   const [overrideValues, setOverrideValues] = useState<Record<string, string>>({})
   const [globalCommon, setGlobalCommon] = useState<Record<string, string>>({})
@@ -180,7 +182,7 @@ export default function Strategies() {
       event.returnValue = '策略配置未保存'
     }
     window.addEventListener('beforeunload', guard)
-    return () => window.removeEventListener('beforeunload', guard)
+  return () => window.removeEventListener('beforeunload', guard)
   }, [open])
 
   const steps = form.template === 'FUTURES_PAIR'
@@ -465,6 +467,29 @@ export default function Strategies() {
     </Stack>
   )
 
+  const openHistory = async (row: StrategyRow) => {
+    if (!row.deploymentId) return
+    setHistoryTarget(row)
+    try {
+      setHistoryRows(await apiGet<Array<Record<string, unknown>>>(
+        `/api/v1/strategy-deployments/${row.deploymentId}/history`))
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '历史版本加载失败')
+      setHistoryRows([])
+    }
+  }
+
+  const rollback = async () => {
+    if (!historyTarget?.deploymentId) return
+    try {
+      await apiPost(`/api/v1/strategy-deployments/${historyTarget.deploymentId}/rollback`, {})
+      setHistoryTarget(null)
+      await reload()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '回滚失败')
+    }
+  }
+
   return (
     <Stack spacing={2} data-testid="strategies-page">
       <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -548,6 +573,9 @@ export default function Strategies() {
                     <Button size="small" component={Link} to={`/strategy-view?strategy=${s.id}`}>
                       详情
                     </Button>
+                    {s.deploymentId && (
+                      <Button size="small" onClick={() => void openHistory(s)}>历史</Button>
+                    )}
                     {s.type === 'futures_pair' && (
                       <Button size="small" onClick={() => setPairTarget(s.id)} disabled={readOnly}>PAIR参数</Button>
                     )}
@@ -844,8 +872,43 @@ export default function Strategies() {
         </DialogActions>
       </Dialog>
 
+        <Dialog open={historyTarget !== null} onClose={() => setHistoryTarget(null)} fullWidth maxWidth="md">
+        <DialogTitle>配置版本 · {historyTarget?.id}</DialogTitle>
+        <DialogContent>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>版本</TableCell><TableCell>config hash</TableCell>
+                <TableCell>generation</TableCell><TableCell>操作人</TableCell><TableCell>时间</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {historyRows.map((row) => (
+                <TableRow key={String(row.id)}>
+                  <TableCell>{String(row.strategy_version ?? '')}</TableCell>
+                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 11 }}>
+                    {String(row.config_hash ?? '').slice(0, 16)}
+                  </TableCell>
+                  <TableCell>{String(row.generation ?? '')}</TableCell>
+                  <TableCell>{String(row.requested_by ?? '')}</TableCell>
+                  <TableCell>{row.created_at ? new Date(String(row.created_at)).toLocaleString('zh-CN') : '—'}</TableCell>
+                </TableRow>
+              ))}
+              {historyRows.length === 0 && (
+                <TableRow><TableCell colSpan={5} align="center">暂无历史版本</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setHistoryTarget(null)}>关闭</Button>
+          <Button color="warning" variant="contained" disabled={historyRows.length === 0}
+            onClick={() => void rollback()}>回滚到最近版本</Button>
+        </DialogActions>
+      </Dialog>
+
       {pairTarget && (
-        <PairConfigDialog
+      <PairConfigDialog
           strategyId={pairTarget}
           open={pairTarget !== null}
           onClose={() => setPairTarget(null)}

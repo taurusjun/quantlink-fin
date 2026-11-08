@@ -70,6 +70,11 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   return (await response.json()) as T
 }
 
+export async function fetchWsTicket(): Promise<string> {
+  const result = await apiGet<{ ticket: string }>('/api/v1/ws-ticket')
+  return result.ticket
+}
+
 export type CacheSource = 'API' | 'OFFLINE'
 
 export async function apiGetOrCache<T>(path: string, kind: string): Promise<{ data: T; source: CacheSource }> {

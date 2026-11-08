@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { apiGet } from '../api/client'
+import { apiGet, fetchWsTicket } from '../api/client'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
 import { Alert, Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typography } from '@mui/material'
@@ -63,14 +63,24 @@ export default function Monitoring() {
 
   useEffect(() => {
     let cancelled = false
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const socket = new WebSocket(`${protocol}//${window.location.host}/ws/telemetry`)
-    socket.onmessage = () => {
-      if (pausedRef.current) return
-      apiGet<TelemetryStatus>('/api/v1/telemetry/status')
-        .then((status) => { if (!cancelled) setTelemetry(status) })
-        .catch(() => {})
+    let socket: WebSocket | null = null
+    const connect = async () => {
+      try {
+        const ticket = await fetchWsTicket()
+        if (cancelled) return
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        socket = new WebSocket(`${protocol}//${window.location.host}/ws/telemetry?ticket=${encodeURIComponent(ticket)}`)
+        socket.onmessage = () => {
+          if (pausedRef.current) return
+          apiGet<TelemetryStatus>('/api/v1/telemetry/status')
+            .then((status) => { if (!cancelled) setTelemetry(status) })
+            .catch(() => {})
+        }
+      } catch {
+        // fail closed; telemetry panels stay at their last explicit state
+      }
     }
+    void connect()
     apiGet<TelemetryStatus>('/api/v1/telemetry/status')
       .then((status) => { if (!cancelled) setTelemetry(status) })
       .catch(() => { if (!cancelled) setTelemetry(null) })
@@ -93,7 +103,7 @@ export default function Monitoring() {
     ]).finally(() => { if (!cancelled) setLoading(false) })
     return () => {
       cancelled = true
-      socket.close()
+      socket?.close()
     }
   }, [])
 
