@@ -36,6 +36,14 @@
         SELECT DISTINCT strategy_id FROM strategy_positions
     </select>
 
+    <!-- Pair runner owns its two-leg closeout. The scheduler must not race it. -->
+    <select id="listStrategyIdsForScheduler" resultType="string">
+        SELECT DISTINCT p.strategy_id
+        FROM strategy_positions p
+        JOIN strategies s ON s.id = p.strategy_id
+        WHERE s.strategy_type NOT IN ('futures_pair')
+    </select>
+
     <select id="listByStrategy" resultType="java.util.Map">
         SELECT p.strategy_id, p.account_id, p.instrument_id,
                p.today_long, p.today_short, p.yesterday_long, p.yesterday_short,

@@ -50,7 +50,7 @@ public class StrategyCloseoutScheduler {
         LocalDateTime now = LocalDateTime.now(ZONE);
         LocalTime nowTime = LocalTime.now(ZONE);
         LocalDate today = LocalDate.now(ZONE);
-        for (String strategyId : positionMapper.listStrategyIds()) {
+        for (String strategyId : positionMapper.listStrategyIdsForScheduler()) {
             List<Map<String, Object>> positions = positionMapper.listByStrategy(strategyId);
             boolean hasPosition = positions.stream().anyMatch(row -> {
                 int longQty = intValue(row.get("long_qty"));

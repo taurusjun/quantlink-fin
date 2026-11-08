@@ -17,4 +17,6 @@ public interface StrategyPositionMapper {
     List<Map<String, Object>> listByStrategy(@Param("strategyId") String strategyId);
 
     List<String> listStrategyIds();
+
+    List<String> listStrategyIdsForScheduler();
 }
