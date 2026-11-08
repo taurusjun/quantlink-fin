@@ -1,6 +1,8 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.config.AgentTokenVerifier;
 import com.quantlink.fin.control.mapper.StrategyDeploymentMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -37,9 +39,12 @@ public class StrategyDeploymentController {
     };
 
     private final StrategyDeploymentMapper mapper;
+    private final AgentTokenVerifier agentToken;
 
-    public StrategyDeploymentController(StrategyDeploymentMapper mapper) {
+    public StrategyDeploymentController(StrategyDeploymentMapper mapper,
+                                        AgentTokenVerifier agentToken) {
         this.mapper = mapper;
+        this.agentToken = agentToken;
     }
 
     @GetMapping
@@ -48,7 +53,9 @@ public class StrategyDeploymentController {
     }
 
     @GetMapping("/agent")
-    public List<Map<String, Object>> forAgent(@RequestParam String agentId) {
+    public List<Map<String, Object>> forAgent(@RequestParam String agentId,
+                                               HttpServletRequest http) {
+        agentToken.verify(http);
         return withResponseColumns(mapper.forAgent(agentId), AGENT_DEPLOYMENT_COLUMNS);
     }
 
@@ -128,7 +135,9 @@ public class StrategyDeploymentController {
     }
 
     @PostMapping("/{id}/ack")
-    public Map<String, Object> ack(@PathVariable long id, @RequestBody AckRequest request) {
+    public Map<String, Object> ack(@PathVariable long id, @RequestBody AckRequest request,
+                                   HttpServletRequest http) {
+        agentToken.verify(http);
         String actual = request.actualState() == null ? "UNKNOWN" : request.actualState();
         String forcedStatus = "FAILED".equalsIgnoreCase(actual) ? "FAILED"
             : "STOPPED".equalsIgnoreCase(actual) ? "INACTIVE" : null;

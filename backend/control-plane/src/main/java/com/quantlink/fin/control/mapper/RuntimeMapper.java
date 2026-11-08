@@ -19,6 +19,7 @@ public interface RuntimeMapper {
     int upsertInstance(@Param("instanceId") String instanceId,
                        @Param("strategyId") String strategyId,
                        @Param("actualVersion") String actualVersion,
+                       @Param("versionHash") String versionHash,
                        @Param("status") String status,
                        @Param("pid") Integer pid);
 }

@@ -18,15 +18,22 @@ public class StrategyRuntimeController {
     private final StrategyPositionService positions;
     private final StrategyPnlService pnl;
     private final StrategyOrderMapper orders;
+    private final ReconciliationController reconciliation;
+    private final boolean reconciliationGateEnabled;
 
     public StrategyRuntimeController(CommonConfigStore commonConfigStore,
                                      StrategyPositionService positions,
                                      StrategyPnlService pnl,
-                                     StrategyOrderMapper orders) {
+                                     StrategyOrderMapper orders,
+                                     ReconciliationController reconciliation,
+                                     @org.springframework.beans.factory.annotation.Value(
+                                         "${qf.recon.gate.enabled:false}") boolean reconciliationGateEnabled) {
         this.commonConfigStore = commonConfigStore;
         this.positions = positions;
         this.pnl = pnl;
         this.orders = orders;
+        this.reconciliation = reconciliation;
+        this.reconciliationGateEnabled = reconciliationGateEnabled;
     }
 
     @GetMapping("/common")
@@ -54,6 +61,9 @@ public class StrategyRuntimeController {
         out.put("accountId", account == null ? null : account.get("account_id"));
         out.put("available", account == null ? null : account.get("available"));
         out.put("reduceOnly", "true".equalsIgnoreCase(orders.findSystemState("reduce_only")));
+        out.put("reconciliationGateEnabled", reconciliationGateEnabled);
+        out.put("reconciliationPass", reconciliationGateEnabled
+            ? Boolean.TRUE.equals(reconciliation.consistency().get("passed")) : true);
         out.put("serverTime", System.currentTimeMillis());
         return out;
     }

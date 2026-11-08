@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS runtime_instances (
     instance_id     TEXT PRIMARY KEY,
     strategy_id     TEXT NOT NULL,
     actual_version  TEXT NOT NULL,
+    version_hash    TEXT NOT NULL DEFAULT '',
     status          TEXT NOT NULL DEFAULT 'UNKNOWN',
     pid             INTEGER,
     last_heartbeat  TIMESTAMPTZ NOT NULL DEFAULT now(),

@@ -53,15 +53,15 @@
 - [x] PAIR Java FuturesPairStrategy（两腿/EWMA/被动腿1/FAK腿2/专用页面）
 - [x] PAIR daily_init/fee.csv 配置支持
 - [x] PAIR 两腿挂单查询/撤单、FAK对冲、收盘前平仓
-- [ ] 策略进程滚动升级 / 版本哈希校验
+- [x] 策略进程滚动升级 / 版本哈希校验
 
 ## Phase 3
 
 - [x] 顶部 ORS/账户上下文与用户偏好
 - [x] CTP 持仓快照替换 + `position_history` 归档
 - [x] fencing token 从 1000 开始
-- [ ] 多主机 Aeron
-- [ ] Agent token / mTLS
-- [ ] 对账门禁
+- [ ] 多主机 Aeron（需要第二台主机与独立 media driver，当前单机环境阻塞）
+- [x] Agent token / mTLS（已实现 X-Agent-Token，mTLS 未启用）
+- [x] 对账门禁（`QF_RECON_GATE_ENABLED`，默认关闭，历史影子数据未清）
 - [ ] SimNow 日盘实盘联调
 - [ ] SimShengli 日盘联调

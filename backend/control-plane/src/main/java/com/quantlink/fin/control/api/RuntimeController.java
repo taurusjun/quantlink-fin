@@ -1,6 +1,8 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.config.AgentTokenVerifier;
 import com.quantlink.fin.control.mapper.AuditMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import com.quantlink.fin.control.mapper.RuntimeMapper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,20 +23,24 @@ public class RuntimeController {
     public record HeartbeatRequest(
         String strategyId,
         String version,
+        String versionHash,
         String status,
         Integer pid
     ) {
     }
 
     private static final String[] INSTANCE_COLUMNS = {
-        "instance_id", "strategy_id", "actual_version", "status", "pid",
+        "instance_id", "strategy_id", "actual_version", "version_hash", "status", "pid",
         "last_heartbeat", "updated_at"
     };
 
     private final RuntimeMapper mapper;
     private final AuditMapper auditMapper;
+    private final AgentTokenVerifier agentToken;
 
-    public RuntimeController(RuntimeMapper mapper, AuditMapper auditMapper) {
+    public RuntimeController(RuntimeMapper mapper, AuditMapper auditMapper,
+                             AgentTokenVerifier agentToken) {
+        this.agentToken = agentToken;
         this.mapper = mapper;
         this.auditMapper = auditMapper;
     }
@@ -56,9 +62,12 @@ public class RuntimeController {
     @PostMapping("/instances/{id}/heartbeat")
     public Map<String, Object> heartbeat(@PathVariable String id,
                                          @RequestBody HeartbeatRequest request,
-                                         Principal principal) {
+                                         Principal principal,
+                                         HttpServletRequest http) {
+        agentToken.verify(http);
         String status = request.status() == null ? "UP" : request.status();
-        mapper.upsertInstance(id, request.strategyId(), request.version(), status, request.pid());
+        mapper.upsertInstance(id, request.strategyId(), request.version(),
+            request.versionHash() == null ? "" : request.versionHash(), status, request.pid());
         auditMapper.insert(principal == null ? "runtime-agent" : principal.getName(),
             "RUNTIME_HEARTBEAT", id, "{\"status\":\"" + status + "\"}");
         return Map.of("instanceId", id, "status", status);

@@ -295,6 +295,10 @@ public final class AeronOrderGateway implements OrderGateway {
         if (Boolean.TRUE.equals(risk.get("reduceOnly"))) {
             throw new IllegalStateException("system is in reduce-only mode");
         }
+        if (Boolean.TRUE.equals(risk.get("reconciliationGateEnabled"))
+            && !Boolean.TRUE.equals(risk.get("reconciliationPass"))) {
+            throw new IllegalStateException("reconciliation gate is not passed");
+        }
         double available = number(risk.get("available"), -1);
         if (available >= 0 && available <= 0) {
             throw new IllegalStateException("account has no available funds");

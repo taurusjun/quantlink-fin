@@ -41,6 +41,7 @@ public final class HeartbeatClient implements AutoCloseable {
     private final String agentId = System.getProperty("qf.agent.id", "agent-" + hostname());
     private final String bootId = UUID.randomUUID().toString();
     private final Map<Long, String> lastReported = new LinkedHashMap<>();
+    private final Map<String, Long> appliedGeneration = new LinkedHashMap<>();
     private volatile boolean registered;
 
     public HeartbeatClient(AgentConfig.Config config, ProcessManager processes,
@@ -68,6 +69,7 @@ public final class HeartbeatClient implements AutoCloseable {
         for (ProcessManager.Snapshot snapshot : processes.snapshots()) {
             String json = "{\"strategyId\":\"" + escape(snapshot.strategyId())
                 + "\",\"version\":\"" + escape(snapshot.version())
+                + "\",\"versionHash\":\"" + escape(snapshot.versionHash())
                 + "\",\"status\":\"" + escape(snapshot.status())
                 + "\",\"pid\":" + snapshot.pid() + "}";
             send("/api/v1/runtime/instances/" + snapshot.id() + "/heartbeat", json);
@@ -99,9 +101,25 @@ public final class HeartbeatClient implements AutoCloseable {
             boolean shouldRun = orsReady && deployment != null
                 && ("ACTIVE".equals(deployment.status())
                     || "INACTIVE".equals(deployment.status()));
+            if (deployment != null && shouldRun && !deployment.version().equals(instance.version())) {
+                if (processes.isRunning(instance.id())) {
+                    processes.stop(instance.id());
+                }
+                report(deployment, "FAILED", "version mismatch local=" + instance.version()
+                    + " deployment=" + deployment.version());
+                continue;
+            }
             if (shouldRun) {
-                if (!processes.isRunning(instance.id())) {
+                boolean generationChanged = deployment != null
+                    && appliedGeneration.getOrDefault(instance.id(), -1L) != deployment.generation();
+                if (processes.isRunning(instance.id()) && generationChanged) {
+                    ProcessManager.Snapshot reloaded = processes.reload(instance.id());
+                    appliedGeneration.put(instance.id(), deployment.generation());
+                    report(deployment, "UP".equals(reloaded.status()) ? "RUNNING" : "FAILED",
+                        "UP".equals(reloaded.status()) ? "" : reloaded.error());
+                } else if (!processes.isRunning(instance.id())) {
                     ProcessManager.Snapshot started = processes.start(instance.id());
+                    if (deployment != null) appliedGeneration.put(instance.id(), deployment.generation());
                     report(deployment, "UP".equals(started.status()) ? "RUNNING" : "FAILED",
                         "UP".equals(started.status()) ? "" : started.error());
                 } else if (deployment != null) {
@@ -202,6 +220,9 @@ public final class HeartbeatClient implements AutoCloseable {
             .timeout(Duration.ofSeconds(3))
             .GET();
         authorize(request);
+        if (config.token() != null && !config.token().isBlank()) {
+            request.header("X-Agent-Token", config.token());
+        }
         try {
             HttpResponse<String> response = http.send(request.build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -219,6 +240,9 @@ public final class HeartbeatClient implements AutoCloseable {
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
         authorize(request);
+        if (config.token() != null && !config.token().isBlank()) {
+            request.header("X-Agent-Token", config.token());
+        }
         try {
             HttpResponse<Void> response = http.send(request.build(),
                 HttpResponse.BodyHandlers.discarding());

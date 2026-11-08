@@ -128,6 +128,7 @@ public final class AgentServer implements AutoCloseable {
         return "{\"id\":\"" + escape(snapshot.id())
             + "\",\"strategyId\":\"" + escape(snapshot.strategyId())
             + "\",\"version\":\"" + escape(snapshot.version())
+            + "\",\"versionHash\":\"" + escape(snapshot.versionHash())
             + "\",\"status\":\"" + escape(snapshot.status())
             + "\",\"pid\":" + snapshot.pid()
             + ",\"startedAt\":\"" + escape(snapshot.startedAt())

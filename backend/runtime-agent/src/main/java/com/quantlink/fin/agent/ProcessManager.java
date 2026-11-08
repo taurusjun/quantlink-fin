@@ -3,6 +3,7 @@ package com.quantlink.fin.agent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,7 +22,8 @@ public final class ProcessManager implements AutoCloseable {
         String status,
         long pid,
         String startedAt,
-        String error
+        String error,
+        String versionHash
     ) {
     }
 
@@ -120,8 +122,30 @@ public final class ProcessManager implements AutoCloseable {
             managed.status,
             pid,
             managed.startedAt == null ? "" : managed.startedAt.toString(),
-            managed.error
+            managed.error,
+            artifactHash(managed.config)
         );
+    }
+
+    private static String artifactHash(AgentConfig.Instance config) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(config.command().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            digest.update(config.version().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String[] parts = config.command().trim().split("\\s+");
+            for (int i = 0; i + 1 < parts.length; i++) {
+                if ("--config".equals(parts[i])) {
+                    Path path = Path.of(parts[i + 1]);
+                    if (Files.isRegularFile(path)) {
+                        digest.update(Files.readAllBytes(path));
+                    }
+                    break;
+                }
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        } catch (Exception ex) {
+            return "";
+        }
     }
 
     private Managed required(String id) {

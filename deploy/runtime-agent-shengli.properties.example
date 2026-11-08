@@ -4,6 +4,7 @@
 # PRODUCTION_MODE=0. Day session only; night front is closed.
 host=127.0.0.1
 port=19102
+# Also sent as X-Agent-Token to the control plane.
 token=change-me
 controlPlaneUrl=http://127.0.0.1:18081
 controlPlaneUser=test_admin

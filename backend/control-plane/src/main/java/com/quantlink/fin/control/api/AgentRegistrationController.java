@@ -1,6 +1,8 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.config.AgentTokenVerifier;
 import com.quantlink.fin.control.mapper.AgentRegistrationMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -35,13 +37,18 @@ public class AgentRegistrationController {
     };
 
     private final AgentRegistrationMapper mapper;
+    private final AgentTokenVerifier agentToken;
 
-    public AgentRegistrationController(AgentRegistrationMapper mapper) {
+    public AgentRegistrationController(AgentRegistrationMapper mapper,
+                                       AgentTokenVerifier agentToken) {
         this.mapper = mapper;
+        this.agentToken = agentToken;
     }
 
     @PostMapping("/register")
-    public Map<String, Object> register(@RequestBody RegisterRequest request) {
+    public Map<String, Object> register(@RequestBody RegisterRequest request,
+                                        HttpServletRequest http) {
+        agentToken.verify(http);
         if (request.agentId() == null || request.agentId().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "agentId is required");
         }
@@ -55,7 +62,9 @@ public class AgentRegistrationController {
 
     @PostMapping("/{agentId}/heartbeat")
     public Map<String, Object> heartbeat(@PathVariable String agentId,
-                                         @RequestBody HeartbeatRequest request) {
+                                         @RequestBody HeartbeatRequest request,
+                                         HttpServletRequest http) {
+        agentToken.verify(http);
         int updated = mapper.heartbeat(agentId, request.bootId(), toJson(request.load()));
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown agent: " + agentId);
