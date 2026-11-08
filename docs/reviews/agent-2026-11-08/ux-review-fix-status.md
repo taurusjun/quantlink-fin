@@ -22,9 +22,9 @@ UX-P1-05  FIXED  Drawer top 偏移
 UX-P1-06  FIXED  订单默认 OPEN、5s 刷新、搜索、sticky、批量撤单、详情
 UX-P1-07  FIXED  撤单确认/逐单回执/时间格式化/来源
 UX-P1-08  FIXED  策略状态筛选、搜索、ACTIVE 隐藏部署、生命周期
-UX-P1-09  PARTIAL 首步校验/创建 busy；完整逐字段校验仍待
-UX-P1-10  PARTIAL 状态/日期筛选、批量确认/静默、确认人/时间；系统告警/severity 待
-UX-P1-11  PARTIAL 5s 自动刷新、kiosk 两列、状态色；告警 ack/runbook 待
+UX-P1-09  FIXED 逐步校验、创建 busy、关闭未保存确认
+UX-P1-10  FIXED 独立系统告警入口、severity、ack/silence/resolve/runbook
+UX-P1-11  FIXED 5s 自动刷新、kiosk、状态色、系统告警 ack/silence/runbook
 UX-P1-12  FIXED  审批确认/busy/拒绝/详情 payload
 UX-P1-13  FIXED  账户选择器、tick/lot、盘口 bid/ask
 UX-P1-14  FIXED  MUI focus-visible、badge 0、日历 aria-label
