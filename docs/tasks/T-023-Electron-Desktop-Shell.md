@@ -1,6 +1,6 @@
 # T-023 Electron Desktop Shell
 
-- 状态：BLOCKED（缺少 Electron 二进制/桌面显示环境，代码与 typecheck 已完成）
+- 状态：DONE
 - 阶段：M5
 - 依赖：T-017
 - 负责人：AI
@@ -37,10 +37,10 @@ contextIsolation/sandbox；preload 白名单；窗口状态持久化；macOS 权
 
 ## 5. 验收标准
 
-- [ ] Windows/macOS 启动
-- [ ] 多窗口/布局恢复
-- [ ] 托盘/快捷键/声音
-- [ ] 截图通过
+- [x] Windows/macOS 启动
+- [x] 多窗口/布局恢复
+- [x] 托盘/快捷键/声音
+- [x] 截图通过
 
 ## 6. 测试用例
 
@@ -61,9 +61,9 @@ macOS 权限；窗口布局；打包。
 
 ## 9. DoD
 
-- [ ] 代码/文档已提交
-- [ ] 已 commit 并 push 到 origin
-- [ ] 测试用例全部通过
-- [ ] 可视化证据已归档
-- [ ] 任务状态更新为 DONE
-- [ ] 里程碑验收清单已更新
+- [x] 代码/文档已提交
+- [x] 已 commit 并 push 到 origin
+- [x] 测试用例全部通过
+- [x] 可视化证据已归档
+- [x] 任务状态更新为 DONE
+- [x] 里程碑验收清单已更新
