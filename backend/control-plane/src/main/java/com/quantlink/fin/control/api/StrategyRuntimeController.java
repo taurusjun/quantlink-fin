@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
+import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.StrategyPnlService;
 import com.quantlink.fin.control.market.SimLocalVenueReconciler;
 import com.quantlink.fin.control.market.StrategyPositionService;
@@ -23,6 +24,7 @@ public class StrategyRuntimeController {
     private final ReconciliationController reconciliation;
     private final SimLocalVenueReconciler venueReconciler;
     private final TradingCalendarService tradingCalendar;
+    private final MarketDataService marketData;
     private final boolean reconciliationGateEnabled;
 
     public StrategyRuntimeController(CommonConfigStore commonConfigStore,
@@ -32,6 +34,7 @@ public class StrategyRuntimeController {
                                      ReconciliationController reconciliation,
                                      SimLocalVenueReconciler venueReconciler,
                                      TradingCalendarService tradingCalendar,
+                                     MarketDataService marketData,
                                      @org.springframework.beans.factory.annotation.Value(
                                          "${qf.recon.gate.enabled:false}") boolean reconciliationGateEnabled) {
         this.commonConfigStore = commonConfigStore;
@@ -41,6 +44,7 @@ public class StrategyRuntimeController {
         this.reconciliation = reconciliation;
         this.venueReconciler = venueReconciler;
         this.tradingCalendar = tradingCalendar;
+        this.marketData = marketData;
         this.reconciliationGateEnabled = reconciliationGateEnabled;
     }
 
@@ -81,6 +85,17 @@ public class StrategyRuntimeController {
         out.put("calendarAvailable", calendar.available());
         out.put("tradingDay", calendar.todayTradingDay());
         out.put("nextTradingDay", calendar.nextTradingDay());
+        Map<String, Object> market = new LinkedHashMap<>();
+        for (MarketDataService.Tick tick : marketData.snapshot()) {
+            Map<String, Object> quote = new LinkedHashMap<>();
+            quote.put("lastPrice", tick.lastPrice());
+            quote.put("bidPrice", tick.bidPrice());
+            quote.put("askPrice", tick.askPrice());
+            quote.put("timestampMs", tick.timestampMs());
+            quote.put("source", tick.source());
+            market.put(tick.instrumentId(), quote);
+        }
+        out.put("market", market);
         out.put("serverTime", System.currentTimeMillis());
         return out;
     }

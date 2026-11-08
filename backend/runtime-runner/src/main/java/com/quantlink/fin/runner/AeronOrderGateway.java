@@ -86,6 +86,7 @@ public final class AeronOrderGateway implements OrderGateway {
     private volatile Map<String, Object> risk = Map.of();
     private volatile long tradedQtyAtSnapshot;
     private volatile long tradedQtySinceSnapshot;
+    private volatile long lastOpeningOrderAtMillis;
     private final java.util.concurrent.atomic.AtomicLong backpressure = new java.util.concurrent.atomic.AtomicLong();
     private volatile long controlPlaneLagMs;
 
@@ -169,6 +170,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 return existing.id();
             }
         }
+        ensureNoSelfTrade(intent);
         long clientOrderId = nextClientOrderId();
         String requestId = UUID.randomUUID().toString();
         OrderRequestEncoder encoder = new OrderRequestEncoder()
@@ -195,6 +197,9 @@ public final class AeronOrderGateway implements OrderGateway {
         if (result < 0) {
             backpressure.incrementAndGet();
             throw new IllegalStateException("Aeron order backpressure/not connected: " + result);
+        }
+        if ("OPEN".equalsIgnoreCase(intent.offset())) {
+            lastOpeningOrderAtMillis = System.currentTimeMillis();
         }
         orders.put(clientOrderId, new LocalOrder(clientOrderId, intent.instrumentId(),
             intent.side() == Side.BUY ? "B" : "S", intent.offset(), intent.price(),
@@ -305,6 +310,11 @@ public final class AeronOrderGateway implements OrderGateway {
         if (!opening) {
             return;
         }
+        long minInterval = config.getLong("minOpenOrderIntervalMillis", 0);
+        if (minInterval > 0
+            && System.currentTimeMillis() - lastOpeningOrderAtMillis < minInterval) {
+            throw new IllegalStateException("opening order rate limit: " + minInterval + "ms");
+        }
         if (Boolean.TRUE.equals(risk.get("reduceOnly"))) {
             throw new IllegalStateException("system is in reduce-only mode");
         }
@@ -323,6 +333,21 @@ public final class AeronOrderGateway implements OrderGateway {
         if (!sessionOpen(intent.instrumentId(), limits)) {
             throw new IllegalStateException("outside trading session or closeout window: "
                 + intent.instrumentId());
+        }
+        double maxDeviation = config.getDouble("maxPriceDeviationPct", 0);
+        if (maxDeviation > 0) {
+            Map<String, Object> quote = map(map(risk.get("market")).get(intent.instrumentId()));
+            double reference = number(quote.get("lastPrice"), 0);
+            if (reference <= 0) {
+                throw new IllegalStateException("no reference price for price cage: "
+                    + intent.instrumentId());
+            }
+            double deviation = Math.abs(intent.price() / reference - 1);
+            if (deviation > maxDeviation) {
+                throw new IllegalStateException("price cage rejected: deviation="
+                    + String.format(java.util.Locale.ROOT, "%.4f", deviation)
+                    + " max=" + maxDeviation);
+            }
         }
         int maxOpen = integer(limits.get("max_open_orders"), 20);
         int maxOrders = integer(limits.get("max_orders"), 0);
@@ -356,6 +381,30 @@ public final class AeronOrderGateway implements OrderGateway {
         if (lossLimit > 0 && number(risk.get("pnl"), 0) <= -lossLimit) {
             throw new IllegalStateException("strategy loss limit reached: "
                 + number(risk.get("pnl"), 0));
+        }
+    }
+
+    /**
+     * Reject an order that would cross an existing local order on the opposite
+     * side. SimLocal/CTP may match self-trades differently; the local gateway
+     * must prevent them before publishing.
+     */
+    private void ensureNoSelfTrade(OrderIntent intent) {
+        String side = intent.side() == Side.BUY ? "B" : "S";
+        for (LocalOrder order : orders.values()) {
+            if (isTerminal(order.status()) || "CANCEL_REQUESTED".equals(order.status())
+                || !order.instrumentId().equals(intent.instrumentId())) {
+                continue;
+            }
+            boolean opposite = !order.side().equals(side);
+            if (!opposite) continue;
+            boolean crosses = intent.side() == Side.BUY
+                ? order.price() <= intent.price()
+                : order.price() >= intent.price();
+            if (crosses) {
+                throw new IllegalStateException("self-trade prevention: "
+                    + intent.instrumentId() + " crosses local order " + order.id());
+            }
         }
     }
 

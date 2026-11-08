@@ -137,7 +137,9 @@ reconciliationPass=true
 ```text
 已完成：交易日历、行情龄
 已完成：PAIR 两腿时段取交集；任一腿关闭则停止新开仓/对冲；closeout 按较早收盘
-未完成：账户级聚合限额、价格笼子、报单频率、自成交防护
+已完成：价格笼子（maxPriceDeviationPct）、可选开仓间隔（minOpenOrderIntervalMillis）、本地自成交防护
+已完成：risk snapshot 下发 market.lastPrice/bid/ask，gateway 用实时参考价拒绝偏离单
+未完成：账户级聚合限额
 ```
 
 ### 3.5 R-P0-08
