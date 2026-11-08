@@ -9,6 +9,11 @@ import io.aeron.Aeron;
 import io.aeron.Publication;
 import io.aeron.Subscription;
 import org.agrona.concurrent.BusySpinIdleStrategy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.agrona.concurrent.UnsafeBuffer;
 
 public final class SimExchangeAeronGateway implements AutoCloseable {
@@ -18,23 +23,33 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
     private final Subscription cancelRequests;
     private final Publication orderUpdates;
     private final Publication trades;
+    private final Path snapshotFile;
+    private volatile long lastSnapshotAt;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
 
     public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange) {
         this(aeron, exchange, AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
-            AeronStreams.ORDER_UPDATE, AeronStreams.TRADE);
+            AeronStreams.ORDER_UPDATE, AeronStreams.TRADE, null);
     }
 
     public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange,
                                     int orderStream, int updateStream, int tradeStream) {
         this(aeron, exchange, orderStream, AeronStreams.CANCEL_REQUEST,
-            updateStream, tradeStream);
+            updateStream, tradeStream, null);
     }
 
     public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange,
                                     int orderStream, int cancelStream,
                                     int updateStream, int tradeStream) {
+        this(aeron, exchange, orderStream, cancelStream, updateStream, tradeStream, null);
+    }
+
+    public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange,
+                                    int orderStream, int cancelStream,
+                                    int updateStream, int tradeStream,
+                                    Path snapshotFile) {
+        this.snapshotFile = snapshotFile;
         this.exchange = exchange;
         this.marketData = new MarketDataSubscriber(aeron);
         this.orderRequests = aeron.addSubscription(AeronStreams.CHANNEL, orderStream);
@@ -67,6 +82,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, buffer, 0));
             processed[0]++;
         }, fragmentLimit);
+        writeSnapshot();
         return processed[0];
     }
 
@@ -78,6 +94,49 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             message.askPrices(),
             message.askQtys()
         ));
+    }
+
+    private void writeSnapshot() {
+        if (snapshotFile == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastSnapshotAt < 1000) return;
+        lastSnapshotAt = now;
+        StringBuilder json = new StringBuilder(4096);
+        json.append("{\"ts\":").append(now).append(",\"orders\":[");
+        boolean first = true;
+        for (SimExchange.OpenOrder order : exchange.openOrders()) {
+            if (!first) json.append(',');
+            first = false;
+            SimOrderRequest request = order.request();
+            json.append("{\"clientOrderId\":").append(request.clientOrderId())
+                .append(",\"instrumentId\":\"").append(escape(request.instrumentId()))
+                .append("\",\"side\":\"").append(request.side() == SimSide.BUY ? "B" : "S")
+                .append("\",\"price\":").append(request.price())
+                .append(",\"qty\":").append(request.qty())
+                .append(",\"remaining\":").append(order.remaining())
+                .append(",\"strategyKey\":\"").append(escape(request.strategyKey()))
+                .append("\"}");
+        }
+        json.append("],\"positions\":[");
+        first = true;
+        for (SimExchange.SimPosition position : exchange.positionsSnapshot()) {
+            if (!first) json.append(',');
+            first = false;
+            json.append("{\"instrumentId\":\"").append(escape(position.instrumentId()))
+                .append("\",\"netQty\":").append(position.netQty())
+                .append(",\"avgPrice\":").append(position.avgPrice()).append('}');
+        }
+        json.append("]}");
+        try {
+            Files.createDirectories(snapshotFile.toAbsolutePath().getParent());
+            Files.writeString(snapshotFile, json.toString(), StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            System.err.println("[sim-exchange] snapshot write failed: " + ex.getMessage());
+        }
+    }
+
+    private static String escape(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private void publish(Publication publication, UnsafeBuffer src, int length) {

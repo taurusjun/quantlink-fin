@@ -2,6 +2,8 @@ package com.quantlink.fin.sim;
 
 import io.aeron.Aeron;
 
+import java.nio.file.Path;
+
 /**
  * Standalone SimLocal matching-engine gateway.
  *
@@ -20,6 +22,7 @@ public final class SimExchangeAeronMain {
         int updateStream = 2122;
         int tradeStream = 2123;
         double cash = 10_000_000;
+        String snapshotFile = "";
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--aeron-dir" -> aeronDir = args[++i];
@@ -28,6 +31,7 @@ public final class SimExchangeAeronMain {
                 case "--update-stream" -> updateStream = Integer.parseInt(args[++i]);
                 case "--trade-stream" -> tradeStream = Integer.parseInt(args[++i]);
                 case "--cash" -> cash = Double.parseDouble(args[++i]);
+                case "--snapshot-file" -> snapshotFile = args[++i];
                 default -> throw new IllegalArgumentException("unknown argument: " + args[i]);
             }
         }
@@ -38,7 +42,8 @@ public final class SimExchangeAeronMain {
         try (Aeron aeron = Aeron.connect(context);
              SimExchangeAeronGateway gateway = new SimExchangeAeronGateway(
                  aeron, new SimExchange(cash, 0.0001), orderStream, cancelStream,
-                 updateStream, tradeStream)) {
+                 updateStream, tradeStream,
+                 snapshotFile.isBlank() ? null : Path.of(snapshotFile))) {
             System.out.println("[sim-exchange] order=" + orderStream
                 + " cancel=" + cancelStream + " update=" + updateStream
                 + " trade=" + tradeStream);

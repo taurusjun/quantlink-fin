@@ -36,3 +36,7 @@ CTP 场所级订单/成交/持仓/资金逐笔对账
 ```
 
 需要交易日 CTP 数据。
+
+## SimLocal 场所对账演练
+
+见 `docs/evidence/T-022/simlocal-reconcile.md`：`passed=true, differences=[]`。

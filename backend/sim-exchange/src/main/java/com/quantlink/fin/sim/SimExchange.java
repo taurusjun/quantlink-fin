@@ -12,6 +12,9 @@ public final class SimExchange {
     public record SimAccount(double cash, double fees, double realisedPnl) {
     }
 
+    public record OpenOrder(SimOrderRequest request, int remaining) {
+    }
+
     public record SimResult(SimOrderUpdate update, List<SimFill> fills) {
         public SimResult {
             fills = List.copyOf(fills);
@@ -245,6 +248,19 @@ public final class SimExchange {
             return new SimPosition(instrumentId, 0, 0.0);
         }
         return new SimPosition(instrumentId, p.netQty, p.avgPrice);
+    }
+
+    public synchronized List<OpenOrder> openOrders() {
+        return resting.values().stream()
+            .map(order -> new OpenOrder(order.request, order.remaining))
+            .toList();
+    }
+
+    public synchronized List<SimPosition> positionsSnapshot() {
+        List<SimPosition> out = new ArrayList<>();
+        positions.forEach((instrument, position) ->
+            out.add(new SimPosition(instrument, position.netQty, position.avgPrice)));
+        return out;
     }
 
     public SimAccount account() {
