@@ -54,6 +54,16 @@ public final class RunnerConfig {
         return getLong("pollMillis", 500);
     }
 
+    /** Hot-path loop sleep. Aeron direct mode should not inherit the HTTP poll cadence. */
+    public long loopSleepMillis() {
+        return Math.max(1, getLong("loopSleepMillis", mdStream() > 0 ? 1 : pollMillis()));
+    }
+
+    /** Sub-millisecond park for direct Aeron mode; 0 means use loopSleepMillis. */
+    public long loopSleepNanos() {
+        return Math.max(0, getLong("loopSleepNanos", mdStream() > 0 ? 200_000L : 0));
+    }
+
     public long positionRefreshMillis() {
         return getLong("positionRefreshMillis", 5000);
     }

@@ -31,6 +31,7 @@ public final class PairSpreadRunner {
     private final ControlPlaneClient client;
     private final MarketDataProvider marketData;
     private final OrderGateway orderGateway;
+    private final RunnerMetrics metrics;
     private String leg1;
     private String leg2;
     private double priceRatio;
@@ -80,6 +81,7 @@ public final class PairSpreadRunner {
     private long lastCloseAt;
     private boolean alertLatched;
     private volatile Map<String, Object> pendingState = Map.of();
+    private long lastMetricTickTimestampNanos;
     private final ConcurrentLinkedQueue<PendingAlert> pendingAlerts = new ConcurrentLinkedQueue<>();
 
     private record PendingAlert(OrderIntent intent, String reason) {
@@ -100,6 +102,7 @@ public final class PairSpreadRunner {
         this.client = client;
         this.marketData = MarketDataProviderFactory.create(config, client);
         this.orderGateway = OrderGatewayFactory.create(config, client);
+        this.metrics = new RunnerMetrics(config.strategyId());
         this.leg1 = config.get("leg1", "");
         this.leg2 = config.get("leg2", "");
         this.priceRatio = config.getDouble("priceRatio", 1);
@@ -147,6 +150,7 @@ public final class PairSpreadRunner {
         long refreshMillis = config.getLong("deploymentRefreshMillis", 2000);
         stateThread = new Thread(() -> {
             long lastConfigRefresh = System.currentTimeMillis();
+            long lastMetricsLog = System.currentTimeMillis();
             while (stateRunning && !Thread.currentThread().isInterrupted()) {
                 try {
                     mode = client.deploymentState().status();
@@ -162,6 +166,10 @@ public final class PairSpreadRunner {
                     if (now - lastConfigRefresh > 30_000) {
                         refreshConfig();
                         lastConfigRefresh = now;
+                    }
+                    if (now - lastMetricsLog > 30_000) {
+                        metrics.log();
+                        lastMetricsLog = now;
                     }
                 } catch (Exception ex) {
                     System.err.println("[pair] state refresh failed: " + ex.getMessage());
@@ -191,7 +199,12 @@ public final class PairSpreadRunner {
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 tick();
-                Thread.sleep(config.pollMillis());
+                long sleepNanos = config.loopSleepNanos();
+                if (sleepNanos > 0) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(sleepNanos);
+                } else {
+                    Thread.sleep(config.loopSleepMillis());
+                }
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 break;
@@ -343,6 +356,8 @@ public final class PairSpreadRunner {
             || t2.bidPrice() <= 0 || t2.askPrice() <= 0) {
             return;
         }
+        metrics.beginDecision();
+        long tickTimestampNanos = Math.max(t1.timestampMs(), t2.timestampMs()) * 1_000_000L;
         List<ControlPlaneClient.Position> positions = orderGateway.positions();
         int leg1Net = net(positions, leg1);
         int leg2Net = net(positions, leg2);
@@ -355,6 +370,10 @@ public final class PairSpreadRunner {
         double spread = mid1 - priceRatio * mid2;
         double longSpread = t1.askPrice() - priceRatio * t2.bidPrice();
         double shortSpread = t1.bidPrice() - priceRatio * t2.askPrice();
+        if (tickTimestampNanos > lastMetricTickTimestampNanos) {
+            lastMetricTickTimestampNanos = tickTimestampNanos;
+            metrics.recordTickToDecision(tickTimestampNanos);
+        }
         Thresholds thresholds = thresholds(leg1Net);
         if (!initialized) {
             avg = spread;
@@ -364,6 +383,9 @@ public final class PairSpreadRunner {
         }
 
         List<Map<String, Object>> openOrders = orderGateway.openOrders();
+        metrics.recordQueueDepth(openOrders.size());
+        metrics.recordBackpressure(orderGateway.backpressureCount());
+        metrics.recordControlPlaneLag(orderGateway.controlPlaneLagMs());
         leg1Orders.entrySet().removeIf(entry ->
             openOrders.stream().noneMatch(order -> id(order) == entry.getValue().id()));
         if (hedgeOrderId != 0 && openOrders.stream().noneMatch(o -> id(o) == hedgeOrderId)) {
@@ -579,8 +601,11 @@ public final class PairSpreadRunner {
         try {
             double instrumentTick = instrument.equals(leg2) ? leg2TickSize : leg1TickSize;
             double alignedPrice = alignPrice(price, side, instrumentTick);
-            return orderGateway.submit(new OrderIntent(
+            long orderStart = System.nanoTime();
+            Long id = orderGateway.submit(new OrderIntent(
                 config.strategyId(), instrument, side, alignedPrice, qty, false, tif, offset));
+            metrics.recordOrder(orderStart);
+            return id;
         } catch (Exception ex) {
             System.err.println("[pair] submit failed " + instrument + ": " + ex.getMessage());
             alert(instrument, side, price, "PAIR order rejected: " + ex.getMessage(), 0);

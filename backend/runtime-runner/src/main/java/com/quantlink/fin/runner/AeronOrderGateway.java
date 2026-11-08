@@ -86,6 +86,8 @@ public final class AeronOrderGateway implements OrderGateway {
     private volatile Map<String, Object> risk = Map.of();
     private volatile long tradedQtyAtSnapshot;
     private volatile long tradedQtySinceSnapshot;
+    private final java.util.concurrent.atomic.AtomicLong backpressure = new java.util.concurrent.atomic.AtomicLong();
+    private volatile long controlPlaneLagMs;
 
     public AeronOrderGateway(RunnerConfig config, ControlPlaneClient client) {
         this.config = config;
@@ -191,6 +193,7 @@ public final class AeronOrderGateway implements OrderGateway {
         long result = orderPublication.offer(buffer, 0,
             encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         if (result < 0) {
+            backpressure.incrementAndGet();
             throw new IllegalStateException("Aeron order backpressure/not connected: " + result);
         }
         orders.put(clientOrderId, new LocalOrder(clientOrderId, intent.instrumentId(),
@@ -254,6 +257,16 @@ public final class AeronOrderGateway implements OrderGateway {
             out.add(new ControlPlaneClient.Position(instrument, position.netQty(),
                 position.avgPrice())));
         return out;
+    }
+
+    @Override
+    public long backpressureCount() {
+        return backpressure.get();
+    }
+
+    @Override
+    public long controlPlaneLagMs() {
+        return controlPlaneLagMs;
     }
 
     @Override
@@ -541,6 +554,10 @@ public final class AeronOrderGateway implements OrderGateway {
                 risk = snapshot;
                 tradedQtyAtSnapshot = longValue(snapshot.get("tradedQty"), 0);
                 tradedQtySinceSnapshot = 0;
+                long serverTime = longValue(snapshot.get("serverTime"), 0);
+                if (serverTime > 0) {
+                    controlPlaneLagMs = Math.max(0, System.currentTimeMillis() - serverTime);
+                }
                 Object rows = snapshot.get("positions");
                 if (!riskLoaded && rows instanceof List<?> list) {
                     Map<String, LocalPosition> next = new LinkedHashMap<>();

@@ -53,6 +53,7 @@ public final class RuntimeRunnerMain {
             new AtomicReference<>(initial);
         AtomicReference<Map<String, Object>> commonConfig =
             new AtomicReference<>(Map.of());
+        RunnerMetrics metrics = new RunnerMetrics(config.strategyId());
         AtomicBoolean stateRunning = new AtomicBoolean(true);
         Thread statePoller = new Thread(() -> {
             while (stateRunning.get() && !Thread.currentThread().isInterrupted()) {
@@ -76,8 +77,8 @@ public final class RuntimeRunnerMain {
         Portfolio portfolio = new Portfolio(config.initialCash());
         Strategy strategy = StrategyFactory.create(config);
         RuntimeEngine engine = new RuntimeEngine(portfolio, List.of(), List.of(strategy),
-            new ModeAwareOrderSink(controlPlane, orderGateway, deployment, commonConfig,
-                config.orderThrottleMillis()));
+            new ModeAwareOrderSink(controlPlane, orderGateway, metrics, deployment,
+                commonConfig, config.orderThrottleMillis()));
         engine.start();
 
         System.out.println("[runner] strategy=" + config.strategyId()
@@ -91,6 +92,7 @@ public final class RuntimeRunnerMain {
         Map<String, Long> lastTimestamp = new HashMap<>();
         long nextPositionRefresh = 0;
         long nextPairState = 0;
+        long nextMetricsLog = 0;
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 long now = System.currentTimeMillis();
@@ -111,9 +113,23 @@ public final class RuntimeRunnerMain {
                         continue;
                     }
                     lastTimestamp.put(tick.instrumentId(), tick.timestampMs());
+                    metrics.beginDecision();
                     engine.onMarketData(toMessage(tick));
+                    metrics.recordTickToDecision(tick.timestampMs() * 1_000_000L);
                 }
-                Thread.sleep(config.pollMillis());
+                metrics.recordQueueDepth(orderGateway.queueDepth());
+                metrics.recordBackpressure(orderGateway.backpressureCount());
+                metrics.recordControlPlaneLag(orderGateway.controlPlaneLagMs());
+                if (now >= nextMetricsLog) {
+                    metrics.log();
+                    nextMetricsLog = now + 30_000;
+                }
+                long sleepNanos = config.loopSleepNanos();
+                if (sleepNanos > 0) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(sleepNanos);
+                } else {
+                    Thread.sleep(config.loopSleepMillis());
+                }
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 break;
@@ -180,6 +196,7 @@ public final class RuntimeRunnerMain {
     private static final class ModeAwareOrderSink implements OrderSink {
         private final ControlPlaneClient client;
         private final OrderGateway orderGateway;
+        private final RunnerMetrics metrics;
         private final AtomicReference<ControlPlaneClient.DeploymentState> deployment;
         private final AtomicReference<Map<String, Object>> commonConfig;
         private final long throttleMillis;
@@ -189,11 +206,13 @@ public final class RuntimeRunnerMain {
 
         private ModeAwareOrderSink(ControlPlaneClient client,
                                    OrderGateway orderGateway,
+                                   RunnerMetrics metrics,
                                    AtomicReference<ControlPlaneClient.DeploymentState> deployment,
                                    AtomicReference<Map<String, Object>> commonConfig,
                                    long throttleMillis) {
             this.client = client;
             this.orderGateway = orderGateway;
+            this.metrics = metrics;
             this.deployment = deployment;
             this.commonConfig = commonConfig;
             this.throttleMillis = throttleMillis;
@@ -218,7 +237,9 @@ public final class RuntimeRunnerMain {
             if ("ACTIVE".equals(status)) {
                 if (!throttled("ORDER:" + intent.instrumentId() + ":" + intent.side())) {
                     try {
+                        long orderStart = System.nanoTime();
                         orderGateway.submit(sized);
+                        metrics.recordOrder(orderStart);
                     } catch (Exception ex) {
                         System.err.println("[runner] order rejected: " + ex.getMessage());
                     }

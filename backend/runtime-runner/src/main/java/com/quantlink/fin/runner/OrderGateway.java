@@ -17,6 +17,18 @@ public interface OrderGateway extends AutoCloseable {
 
     boolean ready();
 
+    default long backpressureCount() {
+        return 0;
+    }
+
+    default long controlPlaneLagMs() {
+        return 0;
+    }
+
+    default int queueDepth() {
+        return openOrders().size();
+    }
+
     @Override
     void close();
 }
