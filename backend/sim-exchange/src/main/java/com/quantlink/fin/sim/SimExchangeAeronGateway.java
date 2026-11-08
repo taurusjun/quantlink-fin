@@ -35,6 +35,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
     private final Path updateSequenceFile;
     private final Path orderDedupFile;
     private final java.util.Set<Long> seenOrderIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<Long> pendingCancels = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicLong updateSequence =
         new java.util.concurrent.atomic.AtomicLong();
     private volatile long lastSnapshotAt;
@@ -115,6 +116,18 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
                 return;
             }
             rememberOrderId(request.clientOrderId());
+            if (pendingCancels.remove(request.clientOrderId())) {
+                // The cancel overtook the order request on a separate Aeron
+                // stream. Do not create a resting order that was already
+                // canceled by the strategy.
+                SimOrderUpdate canceled = new SimOrderUpdate(request.clientOrderId(),
+                    request.instrumentId(), request.side(), SimOrderStatus.CANCELED,
+                    0, request.qty(), 0.0, "canceled before order arrival",
+                    request.requestId(), request.strategyKey());
+                publishUpdate(canceled);
+                processed[0]++;
+                return;
+            }
             String rejectReason = null;
             if (!boundAccount.isBlank() && !request.accountId().isBlank()
                 && !boundAccount.equals(request.accountId())) {

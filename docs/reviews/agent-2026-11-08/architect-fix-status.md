@@ -14,11 +14,11 @@
 | P0-03 HTTP 行情 | 已修 | 策略配置补 `mdStream`；Aeron order mode 缺 `mdStream` 且未显式允许 HTTP 时启动失败 |
 | P0-04 Archive | 已修 | Recorder 覆盖 2006-2009/2100-2103/2110-2113/2120-2123/3120-3123；启动时重挂；venue/ORS 重启写 archive-rearm；replay 读取 checkpoint 且只回放 update/trade 流，不回放 order request；SimExchange orderId 持久化去重 |
 | P0-05 OrderUpdate | 已修 | SBE `OrderUpdate.sequence`；Sim/CTP/SimVenue 持久化单调序号；DB `last_update_seq` 先比序号再比时间；`filled_qty` GREATEST；`filledQty` 本地只增不减 |
-| P0-06 consumer 位点 | 已修 | 失败时 checkpoint 不前进；成功后才推进；持久化 `aeron_consumer_failures`；订单/成交/请求内存重试；checkpoint 取多 image 最大位点 |
+| P0-06 consumer 位点 | 已修 | 失败时 checkpoint 不前进；成功后才推进；持久化 `aeron_consumer_failures`；订单/成交/请求内存重试并设上限，避免旧回放永久自旋；checkpoint 取多 image 最大位点 |
 | P0-07 账本键 | 已修 | trades 主键 `(account_id,trading_day,trade_id)`；ledger 唯一键含 account；settlement reference 含 account |
 | P0-08 本地持仓 | 已修 | 每次 risk 刷新用权威快照重置；trade 去重文件持久化 `(account,tradingDay,tradeId 命名空间)`；filledQty 累计只增 |
 | P0-09 结算/保证金 | 已修（CTP 数据待验） | positions 增加 long/short 独立均价；开平按 offset 分方向处理；结算按多空两边 PnL/保证金；重复结算返回历史；成交后按 `instrument_margins` 重算盘中保证金；CTP AccountSnapshot 落 `account_snapshots` |
-| P0-10 场所对账 | 已修（CTP 待验） | SimLocal TTL/account/filled/原子快照；SimVenue health/sequenceGap；CTP AccountSnapshot + ReqQryOrder/ReqQryTrade 快照落库并做 CTP_VENUE 对账 |
+| P0-10 场所对账 | 已修（CTP 待验） | SimLocal TTL/account/filled/原子快照 + 自动修复缺失单；SimVenue health/sequenceGap；CTP AccountSnapshot + ReqQryOrder/ReqQryTrade 快照落库并做 CTP_VENUE 对账 |
 | P0-11 手工/canary | 已修（LIVE 待验） | 手工单接入日历/时段/行情龄/账户限额/5% 价格笼子/LIVE 四眼；canary 非 TEST 禁用、走统一 `ExecutionLedgerService`、强制账户限额；CTP 分方向保证金依赖交易日配置 |
 | P0-12 CTP orderMeta | 已修（CTP 待验） | orderMeta 持久化 FrontID/SessionID/requestId/strategyKey；登录后 `ReqQryOrder` 回填；撤单使用订单原 FrontID/SessionID |
 | P0-13 持仓快照 | 已修 | 整批事务；timestamp 与最新成交时间比较；缺失合约定向删除而非 delete-all；long/short 均价随快照落库 |

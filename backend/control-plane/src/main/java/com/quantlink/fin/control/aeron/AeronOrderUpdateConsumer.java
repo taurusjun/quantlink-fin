@@ -64,6 +64,8 @@ public class AeronOrderUpdateConsumer {
     }
 
     private final Map<Long, PendingUpdate> pendingUpdates = new ConcurrentHashMap<>();
+    private final Map<Long, Integer> updateAttempts = new ConcurrentHashMap<>();
+    private final Map<String, Integer> tradeAttempts = new ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<byte[]> pendingOrderRequests = new ConcurrentLinkedQueue<>();
     private final Map<Long, ConcurrentLinkedQueue<PendingTrade>> pendingTrades =
         new ConcurrentHashMap<>();
@@ -254,9 +256,16 @@ public class AeronOrderUpdateConsumer {
             new ArrayList<>(pendingTrades.entrySet())) {
             PendingTrade trade;
             while ((trade = entry.getValue().poll()) != null) {
+                int attempts = tradeAttempts.merge(trade.tradeId(), 1, Integer::sum);
+                if (attempts > 5) {
+                    tradeAttempts.remove(trade.tradeId());
+                    log.error("[trade] giving up after retries id={}", trade.tradeId());
+                    continue;
+                }
                 try {
                     applyTrade(trade.tradeId(), trade.clientOrderId(), trade.instrumentId(),
                         trade.side(), trade.price(), trade.qty(), trade.requestId());
+                    tradeAttempts.remove(trade.tradeId());
                     orders.resolveConsumerFailure("TRADE", trade.tradeId());
                 } catch (RuntimeException ex) {
                     entry.getValue().add(trade);
@@ -264,7 +273,18 @@ public class AeronOrderUpdateConsumer {
                     break;
                 }
             }
+            for (String tradeId : tradeAttempts.keySet()) {
+                if (entry.getValue().stream().noneMatch(t -> t.tradeId().equals(tradeId))) {
+                    tradeAttempts.remove(tradeId);
+                }
+            }
             if (entry.getValue().isEmpty()) pendingTrades.remove(entry.getKey());
+        }
+    }
+
+    private static final class UnknownOrderException extends RuntimeException {
+        UnknownOrderException(String message) {
+            super(message);
         }
     }
 
@@ -408,13 +428,9 @@ public class AeronOrderUpdateConsumer {
                             String tradeRequestId) {
         Map<String, Object> order = orders.findOrder(clientOrderId);
         if (order == null) {
-            ConcurrentLinkedQueue<PendingTrade> pending =
-                pendingTrades.computeIfAbsent(clientOrderId, ignored -> new ConcurrentLinkedQueue<>());
-            if (pending.size() < 1000) {
-                pending.add(new PendingTrade(tradeId, clientOrderId, tradeInstrument,
-                    tradeSide, tradePrice, tradeQty, tradeRequestId));
-            }
-            return;
+            // Let retryPending keep this at the head of its queue; re-adding
+            // here would spin through the same trade without a delay.
+            throw new UnknownOrderException("order not found: " + clientOrderId);
         }
         // Trade + ledger + strategy/account positions are one transaction.
         if (!executionLedger.applyTrade(tradeId, clientOrderId, tradeInstrument,
