@@ -121,7 +121,7 @@ R-P0-11 DONE: SimLocal account/offset/reduce-only 校验
 R-P0-12 DONE: SimLocal 价格-时间优先排序
 R-P0-13 DONE: control-plane UNKNOWN 不再触发撤单/停策略
 R-P0-14 DOING: SimLocal venue snapshot gate 代码完成；因 cancel/挂单同步仍有差异，当前 QF_RECON_SIMLOCAL_ENABLED=false
-R-P0-15 DOING: stop-all 已同步暂停 deployments；flatten 允许 PAUSED；Pair runner 已在 SIGTERM 执行 cancel→flatten→flat 确认；agent 停止等待 180s；local kill switch/cancel-on-disconnect 待补
+R-P0-15 DONE: stop-all 同步暂停 deployments + cancel-all；Pair/generic runner drain；本地 kill file；Aeron 断线重连撤单；agent 180s 宽限
 R-P0-08 DONE: /api/v1/option-chain 用真实合约+实时tick，IV/Greeks 由真实中间价计算；OI/成交量无源时保持 null
 R-P0-14 DONE: venue snapshot gate 已启用，venueReconciliationPass=true
 R-P0-15 DONE: Pair/generic runner 均实现 cancel→flatten→flat 确认；本地 kill file；Aeron 断线重连撤单；agent 180s drain 宽限
