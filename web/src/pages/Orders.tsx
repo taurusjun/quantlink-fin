@@ -12,6 +12,7 @@ import {
   CardContent,
   Chip,
   Divider,
+  Menu,
   MenuItem,
   Stack,
   Table,
@@ -116,6 +117,16 @@ const pickerSx = {
 export default function Orders() {
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [density, setDensity] = useState<'small' | 'medium'>(() => (localStorage.getItem('qf_orders_density') === 'medium' ? 'medium' : 'small'))
+  const [columnAnchor, setColumnAnchor] = useState<null | HTMLElement>(null)
+  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem('qf_orders_hidden') ?? '[]') as string[]))
+  const toggleColumn = (key: string) => {
+    setHiddenColumns((current) => {
+      const next = new Set(current)
+      next.has(key) ? next.delete(key) : next.add(key)
+      localStorage.setItem('qf_orders_hidden', JSON.stringify([...next]))
+      return next
+    })
+  }
   const [trades, setTrades] = useState<TradeRow[]>([])
   const [orderTotal, setOrderTotal] = useState(0)
   const [tradeTotal, setTradeTotal] = useState(0)
@@ -381,22 +392,30 @@ export default function Orders() {
               setDensity(next)
               localStorage.setItem('qf_orders_density', next)
             }}>{density === 'small' ? '紧凑' : '标准'}</Button>
+            <Button size="small" variant="outlined" onClick={(event) => setColumnAnchor(event.currentTarget)}>列</Button>
             <Button size="small" variant="outlined" onClick={exportCsv}>导出 CSV</Button>
+            <Menu anchorEl={columnAnchor} open={Boolean(columnAnchor)} onClose={() => setColumnAnchor(null)}>
+              {[['accountId', '账户'], ['time', '时间'], ['venue', '场所']].map(([key, label]) => (
+                <MenuItem key={key} onClick={() => toggleColumn(key)}>
+                  {hiddenColumns.has(key) ? '显示' : '隐藏'} {label}
+                </MenuItem>
+              ))}
+            </Menu>
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size={density} data-testid="orders-table">
             <TableHead>
               <TableRow>
                 <TableCell>订单号</TableCell>
-                <TableCell>账户</TableCell>
-                <TableCell>时间</TableCell>
+                {!hiddenColumns.has('accountId') && <TableCell>账户</TableCell>}
+                {!hiddenColumns.has('time') && <TableCell>时间</TableCell>}
                 <TableCell>合约</TableCell>
                 <TableCell>方向</TableCell>
                 <TableCell align="right">价格</TableCell>
                 <TableCell align="right">数量</TableCell>
                 <TableCell align="right">已成交</TableCell>
                 <TableCell>状态</TableCell>
-                <TableCell>场所</TableCell>
+                {!hiddenColumns.has('venue') && <TableCell>场所</TableCell>}
                 <TableCell align="right">操作</TableCell>
               </TableRow>
             </TableHead>
@@ -404,8 +423,8 @@ export default function Orders() {
               {orders.map((o) => (
                 <TableRow key={`${o.id}-${o.time}`} hover>
                   <TableCell>{o.id}</TableCell>
-                  <TableCell>{o.accountId}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.time}</TableCell>
+                  {!hiddenColumns.has('accountId') && <TableCell>{o.accountId}</TableCell>}
+                  {!hiddenColumns.has('time') && <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{o.time}</TableCell>}
                   <TableCell>{o.symbol}</TableCell>
                   <TableCell sx={{ color: o.side === 'BUY' ? 'success.main' : 'error.main' }}>{o.side}</TableCell>
                   <TableCell align="right">{o.price.toFixed(2)}</TableCell>
@@ -414,7 +433,7 @@ export default function Orders() {
                   <TableCell>
                     <Chip size="small" color={statusColor[o.status] ?? 'default'} label={o.status} title={o.error || undefined} />
                   </TableCell>
-                  <TableCell><Chip size="small" variant="outlined" label={venues.find((v) => v.id === o.venue)?.name ?? o.venue ?? '-'} /></TableCell>
+                  {!hiddenColumns.has('venue') && <TableCell><Chip size="small" variant="outlined" label={venues.find((v) => v.id === o.venue)?.name ?? o.venue ?? '-'} /></TableCell>}
                   <TableCell align="right">
                     {canCancel(o.status) ? (
                       <Button size="small" color="warning" disabled={cancelBusy === o.rawId}
@@ -454,7 +473,7 @@ export default function Orders() {
             <TableHead>
               <TableRow>
                 <TableCell>成交号</TableCell>
-                <TableCell>时间</TableCell>
+                {!hiddenColumns.has('time') && <TableCell>时间</TableCell>}
                 <TableCell>订单</TableCell>
                 <TableCell>合约</TableCell>
                 <TableCell>方向</TableCell>

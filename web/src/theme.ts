@@ -41,6 +41,12 @@ export function buildTheme(mode: ThemeMode): Theme {
     components: {
       MuiCssBaseline: {
         styleOverrides: {
+          '@font-face': [
+            { fontFamily: 'Inter', fontStyle: 'normal', fontWeight: 400,
+              fontDisplay: 'swap', src: "url('/fonts/Inter-Regular.ttf') format('truetype')" },
+            { fontFamily: 'Inter', fontStyle: 'normal', fontWeight: 600,
+              fontDisplay: 'swap', src: "url('/fonts/Inter-SemiBold.ttf') format('truetype')" },
+          ],
           body: { margin: 0, fontVariantNumeric: 'tabular-nums' },
           '.qf-num': { fontVariantNumeric: 'tabular-nums' },
           ':focus-visible': { outline: '2px solid #f5a623', outlineOffset: 2 },
