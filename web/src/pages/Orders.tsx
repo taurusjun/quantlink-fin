@@ -181,7 +181,7 @@ export default function Orders() {
         setDataError('订单数据不可用，禁止撤单或下单')
       })
       .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
+  return () => { cancelled = true }
   }, [orderPage, orderSize, orderFilter, rangeQuery, accountQuery])
 
   useEffect(() => {
@@ -232,6 +232,21 @@ export default function Orders() {
   }
 
   if (loading && orders.length === 0) return <PageSkeleton cards={4} />
+
+  const exportCsv = () => {
+    const headers = ['client_order_id', 'account_id', 'instrument_id', 'side',
+      'price', 'qty', 'filled_qty', 'status', 'venue', 'created_at']
+    const lines = [headers.join(',')].concat(orders.map((o) => [
+      o.rawId, o.accountId ?? '', o.symbol, o.side, o.price, o.qty,
+      o.filled, o.status, o.venue ?? '', o.time,
+    ].map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')))
+    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `orders-${new Date().toISOString().slice(0, 10)}.csv`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
 
   return (
     <Stack spacing={2} data-testid="orders-page">
@@ -352,6 +367,8 @@ export default function Orders() {
                 <MenuItem key={account.id} value={account.id}>{account.id} · {account.name}</MenuItem>
               ))}
             </TextField>
+            <Box sx={{ flex: 1 }} />
+            <Button size="small" variant="outlined" onClick={exportCsv}>导出 CSV</Button>
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="orders-table">

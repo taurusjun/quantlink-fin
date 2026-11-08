@@ -14,6 +14,7 @@ import ManualOrder from './pages/ManualOrder'
 import MetaConfig from './pages/MetaConfig'
 import Monitoring from './pages/Monitoring'
 import OptionChain from './pages/OptionChain'
+import { MarketDataProvider } from './hooks/useMarketData'
 import Orders from './pages/Orders'
 import Strategies from './pages/Strategies'
 import StrategyView from './pages/StrategyView'
@@ -25,7 +26,8 @@ function ProtectedShell() {
 
 export default function App() {
   return (
-    <Routes>
+    <MarketDataProvider>
+      <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<ProtectedShell />}>
         <Route path="/" element={<Dashboard />} />
@@ -46,6 +48,7 @@ export default function App() {
         <Route path="/audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-    </Routes>
+      </Routes>
+    </MarketDataProvider>
   )
 }

@@ -36,8 +36,21 @@ type Fee = {
 
 type Account = { id: string; name: string }
 
+type Margin = {
+  account_id: string
+  instrument_id: string
+  exchange: string
+  hedge_flag: string
+  long_margin_ratio_by_money: number
+  long_margin_ratio_by_volume: number
+  short_margin_ratio_by_money: number
+  short_margin_ratio_by_volume: number
+  is_relative: boolean
+}
+
 export default function Fees() {
   const [fees, setFees] = useState<Fee[]>([])
+  const [margins, setMargins] = useState<Margin[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [account, setAccount] = useState('')
   const [loading, setLoading] = useState(true)
@@ -47,12 +60,14 @@ export default function Fees() {
 
   const reload = useCallback(async () => {
     try {
-      const [rows, accountRows] = await Promise.all([
+      const [rows, accountRows, marginRows] = await Promise.all([
         apiGet<Fee[]>('/api/v1/instrument-fees'),
         apiGet<Account[]>('/api/v1/accounts/config'),
+        apiGet<Margin[]>('/api/v1/instrument-margins').catch(() => []),
       ])
       setFees(rows)
       setAccounts(accountRows)
+      setMargins(marginRows)
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '加载费率失败')
     } finally {
@@ -147,6 +162,43 @@ export default function Fees() {
               ))}
               {filtered.length === 0 && (
                 <TableRow><TableCell colSpan={10} align="center">暂无费率</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Card variant="outlined">
+        <CardContent>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>保证金率（CTP 静态表）</Typography>
+          <Typography variant="caption" color="text.secondary">
+            手续费与保证金分表；保证金由 margin_refresh 按 CTP ReqQryInstrumentMarginRate 刷新。
+          </Typography>
+          <Table size="small" sx={{ mt: 1 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>账户</TableCell><TableCell>合约</TableCell><TableCell>交易所</TableCell>
+                <TableCell>套保</TableCell><TableCell align="right">多/金额</TableCell>
+                <TableCell align="right">多/手数</TableCell><TableCell align="right">空/金额</TableCell>
+                <TableCell align="right">空/手数</TableCell><TableCell>相对</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {margins.filter((row) => !account || row.account_id === account).map((row) => (
+                <TableRow key={`${row.account_id}:${row.instrument_id}:${row.hedge_flag}`} hover>
+                  <TableCell>{row.account_id}</TableCell>
+                  <TableCell>{row.instrument_id}</TableCell>
+                  <TableCell>{row.exchange}</TableCell>
+                  <TableCell>{row.hedge_flag}</TableCell>
+                  <TableCell align="right">{row.long_margin_ratio_by_money}</TableCell>
+                  <TableCell align="right">{row.long_margin_ratio_by_volume}</TableCell>
+                  <TableCell align="right">{row.short_margin_ratio_by_money}</TableCell>
+                  <TableCell align="right">{row.short_margin_ratio_by_volume}</TableCell>
+                  <TableCell>{row.is_relative ? '是' : '否'}</TableCell>
+                </TableRow>
+              ))}
+              {margins.length === 0 && (
+                <TableRow><TableCell colSpan={9} align="center">暂无保证金数据，OPEN 风控应 fail-closed</TableCell></TableRow>
               )}
             </TableBody>
           </Table>

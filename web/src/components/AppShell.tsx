@@ -27,6 +27,7 @@ import {
   MenuItem,
   Select,
   Snackbar,
+  TextField,
   Toolbar,
   Typography,
 } from '@mui/material'
@@ -112,6 +113,8 @@ export default function AppShell() {
   const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [search, setSearch] = useState('')
 
   useEffect(() => {
     const loadCalendar = () => {
@@ -183,10 +186,30 @@ export default function AppShell() {
 
   useEffect(() => {
     setMessage('')
+    const label = NAV_GROUPS.flatMap((group) => group.items)
+      .find((item) => item.to === location.pathname)?.label
+    document.title = label ? `${label} · quantlink-fin` : 'quantlink-fin'
   }, [location.pathname])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setSearchOpen((open) => !open)
+      }
+      if (event.key === 'Escape') setSearchOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh' }} data-testid="app-shell">
+      <Box component="a" href="#main-content"
+        sx={{ position: 'fixed', left: 8, top: -40, zIndex: 2000, bgcolor: 'background.paper',
+          px: 2, py: 1, borderRadius: 1, '&:focus': { top: 8 } }}>
+        跳到主内容
+      </Box>
       <AppBar
         position="fixed"
         color="inherit"
@@ -374,9 +397,31 @@ export default function AppShell() {
         </Box>
       </Drawer>
 
-      <Box component="main" sx={{ flex: 1, minWidth: 0, p: 2, mt: 6 }}>
+      <Box component="main" id="main-content" sx={{ flex: 1, minWidth: 0, p: 2, mt: 6 }}>
         <Outlet />
       </Box>
+
+      <Dialog open={searchOpen} onClose={() => setSearchOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>跳转</DialogTitle>
+        <DialogContent>
+          <TextField autoFocus fullWidth size="small" placeholder="搜索页面 ⌘K"
+            value={search} onChange={(event) => setSearch(event.target.value)} />
+          <List dense sx={{ mt: 1 }}>
+            {NAV_GROUPS.flatMap((group) => group.items)
+              .filter((item) => item.label.includes(search) || item.to.includes(search))
+              .map((item) => (
+                <ListItemButton key={item.to} onClick={() => {
+                  navigate(item.to)
+                  setSearchOpen(false)
+                  setSearch('')
+                }}>
+                  <ListItemIcon>{item.icon}</ListItemIcon>
+                  <ListItemText primary={item.label} secondary={item.to} />
+                </ListItemButton>
+              ))}
+          </List>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={emergency !== null} onClose={() => !busy && setEmergency(null)} fullWidth maxWidth="xs">
         <DialogTitle>

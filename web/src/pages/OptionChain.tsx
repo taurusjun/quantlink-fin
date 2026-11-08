@@ -92,7 +92,9 @@ export default function OptionChain() {
   const { ticks, connected, indicators } = useMarketData()
   const { venue, venues } = useVenues()
   const { canTrade, role } = useRole()
+  const accountId = venues.find((item) => item.id === venue)?.accountId ?? ''
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
+  const [chainRows, setChainRows] = useState<Row[]>([])
 
   const optionInstruments = useMemo(
     () => instruments.filter((item) => item.instrument_type === 'OPTION'),
@@ -132,38 +134,34 @@ export default function OptionChain() {
   }, [expiries, expiry])
 
   const liveSpot = ticks[underlying]?.lastPrice ?? 0
-  const allRows = useMemo(() => {
-    const byStrike = new Map<number, Row>()
-    for (const item of optionInstruments) {
-      if (item.underlying_id !== underlying || String(item.expiry) !== expiry
-        || item.strike == null || !item.call_put) {
-        continue
-      }
-      const strike = Number(item.strike)
-      const row = byStrike.get(strike) ?? {
-        strike,
-        callInstrument: '',
-        putInstrument: '',
-        callBid: 0, callAsk: 0, callIV: null, callDelta: null,
-        callGamma: null, callVega: null, callOI: null, callVol: null,
-        putBid: 0, putAsk: 0, putIV: null, putDelta: null,
-        putGamma: null, putVega: null, putOI: null, putVol: null,
-      }
-      const tick = ticks[item.id]
-      const isCall = item.call_put.toUpperCase().startsWith('C')
-      if (isCall) {
-        row.callInstrument = item.id
-        row.callBid = tick?.bidPrice ?? 0
-        row.callAsk = tick?.askPrice ?? 0
-      } else {
-        row.putInstrument = item.id
-        row.putBid = tick?.bidPrice ?? 0
-        row.putAsk = tick?.askPrice ?? 0
-      }
-      byStrike.set(strike, row)
+  useEffect(() => {
+    if (!underlying || !expiry) {
+      setChainRows([])
+      return
     }
-    return Array.from(byStrike.values()).sort((a, b) => a.strike - b.strike)
-  }, [optionInstruments, underlying, expiry, ticks])
+    let cancelled = false
+    const load = () => {
+      void apiGet<Row[]>(`/api/v1/option-chain?underlying=${encodeURIComponent(underlying)}&expiry=${expiry}`)
+        .then((rows) => {
+          if (cancelled) return
+          setChainRows(rows)
+          setError('')
+        })
+        .catch((ex) => {
+          if (cancelled) return
+          setChainRows([])
+          setError(ex instanceof Error ? ex.message : '期权链加载失败')
+        })
+    }
+    load()
+    const timer = window.setInterval(load, 2000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [underlying, expiry])
+
+  const allRows = chainRows
 
   const atm = useMemo(() => {
     if (allRows.length === 0 || liveSpot <= 0) return null
@@ -210,10 +208,14 @@ export default function OptionChain() {
 
   const runPreview = async () => {
     if (!selected) return
+    if (!accountId) {
+      setError('当前场所没有绑定账户，禁止下单')
+      return
+    }
     setError('')
     try {
       const response = await apiPost<Preview>('/api/v1/manual/orders/preview', {
-        accountId: 'TEST-001',
+        accountId,
         instrumentId: selected.instrument,
         side: selected.action,
         offset: 'OPEN',
@@ -230,10 +232,14 @@ export default function OptionChain() {
 
   const submit = async () => {
     if (!selected) return
+    if (!accountId) {
+      setError('当前场所没有绑定账户，禁止下单')
+      return
+    }
     setError('')
     try {
       const response = await apiPost<{ clientOrderId: number; status: string }>('/api/v1/manual/orders', {
-        accountId: 'TEST-001',
+        accountId,
         instrumentId: selected.instrument,
         side: selected.action,
         offset: 'OPEN',

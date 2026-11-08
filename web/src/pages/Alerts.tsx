@@ -35,24 +35,32 @@ export default function Alerts() {
   const [alerts, setAlerts] = useState<StrategyAlert[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'NEW' | 'ACK' | 'ALL'>('NEW')
 
   const load = useCallback(async () => {
     try {
       setAlerts(await apiGet<StrategyAlert[]>(
-        '/api/v1/strategy/alerts?status=ALL&today=true&limit=200'))
+        `/api/v1/strategy/alerts?status=${statusFilter}&today=true&limit=200`))
       setError('')
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '加载消息失败')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [statusFilter])
 
   useEffect(() => {
     void load()
     const timer = window.setInterval(() => { void load() }, 5000)
     return () => window.clearInterval(timer)
   }, [load])
+
+  const ackAll = async () => {
+    for (const alert of alerts.filter((item) => item.status === 'NEW')) {
+      await apiPost(`/api/v1/strategy/alerts/${alert.alert_id}/ack`, {})
+    }
+    await load()
+  }
 
   const ack = async (id: number) => {
     try {
@@ -78,10 +86,20 @@ export default function Alerts() {
 
       {error && <Alert severity="error">{error}</Alert>}
 
-      <Stack direction="row" spacing={1}>
+      <Stack direction="row" spacing={1} alignItems="center">
         <Chip size="small" color="warning" label={`待处理 ${newCount}`} />
-        <Chip size="small" variant="outlined" label={`今日 ${alerts.length}`} />
+        <Chip size="small" variant="outlined" label={`当前 ${alerts.length}`} />
+        {(['NEW', 'ACK', 'ALL'] as const).map((value) => (
+          <Chip key={value} size="small" clickable
+            color={statusFilter === value ? 'primary' : 'default'}
+            variant={statusFilter === value ? 'filled' : 'outlined'}
+            label={value === 'NEW' ? '待处理' : value === 'ACK' ? '已确认' : '全部'}
+            onClick={() => setStatusFilter(value)} />
+        ))}
+        <Box sx={{ flex: 1 }} />
         <Button size="small" variant="outlined" onClick={() => void load()}>刷新</Button>
+        <Button size="small" variant="contained" disabled={newCount === 0}
+          onClick={() => void ackAll()}>全部确认</Button>
       </Stack>
 
       <Card variant="outlined">

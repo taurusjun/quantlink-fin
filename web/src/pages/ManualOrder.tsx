@@ -67,7 +67,7 @@ const OFFSETS: Array<[string, string]> = [
 const offsetLabel = (value: string) => OFFSETS.find(([id]) => id === value)?.[1] ?? value
 
 export default function ManualOrder() {
-  const [accountId, setAccountId] = useState('TEST-001')
+  const [accountId, setAccountId] = useState('')
   const [instrumentId, setInstrumentId] = useState('au2612')
   const [side, setSide] = useState('B')
   const [offset, setOffset] = useState('OPEN')

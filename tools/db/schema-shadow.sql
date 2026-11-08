@@ -545,3 +545,13 @@ CREATE TABLE IF NOT EXISTS strategy_deployment_history (
     requested_by    TEXT NOT NULL DEFAULT 'system',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS trading_day DATE NOT NULL DEFAULT CURRENT_DATE;
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS trading_day DATE NOT NULL DEFAULT CURRENT_DATE;
+CREATE INDEX IF NOT EXISTS idx_orders_trading_day ON orders (account_id, trading_day);
+CREATE INDEX IF NOT EXISTS idx_trades_trading_day ON trades (trading_day);
+
+-- strategy_daily_state is per trading day, not just a single mutable row.
+ALTER TABLE strategy_daily_state DROP CONSTRAINT IF EXISTS strategy_daily_state_pkey;
+ALTER TABLE strategy_daily_state ADD PRIMARY KEY (strategy_id, trade_date);

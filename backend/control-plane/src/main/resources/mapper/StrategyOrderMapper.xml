@@ -73,6 +73,7 @@
 
     <select id="findDailyPnl" resultType="double">
         SELECT pnl FROM strategy_daily_state WHERE strategy_id = #{strategyId}
+        ORDER BY trade_date DESC LIMIT 1
     </select>
 
     <select id="findSystemState" resultType="string">

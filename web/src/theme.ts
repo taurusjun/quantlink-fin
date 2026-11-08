@@ -40,7 +40,8 @@ export function buildTheme(mode: ThemeMode): Theme {
     components: {
       MuiCssBaseline: {
         styleOverrides: {
-          body: { margin: 0, minWidth: 1280 },
+          body: { margin: 0, fontVariantNumeric: 'tabular-nums' },
+          '.qf-num': { fontVariantNumeric: 'tabular-nums' },
           '*::-webkit-scrollbar': { width: 8, height: 8 },
           '*::-webkit-scrollbar-thumb': {
             background: dark ? '#2a3240' : '#c7ced8',

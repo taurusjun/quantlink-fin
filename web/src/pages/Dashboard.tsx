@@ -195,7 +195,7 @@ export default function Dashboard() {
         <Typography variant="h5">交易驾驶舱</Typography>
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography variant="caption" color="text.secondary">
-            SIM · 数据源：Replay + SyntheticOptionChain
+            SHADOW · 数据源：控制面快照 + 实时行情
           </Typography>
           <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'error'} label={source} />
         </Stack>

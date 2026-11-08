@@ -161,6 +161,16 @@ export default function Strategies() {
   const [overrideEnabled, setOverrideEnabled] = useState(false)
   const [overrideValues, setOverrideValues] = useState<Record<string, string>>({})
   const [globalCommon, setGlobalCommon] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (!open) return
+    const guard = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = '策略配置未保存'
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [open])
+
   const steps = form.template === 'FUTURES_PAIR'
     ? ['模板', '两腿与价差', '策略覆盖', '部署']
     : STEPS

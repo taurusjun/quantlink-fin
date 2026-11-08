@@ -8,6 +8,8 @@
                avg_px, ytd1, today1, ytd2, px1, px2, max_pnl, pnl, updated_at
         FROM strategy_daily_state
         WHERE strategy_id = #{strategyId}
+        ORDER BY trade_date DESC
+        LIMIT 1
     </select>
 
     <insert id="upsert">
@@ -16,8 +18,8 @@
         VALUES (#{row.strategyId}, #{row.tradeDate}::date, #{row.avgPx}, #{row.ytd1},
                 #{row.today1}, #{row.ytd2}, #{row.px1}, #{row.px2},
                 #{row.maxPnl}, #{row.pnl}, now())
-        ON CONFLICT (strategy_id) DO UPDATE SET
-            trade_date = EXCLUDED.trade_date, avg_px = EXCLUDED.avg_px,
+        ON CONFLICT (strategy_id, trade_date) DO UPDATE SET
+            avg_px = EXCLUDED.avg_px,
             ytd1 = EXCLUDED.ytd1, today1 = EXCLUDED.today1, ytd2 = EXCLUDED.ytd2,
             px1 = EXCLUDED.px1, px2 = EXCLUDED.px2,
             max_pnl = EXCLUDED.max_pnl, pnl = EXCLUDED.pnl, updated_at = now()

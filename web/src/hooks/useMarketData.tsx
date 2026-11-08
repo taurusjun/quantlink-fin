@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { isOfflineDemo } from '../api/client'
 
 export type MarketTick = {
@@ -32,7 +32,21 @@ export type StrategySignal = {
   updatedAt: number
 }
 
-export function useMarketData() {
+type MarketData = {
+  ticks: Record<string, MarketTick>
+  indicators: Record<string, MarketIndicator>
+  signals: Record<string, StrategySignal>
+  connected: boolean
+}
+
+const MarketDataContext = createContext<MarketData | null>(null)
+
+/**
+ * One WebSocket for the whole application. Pages consume this provider instead
+ * of opening their own connections, so hidden tabs do not create duplicate
+ * market subscriptions.
+ */
+export function MarketDataProvider({ children }: { children: ReactNode }) {
   const [ticks, setTicks] = useState<Record<string, MarketTick>>({})
   const [indicators, setIndicators] = useState<Record<string, MarketIndicator>>({})
   const [signals, setSignals] = useState<Record<string, StrategySignal>>({})
@@ -107,5 +121,15 @@ export function useMarketData() {
     }
   }, [])
 
-  return { ticks, indicators, signals, connected }
+  return (
+    <MarketDataContext.Provider value={{ ticks, indicators, signals, connected }}>
+      {children}
+    </MarketDataContext.Provider>
+  )
+}
+
+export function useMarketData() {
+  const value = useContext(MarketDataContext)
+  if (!value) throw new Error('useMarketData must be used inside MarketDataProvider')
+  return value
 }

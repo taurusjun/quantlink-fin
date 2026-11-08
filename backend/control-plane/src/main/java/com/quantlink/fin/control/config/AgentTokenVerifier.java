@@ -14,18 +14,21 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class AgentTokenVerifier {
     public static final String HEADER = "X-Agent-Token";
-    private final String expected;
+    private final java.util.List<String> expected;
 
-    public AgentTokenVerifier(@Value("${qf.agent.token:}") String expected) {
-        this.expected = expected == null ? "" : expected;
+    public AgentTokenVerifier(@Value("${qf.agent.token:}") String tokens) {
+        this.expected = tokens == null || tokens.isBlank()
+            ? java.util.List.of()
+            : java.util.Arrays.stream(tokens.split(","))
+                .map(String::trim).filter(value -> !value.isBlank()).toList();
     }
 
     public void verify(HttpServletRequest request) {
-        if (expected.isBlank()) {
+        if (expected.isEmpty()) {
             return;
         }
         String actual = request.getHeader(HEADER);
-        if (actual == null || !constantTimeEquals(expected, actual)) {
+        if (actual == null || expected.stream().noneMatch(token -> constantTimeEquals(token, actual))) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid agent token");
         }
     }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
-import { Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typography } from '@mui/material'
+import { Alert, Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typography } from '@mui/material'
 
 type TelemetryStatus = {
   sessions: number
@@ -23,6 +23,15 @@ type Health = {
   time?: string
 }
 
+type SystemStatus = {
+  environment?: string
+  controlPlane?: string
+  agentOnline?: boolean
+  orsRunning?: boolean
+  marketFresh?: boolean
+  marketAgeMs?: number
+}
+
 type Consistency = {
   passed: boolean
   issueCount: number
@@ -32,6 +41,8 @@ type Consistency = {
 export default function Monitoring() {
   const [telemetry, setTelemetry] = useState<TelemetryStatus | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
+  const [system, setSystem] = useState<SystemStatus | null>(null)
+  const [apiError, setApiError] = useState('')
   const [consistency, setConsistency] = useState<Consistency | null>(null)
   const [loading, setLoading] = useState(true)
   const { venues } = useVenues()
@@ -51,11 +62,20 @@ export default function Monitoring() {
     apiGet<Consistency>('/api/v1/reconciliation/consistency')
       .then((result) => { if (!cancelled) setConsistency(result) })
       .catch(() => { if (!cancelled) setConsistency(null) })
-    fetch('/api/v1/health')
-      .then((response) => response.ok ? response.json() : null)
-      .then((status) => { if (!cancelled) setHealth(status as Health | null) })
-      .catch(() => { if (!cancelled) setHealth(null) })
-      .finally(() => { if (!cancelled) setLoading(false) })
+    Promise.all([
+      fetch('/api/v1/health')
+        .then((response) => response.ok ? response.json() : null)
+        .then((status) => { if (!cancelled) setHealth(status as Health | null) })
+        .catch(() => { if (!cancelled) setHealth(null) }),
+      apiGet<SystemStatus>('/api/v1/system/status')
+        .then((status) => { if (!cancelled) setSystem(status) })
+        .catch((ex) => {
+          if (!cancelled) {
+            setSystem(null)
+            setApiError(ex instanceof Error ? ex.message : '系统状态不可用')
+          }
+        }),
+    ]).finally(() => { if (!cancelled) setLoading(false) })
     return () => {
       cancelled = true
       socket.close()
@@ -75,11 +95,17 @@ export default function Monitoring() {
   const backpressure = runtime.reduce((sum, row) => sum + Number(row.aeronBackpressure ?? 0), 0)
   const clickhouse = telemetry?.clickhouse
   const services = [
-    { name: 'Control Plane', status: health?.status === 'UP' ? 'UP' : 'DOWN',
+    { name: 'Control Plane', status: system?.controlPlane === 'UP' ? 'HEALTHY' : 'DOWN',
       detail: health?.time ? `健康检查 ${new Date(health.time).toLocaleTimeString('zh-CN')}` : '健康检查不可达' },
+    { name: 'Runtime Agent', status: system?.agentOnline ? 'ONLINE' : 'OFFLINE',
+      detail: system ? `agentOnline=${system.agentOnline}` : 'system/status 不可用' },
+    { name: 'ORS', status: system?.orsRunning ? 'RUNNING' : 'STOPPED',
+      detail: system ? `orsRunning=${system.orsRunning}` : 'system/status 不可用' },
+    { name: 'Market', status: system?.marketFresh ? 'FRESH' : 'STALE',
+      detail: system?.marketAgeMs == null ? '行情年龄未知' : `行情年龄 ${system.marketAgeMs} ms` },
     ...venues.map((item) => ({
       name: item.name,
-      status: item.enabled ? 'UP' : 'DOWN',
+      status: item.enabled ? 'ENABLED' : 'DISABLED',
       detail: item.detail,
     })),
   ]
@@ -89,13 +115,14 @@ export default function Monitoring() {
         <Typography variant="h5">系统监控</Typography>
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography variant="caption" color="text.secondary">
-            M1 · 影子环境 · 数据为模拟
+            {system?.environment ?? 'ENV?'} · 真实服务状态
           </Typography>
           <Chip size="small" color={telemetry ? 'success' : 'default'} label={telemetry ? 'API' : 'DOWN'} />
           {telemetry && <Chip size="small" variant="outlined" label={`WS ${telemetry.sessions}`} />}
           {firing.length > 0 && <Chip size="small" color="error" label={`告警 ${firing.length}`} />}
         </Stack>
       </Box>
+      {apiError && <Alert severity="error">{apiError}</Alert>}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 2 }}>
         {services.map((s) => (
@@ -103,7 +130,10 @@ export default function Monitoring() {
             <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center">
                 <Typography variant="body2">{s.name}</Typography>
-                <Chip size="small" color={s.status === 'UP' ? 'success' : 'error'} label={s.status} />
+                <Chip size="small"
+                  color={['HEALTHY', 'ONLINE', 'RUNNING', 'FRESH', 'ENABLED'].includes(s.status)
+                    ? 'success' : 'error'}
+                  label={s.status} />
               </Stack>
               <Typography variant="caption" color="text.secondary">
                 {s.detail}
