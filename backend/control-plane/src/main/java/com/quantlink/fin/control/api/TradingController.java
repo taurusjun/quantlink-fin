@@ -5,8 +5,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
+import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
+import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
+import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.beans.factory.annotation.Value;
@@ -67,14 +70,23 @@ public class TradingController {
     private final AuditMapper auditMapper;
     private final ManualOrderPublisher manualOrderPublisher;
     private final TradingCalendarService tradingCalendar;
+    private final AccountRiskLimitMapper accountRiskLimits;
+    private final StrategyOrderMapper strategyOrders;
+    private final MarketDataService marketData;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
                              ManualOrderPublisher manualOrderPublisher,
-                             TradingCalendarService tradingCalendar) {
+                             TradingCalendarService tradingCalendar,
+                             AccountRiskLimitMapper accountRiskLimits,
+                             StrategyOrderMapper strategyOrders,
+                             MarketDataService marketData) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.manualOrderPublisher = manualOrderPublisher;
         this.tradingCalendar = tradingCalendar;
+        this.accountRiskLimits = accountRiskLimits;
+        this.strategyOrders = strategyOrders;
+        this.marketData = marketData;
     }
 
     @GetMapping("/deployments")
@@ -358,6 +370,35 @@ public class TradingController {
         if ("true".equalsIgnoreCase(reduceOnly) && "OPEN".equals(resolvedOffset)) {
             reasons.add("系统处于只减仓模式，禁止开仓");
         }
+        if ("OPEN".equals(resolvedOffset) && !accounts.isEmpty()) {
+            String accountId = request.accountId();
+            Map<String, Object> limit = accountRiskLimits.find(accountId);
+            if (limit != null) {
+                int maxOpen = accountRiskLimitsValue(limit.get("max_open_orders"));
+                int maxTraded = accountRiskLimitsValue(limit.get("max_traded_qty"));
+                int maxGross = accountRiskLimitsValue(limit.get("max_gross_position"));
+                if (maxOpen > 0 && strategyOrders.countOpenOrdersByAccount(accountId) >= maxOpen) {
+                    reasons.add("账户最大挂单数已达上限: " + maxOpen);
+                }
+                if (maxTraded > 0
+                    && strategyOrders.tradedQtyByAccount(accountId) + request.qty() > maxTraded) {
+                    reasons.add("账户当日最大成交手数已达上限: " + maxTraded);
+                }
+                if (maxGross > 0
+                    && strategyOrders.grossPositionByAccount(accountId) + request.qty() > maxGross) {
+                    reasons.add("账户最大总持仓已达上限: " + maxGross);
+                }
+            }
+            double reference = 0;
+            MarketDataService.Tick quote = marketData.tick(request.instrumentId());
+            if (quote != null) reference = quote.lastPrice();
+            if (reference > 0) {
+                double deviation = Math.abs(request.price() / reference - 1);
+                if (deviation > 0.05) {
+                    reasons.add("价格偏离最新价超过 5%: " + deviation);
+                }
+            }
+        }
         double notional = request.price() * request.qty() * multiplier;
         double margin = notional * 0.10;
         if (margin > available) {
@@ -387,6 +428,10 @@ public class TradingController {
         out.put("resolvedOffset", resolvedOffset);
         out.put("exchange", exchange);
         return out;
+    }
+
+    private static int accountRiskLimitsValue(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     private void audit(Principal principal, String action, String target, Map<String, Object> payload) {
