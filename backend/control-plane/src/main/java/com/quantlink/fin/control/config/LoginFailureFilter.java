@@ -4,6 +4,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -19,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * ingress/Redis layer when HA is enabled.
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class LoginFailureFilter extends OncePerRequestFilter {
     private static final int MAX_FAILURES = 10;
     private static final long WINDOW_MILLIS = 15 * 60 * 1000L;
