@@ -169,7 +169,9 @@ export default function PairConfigDialog({
   )
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg">
+    <Dialog open={open} onClose={() => {
+      if (window.confirm('关闭将丢失未保存的 PAIR 参数，确认关闭？')) onClose()
+    }} fullWidth maxWidth="lg">
       <DialogTitle>PAIR 参数 · {strategyId}</DialogTitle>
       <DialogContent>
         {error && <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert>}
@@ -229,7 +231,9 @@ export default function PairConfigDialog({
         </Table>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={busy}>取消</Button>
+        <Button onClick={() => {
+          if (window.confirm('关闭将丢失未保存的 PAIR 参数，确认关闭？')) onClose()
+        }} disabled={busy}>取消</Button>
         <Button variant="contained" onClick={() => void save()} disabled={busy}>保存 PAIR 参数</Button>
       </DialogActions>
     </Dialog>

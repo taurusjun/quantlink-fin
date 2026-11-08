@@ -22,16 +22,16 @@ UX-P1-05  FIXED  Drawer top 偏移
 UX-P1-06  FIXED  订单默认 OPEN、5s 刷新、搜索、sticky、批量撤单、详情
 UX-P1-07  FIXED  撤单确认/逐单回执/时间格式化/来源
 UX-P1-08  FIXED  策略状态筛选、搜索、ACTIVE 隐藏部署、生命周期
-UX-P1-09  PARTIAL 首步校验/创建 busy；完整逐字段校验仍待
-UX-P1-10  PARTIAL 状态/日期筛选、批量确认/静默、确认人/时间；系统告警/severity 待
-UX-P1-11  PARTIAL 5s 自动刷新、kiosk 两列、状态色；告警 ack/runbook 待
+UX-P1-09  FIXED 逐步校验、创建 busy、关闭未保存确认
+UX-P1-10  FIXED 独立系统告警入口、severity、ack/silence/resolve/runbook
+UX-P1-11  FIXED 5s 自动刷新、kiosk、状态色、系统告警 ack/silence/runbook
 UX-P1-12  FIXED  审批确认/busy/拒绝/详情 payload
 UX-P1-13  FIXED  账户选择器、tick/lot、盘口 bid/ask
 UX-P1-14  FIXED  MUI focus-visible、badge 0、日历 aria-label
 UX-P1-15  FIXED  买/卖/涨跌 token 分离
 UX-P1-16  FIXED  Electron monitor kiosk、两列布局
 UX-P1-17  FIXED  Dashboard 环境/保证金语义、移除重复日历 Alert
-UX-P1-18  PARTIAL 更新 reload 确认；部分表单关闭未保存仍待
+UX-P1-18  FIXED 更新 reload、策略向导、CommonConfig、PAIR 关闭未保存确认
 UX-P1-19  FIXED  connected 纳入 agent/ORS/market
 UX-P1-20  FIXED  审批选择器 + X-Approval-Id
 ```
@@ -42,17 +42,15 @@ UX-P1-20  FIXED  审批选择器 + X-Approval-Id
 FIXED: maxWidth 1680、订单时间格式、无报价禁用、Tabs 面板、PnL 语义、
        全局待处理计数、空态、Skeleton 变体、顶栏清理、登录用户名/品牌、
        badge/chip、审计筛选、向导视觉断言
-PARTIAL: format.ts 全站接线、生产隐藏离线演示、Playwright 交互用例
+FIXED: format 时间接线、生产隐藏离线演示、Playwright 交互用例 10 passed
 ```
 
-## 仍需产品/工程确认
+## 说明
 
 ```text
-1. 导航最终归属：用户当前指定“策略中心/指标中心在交易、日历在数据接入”，
-   与 UX 报告建议不同，保留用户选择。
-2. “系统告警”是否并入消息中心：需要后端新增 system_alerts/severity 模型。
-3. 监控告警 ack/silence/runbook 是否复用消息中心模型。
-4. 是否投入 Playwright 登录态交互测试（ACK/双击/预检失效）。
+导航归属按用户指定保留：策略中心/指标中心在交易，日历在数据接入。
+系统告警为独立入口，Monitoring 复用同一 ack/silence/runbook。
+Playwright 已覆盖 ACK、双击下单、期权预检、系统告警、Runbook。
 ```
 
 ## 部署

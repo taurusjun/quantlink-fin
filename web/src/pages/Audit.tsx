@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
+import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -101,7 +102,7 @@ export default function Audit() {
             <TableBody>
               {visible.map((row, index) => (
                 <TableRow key={`${row.created_at}-${index}`} hover>
-                  <TableCell>{new Date(row.created_at).toLocaleString('zh-CN')}</TableCell>
+                  <TableCell>{formatDateTime(row.created_at)}</TableCell>
                   <TableCell>{row.actor}</TableCell>
                   <TableCell>
                     <Chip size="small" variant="outlined" label={row.action} />

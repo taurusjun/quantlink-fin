@@ -199,7 +199,7 @@ export default function CommonConfigPage() {
         strategyId="GLOBAL"
         global
         open={globalOpen}
-        onClose={() => setGlobalOpen(false)}
+        onClose={() => { if (window.confirm('关闭将丢失未保存的通用配置，确认关闭？')) setGlobalOpen(false) }}
         onSaved={() => void reload()}
       />
 
@@ -207,7 +207,7 @@ export default function CommonConfigPage() {
         <CommonConfigDialog
           strategyId={target}
           open={target !== null}
-          onClose={() => setTarget(null)}
+          onClose={() => { if (window.confirm('关闭将丢失当前策略配置，确认关闭？')) setTarget(null) }}
           onSaved={() => void reload()}
         />
       )}

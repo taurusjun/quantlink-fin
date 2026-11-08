@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import {
   Alert,
@@ -91,6 +91,7 @@ export default function OptionChain() {
   const [confirmText, setConfirmText] = useState('')
   const [busy, setBusy] = useState(false)
   const [previewKey, setPreviewKey] = useState('')
+  const submitLock = useRef(false)
 
   const { ticks, connected, indicators } = useMarketData()
   const { venue, venues } = useVenues()
@@ -249,7 +250,8 @@ export default function OptionChain() {
   }
 
   const submit = async () => {
-    if (!selected || busy) return
+    if (!selected || busy || submitLock.current) return
+    submitLock.current = true
     if (!preview || previewKey !== currentPreviewKey || !preview.allowed) {
       setError('价格/数量/方向已变化或尚未预检，请重新预检')
       return
@@ -276,6 +278,7 @@ export default function OptionChain() {
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '下单失败')
     } finally {
+      submitLock.current = false
       setBusy(false)
     }
   }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
+import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -164,13 +165,13 @@ export default function Alerts() {
                   <TableCell align="right">{alert.price.toFixed(2)}</TableCell>
                   <TableCell align="right">{alert.qty}</TableCell>
                   <TableCell>{alert.reason}</TableCell>
-                  <TableCell>{new Date(alert.created_at).toLocaleString('zh-CN')}</TableCell>
+                  <TableCell>{formatDateTime(alert.created_at)}</TableCell>
                   <TableCell>
                     <Chip size="small" color={alert.status === 'NEW' ? 'warning' : 'success'} label={alert.status} />
                   </TableCell>
                   <TableCell>
                     {alert.acked_by || '—'}
-                    {alert.acked_at ? ` · ${new Date(alert.acked_at).toLocaleString('zh-CN')}` : ''}
+                    {alert.acked_at ? ` · ${formatDateTime(alert.acked_at)}` : ''}
                   </TableCell>
                   <TableCell align="right">
                     {alert.status === 'NEW' && (

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost, fetchWsTicket } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import { useStrategyAlerts, type StrategyAlert } from '../hooks/useStrategyAlerts'
+import { formatDateTime } from '../utils/format'
 import {
   Alert,
   Box,
@@ -359,7 +360,7 @@ function PairStrategyPage({
               ['价差方向', `${instrument1} − ${instrument2}`],
               ['状态', pair.mode ?? data.strategy.deployment_status],
               ['更新时间', data.pair?.updated_at
-                ? new Date(data.pair.updated_at).toLocaleTimeString('zh-CN') : '—'],
+                ? formatDateTime(data.pair?.updated_at) : '—'],
             ].map(([label, value]) => (
               <Stack key={label} direction="row" justifyContent="space-between" sx={{ mb: 1 }}>
                 <Typography variant="body2" color="text.secondary">{label}</Typography>
@@ -562,7 +563,7 @@ export default function StrategyView() {
                 value: payload.value ?? indicator.value,
                 status: payload.status ?? indicator.status,
                 value_ts: payload.timestampMs
-                  ? new Date(payload.timestampMs).toLocaleString('zh-CN', { hour12: false })
+                  ? formatDateTime(payload.timestampMs)
                   : indicator.value_ts,
               } : indicator),
             } : current)
@@ -829,7 +830,7 @@ export default function StrategyView() {
                   <Typography variant="caption">tick {num(pair.tickSize)}</Typography>
                   <Typography variant="caption">挂单 {pair.openOrders ?? 0}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    状态更新 {data.pair?.updated_at ? new Date(data.pair.updated_at).toLocaleTimeString('zh-CN') : '—'}
+                    状态更新 {data.pair?.updated_at ? formatDateTime(data.pair?.updated_at) : '—'}
                   </Typography>
                 </Stack>
               </CardContent>

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { apiGet, fetchWsTicket } from '../api/client'
+import { apiGet, apiPost, fetchWsTicket } from '../api/client'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
-import { Alert, Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, Card, CardContent, Chip, Divider, LinearProgress, Stack, Typography } from '@mui/material'
 
 type TelemetryStatus = {
   sessions: number
@@ -58,6 +58,15 @@ type SystemStatus = {
   } | null
 }
 
+type SystemAlert = {
+  id: number
+  name: string
+  severity: string
+  status: string
+  message: string
+  runbook_url: string
+}
+
 type ScopedStatus = {
   scope_type: string
   scope_id: string
@@ -109,6 +118,7 @@ export default function Monitoring() {
   const [consistency, setConsistency] = useState<Consistency | null>(null)
   const [scoped, setScoped] = useState<ScopedStatus[]>([])
   const [venueRecon, setVenueRecon] = useState<VenueRecon | null>(null)
+  const [systemAlerts, setSystemAlerts] = useState<SystemAlert[]>([])
   const [loading, setLoading] = useState(true)
   const { venues } = useVenues()
   const kiosk = new URLSearchParams(useLocation().search).get('kiosk') === '1'
@@ -145,6 +155,9 @@ export default function Monitoring() {
     apiGet<VenueRecon>('/api/v1/reconciliation/venue')
       .then((result) => { if (!cancelled) setVenueRecon(result) })
       .catch(() => { if (!cancelled) setVenueRecon(null) })
+    apiGet<SystemAlert[]>('/api/v1/system-alerts?status=OPEN')
+      .then((result) => { if (!cancelled) setSystemAlerts(result) })
+      .catch(() => { if (!cancelled) setSystemAlerts([]) })
     Promise.all([
       fetch('/api/v1/health')
         .then((response) => response.ok ? response.json() : null)
@@ -173,6 +186,7 @@ export default function Monitoring() {
       apiGet<Consistency>('/api/v1/reconciliation/consistency').then(setConsistency).catch(() => setConsistency(null))
       apiGet<ScopedStatus[]>('/api/v1/reconciliation/status').then(setScoped).catch(() => setScoped([]))
       apiGet<VenueRecon>('/api/v1/reconciliation/venue').then(setVenueRecon).catch(() => setVenueRecon(null))
+      apiGet<SystemAlert[]>('/api/v1/system-alerts?status=OPEN').then(setSystemAlerts).catch(() => setSystemAlerts([]))
       apiGet<TelemetryStatus>('/api/v1/telemetry/status').then(setTelemetry).catch(() => setTelemetry(null))
     }, 5000)
     return () => window.clearInterval(timer)
@@ -184,6 +198,19 @@ export default function Monitoring() {
     setHistory((current) => [...current, p99].slice(-60))
   }, [telemetry])
 
+
+  const actSystemAlert = async (id: number, action: 'ack' | 'silence') => {
+    try {
+      if (action === 'silence') {
+        await apiPost(`/api/v1/system-alerts/${id}/silence`, { minutes: 30 })
+      } else {
+        await apiPost(`/api/v1/system-alerts/${id}/ack`, {})
+      }
+      setSystemAlerts(await apiGet<SystemAlert[]>('/api/v1/system-alerts?status=OPEN'))
+    } catch (ex) {
+      setApiError(ex instanceof Error ? ex.message : '系统告警操作失败')
+    }
+  }
 
   if (loading) return <PageSkeleton cards={6} />
 
@@ -301,10 +328,33 @@ export default function Monitoring() {
 
         <Card variant="outlined">
           <CardContent>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              告警
-            </Typography>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+              <Typography variant="subtitle2">系统告警</Typography>
+              <Button size="small" href="/system-alerts">全部</Button>
+            </Stack>
             <Divider sx={{ mb: 1 }} />
+            <Stack spacing={1}>
+              {systemAlerts.slice(0, 5).map((alert) => (
+                <Stack key={alert.id} spacing={0.5}>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Chip size="small" color={alert.severity === 'P0' ? 'error' : 'warning'}
+                      label={alert.severity} />
+                    <Typography variant="body2" sx={{ flex: 1 }}>{alert.name}: {alert.message}</Typography>
+                  </Stack>
+                  <Stack direction="row" spacing={0.5}>
+                    <Button size="small" onClick={() => void actSystemAlert(alert.id, 'ack')}>确认</Button>
+                    <Button size="small" color="warning"
+                      onClick={() => void actSystemAlert(alert.id, 'silence')}>静默30m</Button>
+                    <Button size="small" href={alert.runbook_url.replace('/runbooks/system-alerts.md', '/runbooks/system-alerts')} target="_blank">Runbook</Button>
+                  </Stack>
+                </Stack>
+              ))}
+              {systemAlerts.length === 0 && (
+                <Typography variant="body2" color="text.secondary">暂无系统告警</Typography>
+              )}
+            </Stack>
+            <Divider sx={{ my: 1.5 }} />
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>遥测状态</Typography>
             <Stack spacing={1.2}>
               {firing.map(([name]) => (
                 <Stack key={name} direction="row" spacing={1} alignItems="center">

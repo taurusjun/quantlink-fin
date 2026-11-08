@@ -618,3 +618,22 @@ CREATE TABLE IF NOT EXISTS reconciliation_status (
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (scope_type, scope_id)
 );
+
+
+CREATE TABLE IF NOT EXISTS system_alerts (
+    id              BIGSERIAL PRIMARY KEY,
+    name            TEXT NOT NULL UNIQUE,
+    severity        TEXT NOT NULL DEFAULT 'P2',
+    status          TEXT NOT NULL DEFAULT 'NEW'
+                    CHECK (status IN ('NEW', 'ACK', 'SILENCED', 'RESOLVED')),
+    message         TEXT NOT NULL DEFAULT '',
+    value           DOUBLE PRECISION NOT NULL DEFAULT 0,
+    runbook_url     TEXT NOT NULL DEFAULT '',
+    first_seen      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    acked_by        TEXT NOT NULL DEFAULT '',
+    acked_at        TIMESTAMPTZ,
+    silenced_by     TEXT NOT NULL DEFAULT '',
+    silenced_until  TIMESTAMPTZ,
+    resolved_at     TIMESTAMPTZ
+);

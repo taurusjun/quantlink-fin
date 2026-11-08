@@ -192,7 +192,23 @@ export default function Strategies() {
     (statusFilter === 'ALL' || row.deploymentStatus === statusFilter)
     && (!strategySearch || row.id.includes(strategySearch) || row.target.includes(strategySearch)))
 
-  const stepValid = step > 0 || (form.name.trim().length > 0 && form.underlying.trim().length > 0 && form.expiry.trim().length > 0)
+  const stepError = (() => {
+    if (step === 0 && !form.name.trim()) return '策略 ID 必填'
+    if (step === 1 && form.template === 'FUTURES_PAIR') {
+      if (!form.leg1.trim() || !form.leg2.trim()) return '两腿合约必填'
+      if (form.leg1 === form.leg2) return '两腿合约不能相同'
+      if (!(Number(form.pairEntry) > 0) || !(Number(form.pairExit) > 0)) return '价差参数必须大于 0'
+    }
+    if (step === 1 && form.template !== 'FUTURES_PAIR') {
+      if (!form.underlying.trim() || !form.expiry.trim()) return '标的与到期必填'
+      if (!(Number(form.strikeMin) > 0) || !(Number(form.strikeMax) > 0)) return '行权价范围必须大于 0'
+      if (Number(form.strikeMin) >= Number(form.strikeMax)) return '最小行权价必须小于最大行权价'
+    }
+    if (step === 2 && form.template !== 'FUTURES_PAIR' && !(Number(form.qty) > 0)) return '报单数量必须大于 0'
+    if (step === 2 && form.template !== 'FUTURES_PAIR' && !(Number(form.maxPosition) > 0)) return '最大持仓必须大于 0'
+    return ''
+  })()
+  const stepValid = stepError === ''
   const steps = form.template === 'FUTURES_PAIR'
     ? ['模板', '两腿与价差', '策略覆盖', '部署']
     : STEPS
@@ -656,7 +672,9 @@ export default function Strategies() {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="md">
+      <Dialog open={open} onClose={() => {
+        if (window.confirm('关闭将丢失当前未保存的策略配置，确认关闭？')) setOpen(false)
+      }} fullWidth maxWidth="md">
         <DialogTitle>新建策略 · {steps.length} 步向导</DialogTitle>
         <DialogContent>
           <Stepper activeStep={step} sx={{ my: 2 }}>
@@ -873,7 +891,10 @@ export default function Strategies() {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>取消</Button>
+          {stepError && <Typography variant="caption" color="error" sx={{ mr: 'auto' }}>{stepError}</Typography>}
+          <Button onClick={() => {
+            if (window.confirm('关闭将丢失当前未保存的策略配置，确认关闭？')) setOpen(false)
+          }}>取消</Button>
           <Button disabled={step === 0} onClick={() => setStep((v) => Math.max(0, v - 1))}>上一步</Button>
           {step < maxStep ? (
             <Button variant="contained" disabled={!stepValid}
