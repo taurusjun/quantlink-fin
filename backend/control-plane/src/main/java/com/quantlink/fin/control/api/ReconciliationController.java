@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.ReconciliationMapper;
+import com.quantlink.fin.control.mapper.ReconciliationStatusMapper;
 import com.quantlink.fin.recon.ReconciliationService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,10 +26,18 @@ public class ReconciliationController {
     }
 
     private final ReconciliationMapper mapper;
+    private final ReconciliationStatusMapper statusMapper;
     private final ReconciliationService service = new ReconciliationService();
 
-    public ReconciliationController(ReconciliationMapper mapper) {
+    public ReconciliationController(ReconciliationMapper mapper,
+                                    ReconciliationStatusMapper statusMapper) {
         this.mapper = mapper;
+        this.statusMapper = statusMapper;
+    }
+
+    @GetMapping("/status")
+    public List<Map<String, Object>> status() {
+        return statusMapper.listAll();
     }
 
     @GetMapping("/local")

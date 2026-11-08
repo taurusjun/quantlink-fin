@@ -94,6 +94,7 @@ public final class PairSpreadRunner {
     private volatile ControlPlaneClient.Tick lastT1;
     private volatile ControlPlaneClient.Tick lastT2;
     private volatile long lastDrainOrderAt;
+    private volatile long lastReconciliationAlertAt;
 
     private record PendingAlert(OrderIntent intent, String reason) {
     }
@@ -765,7 +766,15 @@ public final class PairSpreadRunner {
             return id;
         } catch (Exception ex) {
             System.err.println("[pair] submit failed " + instrument + ": " + ex.getMessage());
-            alert(instrument, side, price, "PAIR order rejected: " + ex.getMessage(), 0);
+            String message = String.valueOf(ex.getMessage());
+            if (message.contains("reconciliation gate")) {
+                long now = System.currentTimeMillis();
+                if (now - lastReconciliationAlertAt < 30_000) {
+                    return null;
+                }
+                lastReconciliationAlertAt = now;
+            }
+            alert(instrument, side, price, "PAIR order rejected: " + message, 0);
             return null;
         }
     }

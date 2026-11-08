@@ -636,6 +636,7 @@ export default function StrategyView() {
       for (const alert of selectedAlerts.filter((item) => item.status === 'NEW')) {
         await ack(alert.alert_id)
       }
+      await loadHistory()
       await load(false)
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '手动激活失败')

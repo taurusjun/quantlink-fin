@@ -2,7 +2,7 @@
 
 - 事件编号：INC-2026-11-08-01
 - 日期：2026-11-08
-- 状态：诊断完成，待修复
+- 状态：已修复，待交易日回归验证
 - 严重级别：P1（本地风控误拦，订单未发出，未造成成交/资金损失）
 - 现象：`ag2612 S 1@11802.00 · PAIR order rejected: reconciliation gate is not passed`
 - 影响：PAIR 在本地风控层被拒绝，订单未进入 Aeron/SimLocal；不是交易所拒单
@@ -530,3 +530,106 @@ RG-04/05/06：1–2 天
 ---
 
 *本文件为修复计划，不包含代码变更。*
+
+
+---
+
+## 7. 修复落地（2026-11-08）
+
+### RG-01 成交事务化
+
+新增：
+
+```text
+ExecutionLedgerService.applyTrade(...)
+@Transactional
+```
+
+同一事务内完成：
+
+```text
+trades
+orders.filled_qty/status（从 trades 汇总）
+ledger_entries 手续费/已实现盈亏
+strategy_positions
+positions
+```
+
+`AeronOrderUpdateConsumer` 只负责解码、pending 和广播。
+
+### RG-02/03 作用域对账
+
+新增：
+
+```text
+reconciliation_status
+ScopedReconciliationService
+```
+
+策略级结果：
+
+```text
+scope_type = STRATEGY
+scope_id   = strategyId
+passed
+issue_count
+issues_json
+last_success_at
+consecutive_failures
+```
+
+`/api/v1/strategy-runtime/risk` 改为：
+
+```text
+localReconciliationScope=STRATEGY
+localReconciliationPass
+localReconciliationIssues
+localReconciliationLastSuccess
+```
+
+PAIR 不再被 OPT 策略的不一致连坐。
+
+### RG-04 宽限
+
+```text
+FILLED_WITHOUT_TRADE 只在订单 updated_at 超过 2 秒后判定
+```
+
+`ExecutionLedgerService` 事务提交后 trade/position 同时可见，消除中间态。
+
+### RG-05 原因与去重
+
+reject reason 现在包含：
+
+```text
+scope=STRATEGY:<id>
+issues=[...]
+lastSuccess=...
+```
+
+Pair 对 reconciliation reason 做 30 秒告警去重。
+
+### RG-06 诊断
+
+新增：
+
+```text
+GET /api/v1/reconciliation/status
+```
+
+Monitoring 增加“策略级对账 Gate”卡片，显示 PASS/FAIL 和 issue 数。
+
+### 当前证据
+
+```text
+/api/v1/reconciliation/status:
+  TEST-STRAT-PAIR-01  passed=true
+  TEST-STRAT-OPT-01   passed=true
+
+/strategy-runtime/risk:
+  localReconciliationScope=STRATEGY
+  localReconciliationPass=true
+  venueReconciliationPass=true
+```
+
+仍需下一交易日验证真实 PAIR 发单不被误拦。

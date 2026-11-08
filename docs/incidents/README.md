@@ -24,4 +24,4 @@ YYYY-MM-DD-short-slug.md
 
 | 日期 | 编号 | 事件 | 状态 |
 |---|---|---|---|
-| 2026-11-08 | INC-2026-11-08-01 | [Reconciliation Gate 误拦 PAIR 订单](2026-11-08-reconciliation-gate-false-positive.md) | 诊断完成，待修复 |
+| 2026-11-08 | INC-2026-11-08-01 | [Reconciliation Gate 误拦 PAIR 订单](2026-11-08-reconciliation-gate-false-positive.md) | 已修复，待交易日回归 |

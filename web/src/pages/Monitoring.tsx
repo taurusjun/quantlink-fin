@@ -32,6 +32,15 @@ type SystemStatus = {
   marketAgeMs?: number
 }
 
+type ScopedStatus = {
+  scope_type: string
+  scope_id: string
+  passed: boolean
+  issue_count: number
+  issues_json: string
+  updated_at: string
+}
+
 type Consistency = {
   passed: boolean
   issueCount: number
@@ -58,6 +67,7 @@ export default function Monitoring() {
   const [history, setHistory] = useState<number[]>([])
   const pausedRef = useRef(false)
   const [consistency, setConsistency] = useState<Consistency | null>(null)
+  const [scoped, setScoped] = useState<ScopedStatus[]>([])
   const [loading, setLoading] = useState(true)
   const { venues } = useVenues()
 
@@ -87,6 +97,9 @@ export default function Monitoring() {
     apiGet<Consistency>('/api/v1/reconciliation/consistency')
       .then((result) => { if (!cancelled) setConsistency(result) })
       .catch(() => { if (!cancelled) setConsistency(null) })
+    apiGet<ScopedStatus[]>('/api/v1/reconciliation/status')
+      .then((result) => { if (!cancelled) setScoped(result) })
+      .catch(() => { if (!cancelled) setScoped([]) })
     Promise.all([
       fetch('/api/v1/health')
         .then((response) => response.ok ? response.json() : null)
@@ -245,6 +258,25 @@ export default function Monitoring() {
           </CardContent>
         </Card>
       </Box>
+
+      <Card variant="outlined">
+        <CardContent>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+            <Typography variant="subtitle2">策略级对账 Gate</Typography>
+            <Chip size="small" color={scoped.every((row) => row.passed) ? 'success' : 'warning'}
+              label={scoped.length === 0 ? '未接入' : `${scoped.filter((row) => !row.passed).length} 个失败`} />
+          </Stack>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {scoped.map((row) => (
+              <Chip key={`${row.scope_type}:${row.scope_id}`} size="small"
+                color={row.passed ? 'success' : 'error'}
+                label={`${row.scope_id} ${row.passed ? 'PASS' : `FAIL(${row.issue_count})`}`}
+                title={row.issues_json} />
+            ))}
+            {scoped.length === 0 && <Typography variant="body2" color="text.secondary">无策略级对账状态</Typography>}
+          </Stack>
+        </CardContent>
+      </Card>
 
       <Card variant="outlined">
         <CardContent>

@@ -3,8 +3,7 @@ package com.quantlink.fin.control.aeron;
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
-import com.quantlink.fin.control.ledger.LedgerService;
-import com.quantlink.fin.control.market.StrategyPositionService;
+import com.quantlink.fin.control.ledger.ExecutionLedgerService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import com.quantlink.fin.telemetry.TelemetryEvent;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
@@ -33,8 +32,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public class AeronOrderUpdateConsumer {
     private final AeronOrderMapper orders;
     private final AuditMapper auditMapper;
-    private final StrategyPositionService strategyPositions;
-    private final LedgerService ledger;
+    private final ExecutionLedgerService executionLedger;
     private final TelemetryService telemetry;
     private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
@@ -63,16 +61,14 @@ public class AeronOrderUpdateConsumer {
 
     public AeronOrderUpdateConsumer(AeronOrderMapper orders,
                                     AuditMapper auditMapper,
-                                    StrategyPositionService strategyPositions,
-                                    LedgerService ledger,
+                                    ExecutionLedgerService executionLedger,
                                     TelemetryService telemetry,
                                     MarketDataBroadcaster broadcaster,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
         this.orders = orders;
         this.auditMapper = auditMapper;
-        this.strategyPositions = strategyPositions;
-        this.ledger = ledger;
+        this.executionLedger = executionLedger;
         this.telemetry = telemetry;
         this.broadcaster = broadcaster;
         this.enabled = enabled;
@@ -252,20 +248,6 @@ public class AeronOrderUpdateConsumer {
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-request\"}");
     }
 
-    private double feeFor(String accountId, String instrumentId, String side,
-                          double price, int qty) {
-        Map<String, Object> fee = orders.findFee(accountId, instrumentId);
-        if (fee == null) return 0;
-        double money = number(fee.get("B".equals(side) ? "fee_money_buy" : "fee_money_sell"), 0);
-        double volume = number(fee.get("B".equals(side) ? "fee_volume_buy" : "fee_volume_sell"), 0);
-        double multiplier = number(fee.get("multiplier"), 1);
-        return Math.abs(money + volume * price * multiplier) * qty;
-    }
-
-    private static double number(Object value, double fallback) {
-        return value instanceof Number number ? number.doubleValue() : fallback;
-    }
-
     private void emitOrder(long clientOrderId, String status, String reason) {
         Map<String, Object> order = orders.findOrder(clientOrderId);
         if (order == null) return;
@@ -294,20 +276,6 @@ public class AeronOrderUpdateConsumer {
         }
     }
 
-    private double realizedPnl(String accountId, String instrumentId, String side,
-                               int qty, double price) {
-        Map<String, Object> position = orders.findPosition(accountId, instrumentId);
-        if (position == null) return 0;
-        int longQty = ((Number) position.get("long_qty")).intValue();
-        int shortQty = ((Number) position.get("short_qty")).intValue();
-        double avg = ((Number) position.get("avg_price")).doubleValue();
-        int closed = "B".equals(side) ? Math.min(qty, shortQty) : Math.min(qty, longQty);
-        if (closed <= 0 || avg <= 0) return 0;
-        Double multiplier = orders.findMultiplier(instrumentId);
-        double mult = multiplier == null || multiplier <= 0 ? 1 : multiplier;
-        return ("B".equals(side) ? avg - price : price - avg) * closed * mult;
-    }
-
     private void applyTrade(String tradeId, long clientOrderId, String tradeInstrument,
                             String tradeSide, double tradePrice, int tradeQty,
                             String tradeRequestId) {
@@ -321,90 +289,11 @@ public class AeronOrderUpdateConsumer {
             }
             return;
         }
-        String accountId = String.valueOf(order.get("account_id"));
-        String instrumentId = String.valueOf(order.get("instrument_id"));
-        String side = String.valueOf(order.get("side"));
-        String offset = String.valueOf(order.get("offset_flag"));
-        String strategyId = order.get("strategy_id") == null ? null
-            : String.valueOf(order.get("strategy_id"));
-        int qty = tradeQty;
-        double fee = feeFor(accountId, instrumentId, side, tradePrice, qty);
-        int inserted = orders.insertTradeIfAbsent(
-            tradeId, clientOrderId, instrumentId, side, tradePrice, qty, fee,
-            tradeRequestId);
-        if (inserted == 0) {
-            // Replayed Aeron message: the trade is already in the ledger.
-            // Do not apply it to the position a second time.
+        // Trade + ledger + strategy/account positions are one transaction.
+        if (!executionLedger.applyTrade(tradeId, clientOrderId, tradeInstrument,
+            tradeSide, tradePrice, tradeQty, tradeRequestId)) {
             return;
         }
-        double realized = realizedPnl(accountId, instrumentId, side, qty, tradePrice);
-        ledger.recordFee(accountId, tradeId, fee);
-        ledger.recordRealizedPnl(accountId, tradeId, realized);
-        if (strategyId != null && !strategyId.isBlank()) {
-            strategyPositions.applyFill(strategyId, accountId, instrumentId,
-                side, offset, qty, tradePrice);
-        }
-        telemetry.write(new TelemetryEvent.TradeEvent(java.time.Instant.now(), tradeId,
-            clientOrderId, instrumentId, side, tradePrice, qty, "aeron"));
-        Map<String, Object> position = orders.findPosition(accountId, instrumentId);
-        int longQty = position == null ? 0 : ((Number) position.get("long_qty")).intValue();
-        int shortQty = position == null ? 0 : ((Number) position.get("short_qty")).intValue();
-        int todayLong = position == null ? 0 : ((Number) position.get("today_long")).intValue();
-        int todayShort = position == null ? 0 : ((Number) position.get("today_short")).intValue();
-        int yesterdayLong = position == null ? 0 : ((Number) position.get("yesterday_long")).intValue();
-        int yesterdayShort = position == null ? 0 : ((Number) position.get("yesterday_short")).intValue();
-        double avg = position == null ? 0 : ((Number) position.get("avg_price")).doubleValue();
-        if ("B".equals(side)) {
-            int closed = Math.min(qty, shortQty);
-            shortQty -= closed;
-            int opened = qty - closed;
-            if (opened > 0) {
-                avg = longQty == 0 ? tradePrice
-                    : (avg * longQty + tradePrice * opened) / (longQty + opened);
-                longQty += opened;
-            }
-        } else {
-            int closed = Math.min(qty, longQty);
-            longQty -= closed;
-            int opened = qty - closed;
-            if (opened > 0) {
-                avg = shortQty == 0 ? tradePrice
-                    : (avg * shortQty + tradePrice * opened) / (shortQty + opened);
-                shortQty += opened;
-            }
-        }
-        int remaining = qty;
-        if ("B".equals(side)) {
-            if ("OPEN".equals(offset)) {
-                todayLong += qty;
-            } else if ("CLOSE_TODAY".equals(offset)) {
-                todayShort = Math.max(0, todayShort - qty);
-            } else if ("CLOSE_YESTERDAY".equals(offset)) {
-                yesterdayShort = Math.max(0, yesterdayShort - qty);
-            } else {
-                int closeToday = Math.min(remaining, todayShort);
-                todayShort -= closeToday;
-                remaining -= closeToday;
-                yesterdayShort = Math.max(0, yesterdayShort - remaining);
-            }
-        } else {
-            if ("OPEN".equals(offset)) {
-                todayShort += qty;
-            } else if ("CLOSE_TODAY".equals(offset)) {
-                todayLong = Math.max(0, todayLong - qty);
-            } else if ("CLOSE_YESTERDAY".equals(offset)) {
-                yesterdayLong = Math.max(0, yesterdayLong - qty);
-            } else {
-                int closeToday = Math.min(remaining, todayLong);
-                todayLong -= closeToday;
-                remaining -= closeToday;
-                yesterdayLong = Math.max(0, yesterdayLong - remaining);
-            }
-        }
-        longQty = todayLong + yesterdayLong;
-        shortQty = todayShort + yesterdayShort;
-        orders.upsertPosition(accountId, instrumentId, longQty, shortQty,
-            todayLong, todayShort, yesterdayLong, yesterdayShort, avg);
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"trade\"}");
     }
 

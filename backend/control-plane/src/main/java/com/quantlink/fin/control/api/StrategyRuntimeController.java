@@ -3,6 +3,7 @@ package com.quantlink.fin.control.api;
 import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.MarketDataService;
+import com.quantlink.fin.control.market.ScopedReconciliationService;
 import com.quantlink.fin.control.market.StrategyPnlService;
 import com.quantlink.fin.control.market.SimLocalVenueReconciler;
 import com.quantlink.fin.control.market.StrategyPositionService;
@@ -27,6 +28,7 @@ public class StrategyRuntimeController {
     private final TradingCalendarService tradingCalendar;
     private final MarketDataService marketData;
     private final AccountRiskLimitMapper accountRiskLimits;
+    private final ScopedReconciliationService scopedReconciliation;
     private final boolean reconciliationGateEnabled;
 
     public StrategyRuntimeController(CommonConfigStore commonConfigStore,
@@ -38,6 +40,7 @@ public class StrategyRuntimeController {
                                      TradingCalendarService tradingCalendar,
                                      MarketDataService marketData,
                                      AccountRiskLimitMapper accountRiskLimits,
+                                     ScopedReconciliationService scopedReconciliation,
                                      @org.springframework.beans.factory.annotation.Value(
                                          "${qf.recon.gate.enabled:false}") boolean reconciliationGateEnabled) {
         this.commonConfigStore = commonConfigStore;
@@ -49,6 +52,7 @@ public class StrategyRuntimeController {
         this.tradingCalendar = tradingCalendar;
         this.marketData = marketData;
         this.accountRiskLimits = accountRiskLimits;
+        this.scopedReconciliation = scopedReconciliation;
         this.reconciliationGateEnabled = reconciliationGateEnabled;
     }
 
@@ -84,9 +88,15 @@ public class StrategyRuntimeController {
             out.put("accountGrossPosition", orders.grossPositionByAccount(accountId));
         }
         out.put("reduceOnly", "true".equalsIgnoreCase(orders.findSystemState("reduce_only")));
-        boolean localPass = Boolean.TRUE.equals(reconciliation.consistency().get("passed"));
+        ScopedReconciliationService.State local = scopedReconciliation.check(strategyId);
+        boolean localPass = local.passed();
         SimLocalVenueReconciler.Result venue = venueReconciler.check();
         out.put("reconciliationGateEnabled", reconciliationGateEnabled);
+        out.put("localReconciliationScope", "STRATEGY");
+        out.put("localReconciliationPass", localPass);
+        out.put("localReconciliationIssues", local.issues());
+        out.put("localReconciliationLastSuccess", local.lastSuccessAt());
+        out.put("localReconciliationFailures", local.consecutiveFailures());
         out.put("reconciliationScope", venue.scope());
         out.put("venueReconciliationAvailable", venue.available());
         out.put("venueReconciliationPass", venue.passed());

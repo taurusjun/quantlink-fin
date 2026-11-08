@@ -75,6 +75,7 @@ export default function Alerts() {
   const ack = async (id: number) => {
     try {
       await apiPost(`/api/v1/strategy/alerts/${id}/ack`, {})
+      setAlerts((current) => current.filter((alert) => alert.alert_id !== id))
       await load()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '确认失败')

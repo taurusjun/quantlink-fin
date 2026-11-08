@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.ReconciliationStatusMapper">
+    <select id="find" resultType="java.util.Map">
+        SELECT scope_type, scope_id, passed, issue_count, issues_json::text AS issues_json,
+               last_success_at, updated_at, consecutive_failures
+        FROM reconciliation_status
+        WHERE scope_type = #{scopeType} AND scope_id = #{scopeId}
+    </select>
+
+    <select id="listAll" resultType="java.util.Map">
+        SELECT scope_type, scope_id, passed, issue_count, issues_json::text AS issues_json,
+               last_success_at, updated_at, consecutive_failures
+        FROM reconciliation_status ORDER BY scope_type, scope_id
+    </select>
+
+    <select id="listStrategyIds" resultType="string">
+        SELECT id FROM strategies ORDER BY id
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO reconciliation_status
+            (scope_type, scope_id, passed, issue_count, issues_json,
+             last_success_at, consecutive_failures, updated_at)
+        VALUES (#{scopeType}, #{scopeId}, #{passed}, #{issueCount}, #{issuesJson}::jsonb,
+                CASE WHEN #{passed} THEN now() ELSE NULL END,
+                CASE WHEN #{passed} THEN 0 ELSE 1 END, now())
+        ON CONFLICT (scope_type, scope_id) DO UPDATE SET
+            passed = EXCLUDED.passed,
+            issue_count = EXCLUDED.issue_count,
+            issues_json = EXCLUDED.issues_json,
+            last_success_at = CASE WHEN EXCLUDED.passed THEN now()
+                                   ELSE reconciliation_status.last_success_at END,
+            consecutive_failures = CASE WHEN EXCLUDED.passed THEN 0
+                                        ELSE reconciliation_status.consecutive_failures + 1 END,
+            updated_at = now()
+    </insert>
+</mapper>

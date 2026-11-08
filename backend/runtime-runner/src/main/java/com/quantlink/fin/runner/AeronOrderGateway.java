@@ -339,7 +339,7 @@ public final class AeronOrderGateway implements OrderGateway {
         }
         if (Boolean.TRUE.equals(risk.get("reconciliationGateEnabled"))
             && !Boolean.TRUE.equals(risk.get("reconciliationPass"))) {
-            throw new IllegalStateException("reconciliation gate is not passed");
+            throw new IllegalStateException(reconciliationReason());
         }
         double available = number(risk.get("available"), -1);
         if (available >= 0 && available <= 0) {
@@ -451,6 +451,23 @@ public final class AeronOrderGateway implements OrderGateway {
                     + intent.instrumentId() + " crosses local order " + order.id());
             }
         }
+    }
+
+    private String reconciliationReason() {
+        StringBuilder out = new StringBuilder("reconciliation gate is not passed: scope=STRATEGY:");
+        out.append(strategyId);
+        Object issues = risk.get("localReconciliationIssues");
+        if (issues instanceof java.util.List<?> list && !list.isEmpty()) {
+            out.append(" issues=[");
+            for (int i = 0; i < list.size() && i < 3; i++) {
+                if (i > 0) out.append("; ");
+                out.append(String.valueOf(list.get(i)));
+            }
+            out.append(']');
+        }
+        Object last = risk.get("localReconciliationLastSuccess");
+        if (last != null) out.append(" lastSuccess=").append(last);
+        return out.toString();
     }
 
     private int openOrderCount() {

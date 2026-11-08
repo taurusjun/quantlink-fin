@@ -61,6 +61,22 @@
         WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
     </select>
 
+    <update id="reconcileOrderFillFromTrades">
+        UPDATE orders o
+        SET filled_qty = COALESCE((SELECT sum(t.qty) FROM trades t
+                                   WHERE t.client_order_id = o.client_order_id), 0),
+            status = CASE
+                WHEN o.status IN ('CANCELED', 'REJECTED', 'FAILED') THEN o.status
+                WHEN COALESCE((SELECT sum(t.qty) FROM trades t
+                               WHERE t.client_order_id = o.client_order_id), 0) >= o.qty
+                    THEN 'FILLED'
+                WHEN COALESCE((SELECT sum(t.qty) FROM trades t
+                               WHERE t.client_order_id = o.client_order_id), 0) > 0
+                    THEN 'PARTIAL'
+                ELSE o.status END
+        WHERE o.client_order_id = #{clientOrderId}
+    </update>
+
     <update id="applyFee">
         UPDATE accounts
         SET balance = balance - #{fee}, available = available - #{fee}

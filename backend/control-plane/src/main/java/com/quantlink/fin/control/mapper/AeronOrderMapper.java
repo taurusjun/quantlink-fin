@@ -37,6 +37,8 @@ public interface AeronOrderMapper {
     Map<String, Object> findFee(@Param("accountId") String accountId,
                                 @Param("instrumentId") String instrumentId);
 
+    int reconcileOrderFillFromTrades(@Param("clientOrderId") long clientOrderId);
+
     int applyFee(@Param("accountId") String accountId,
                  @Param("fee") double fee);
 
