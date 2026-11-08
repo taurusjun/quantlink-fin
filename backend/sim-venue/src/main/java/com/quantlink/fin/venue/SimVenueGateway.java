@@ -184,9 +184,11 @@ public final class SimVenueGateway implements AutoCloseable {
             String json = "{\"venueId\":\"" + json(config.venueId())
                 + "\",\"accountId\":\"" + json(config.accountId())
                 + "\",\"sequence\":" + sequence
+                + ",\"sequenceGap\":" + (store == null ? 0 : store.sequenceGap())
                 + ",\"journalBytes\":" + (store == null ? 0 : store.journalBytes())
                 + ",\"lastEventAt\":" + lastEventAt
-                + ",\"journalLagMs\":" + Math.max(0, now - lastEventAt)
+                + ",\"journalLagMs\":0"
+                + ",\"lastEventAgeMs\":" + Math.max(0, now - lastEventAt)
                 + ",\"healthAt\":" + now
                 + ",\"connected\":" + marketData.isConnected()
                 + ",\"reportConnected\":" + orderUpdates.isConnected()

@@ -30,6 +30,7 @@ public final class VenueStore {
     private final Path snapshotFile;
     private final Path journalFile;
     private volatile VenueSnapshot latest;
+    private volatile long sequenceGap;
 
     public VenueStore(Path snapshotFile, Path journalFile) {
         this.snapshotFile = snapshotFile;
@@ -37,6 +38,7 @@ public final class VenueStore {
     }
 
     public synchronized VenueSnapshot load() throws IOException {
+        sequenceGap = 0;
         VenueSnapshot snapshot = null;
         if (snapshotFile != null && Files.isRegularFile(snapshotFile)) {
             snapshot = JSON.readValue(snapshotFile.toFile(), VenueSnapshot.class);
@@ -54,16 +56,25 @@ public final class VenueStore {
     private VenueSnapshot lastJournalState() throws IOException {
         if (journalFile == null || !Files.isRegularFile(journalFile)) return null;
         List<String> lines = Files.readAllLines(journalFile, StandardCharsets.UTF_8);
-        for (int i = lines.size() - 1; i >= 0; i--) {
-            String line = lines.get(i).trim();
+        VenueSnapshot last = null;
+        for (String raw : lines) {
+            String line = raw.trim();
             if (line.isEmpty()) continue;
+            VenueSnapshot parsed;
             try {
-                return JSON.readValue(line, VenueSnapshot.class);
+                parsed = JSON.readValue(line, VenueSnapshot.class);
             } catch (IOException ignored) {
-                // torn line; try previous
+                // torn line; keep the previous valid state
+                continue;
+            }
+            if (last != null && parsed.sequence() > last.sequence() + 1) {
+                sequenceGap += parsed.sequence() - last.sequence() - 1;
+            }
+            if (last == null || parsed.sequence() >= last.sequence()) {
+                last = parsed;
             }
         }
-        return null;
+        return last;
     }
 
     public synchronized void save(VenueSnapshot snapshot) throws IOException {
@@ -86,6 +97,10 @@ public final class VenueStore {
 
     public synchronized VenueSnapshot latest() {
         return latest;
+    }
+
+    public long sequenceGap() {
+        return sequenceGap;
     }
 
     public long journalBytes() {

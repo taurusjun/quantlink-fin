@@ -39,4 +39,19 @@ class VenueStoreTest {
         assertEquals(1, restored.openOrders().size());
         assertEquals(1_000_000, restored.cash(), 0.0001);
     }
+
+    @Test
+    void journalSequenceGapIsReported() throws Exception {
+        Path snapshot = temp.resolve("snapshot-gap.json");
+        Path journal = temp.resolve("journal-gap.jsonl");
+        VenueStore store = new VenueStore(snapshot, journal);
+        SimExchange exchange = new SimExchange(1_000_000, 0.0001);
+        store.save(VenueStore.capture("SIMLOCAL-001", 1, exchange));
+        store.save(VenueStore.capture("SIMLOCAL-001", 3, exchange));
+
+        VenueStore recovered = new VenueStore(snapshot, journal);
+        VenueSnapshot state = recovered.load();
+        assertEquals(3, state.sequence());
+        assertEquals(1, recovered.sequenceGap());
+    }
 }

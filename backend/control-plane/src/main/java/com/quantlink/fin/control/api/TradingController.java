@@ -7,7 +7,6 @@ import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
-import com.quantlink.fin.control.market.SimExchangeService;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.beans.factory.annotation.Value;
@@ -67,21 +66,15 @@ public class TradingController {
     private final TradingMapper mapper;
     private final AuditMapper auditMapper;
     private final ManualOrderPublisher manualOrderPublisher;
-    private final SimExchangeService simExchange;
     private final TradingCalendarService tradingCalendar;
-    private final boolean simInprocess;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
                              ManualOrderPublisher manualOrderPublisher,
-                             SimExchangeService simExchange,
-                             TradingCalendarService tradingCalendar,
-                             @Value("${qf.sim.inprocess:false}") boolean simInprocess) {
+                             TradingCalendarService tradingCalendar) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.manualOrderPublisher = manualOrderPublisher;
-        this.simExchange = simExchange;
         this.tradingCalendar = tradingCalendar;
-        this.simInprocess = simInprocess;
     }
 
     @GetMapping("/deployments")
@@ -205,74 +198,22 @@ public class TradingController {
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "requestedOffset", offset,
                 "resolvedOffset", resolvedOffset, "price", request.price(), "qty", request.qty()));
-        boolean simVenue = ("SIM".equals(venueType) || "REPLAY".equals(venue)) && simInprocess;
-        SimExchangeService.Result simResult = simVenue
-            ? simExchange.submit(request.accountId(), request.instrumentId(), side, request.price(), request.qty())
-            : new SimExchangeService.Result(false, "SENT", 0, request.qty(), 0, List.of());
-        String status = "NEW";
-        int filledQty = 0;
-        if (simResult.enabled()) {
-            status = simResult.status();
-            filledQty = simResult.filledQty();
-            mapper.updateOrderFill(nextId, status, filledQty);
-            int fillIndex = 0;
-            for (SimExchangeService.FillView fill : simResult.fills()) {
-                mapper.insertTrade("SIM-" + nextId + "-" + (++fillIndex), nextId,
-                    request.instrumentId(), fill.side(), fill.price(), fill.qty());
-            }
-            var position = simExchange.position(request.accountId(), request.instrumentId());
-            List<Map<String, Object>> existing = mapper.findPositionState(
-                request.accountId(), request.instrumentId());
-            int todayLong = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("today_long")).intValue();
-            int todayShort = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("today_short")).intValue();
-            int yesterdayLong = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("yesterday_long")).intValue();
-            int yesterdayShort = existing.isEmpty() ? 0 : ((Number) existing.get(0).get("yesterday_short")).intValue();
-            int remaining = filledQty;
-            if ("B".equals(side)) {
-                if ("OPEN".equals(resolvedOffset)) {
-                    todayLong += filledQty;
-                } else if ("CLOSE_TODAY".equals(resolvedOffset)) {
-                    todayShort = Math.max(0, todayShort - filledQty);
-                } else if ("CLOSE_YESTERDAY".equals(resolvedOffset)) {
-                    yesterdayShort = Math.max(0, yesterdayShort - filledQty);
-                } else {
-                    int closeToday = Math.min(remaining, todayShort);
-                    todayShort -= closeToday;
-                    remaining -= closeToday;
-                    yesterdayShort = Math.max(0, yesterdayShort - remaining);
-                }
-            } else {
-                if ("OPEN".equals(resolvedOffset)) {
-                    todayShort += filledQty;
-                } else if ("CLOSE_TODAY".equals(resolvedOffset)) {
-                    todayLong = Math.max(0, todayLong - filledQty);
-                } else if ("CLOSE_YESTERDAY".equals(resolvedOffset)) {
-                    yesterdayLong = Math.max(0, yesterdayLong - filledQty);
-                } else {
-                    int closeToday = Math.min(remaining, todayLong);
-                    todayLong -= closeToday;
-                    remaining -= closeToday;
-                    yesterdayLong = Math.max(0, yesterdayLong - remaining);
-                }
-            }
-            int longQty = todayLong + yesterdayLong;
-            int shortQty = todayShort + yesterdayShort;
-            mapper.upsertPosition(request.accountId(), request.instrumentId(), longQty, shortQty,
-                todayLong, todayShort, yesterdayLong, yesterdayShort, position.avgPrice());
+        ManualOrderPublisher.Result published = manualOrderPublisher.publish(
+            nextId, request.accountId(), request.instrumentId(),
+            side, resolvedOffset, request.price(), request.qty(), timeInForce,
+            requestId, "");
+        String status = published.published() ? "NEW" : "SEND_FAILED";
+        if (!published.published()) {
+            mapper.updateOrderFill(nextId, status, 0);
         }
-        ManualOrderPublisher.Result published = simResult.enabled()
-            ? new ManualOrderPublisher.Result(false, 0)
-            : manualOrderPublisher.publish(nextId, request.accountId(), request.instrumentId(),
-                side, resolvedOffset, request.price(), request.qty(), timeInForce,
-                requestId, "");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("clientOrderId", nextId);
         out.put("status", status);
         out.put("source", "manual");
         out.put("venue", venue);
-        out.put("filledQty", filledQty);
-        out.put("simEnabled", simResult.enabled());
-        out.put("simAvgPrice", simResult.avgPrice());
+        out.put("filledQty", 0);
+        out.put("simEnabled", false);
+        out.put("simAvgPrice", 0.0);
         out.put("aeronPublished", published.published());
         out.put("aeronPosition", published.position());
         return out;

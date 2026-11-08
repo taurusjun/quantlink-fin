@@ -95,7 +95,7 @@ recovered=0
 [ ] 独立主机/第二 media driver：当前只有单机环境
 [ ] 跨主机 aeron:udp 实测
 [ ] 多客户端 update/trade fan-out
-[ ] venue health / sequence gap / journal lag 指标
+[x] venue health / sequence gap / journalLag / journalBytes（venue recon 待补）
 [ ] 断网/重启/重复/backpressure/磁盘慢/时钟偏移故障注入
 [ ] 旧 SimLocal 与 SimVenue 双跑切换
 ```
@@ -107,16 +107,17 @@ recovered=0
 2. SimVenue 与 SimLocal 同时运行时使用不同 stream（3120-3123）
 3. 手工单正式链路已通过 7×24 Sim Venue 例外验证（非交易日可用）
 4. SimVenue health.json 已暴露 sequence / journalLag / journalBytes
-4. SimVenue 的 MD 订阅 1001；跨主机时需配置 aeron:udp 和 md channel
-5. 尚未替换旧 simInprocess 分支；新 SimVenue 不依赖该分支
+5. SimVenue 的 MD 订阅 1001；跨主机时需配置 aeron:udp 和 md channel
+6. 手工单/策略单的旧 simInprocess 分支已删除；SimExchangeService 仅保留行情/本地 canary 用途
 ```
 
-## 4. 下一交易日待验证
+## 4. 已验证（2026-11-08，非交易日）
 
 ```text
 [x] 手工单经 OrderRouter 到 SimVenue（非交易日 24×7 验证）
 [x] OrderUpdate / Trade 回到 Control Plane
-[ ] OrderUpdate / Trade 回到 Runner（策略 Runner 待部署 SimVenue 绑定）
+[x] 策略单经 StrategyOrderService → OrderRouter → SimVenue
+[ ] OrderUpdate / Trade 回到 Runner（Runner 侧 SimVenue 绑定待部署）
 [ ] 场所 vs 本地 orders/trades/positions/accounts 对账
 [ ] SimNow / SimShengli CTP 行情与 SimVenue 并发运行
 ```
@@ -158,9 +159,11 @@ Sim Venue 作为 7×24 模拟交易所，被允许绕过真实交易日历。
 {
   "venueId": "SIMVENUE-001",
   "accountId": "SIMVENUE-001",
-  "sequence": 5,
-  "journalBytes": 1857,
+  "sequence": 8,
+  "sequenceGap": 0,
+  "journalBytes": 2653,
   "journalLagMs": 0,
+  "lastEventAgeMs": 0,
   "connected": true,
   "orders": 0,
   "positions": 1
@@ -168,3 +171,45 @@ Sim Venue 作为 7×24 模拟交易所，被允许绕过真实交易日历。
 ```
 
 已接入 `/api/v1/system/status` 的 `simVenue` 字段，Monitoring 页面显示 Sim Venue 状态、sequence、journal 大小、journal lag、未完成订单。
+
+## 6. 策略单验证（2026-11-08，非交易日）
+
+使用临时策略 `T029-SIMVENUE-STRAT`，显式指定 `orsId=ors-simvenue-001`：
+
+```text
+记账请求 → StrategyOrderService
+  → 7×24 豁免（venue_type=SIM）
+  → OrderRouter → Aeron 3120
+  → SimVenue
+  → OrderUpdate/Trade 3122/3123
+  → Control Plane
+```
+
+结果：
+
+```text
+900000000009  B OPEN @11805  FILLED @11802
+900000000010  S CLOSE @11800 FILLED @11800
+```
+
+策略 risk snapshot（绑定 SimVenue 时）：
+
+```json
+{
+  "venueType": "SIM",
+  "simulatedVenue": true,
+  "calendarRequired": false,
+  "tradingDay": false,
+  "accountId": "SIMVENUE-001"
+}
+```
+
+验证后策略已置为 `STOPPED`，临时绑定已删除。
+
+## 7. 下一交易日
+
+```text
+2026-11-09
+```
+
+交易日历查询结果：`today=2026-11-08` 非交易日，`nextTradingDay=2026-11-09`，`nextGapDays=1`。

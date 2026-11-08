@@ -11,7 +11,6 @@ import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -52,36 +51,27 @@ public class StrategyOrderService {
     private final AccountRiskLimitMapper accountRiskLimits;
     private final AuditMapper auditMapper;
     private final InstrumentSessionMapper sessionMapper;
-    private final SimExchangeService simExchange;
     private final ManualOrderPublisher orderPublisher;
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
-    private final StrategyPositionService strategyPositionService;
     private final TradingCalendarService tradingCalendar;
-    private final boolean simInprocess;
 
     public StrategyOrderService(StrategyOrderMapper mapper,
                                 AccountRiskLimitMapper accountRiskLimits,
                                 AuditMapper auditMapper,
                                 InstrumentSessionMapper sessionMapper,
-                                SimExchangeService simExchange,
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore,
                                 StrategyPnlService strategyPnlService,
-                                StrategyPositionService strategyPositionService,
-                                TradingCalendarService tradingCalendar,
-                                @Value("${qf.sim.inprocess:false}") boolean simInprocess) {
+                                TradingCalendarService tradingCalendar) {
         this.mapper = mapper;
         this.accountRiskLimits = accountRiskLimits;
         this.auditMapper = auditMapper;
         this.sessionMapper = sessionMapper;
-        this.simExchange = simExchange;
         this.orderPublisher = orderPublisher;
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
-        this.strategyPositionService = strategyPositionService;
         this.tradingCalendar = tradingCalendar;
-        this.simInprocess = simInprocess;
     }
 
     public Map<String, Object> submit(Request request, Principal principal) {
@@ -266,7 +256,6 @@ public class StrategyOrderService {
         orderRow.put("requestId", requestId);
         mapper.insertOrder(orderRow);
 
-        boolean simVenue = "SIM".equals(venueType) || "SIMLOCAL".equals(venueId);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("clientOrderId", nextId);
         out.put("strategyId", request.strategyId());
@@ -276,47 +265,20 @@ public class StrategyOrderService {
         out.put("offset", resolution.offset());
         out.put("requestId", requestId);
 
-        if (simVenue && simInprocess) {
-            SimExchangeService.Result result = simExchange.submit(
-                accountId, request.instrumentId(), side, request.price(), request.qty(),
-                request.timeInForce(), nextId);
-            mapper.updateOrderStatus(nextId, result.status(), result.filledQty());
-            int fillIndex = 0;
-            for (SimExchangeService.FillView fill : result.fills()) {
-                Map<String, Object> tradeRow = new LinkedHashMap<>();
-                tradeRow.put("tradeId", "STR-" + nextId + "-" + (++fillIndex));
-                tradeRow.put("clientOrderId", nextId);
-                tradeRow.put("instrumentId", request.instrumentId());
-                tradeRow.put("side", fill.side());
-                tradeRow.put("price", fill.price());
-                tradeRow.put("qty", fill.qty());
-                tradeRow.put("requestId", requestId);
-                mapper.insertTrade(tradeRow);
-                simExchange.applyFillPosition(accountId, request.instrumentId(),
-                    side, resolution.offset(), fill.qty());
-                strategyPositionService.applyFill(request.strategyId(), accountId,
-                    request.instrumentId(), fill.side(), resolution.offset(),
-                    fill.qty(), fill.price());
-            }
-            out.put("status", result.status());
-            out.put("filledQty", result.filledQty());
-            out.put("aeronPublished", false);
-        } else {
-            if (!orderPublisher.connected()) {
-                mapper.updateOrderStatus(nextId, "SEND_FAILED", null);
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "CTP Adapter Aeron bridge not connected for " + venueId);
-            }
-            ManualOrderPublisher.Result published = orderPublisher.publish(
-                nextId, accountId, request.instrumentId(), side,
-                resolution.offset(), request.price(), request.qty(),
-                request.timeInForce(), requestId, request.strategyId());
-            String status = published.published() ? "NEW" : "SEND_FAILED";
-            mapper.updateOrderStatus(nextId, status, null);
-            out.put("status", status);
-            out.put("filledQty", 0);
-            out.put("aeronPublished", published.published());
+        if (!orderPublisher.connected()) {
+            mapper.updateOrderStatus(nextId, "SEND_FAILED", null);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "CTP Adapter Aeron bridge not connected for " + venueId);
         }
+        ManualOrderPublisher.Result published = orderPublisher.publish(
+            nextId, accountId, request.instrumentId(), side,
+            resolution.offset(), request.price(), request.qty(),
+            request.timeInForce(), requestId, request.strategyId());
+        String status = published.published() ? "NEW" : "SEND_FAILED";
+        mapper.updateOrderStatus(nextId, status, null);
+        out.put("status", status);
+        out.put("filledQty", 0);
+        out.put("aeronPublished", published.published());
 
         auditMapper.insertWithRequest(principal == null ? "runtime-runner" : principal.getName(),
             "STRATEGY_ORDER", request.strategyId(),
