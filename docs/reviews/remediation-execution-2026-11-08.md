@@ -108,9 +108,9 @@ reconciliationPass=true
 ```text
 状态：IN PROGRESS
 已完成：安装 aeron-archive-1.54.0，启动 quantlink-fin-aeron-archive.service
-已完成：ArchiveRecorder 源码与服务单元入库
-未完成：ArchiveRecorder 控制通道连接超时；recording/replay/消费位点未接通
-下一步：调整 archive control/response channel 与 stream 配置
+已完成：ArchiveRecorder 控制通道连接修复（aeron.archive.control.stream.id）
+已完成：quantlink-fin-archive-recorder.service 持续录制 1001/2001-2004/2120-2123
+未完成：replay 与消费位点
 ```
 
 ### 3.2 完整账本/保证金/结算
@@ -126,7 +126,10 @@ reconciliationPass=true
 
 ```text
 已完成：stop-all 暂停 deployments + cancel-all；flatten 允许 PAUSED
-未完成：drain、本地 kill switch、cancel-on-disconnect
+已完成：Pair runner SIGTERM drain（cancel → flatten → flat 确认）
+已完成：agent 等待策略进程 drain，默认 180s 后才强杀
+已验证：kill -TERM pair runner 日志出现 drain start/complete，agent 自动拉起
+未完成：generic runner drain、本地 kill switch、cancel-on-disconnect
 ```
 
 ### 3.4 R-P0-18 / R-P0-19

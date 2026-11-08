@@ -51,8 +51,16 @@ public final class ArchiveRecorder {
                  .recordingEventsChannel(events)
                  .recordingEventsStreamId(eventsStream))) {
             for (int stream : streams) {
-                long recordingId = archive.startRecording("aeron:ipc", stream, SourceLocation.LOCAL);
-                System.out.println("[archive] stream=" + stream + " recordingId=" + recordingId);
+                try {
+                    long recordingId = archive.startRecording("aeron:ipc", stream, SourceLocation.LOCAL);
+                    System.out.println("[archive] stream=" + stream + " recordingId=" + recordingId);
+                } catch (io.aeron.archive.client.ArchiveException ex) {
+                    if (ex.getMessage() != null && ex.getMessage().contains("recording exists")) {
+                        System.out.println("[archive] stream=" + stream + " already recording");
+                    } else {
+                        throw ex;
+                    }
+                }
             }
             while (!Thread.currentThread().isInterrupted()) {
                 Thread.sleep(1000);

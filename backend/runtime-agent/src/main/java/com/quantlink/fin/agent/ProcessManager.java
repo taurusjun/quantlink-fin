@@ -37,6 +37,8 @@ public final class ProcessManager implements AutoCloseable {
 
     private final Map<String, Managed> instances = new LinkedHashMap<>();
     private final Path logDir;
+    private final long stopTimeoutSeconds = Long.parseLong(
+        System.getenv().getOrDefault("QF_PROCESS_STOP_TIMEOUT_SECONDS", "180"));
 
     public ProcessManager(Map<String, AgentConfig.Instance> configs, Path logDir) {
         this.logDir = logDir;
@@ -79,7 +81,11 @@ public final class ProcessManager implements AutoCloseable {
         if (process != null && process.isAlive()) {
             process.destroy();
             try {
-                if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                // SIGTERM starts the runner's local drain (cancel -> flatten ->
+                // flat confirmation). Do not force-kill while it is still flat.
+                if (!process.waitFor(stopTimeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)) {
+                    System.err.println("[agent] process " + id + " did not drain within "
+                        + stopTimeoutSeconds + "s; force killing");
                     process.destroyForcibly();
                 }
             } catch (InterruptedException ex) {

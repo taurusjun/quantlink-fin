@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Dedicated two-leg pair runner.
@@ -83,6 +86,12 @@ public final class PairSpreadRunner {
     private volatile Map<String, Object> pendingState = Map.of();
     private long lastMetricTickTimestampNanos;
     private final ConcurrentLinkedQueue<PendingAlert> pendingAlerts = new ConcurrentLinkedQueue<>();
+    private final AtomicBoolean draining = new AtomicBoolean();
+    private final CountDownLatch drainDone = new CountDownLatch(1);
+    private final long drainTimeoutMillis;
+    private volatile ControlPlaneClient.Tick lastT1;
+    private volatile ControlPlaneClient.Tick lastT2;
+    private volatile long lastDrainOrderAt;
 
     private record PendingAlert(OrderIntent intent, String reason) {
     }
@@ -130,20 +139,131 @@ public final class PairSpreadRunner {
         this.cooldownMillis = config.getLong("cooldownMillis", 3000);
         this.avg = config.getDouble("dailyInitAvg", 0);
         this.initialized = avg != 0;
+        this.drainTimeoutMillis = Math.max(1_000,
+            config.getLong("drainTimeoutMillis", 120_000));
     }
 
     public static void run(RunnerConfig config) throws Exception {
         PairSpreadRunner runner = new PairSpreadRunner(config);
+        Thread drainHook = new Thread(runner::drainOnShutdown, "qf-pair-drain");
+        Runtime.getRuntime().addShutdownHook(drainHook);
         try {
             runner.refreshConfig();
             runner.mode = runner.client.deploymentState().status();
             runner.startStatePoller();
             runner.loop();
         } finally {
+            runner.draining.set(true);
+            try {
+                if (Thread.currentThread() != drainHook) {
+                    Runtime.getRuntime().removeShutdownHook(drainHook);
+                }
+            } catch (IllegalStateException ignored) {
+                // JVM is already shutting down; the hook owns the remaining drain.
+            }
+            if (drainHook.isAlive()) {
+                runner.drainDone.await(runner.drainTimeoutMillis + 5_000, TimeUnit.MILLISECONDS);
+            }
             runner.stopStatePoller();
             runner.marketData.close();
             runner.orderGateway.close();
         }
+    }
+
+    /**
+     * trading's squareoff semantics: stop new orders, cancel working orders,
+     * flatten net positions, and only then let the process exit. The agent gives
+     * this hook a bounded grace period; it is not a fixed kill timeout.
+     */
+    private void drainOnShutdown() {
+        if (!draining.compareAndSet(false, true)) {
+            return;
+        }
+        mode = "DRAINING";
+        stateRunning = false;
+        if (stateThread != null) {
+            stateThread.interrupt();
+        }
+        long deadline = System.currentTimeMillis() + drainTimeoutMillis;
+        System.out.println("[pair] drain start strategy=" + config.strategyId());
+        try {
+            while (System.currentTimeMillis() < deadline) {
+                if (drainStep()) {
+                    System.out.println("[pair] drain complete strategy=" + config.strategyId());
+                    return;
+                }
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            System.err.println("[pair] drain timeout strategy=" + config.strategyId());
+        } catch (Exception ex) {
+            System.err.println("[pair] drain failed: " + ex.getMessage());
+        } finally {
+            drainDone.countDown();
+        }
+    }
+
+    private boolean drainStep() {
+        List<Map<String, Object>> openOrders = orderGateway.openOrders();
+        if (!openOrders.isEmpty()) {
+            cancelAll(openOrders);
+            return false;
+        }
+        List<ControlPlaneClient.Position> positions = orderGateway.positions();
+        int leg1Net = net(positions, leg1);
+        int leg2Net = net(positions, leg2);
+        if (leg1Net == 0 && leg2Net == 0) {
+            return true;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastDrainOrderAt < 1_000) {
+            return false;
+        }
+        ControlPlaneClient.Tick t1 = currentTick(leg1, lastT1);
+        ControlPlaneClient.Tick t2 = currentTick(leg2, lastT2);
+        boolean submitted = false;
+        if (leg1Net != 0 && t1 != null) {
+            submitted |= flatten(leg1, leg1Net, t1);
+        }
+        if (leg2Net != 0 && t2 != null) {
+            submitted |= flatten(leg2, leg2Net, t2);
+        }
+        if (leg1Net != 0 && t1 == null) {
+            System.err.println("[pair] drain cannot flatten " + leg1 + ": no tick");
+        }
+        if (leg2Net != 0 && t2 == null) {
+            System.err.println("[pair] drain cannot flatten " + leg2 + ": no tick");
+        }
+        if (submitted) {
+            lastDrainOrderAt = now;
+        }
+        return false;
+    }
+
+    private ControlPlaneClient.Tick currentTick(String instrument, ControlPlaneClient.Tick last) {
+        try {
+            for (ControlPlaneClient.Tick tick : marketData.ticks()) {
+                if (instrument.equals(tick.instrumentId())) {
+                    return tick;
+                }
+            }
+        } catch (Exception ex) {
+            System.err.println("[pair] drain tick failed: " + ex.getMessage());
+        }
+        return last;
+    }
+
+    private boolean flatten(String instrument, int net, ControlPlaneClient.Tick tick) {
+        if (net > 0) {
+            submit(instrument, Side.SELL, tick.bidPrice(), net, "CLOSE", TimeInForce.FAK);
+        } else {
+            submit(instrument, Side.BUY, tick.askPrice(), -net, "CLOSE", TimeInForce.FAK);
+        }
+        return true;
     }
 
     private void startStatePoller() {
@@ -203,7 +323,7 @@ public final class PairSpreadRunner {
     private void loop() throws Exception {
         System.out.println("[pair] strategy=" + config.strategyId() + " leg1=" + leg1
             + " leg2=" + leg2 + " ors=" + config.orsId());
-        while (!Thread.currentThread().isInterrupted()) {
+        while (!Thread.currentThread().isInterrupted() && !draining.get()) {
             try {
                 tick();
                 long sleepNanos = config.loopSleepNanos();
@@ -352,6 +472,9 @@ public final class PairSpreadRunner {
     }
 
     private void tick() throws Exception {
+        if (draining.get()) {
+            return;
+        }
         List<ControlPlaneClient.Tick> ticks = marketData.ticks();
         Map<String, ControlPlaneClient.Tick> byInstrument = new HashMap<>();
         for (ControlPlaneClient.Tick tick : ticks) {
@@ -363,6 +486,8 @@ public final class PairSpreadRunner {
             || t2.bidPrice() <= 0 || t2.askPrice() <= 0) {
             return;
         }
+        lastT1 = t1;
+        lastT2 = t2;
         metrics.beginDecision();
         long tickTimestampNanos = Math.max(t1.timestampMs(), t2.timestampMs()) * 1_000_000L;
         List<ControlPlaneClient.Position> positions = orderGateway.positions();
