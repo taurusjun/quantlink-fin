@@ -55,7 +55,7 @@
 | R-P0-11 | SimLocal offset/account/reduce-only/fencing 校验 | ARCH-P0-03 | DONE | R-P0-09/10 | 校验 account/offset/reduce-only/fencing；CLOSE 不得超过持仓；不反向开仓 |
 | R-P0-12 | SimLocal 价格-时间优先撮合 | ARCH-P0-03 | DONE | 无 | 挂单按价格优先、同价时间优先；固定 seed 可复现；测试多价多单 |
 | R-P0-13 | 控制面宕机时 Runner 保留 last-known lease | ARCH-P0-01 | DONE | 无 | 控制面 10 分钟故障：不撤单、不停策略；风险快照新鲜期内继续开仓；过期禁止 OPEN，允许 CLOSE/CANCEL |
-| R-P0-14 | 场所级对账 Gate | ARCH-P0-06、UI P0-01 | DOING | SimLocal 快照/CTP 查询 | Gate 使用场所订单/成交/持仓/资金；差异阻断 OPEN；记录 last success；按账户隔离 |
+| R-P0-14 | 场所级对账 Gate | ARCH-P0-06、UI P0-01 | DONE | SimLocal 快照/CTP 查询 | Gate 使用场所订单/成交/持仓/资金；差异阻断 OPEN；记录 last success；按账户隔离 |
 | R-P0-15 | stop-all / flatten / drain / kill switch | ARCH-P0-07 | DOING | R-P0-05/13 | stop-all 5 秒内停新单、撤单、按策略平仓、确认 flat、停进程；reload 前 drain；本地 kill switch 不依赖控制面 |
 | R-P0-16 | 账户账本、手续费、保证金、结算 | ARCH-P0-04 | TODO | R-P0-09/10 | double-entry ledger；成交更新资金/手续费；`instrument_fees` 按 account+instrument；日结算 today/yesterday；账户权益与 CTP 对账 |
 | R-P0-17 | 执行事件持久化与可重放审计 | ARCH-P0-02 | TODO | 无 | Aeron Archive/WAL；事件唯一 ID + sequence；控制面幂等消费/位点；宕机窗口可重放；审计 append-only |
