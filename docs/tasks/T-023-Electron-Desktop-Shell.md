@@ -1,6 +1,6 @@
 # T-023 Electron Desktop Shell
 
-- 状态：DOING
+- 状态：BLOCKED（缺少 Electron 二进制/桌面显示环境，代码与 typecheck 已完成）
 - 阶段：M5
 - 依赖：T-017
 - 负责人：AI
