@@ -1,15 +1,16 @@
 ---
 name: java-code-review
-description: Java 代码审查规则：检查 N+1 查询、禁止全限定类名、要求请求唯一键与下单全生命周期日志关联。
+description: Java 代码审查规则：检查 N+1 查询、禁止全限定类名、要求请求唯一键与下单全生命周期日志关联、禁止生产 Mock/Fake 静默回退。
 ---
 
 # Java 代码审查
 
-用于审查 Java / Spring / MyBatis 代码，重点抓三类问题：
+用于审查 Java / Spring / MyBatis 代码，重点抓四类问题：
 
 1. N+1 查询
 2. 代码里直接写全限定类名
 3. 请求没有唯一键，日志无法按“请求 → 下单 → 提交 → 成交”串联
+4. 生产代码存在 Mock / Fake 数据或 API 失败后的静默回退
 
 ## 审查流程
 
@@ -310,6 +311,82 @@ Aeron IPC
 docs/architecture/01-架构硬约束.md
 ```
 
+## 规则 5：禁止生产 Mock / Fake / 静默回退
+
+### 规则
+
+生产源码中禁止出现用于“让页面/接口看起来正常”的 Mock、Fake、Dummy 或静默回退数据，包括：
+
+```java
+catch (Exception ex) {
+    return List.of();          // 静默空数据
+}
+
+catch (Exception ex) {
+    return mockPositions();    // 假持仓
+}
+
+if (result == null) {
+    result = fakeAccount();    // 假账户/假资金
+}
+```
+
+也禁止：
+
+```text
+生产代码返回 mockOrders / mockTrades / mockIndicators
+接口失败后自动返回上一次假数据并当作实时数据
+生产 profile 下用样例数据替代 DB / HTTP / CTP 查询
+把“服务不可用”伪装成 0 / 空列表 / OK
+```
+
+### 唯一允许的位置
+
+```text
+src/test/**
+测试专用 profile（显式 @Profile("test")）
+显式的 Simulator / Replay / Fixture，且只能在测试环境启用
+```
+
+Simulator、Replay、NoopTelemetrySink 等测试基础设施必须：
+
+```text
+显式配置启用
+启动日志明确标记
+UI/接口明确展示 SIM / TEST / REPLAY
+不得覆盖真实行情或真实账户数据
+```
+
+### 正确做法
+
+- 查询失败：返回明确错误码/异常，由 API 层渲染 fail-closed 状态。
+- 缓存失败：返回 `STALE` + `asOf`，不得与实时数据同色。
+- 空数据：返回空列表 + 明确 `empty` 语义，不伪造业务行。
+- 测试数据：只在测试代码或显式 test profile 中存在。
+- 生产启动时若依赖不可用：fail-fast 或禁止交易，不得 fallback。
+
+### 检查命令
+
+```bash
+rg -n -i "mock|fake|dummy|sample|fallback|stub" \
+  --glob 'backend/**/src/main/**/*.java' \
+  --glob '!**/build/**'
+```
+
+重点看：
+
+```text
+backend/*/src/main/java
+web/src（前端同等规则）
+```
+
+### 严重级别
+
+- 生产交易/风控/账户/持仓/订单/审计使用 Mock/Fake：`P0`
+- UI 用 Mock 代替实时数据并允许交易：`P0`
+- 非关键展示静默回退且无标识：`P1`
+- 仅测试代码使用 Mock：允许，不算问题
+
 ## 附加检查
 
 ### MyBatis / SQL
@@ -346,6 +423,8 @@ docs/architecture/01-架构硬约束.md
 P0
 - path/File.java:123 N+1：循环内调用 mapper，列表 500 条会放大 500 次查询
   修复：批量 findByIds + Map
+- path/Service.java:88 生产代码 API 失败后返回 mock 持仓，且 UI 仍可下单
+  修复：删除 mock fallback，返回明确错误并 fail-closed
 
 P1
 - path/File.java:45 使用 java.util.Map 全限定名
