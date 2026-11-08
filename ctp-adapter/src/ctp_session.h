@@ -104,6 +104,30 @@ struct PositionSnapshot {
     int yesterdayShort{};
 };
 
+struct OrderSnapshot {
+    std::uint64_t clientOrderId{};
+    std::string instrumentId;
+    std::string exchangeId;
+    std::string orderSysId;
+    std::string status;
+    double price{};
+    int qty{};
+    int filledQty{};
+    int remainingQty{};
+    std::string tradingDay;
+};
+
+struct TradeSnapshot {
+    std::uint64_t clientOrderId{};
+    std::string tradeId;
+    std::string instrumentId;
+    std::string exchangeId;
+    Side side{Side::BUY};
+    double price{};
+    int qty{};
+    std::string tradingDay;
+};
+
 /**
  * Transport-neutral CTP session. The real implementation wraps the CTP
  * trader/market-data APIs; the simulation implementation is used outside

@@ -18,7 +18,7 @@
 | P0-07 账本键 | 已修 | trades 主键 `(account_id,trading_day,trade_id)`；ledger 唯一键含 account；settlement reference 含 account |
 | P0-08 本地持仓 | 已修 | 每次 risk 刷新用权威快照重置；trade 去重文件持久化 `(account,tradingDay,tradeId 命名空间)`；filledQty 累计只增 |
 | P0-09 结算/保证金 | 已修（CTP 数据待验） | positions 增加 long/short 独立均价；开平按 offset 分方向处理；结算按多空两边 PnL/保证金；重复结算返回历史；成交后按 `instrument_margins` 重算盘中保证金；CTP AccountSnapshot 落 `account_snapshots` |
-| P0-10 场所对账 | 部分 | SimLocal 已补 TTL/account/filled/原子快照；SimVenue 已补 health 新鲜度/sequenceGap；CTP 增加账户权益对账 `CTP_VENUE`。CTP orders/trades 全量对账仍需交易日 ReqQry 快照 |
+| P0-10 场所对账 | 已修（CTP 待验） | SimLocal TTL/account/filled/原子快照；SimVenue health/sequenceGap；CTP AccountSnapshot + ReqQryOrder/ReqQryTrade 快照落库并做 CTP_VENUE 对账 |
 | P0-11 手工/canary | 已修（LIVE 待验） | 手工单接入日历/时段/行情龄/账户限额/5% 价格笼子/LIVE 四眼；canary 非 TEST 禁用、走统一 `ExecutionLedgerService`、强制账户限额；CTP 分方向保证金依赖交易日配置 |
 | P0-12 CTP orderMeta | 已修（CTP 待验） | orderMeta 持久化 FrontID/SessionID/requestId/strategyKey；登录后 `ReqQryOrder` 回填；撤单使用订单原 FrontID/SessionID |
 | P0-13 持仓快照 | 已修 | 整批事务；timestamp 与最新成交时间比较；缺失合约定向删除而非 delete-all；long/short 均价随快照落库 |
@@ -28,7 +28,7 @@
 | 编号 | 状态 | 修复 |
 |---|---|---|
 | P1-01 对账刷新 | 部分 | `refresh` 改 REPEATABLE_READ 事务；risk 不再同步 refresh，只读缓存 |
-| P1-02 今昨仓拆单 | 部分 | 应急 flatten 已按 today/yesterday 拆腿；普通策略下单仍拒绝混合 CLOSE |
+| P1-02 今昨仓拆单 | 已修 | 应急 flatten 按 today/yesterday 拆腿；StrategyOrderService 对 SHFE/INE 混合 CLOSE 自动拆两笔 |
 | P1-03 收盘双 owner | 已修 | Pair Runner 独占 futures_pair 收盘；两腿失败重试失败腿并保留残腿日志；Scheduler 跳过 pair |
 | P1-04 交易日归属 | 已修 | `TradingCalendarService.tradingDayFor` 支持夜盘归属；orders/trades 显式写 trading_day；日限额按 trading_day；修复 Set 无序导致跳到错误交易日 |
 | P1-05 订单 ID | 已修 | control-plane `order_id_blocks` 原子分配；Runner 启动/耗尽时取一块，不再用毫秒取模；12 位空间校验 |

@@ -69,8 +69,8 @@ public class SecurityConfig {
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOriginPatterns(List.of(
-            "http://127.0.0.1:*", "http://localhost:*",
-            "https://127.0.0.1:*", "https://localhost:*",
+            "http://127.0.0.1:5173", "http://localhost:5173",
+            "http://127.0.0.1:3000", "http://localhost:3000",
             "https://101.43.54.190:8443"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
