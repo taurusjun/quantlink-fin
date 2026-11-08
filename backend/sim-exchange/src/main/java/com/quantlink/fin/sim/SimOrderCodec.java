@@ -36,7 +36,7 @@ public final class SimOrderCodec {
             .accountId(request.accountId() == null || request.accountId().isBlank()
                 ? "SIM" : request.accountId())
             .strategyId(0)
-            .timestamp(System.nanoTime())
+            .timestamp(System.currentTimeMillis() * 1_000_000L)
             .requestId(request.requestId())
             .strategyKey(request.strategyKey());
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
@@ -70,7 +70,7 @@ public final class SimOrderCodec {
             .remainingQty(update.remainingQty())
             .avgPrice(update.avgPrice())
             .reason(update.status() == SimOrderStatus.OPEN ? "ACCEPTED" : update.reason())
-            .timestamp(System.nanoTime())
+            .timestamp(System.currentTimeMillis() * 1_000_000L)
             .requestId(update.requestId())
             .strategyKey(update.strategyKey());
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;

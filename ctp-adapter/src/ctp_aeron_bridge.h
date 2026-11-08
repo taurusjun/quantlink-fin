@@ -6,6 +6,8 @@
 #include <concurrent/BusySpinIdleStrategy.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <memory>
@@ -21,6 +23,12 @@
 #include "quantlink_fin_sbe/Trade.h"
 
 namespace qf {
+
+static inline std::uint64_t epochNanos() {
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+}
 
 /**
  * CTP Adapter <-> Aeron/SBE bridge. The adapter owns the CTP session; this
@@ -70,7 +78,7 @@ public:
                 .yesterdayLong(position.yesterdayLong)
                 .yesterdayShort(position.yesterdayShort)
                 .avgPrice(position.avgPrice)
-                .timestamp(0);
+                .timestamp(epochNanos());
             offer(*positionPub_, buffer, message.encodedLength() + 8);
         }
         // Sentinel: empty instrumentId = end of this account snapshot.
@@ -81,7 +89,7 @@ public:
         end.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .putAccountId(accountId)
             .putInstrumentId("")
-            .timestamp(0);
+            .timestamp(epochNanos());
         offer(*positionPub_, buffer, end.encodedLength() + 8);
     }
 
@@ -231,7 +239,7 @@ private:
             .remainingQty(report.remainingQty)
             .avgPrice(report.avgPrice)
             .putReason(reason)
-            .timestamp(0)
+            .timestamp(epochNanos())
             .putRequestId(report.requestId)
             .putStrategyKey(report.strategyKey);
         offer(*updatePub_, buffer, message.encodedLength() + 8);
