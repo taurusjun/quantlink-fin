@@ -25,14 +25,25 @@ public final class AgentConfig {
         String orsId,
         String command,
         String workDir,
-        boolean autostart
+        boolean autostart,
+        String healthFile
     ) {
+        public Ors(String orsId, String command, String workDir, boolean autostart) {
+            this(orsId, command, workDir, autostart, "");
+        }
+
         public boolean configured() {
-            return command != null && !command.isBlank();
+            return (command != null && !command.isBlank())
+                || (healthFile != null && !healthFile.isBlank());
+        }
+
+        public boolean external() {
+            return (command == null || command.isBlank())
+                && healthFile != null && !healthFile.isBlank();
         }
 
         public static Ors none() {
-            return new Ors("", "", ".", false);
+            return new Ors("", "", ".", false, "");
         }
     }
 
@@ -83,7 +94,8 @@ public final class AgentConfig {
             properties.getProperty("ors.id", "").trim(),
             properties.getProperty("ors.command", "").trim(),
             properties.getProperty("ors.workDir", ".").trim(),
-            Boolean.parseBoolean(properties.getProperty("ors.autostart", "true"))
+            Boolean.parseBoolean(properties.getProperty("ors.autostart", "true")),
+            properties.getProperty("ors.healthFile", "").trim()
         );
         int port = Integer.parseInt(properties.getProperty("port", "19100"));
         int heartbeatSeconds = Integer.parseInt(properties.getProperty("heartbeatSeconds", "5"));

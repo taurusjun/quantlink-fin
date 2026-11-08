@@ -76,7 +76,7 @@
 | R-P1-06 | CI + 故障注入 | ARCH-P1-06 | DONE | CI 跑单测/集成/SBE 互操作；控制面宕机/Adapter 重启/双 Runner/背压测试 |
 | R-P1-07 | HA/备份/PITR | ARCH-P1-07 | DOING | PG 备份+PITR；控制面/DB 主备；RTO/RPO 定义 |
 | R-P1-08 | 期权到期/行权/换月 | ARCH-P1-08 | DOING | 到期日只减仓；行权/指派；主力换月规则与提醒 |
-| R-P1-09 | SimLocal ORS 纳入 Agent 生命周期 | ARCH-P1-09 | TODO | Agent 监督/健康检查；页面 RUNNING 与真实网关一致；stale 告警 |
+| R-P1-09 | SimLocal ORS 纳入 Agent 生命周期 | ARCH-P1-09 | DONE | Agent 监督/健康检查；页面 RUNNING 与真实网关一致；stale 告警 |
 | R-P1-10 | 双人复核/变更审批 | ARCH-P1-10 | DOING | 实盘部署四眼原则；配置 diff/审批；更新包签名 |
 | R-P1-11 | UI 信息架构重组 | UI P1-19、UI P2-01 | DOING | 总览/交易/策略/数据与接入/运维与审计；策略详情不占一级导航 |
 | R-P1-12 | 顶栏行情/搜索/快捷键 | UI P1-01、UI P1-15 | DOING | ≥1280 常驻行情条；⌘K 搜索；B/S/Esc/F2/Del/应急快捷键 |

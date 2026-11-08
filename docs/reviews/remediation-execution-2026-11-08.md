@@ -171,7 +171,8 @@ reconciliationPass=true
 
 ```text
 P1 已完成：CI、单一行情WS、通知收件箱筛选/批量ack、未保存保护、设计 token/format、
-            WS Origin、Agent token 轮换、PAIR/期权链真实指标、备份/PITR 脚本
+            WS Origin、Agent token 轮换、PAIR/期权链真实指标、备份/PITR 脚本、
+            SimLocal ORS 由 Agent 读取 sim-exchange 健康文件并上报 RUNNING/stale
 P1 部分：单一 OrderRouter、安全限流/CTP加密、告警自动闭环、交易日分区/保留、
           期权行权换月、SimLocal ORS Agent 生命周期、StrategyView tabs、策略健康板
 P2 部分：CSV导出、tabular numbers、语义清理

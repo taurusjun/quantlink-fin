@@ -37,8 +37,11 @@ public final class OrsProcessManager implements AutoCloseable {
     public synchronized Snapshot start() {
         if (!configured()) {
             status = "NOT_CONFIGURED";
-            error = "ors.command is empty";
+            error = "ors.command and ors.healthFile are empty";
             return snapshot();
+        }
+        if (config.external()) {
+            return externalSnapshot();
         }
         if (process != null && process.isAlive()) {
             return snapshot();
@@ -78,6 +81,10 @@ public final class OrsProcessManager implements AutoCloseable {
     }
 
     public synchronized Snapshot stop() {
+        if (config.external()) {
+            status = "STOPPED";
+            return snapshot();
+        }
         Process current = process;
         if (current != null && current.isAlive()) {
             current.destroy();
@@ -97,10 +104,16 @@ public final class OrsProcessManager implements AutoCloseable {
     }
 
     public synchronized boolean isRunning() {
+        if (config.external()) {
+            return externalHealthy();
+        }
         return process != null && process.isAlive();
     }
 
     public synchronized Snapshot snapshot() {
+        if (config.external()) {
+            return externalSnapshot();
+        }
         if (process != null && !process.isAlive() && !"STOPPED".equals(status) && !downHandled) {
             downHandled = true;
             failures++;
@@ -114,6 +127,23 @@ public final class OrsProcessManager implements AutoCloseable {
         return new Snapshot(config.orsId(), status,
             process == null ? 0 : process.pid(),
             startedAt == null ? "" : startedAt.toString(), error);
+    }
+
+    private boolean externalHealthy() {
+        try {
+            return java.nio.file.Files.isRegularFile(java.nio.file.Path.of(config.healthFile()))
+                && System.currentTimeMillis() - java.nio.file.Files.getLastModifiedTime(
+                    java.nio.file.Path.of(config.healthFile())).toMillis() < 10_000;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private Snapshot externalSnapshot() {
+        boolean healthy = externalHealthy();
+        status = healthy ? "UP" : "DOWN";
+        error = healthy ? "" : "sim-local health file missing or stale: " + config.healthFile();
+        return new Snapshot(config.orsId(), status, 0, "", error);
     }
 
     private void failureReset() {
