@@ -60,8 +60,10 @@ start it at night for validation.
 CTP secrets are being moved to the local encrypted store:
 
 ```text
+/etc/quantlink-fin/secrets             root:quantlink 0750
 /etc/quantlink-fin/secrets/ctp.key   root:quantlink 0640
 /etc/quantlink-fin/secrets/ctp.enc   root:quantlink 0640
+/etc/quantlink-fin/ctp/*.cfg.tpl     root:quantlink 0640
 ```
 
 `tools/security/ctp_secrets.py` imports/renders them. The SimShengli agent uses
