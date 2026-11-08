@@ -67,3 +67,5 @@ stillUnconnected=false
 ```
 
 截图：`docs/evidence/T-023/desktop-monitor-telemetry.png`
+
+网关健康也已写入：`gateway_health`，SimLocal 为 UP，SimNow/Shengli 为 DOWN。
