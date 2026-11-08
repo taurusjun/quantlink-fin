@@ -48,6 +48,9 @@ Alt+C 全撤/Alt+S 停全部并平仓/ / 合约搜索。
 ```text
 ./gradlew test PASS
 web npm run build PASS
+Playwright 38 passed
+控制面宕机 + Runner 离线缓存启动 PASS
+备份 pg_restore 到临时库 PASS
 190 control-plane/runtime-agent/runner/sim-exchange/sim-venue active
 SimLocal reconciliationPass=true
 accountReconciliationPass=true
