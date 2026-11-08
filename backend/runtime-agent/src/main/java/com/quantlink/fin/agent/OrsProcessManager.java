@@ -75,6 +75,7 @@ public final class OrsProcessManager implements AutoCloseable {
             status = "UP";
             error = "";
             log.info("[agent] started ORS " + config.orsId() + " pid=" + process.pid());
+            signalArchiveRearm();
         } catch (Exception ex) {
             failures++;
             nextStartAt = Instant.now().plusSeconds(Math.min(300, 30L * failures));
@@ -156,6 +157,15 @@ public final class OrsProcessManager implements AutoCloseable {
         downHandled = false;
         nextStartAt = Instant.EPOCH;
         error = "";
+    }
+
+    private static void signalArchiveRearm() {
+        try {
+            Path trigger = Path.of("/var/lib/quantlink-fin/archive-rearm");
+            Files.writeString(trigger, Instant.now().toString());
+        } catch (Exception ex) {
+            log.warn("[agent] archive rearm trigger failed: " + ex.getMessage());
+        }
     }
 
     private static String safe(String value) {

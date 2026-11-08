@@ -1,9 +1,12 @@
 import io.aeron.Aeron;
+import io.aeron.Subscription;
 import io.aeron.archive.client.AeronArchive;
 import io.aeron.archive.codecs.SourceLocation;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Records the execution streams into Aeron Archive. This process is deliberately
@@ -21,6 +24,8 @@ public final class ArchiveRecorder {
         String response = "aeron:udp?endpoint=127.0.0.1:8020";
         int responseStream = 8020;
         String events = "aeron:udp?endpoint=127.0.0.1:8011";
+        String rearmFile = System.getProperty("qf.archive.rearmFile",
+            "/var/lib/quantlink-fin/archive-rearm");
         int eventsStream = 8011;
         List<Integer> streams = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
@@ -52,18 +57,59 @@ public final class ArchiveRecorder {
                  .controlResponseStreamId(responseStream)
                  .recordingEventsChannel(events)
                  .recordingEventsStreamId(eventsStream))) {
+            Map<Integer, Subscription> subscriptions = new HashMap<>();
+            Map<Integer, Boolean> hadPublisher = new HashMap<>();
+            Map<Integer, Integer> publisherSessions = new HashMap<>();
+            long lastRearm = 0;
+            for (int stream : streams) {
+                subscriptions.put(stream, aeron.addSubscription("aeron:ipc", stream));
+            }
             for (int stream : streams) {
                 // A surviving recording may still be marked active while its
                 // source publication vanished during a restart. Force one
                 // re-arm on recorder startup so the live publication attaches.
                 ensureRecording(archive, stream, true);
+                Subscription initial = subscriptions.get(stream);
+                hadPublisher.put(stream, initial.imageCount() > 0);
+                if (initial.imageCount() > 0) {
+                    publisherSessions.put(stream,
+                        initial.imageAtIndex(initial.imageCount() - 1).sessionId());
+                }
             }
-            // Re-arm is deliberately startup-only. A periodic retry creates
-            // empty recordings for streams with no live publisher. The agent
-            // restarts this unit after a venue/adapter restart so the new
-            // publication is captured from its current position.
             while (!Thread.currentThread().isInterrupted()) {
                 Thread.sleep(1000);
+                try {
+                    java.nio.file.Path trigger = java.nio.file.Path.of(rearmFile);
+                    if (java.nio.file.Files.isRegularFile(trigger)) {
+                        long modified = java.nio.file.Files.getLastModifiedTime(trigger).toMillis();
+                        if (modified > lastRearm) {
+                            lastRearm = modified;
+                            for (int stream : streams) {
+                                ensureRecording(archive, stream, true);
+                            }
+                        }
+                    }
+                } catch (Exception ex) {
+                    System.err.println("[archive] rearm trigger check failed: " + ex.getMessage());
+                }
+                for (int stream : streams) {
+                    Subscription subscription = subscriptions.get(stream);
+                    boolean present = subscription != null && subscription.imageCount() > 0;
+                    boolean wasPresent = Boolean.TRUE.equals(hadPublisher.get(stream));
+                    hadPublisher.put(stream, present);
+                    if (!present) continue;
+                    int sessionId = subscription.imageAtIndex(
+                        subscription.imageCount() - 1).sessionId();
+                    Integer previousSession = publisherSessions.put(stream, sessionId);
+                    if (!wasPresent || (previousSession != null && previousSession != sessionId)) {
+                        // A venue/adapter publication came back or was
+                        // replaced. The old recording is stale; re-arm before
+                        // the next event.
+                        System.out.println("[archive] publication changed stream=" + stream
+                            + " session=" + sessionId + "; re-arming recording");
+                        ensureRecording(archive, stream, true);
+                    }
+                }
             }
         }
     }
