@@ -717,16 +717,19 @@ export default function StrategyView() {
       {unreadAlerts.length > 0 && (
         <Alert
           severity="warning"
-          action={data?.strategy.deployment_status === 'ACTIVE' ? (
-            <Button color="inherit" size="small" disabled={statusBusy}
-              onClick={() => void ackTriggered()}>
-              确认提醒
-            </Button>
-          ) : (
-            <Button color="inherit" size="small" disabled={statusBusy}
-              onClick={() => void activateTriggered()}>
-              手动激活
-            </Button>
+          action={(
+            <Stack direction="row" spacing={1}>
+              <Button color="inherit" size="small" disabled={statusBusy}
+                onClick={() => void ackTriggered()}>
+                确认提醒
+              </Button>
+              {data?.strategy.deployment_status !== 'ACTIVE' && (
+                <Button color="inherit" size="small" disabled={statusBusy}
+                  onClick={() => void activateTriggered()}>
+                  手动激活
+                </Button>
+              )}
+            </Stack>
           )}
         >
           策略已触发：{latestAlert?.instrument_id} {latestAlert?.side} {latestAlert?.qty}@{latestAlert?.price.toFixed(2)} ·

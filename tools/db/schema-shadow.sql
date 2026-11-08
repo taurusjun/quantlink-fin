@@ -600,3 +600,16 @@ DROP TRIGGER IF EXISTS trg_audit_hash_chain ON audit_log;
 CREATE TRIGGER trg_audit_hash_chain
 BEFORE INSERT ON audit_log
 FOR EACH ROW EXECUTE FUNCTION audit_hash_chain();
+
+
+CREATE TABLE IF NOT EXISTS reconciliation_status (
+    scope_type           TEXT NOT NULL,
+    scope_id             TEXT NOT NULL,
+    passed               BOOLEAN NOT NULL,
+    issue_count          INTEGER NOT NULL DEFAULT 0,
+    issues_json          JSONB NOT NULL DEFAULT '[]'::jsonb,
+    last_success_at      TIMESTAMPTZ,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (scope_type, scope_id)
+);
