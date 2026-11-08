@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.ledger.SettlementService;
+import com.quantlink.fin.control.config.ApprovalGuard;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -13,10 +14,13 @@ import java.util.Map;
 public class SettlementController {
     private final SettlementService settlements;
     private final AuditMapper auditMapper;
+    private final ApprovalGuard approvalGuard;
 
-    public SettlementController(SettlementService settlements, AuditMapper auditMapper) {
+    public SettlementController(SettlementService settlements, AuditMapper auditMapper,
+                                ApprovalGuard approvalGuard) {
         this.settlements = settlements;
         this.auditMapper = auditMapper;
+        this.approvalGuard = approvalGuard;
     }
 
     public record Request(int tradingDay, Map<String, Double> prices) {
@@ -25,7 +29,10 @@ public class SettlementController {
     @PostMapping("/run")
     public SettlementService.Result run(@RequestParam String accountId,
                                         @RequestBody Request request,
-                                        java.security.Principal principal) {
+                                        java.security.Principal principal,
+                                        jakarta.servlet.http.HttpServletRequest http) {
+        approvalGuard.require("SETTLEMENT", accountId, http,
+            principal == null ? "system" : principal.getName());
         if (request.prices() == null || request.prices().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "settlement prices are required");

@@ -153,7 +153,10 @@ public class StrategyDeploymentController {
     }
 
     @PostMapping("/{id}/rollback")
-    public Map<String, Object> rollback(@PathVariable long id, Principal principal) {
+    public Map<String, Object> rollback(@PathVariable long id, Principal principal,
+                                        HttpServletRequest http) {
+        approvalGuard.require("DEPLOY_ROLLBACK", String.valueOf(id), http,
+            principal == null ? "system" : principal.getName());
         Map<String, Object> previous = mapper.latestHistory(id);
         if (previous == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "no previous deployment version");

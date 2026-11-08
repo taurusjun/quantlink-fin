@@ -1,4 +1,6 @@
 package com.quantlink.fin.control.api;
+
+import com.quantlink.fin.control.config.ApprovalGuard;
 import java.util.ArrayList;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -75,6 +77,7 @@ public class TradingController {
     private final StrategyOrderMapper strategyOrders;
     private final InstrumentSessionMapper sessionMapper;
     private final MarketDataService marketData;
+    private final ApprovalGuard approvalGuard;
     private final boolean requireAccountLimits;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
@@ -84,6 +87,7 @@ public class TradingController {
                              StrategyOrderMapper strategyOrders,
                              InstrumentSessionMapper sessionMapper,
                              MarketDataService marketData,
+                             ApprovalGuard approvalGuard,
                              @org.springframework.beans.factory.annotation.Value(
                                  "${qf.risk.require-account-limits:true}")
                              boolean requireAccountLimits) {
@@ -95,6 +99,7 @@ public class TradingController {
         this.strategyOrders = strategyOrders;
         this.sessionMapper = sessionMapper;
         this.marketData = marketData;
+        this.approvalGuard = approvalGuard;
         this.requireAccountLimits = requireAccountLimits;
     }
 
@@ -166,7 +171,9 @@ public class TradingController {
     }
 
     @PostMapping("/manual/orders")
-    public Map<String, Object> manualOrder(@RequestBody ManualOrderRequest request, Principal principal) {
+    public Map<String, Object> manualOrder(@RequestBody ManualOrderRequest request,
+                                           Principal principal,
+                                           jakarta.servlet.http.HttpServletRequest http) {
         Map<String, Object> preview = validateOrder(request);
         if (!Boolean.TRUE.equals(preview.get("allowed"))) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -176,6 +183,10 @@ public class TradingController {
             && !Boolean.TRUE.equals(request.confirm())) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "confirmation required for notional " + preview.get("notional"));
+        }
+        if (Boolean.TRUE.equals(preview.get("requiresConfirmation"))) {
+            approvalGuard.require("MANUAL_ORDER", request.instrumentId(), http,
+                principal == null ? "anonymous" : principal.getName());
         }
         String side = request.side() == null ? "" : request.side().toUpperCase();
         String offset = normalizeOffset(request.offset());
