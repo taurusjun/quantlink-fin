@@ -13,6 +13,7 @@ import com.quantlink.fin.sbe.OrderUpdateDecoder;
 import com.quantlink.fin.sbe.TradeDecoder;
 import io.aeron.Aeron;
 import io.aeron.Subscription;
+import org.agrona.concurrent.UnsafeBuffer;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,6 +57,7 @@ public class AeronOrderUpdateConsumer {
     }
 
     private final Map<Long, PendingUpdate> pendingUpdates = new ConcurrentHashMap<>();
+    private final ConcurrentLinkedQueue<byte[]> pendingOrderRequests = new ConcurrentLinkedQueue<>();
     private final Map<Long, ConcurrentLinkedQueue<PendingTrade>> pendingTrades =
         new ConcurrentHashMap<>();
 
@@ -114,13 +116,16 @@ public class AeronOrderUpdateConsumer {
         while (running && !Thread.currentThread().isInterrupted()) {
             for (Subscription orderSubscription : orderSubscriptions) {
                 orderSubscription.poll((buffer, offset, length, header) -> {
+                    byte[] raw = new byte[length];
+                    buffer.getBytes(offset, raw, 0, length);
                     try {
                         OrderRequestDecoder decoder = new OrderRequestDecoder()
                             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                         applyOrderRequest(decoder);
                     } catch (RuntimeException ex) {
-                        System.err.println("[order-request] failed: " + ex.getMessage());
-                        ex.printStackTrace(System.err);
+                        System.err.println("[order-request] failed; queued for retry: "
+                            + ex.getMessage());
+                        if (pendingOrderRequests.size() < 1000) pendingOrderRequests.add(raw);
                     }
                 }, 10);
             }
@@ -148,8 +153,18 @@ public class AeronOrderUpdateConsumer {
                     emitOrder(decoder.clientOrderId(), status, reason);
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
                 } catch (RuntimeException ex) {
-                    System.err.println("[order-update] failed: " + ex.getMessage());
-                    ex.printStackTrace(System.err);
+                    System.err.println("[order-update] failed; queued for retry: " + ex.getMessage());
+                    // Keep the update in memory until the DB accepts it. The
+                    // durable replay path remains the final recovery net.
+                    if (ex instanceof RuntimeException) {
+                        try {
+                            OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+                                .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                            pendingUpdates.put(decoder.clientOrderId(),
+                                new PendingUpdate(decoder.status().name(), decoder.filledQty(),
+                                    decoder.reason(), decoder.requestId(), decoder.timestamp()));
+                        } catch (RuntimeException ignored) { }
+                    }
                 }
             }, 10);
             }
@@ -163,11 +178,22 @@ public class AeronOrderUpdateConsumer {
                             ? "B" : "S",
                         decoder.price(), decoder.qty(), decoder.requestId());
                 } catch (RuntimeException ex) {
-                    System.err.println("[trade] failed: " + ex.getMessage());
-                    ex.printStackTrace(System.err);
+                    System.err.println("[trade] failed; queued for retry: " + ex.getMessage());
+                    try {
+                        TradeDecoder decoder = new TradeDecoder()
+                            .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                        ConcurrentLinkedQueue<PendingTrade> queue = pendingTrades
+                            .computeIfAbsent(decoder.clientOrderId(), ignored -> new ConcurrentLinkedQueue<>());
+                        if (queue.size() < 1000) {
+                            queue.add(new PendingTrade(decoder.tradeId(), decoder.clientOrderId(),
+                                decoder.instrumentId(), decoder.side() == com.quantlink.fin.sbe.Side.BUY
+                                    ? "B" : "S", decoder.price(), decoder.qty(), decoder.requestId()));
+                        }
+                    } catch (RuntimeException ignored) { }
                 }
             }, 10);
             }
+            retryPending();
             checkpoint();
             try {
                 Thread.sleep(5);
@@ -175,6 +201,48 @@ public class AeronOrderUpdateConsumer {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    private void retryPending() {
+        byte[] raw;
+        while ((raw = pendingOrderRequests.poll()) != null) {
+            try {
+                UnsafeBuffer buffer = new UnsafeBuffer(raw);
+                applyOrderRequest(new OrderRequestDecoder().wrapAndApplyHeader(
+                    buffer, 0, new MessageHeaderDecoder()));
+            } catch (RuntimeException ex) {
+                if (pendingOrderRequests.size() < 1000) pendingOrderRequests.add(raw);
+                System.err.println("[order-request] retry failed: " + ex.getMessage());
+                break;
+            }
+        }
+        for (Map.Entry<Long, PendingUpdate> entry : new ArrayList<>(pendingUpdates.entrySet())) {
+            PendingUpdate update = entry.getValue();
+            try {
+                if (orders.applyOrderUpdate(update.status(), update.filledQty(), update.reason(),
+                    entry.getKey(), update.requestId(), update.eventTimestamp()) > 0) {
+                    pendingUpdates.remove(entry.getKey());
+                }
+            } catch (RuntimeException ex) {
+                System.err.println("[order-update] retry failed: " + ex.getMessage());
+                break;
+            }
+        }
+        for (Map.Entry<Long, ConcurrentLinkedQueue<PendingTrade>> entry :
+            new ArrayList<>(pendingTrades.entrySet())) {
+            PendingTrade trade;
+            while ((trade = entry.getValue().poll()) != null) {
+                try {
+                    applyTrade(trade.tradeId(), trade.clientOrderId(), trade.instrumentId(),
+                        trade.side(), trade.price(), trade.qty(), trade.requestId());
+                } catch (RuntimeException ex) {
+                    entry.getValue().add(trade);
+                    System.err.println("[trade] retry failed: " + ex.getMessage());
+                    break;
+                }
+            }
+            if (entry.getValue().isEmpty()) pendingTrades.remove(entry.getKey());
         }
     }
 
