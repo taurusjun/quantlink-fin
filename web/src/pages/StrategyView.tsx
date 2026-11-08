@@ -337,10 +337,12 @@ function PairStrategyPage({
                 <Button size="small" onClick={onAck} disabled={statusBusy}>确认提醒</Button>
               )}
             </Stack>
-            {alerts.length === 0 && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>今日无触发</Typography>
+            {unread.length === 0 && (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                暂无未确认提醒
+              </Typography>
             )}
-            {alerts.slice(0, 3).map((alert) => (
+            {unread.slice(0, 3).map((alert) => (
               <Stack key={alert.alert_id} direction="row" justifyContent="space-between" sx={{ mt: 1 }}>
                 <Typography variant="body2">
                   {alert.instrument_id} {alert.side} {alert.qty}@{alert.price.toFixed(2)} · {alert.reason}
