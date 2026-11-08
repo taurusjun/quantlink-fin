@@ -29,7 +29,7 @@
 |---|---|---|
 | P1-01 对账刷新 | 部分 | `refresh` 改 REPEATABLE_READ 事务；risk 不再同步 refresh，只读缓存 |
 | P1-02 今昨仓拆单 | 部分 | 应急 flatten 已按 today/yesterday 拆腿；普通策略下单仍拒绝混合 CLOSE |
-| P1-03 收盘双 owner | 部分 | Pair 两腿平仓失败会重试失败腿并保留残腿告警；Runner/Scheduler 双 owner 仍需配置收敛 |
+| P1-03 收盘双 owner | 已修 | Pair Runner 独占 futures_pair 收盘；两腿失败重试失败腿并保留残腿日志；Scheduler 跳过 pair |
 | P1-04 交易日归属 | 已修 | `TradingCalendarService.tradingDayFor` 支持夜盘归属；orders/trades 显式写 trading_day；日限额按 trading_day；修复 Set 无序导致跳到错误交易日 |
 | P1-05 订单 ID | 已修 | control-plane `order_id_blocks` 原子分配；Runner 启动/耗尽时取一块，不再用毫秒取模；12 位空间校验 |
 | P1-06 配置 hash | 已修 | hash 覆盖 strategy + pair + common；Pair 只在 deployment generation 变化且空仓时热加载；LIVE rollback 走四眼 |
