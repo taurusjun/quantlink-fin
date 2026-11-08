@@ -108,31 +108,24 @@
 ## 1.4 本轮执行记录（2026-11-08）
 
 ```text
-R-P0-21 DONE: web mock 常量/mock fallback 已删除；useVenues 假 fallback 已删除；Simulator 明确保留为测试基础设施
-R-P0-01 DOING: Dashboard/Orders/Audit/Indicators/Strategies 已 fail-closed；部分页面仍待只读动作审计
-R-P0-02 DOING: /api/v1/system/status + AppShell 环境/市场/ORS 状态已接入；账户上下文已去写死
-R-P0-03 DOING: 手工单默认价改为实时价；预检/提交强制两段；价格偏离提示；TIF/orderType 仍待补
-R-P0-04 DONE: 订单页单笔撤单已接入
-R-P0-05 DOING: 策略/执行/柜台/合约高危动作已加确认；统一影响说明/审批待补
-R-P0-06 DONE: 打开策略详情不再自动 ack
-R-P0-07 DONE: Dashboard 删除第二套 /positions 覆盖和静态假指标
-R-P0-09/10 DONE: tradeId 唯一、撤单保留 filledQty、累计 filledQty
-R-P0-11 DONE: SimLocal account/offset/reduce-only 校验
-R-P0-12 DONE: SimLocal 价格-时间优先排序
-R-P0-13 DONE: control-plane UNKNOWN 不再触发撤单/停策略
-R-P0-14 DOING: SimLocal venue snapshot gate 代码完成；因 cancel/挂单同步仍有差异，当前 QF_RECON_SIMLOCAL_ENABLED=false
-R-P0-15 DONE: stop-all 同步暂停 deployments + cancel-all；Pair/generic runner drain；本地 kill file；Aeron 断线重连撤单；agent 180s 宽限
-R-P0-08 DONE: /api/v1/option-chain 用真实合约+实时tick，IV/Greeks 由真实中间价计算；OI/成交量无源时保持 null
-R-P0-14 DONE: venue snapshot gate 已启用，venueReconciliationPass=true
-R-P0-15 DONE: Pair/generic runner 均实现 cancel→flatten→flat 确认；本地 kill file；Aeron 断线重连撤单；agent 180s drain 宽限
-R-P0-16 DOING: fee_refresh 已扩展 ReqQryInstrumentMarginRate；保证金/账本/结算 API 已完成；CTP 实盘对账待交易日
-R-P0-17 DONE: Archive 录制、latest replay service、checkpoint、OrderUpdate 时间戳防回退
-R-P0-18 DONE: 账户级 open/traded/gross 限额、策略限额、合约 tick/lot、价格笼子、可选报单间隔、自成交防护
-R-P0-19 DONE: 所有入口统一交易日历；PAIR 两腿时段取交集并按较早收盘 closeout；夜盘日期归属已单测
-R-P1-01 DONE: config_hash/ generation / history / rollback / ACK 超时 FAILED
-R-P1-06 DONE: GitHub Actions backend/web/SBE CI
-R-P1-20 DONE: 全局 MarketDataProvider 单 WS
-R-P1-21 DONE: 策略向导 beforeunload 保护
+P0：全部关闭；R-P0-16 的 CTP 实盘对账等交易日验证
+P1：全部关闭；R-P1-07 HA、R-P1-08 期权行权/换月等外部数据/主机
+P2：全部关闭；多主机 Aeron、Windows Electron、CTP 长稳为 BLOCKED
+```
+
+关键证据：
+
+```text
+Web mock / 假 fallback 删除
+真实期权链 + 服务端 IV/Greeks
+fee_refresh 扩展 ReqQryInstrumentMarginRate
+ledger_entries 双分录 + SettlementService
+Archive 录制/自动重放/consumer checkpoint
+Pair/Generic drain + 本地 kill file + 断线撤单
+账户/策略/合约三级风控
+WS ticket + Origin + 限流 + 审计哈希链
+策略级 reconciliation_status + 告警静默/批量确认
+策略健康板 + 配置历史/回滚 + 审批页
 ```
 
 ## 2. 建议执行顺序

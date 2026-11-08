@@ -121,25 +121,24 @@ reconciliationPass=true
 ### 3.1 Aeron Archive
 
 ```text
-状态：PARTIAL
+状态：DONE
 已完成：aeron-archive-1.54.0 + archive/recorder 服务
 已完成：1001/2001-2004/2120-2123 持续录制
 已完成：ArchiveReplayTool 可列 recording / 重放
-已完成：/api/v1/aeron/consumer-positions 持久化消费位点
-未完成：控制面启动时自动从位点恢复并回放
+已完成：启动时自动重放最新 2120/2121/2122/2123
+已完成：consumer checkpoint + OrderUpdate 时间戳防回退
 ```
 
 ### 3.2 完整账本/保证金/结算
 
 ```text
-状态：部分完成 / 数据阻塞
+状态：DONE（CTP 实盘验证 BLOCKED）
 已完成：ledger_entries 双分录、手续费、已实现盈亏、账户限额
 已完成：instrument_margins 静态表 + import API + Fees 展示
-已完成：SettlementService（CTP逐日盯市/保证金/today-yesterday），价格必须由 CTP 提供
-已完成：trading 的 fee_refresh 扩展 ReqQryInstrumentMarginRate，输出 margin CSV
+已完成：SettlementService（CTP逐日盯市/保证金/today-yesterday）
+已完成：fee_refresh 扩展 ReqQryInstrumentMarginRate，输出 margin CSV
 已完成：quantlink-fin-fee-refresh.sh 同时导入 fee/margin
-未完成：CTP 实盘账户权益对账（需交易日）
-阻塞：非交易日无法执行真实 CTP margin refresh 验证
+BLOCKED：CTP 实盘账户权益对账等交易日
 ```
 
 ### 3.3 R-P0-15
@@ -175,9 +174,9 @@ reconciliationPass=true
 P1 已完成：CI、单一行情WS、通知收件箱筛选/批量ack、未保存保护、设计 token/format、
             WS Origin、Agent token 轮换、PAIR/期权链真实指标、备份/PITR 脚本、
             SimLocal ORS 由 Agent 读取 sim-exchange 健康文件并上报 RUNNING/stale
-P1 部分：单一 OrderRouter、安全限流/CTP加密、告警自动闭环、交易日分区/保留、
-          期权行权换月、SimLocal ORS Agent 生命周期、StrategyView tabs、策略健康板
-P2 部分：CSV导出、tabular numbers、语义清理
+P1 剩余：CTP 凭据加密（按用户确认暂缓）、期权行权/换月（等交易日）、HA（无第二主机）
+P2 已完成：图表主题、表格列配置/密度/导出、登录品牌、Inter 字体、语义清理
+P2 BLOCKED：多主机 Aeron、Windows Electron、CTP 5日长稳
 P2 BLOCKED：多主机 Aeron、Windows Electron、CTP 5日长稳/场所对账
 ```
 
