@@ -11,8 +11,8 @@
 | P0-02 auto-sim | 已修 | `qf.market.auto` 默认 false；模拟/回放不得覆盖 `aeron/ctp/external`；仓库模板补 `QF_MARKET_AUTO=false` |
 | P0-03 HTTP 行情 | 已修 | 策略配置补 `mdStream`；Aeron order mode 缺 `mdStream` 且未显式允许 HTTP 时启动失败 |
 | P0-04 Archive | 部分 | Recorder 增加 2006/2100-2103/2110-2113；replay checkpoint 起点仍未接 |
-| P0-05 OrderUpdate | 已修 | `filled_qty` GREATEST、终态不被旧事件回退；SimLocal/CTP 改用 epoch 纳秒时间戳 |
-| P0-06 consumer 位点 | 未修 | 失败重试/死信/checkpoint 恢复仍未做 |
+| P0-05 OrderUpdate | 已修 | `filled_qty` GREATEST、终态不被旧事件回退；SimLocal/CTP 改用 epoch 纳秒时间戳；跨重启 sequence 未做 |
+| P0-06 consumer 位点 | 部分 | 订单/成交 DB 失败已内存重试；持久化死信/checkpoint 恢复仍未做 |
 | P0-07 账本键 | 部分 | ledger 唯一键加 account；settlement reference 加 account；trades 主键 account+trading_day 仍待迁移 |
 | P0-08 本地持仓 | 部分 | 每次 risk 刷新都按控制面快照重置；replay trade 去重仍只看进程内 |
 | P0-09 结算 | 部分 | 同日重复结算直接返回历史结果；ledger 现金只在插入成功时变动；多空并存/盘中保证金未做 |
