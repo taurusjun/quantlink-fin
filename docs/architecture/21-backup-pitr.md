@@ -39,3 +39,15 @@ RTO <= 30 分钟（单机恢复）
 ```
 
 控制面/DB 主备和多主机 Aeron 属于 P2，当前环境没有第二台主机，状态 BLOCKED。
+
+## 保留
+
+`tools/db/retention.sql` 提供保守保留窗口：
+
+```text
+orders/trades 365 天
+audit/ledger  730 天
+alerts         90 天
+```
+
+生产规模化前应按 `trading_day` 分区，再缩短分区删除窗口。
