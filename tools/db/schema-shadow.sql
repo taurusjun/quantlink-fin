@@ -447,3 +447,17 @@ CREATE TABLE IF NOT EXISTS strategy_common_configs (
     advanced_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+
+-- Audit is append-only: application writes only; UPDATE/DELETE are rejected.
+CREATE OR REPLACE FUNCTION prevent_audit_mutation()
+RETURNS trigger AS $audit$
+BEGIN
+    RAISE EXCEPTION 'audit_log is append-only';
+END;
+$audit$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_audit_append_only ON audit_log;
+CREATE TRIGGER trg_audit_append_only
+BEFORE UPDATE OR DELETE ON audit_log
+FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();

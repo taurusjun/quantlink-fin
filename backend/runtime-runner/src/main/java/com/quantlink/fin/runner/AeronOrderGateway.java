@@ -308,6 +308,10 @@ public final class AeronOrderGateway implements OrderGateway {
         if (Boolean.TRUE.equals(risk.get("reduceOnly"))) {
             throw new IllegalStateException("system is in reduce-only mode");
         }
+        if (Boolean.FALSE.equals(risk.get("calendarAvailable"))
+            || Boolean.FALSE.equals(risk.get("tradingDay"))) {
+            throw new IllegalStateException("not a trading day or trading calendar unavailable");
+        }
         if (Boolean.TRUE.equals(risk.get("reconciliationGateEnabled"))
             && !Boolean.TRUE.equals(risk.get("reconciliationPass"))) {
             throw new IllegalStateException("reconciliation gate is not passed");

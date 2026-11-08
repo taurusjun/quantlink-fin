@@ -30,7 +30,14 @@ public interface AeronOrderMapper {
                             @Param("side") String side,
                             @Param("price") double price,
                             @Param("qty") int qty,
+                            @Param("fee") double fee,
                             @Param("requestId") String requestId);
+
+    Map<String, Object> findFee(@Param("accountId") String accountId,
+                                @Param("instrumentId") String instrumentId);
+
+    int applyFee(@Param("accountId") String accountId,
+                 @Param("fee") double fee);
 
     int insertOrderFromAeron(@Param("clientOrderId") long clientOrderId,
                              @Param("requestId") String requestId,

@@ -121,6 +121,10 @@ public final class RuntimeRunnerMain {
                     if (tick.timestampMs() <= previous) {
                         continue;
                     }
+                    if (tick.timestampMs() > 0
+                        && System.currentTimeMillis() - tick.timestampMs() > config.maxTickAgeMillis()) {
+                        continue;
+                    }
                     lastTimestamp.put(tick.instrumentId(), tick.timestampMs());
                     metrics.beginDecision();
                     engine.onMarketData(toMessage(tick));

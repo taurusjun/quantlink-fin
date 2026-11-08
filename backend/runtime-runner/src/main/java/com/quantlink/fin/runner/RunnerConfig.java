@@ -96,6 +96,10 @@ public final class RunnerConfig {
         return getLong("orderThrottleMillis", 3000);
     }
 
+    public long maxTickAgeMillis() {
+        return getLong("maxTickAgeMillis", 5000);
+    }
+
     public String aeronDir() {
         return get("aeronDir", "");
     }

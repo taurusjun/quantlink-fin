@@ -129,7 +129,8 @@ export default function OptionChain() {
   const delta = indicators['delta_pf']?.value ?? 0
   const vega = indicators['vega_pf']?.value ?? 0
   const tradeable = useMemo(() => new Set(instruments.filter((item) => item.active && item.instrument_type === 'OPTION').map((item) => item.id)), [instruments])
-  const tradeableRows = tradeable.size === 0 ? rows : rows.filter((row) => tradeable.has(`au2612C${row.strike}`) || tradeable.has(`au2612P${row.strike}`))
+  // Keep every strike visible; untradeable instruments are rejected by openOrder().
+  const tradeableRows = rows
 
   useEffect(() => {
     void apiGet<InstrumentOption[]>('/api/v1/instruments').then(setInstruments).catch(() => setInstruments([]))
@@ -221,8 +222,8 @@ export default function OptionChain() {
       <Stack direction="row" spacing={1}>
         <Chip size="small" variant="outlined" label={`标的 ${liveSpot.toFixed(2)}`} />
         <Chip size="small" variant="outlined" label={`ATM ${atm.strike}`} />
-        <Chip size="small" variant="outlined" label={`IV Rank ${ivRank}`} />
-        <Chip size="small" variant="outlined" label={`25Δ RR ${rr25}`} />
+        <Chip size="small" variant="outlined" label={`IV Rank ${Number(ivRank).toFixed(1)}`} />
+        <Chip size="small" variant="outlined" label={`25Δ RR ${Number(rr25).toFixed(2)}`} />
         <Chip size="small" variant="outlined" label={`组合 Delta ${delta.toFixed(1)}`} />
         <Chip size="small" variant="outlined" label={`组合 Vega ${vega.toFixed(0)}`} />
         <Chip size="small" variant="outlined" label={`场所 ${venues.find((item) => item.id === venue)?.name ?? venue}`} />
@@ -235,7 +236,7 @@ export default function OptionChain() {
       <Card variant="outlined">
         <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
           <Box sx={{ overflowX: 'auto' }}>
-            <Table size="small" data-testid="option-chain-table" sx={{ minWidth: 1500 }}>
+            <Table size="small" data-testid="option-chain-table" sx={{ minWidth: 1280 }}>
               <TableHead>
                 <TableRow>
                   <TableCell colSpan={8} align="center" sx={{ borderRight: 1, borderColor: 'divider' }}>

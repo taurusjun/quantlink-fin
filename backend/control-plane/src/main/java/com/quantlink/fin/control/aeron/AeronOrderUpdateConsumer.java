@@ -218,6 +218,20 @@ public class AeronOrderUpdateConsumer {
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-request\"}");
     }
 
+    private double feeFor(String accountId, String instrumentId, String side,
+                          double price, int qty) {
+        Map<String, Object> fee = orders.findFee(accountId, instrumentId);
+        if (fee == null) return 0;
+        double money = number(fee.get("B".equals(side) ? "fee_money_buy" : "fee_money_sell"), 0);
+        double volume = number(fee.get("B".equals(side) ? "fee_volume_buy" : "fee_volume_sell"), 0);
+        double multiplier = number(fee.get("multiplier"), 1);
+        return Math.abs(money + volume * price * multiplier) * qty;
+    }
+
+    private static double number(Object value, double fallback) {
+        return value instanceof Number number ? number.doubleValue() : fallback;
+    }
+
     private void emitOrder(long clientOrderId, String status, String reason) {
         Map<String, Object> order = orders.findOrder(clientOrderId);
         if (order == null) return;
@@ -266,13 +280,17 @@ public class AeronOrderUpdateConsumer {
         String strategyId = order.get("strategy_id") == null ? null
             : String.valueOf(order.get("strategy_id"));
         int qty = tradeQty;
+        double fee = feeFor(accountId, instrumentId, side, tradePrice, qty);
         int inserted = orders.insertTradeIfAbsent(
-            tradeId, clientOrderId, instrumentId, side, tradePrice, qty,
+            tradeId, clientOrderId, instrumentId, side, tradePrice, qty, fee,
             tradeRequestId);
         if (inserted == 0) {
             // Replayed Aeron message: the trade is already in the ledger.
             // Do not apply it to the position a second time.
             return;
+        }
+        if (fee > 0) {
+            orders.applyFee(accountId, fee);
         }
         if (strategyId != null && !strategyId.isBlank()) {
             strategyPositions.applyFill(strategyId, accountId, instrumentId,

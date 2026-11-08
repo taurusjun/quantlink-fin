@@ -70,10 +70,15 @@ public class EmergencyController {
         int strategies = mapper.pauseActiveStrategies();
         int deployments = mapper.pauseActiveDeployments();
         int instances = mapper.requestStopActiveInstances();
+        Map<String, Object> cancellations = cancelAll(new CancelAllRequest("ALL"), principal);
         audit(principal, "STOP_ALL", strategies + " strategies / " + deployments + " deployments");
-        return Map.of("strategiesPaused", strategies, "deploymentsPaused", deployments,
-            "instancesRequested", instances,
-            "note", "STOP_ALL pauses strategies and deployments; call flatten-strategy for closeout");
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("strategiesPaused", strategies);
+        out.put("deploymentsPaused", deployments);
+        out.put("instancesRequested", instances);
+        out.put("cancellations", cancellations);
+        out.put("note", "STOP_ALL pauses strategies/deployments and requests cancel-all; call flatten-strategy for closeout");
+        return out;
     }
 
     @PostMapping("/cancel-all")

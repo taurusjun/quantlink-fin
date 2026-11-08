@@ -4,6 +4,7 @@ import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.StrategyPnlService;
 import com.quantlink.fin.control.market.SimLocalVenueReconciler;
 import com.quantlink.fin.control.market.StrategyPositionService;
+import com.quantlink.fin.control.market.TradingCalendarService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,6 +22,7 @@ public class StrategyRuntimeController {
     private final StrategyOrderMapper orders;
     private final ReconciliationController reconciliation;
     private final SimLocalVenueReconciler venueReconciler;
+    private final TradingCalendarService tradingCalendar;
     private final boolean reconciliationGateEnabled;
 
     public StrategyRuntimeController(CommonConfigStore commonConfigStore,
@@ -29,6 +31,7 @@ public class StrategyRuntimeController {
                                      StrategyOrderMapper orders,
                                      ReconciliationController reconciliation,
                                      SimLocalVenueReconciler venueReconciler,
+                                     TradingCalendarService tradingCalendar,
                                      @org.springframework.beans.factory.annotation.Value(
                                          "${qf.recon.gate.enabled:false}") boolean reconciliationGateEnabled) {
         this.commonConfigStore = commonConfigStore;
@@ -37,6 +40,7 @@ public class StrategyRuntimeController {
         this.orders = orders;
         this.reconciliation = reconciliation;
         this.venueReconciler = venueReconciler;
+        this.tradingCalendar = tradingCalendar;
         this.reconciliationGateEnabled = reconciliationGateEnabled;
     }
 
@@ -73,6 +77,10 @@ public class StrategyRuntimeController {
         out.put("venueReconciliationPass", venue.passed());
         out.put("venueDifferences", venue.differences());
         out.put("reconciliationPass", !reconciliationGateEnabled || (localPass && venue.passed()));
+        TradingCalendarService.Status calendar = tradingCalendar.status();
+        out.put("calendarAvailable", calendar.available());
+        out.put("tradingDay", calendar.todayTradingDay());
+        out.put("nextTradingDay", calendar.nextTradingDay());
         out.put("serverTime", System.currentTimeMillis());
         return out;
     }

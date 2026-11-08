@@ -48,10 +48,22 @@
     <insert id="insertTradeIfAbsent">
         INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee,
                             request_id)
-        VALUES (#{tradeId}, #{clientOrderId}, #{instrumentId}, #{side}, #{price}, #{qty}, 0,
-                #{requestId})
+        VALUES (#{tradeId}, #{clientOrderId}, #{instrumentId}, #{side}, #{price}, #{qty},
+                #{fee}, #{requestId})
         ON CONFLICT (trade_id) DO NOTHING
     </insert>
+
+    <select id="findFee" resultType="java.util.Map">
+        SELECT fee_money_buy, fee_money_sell, fee_volume_buy, fee_volume_sell, multiplier
+        FROM instrument_fees
+        WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
+    </select>
+
+    <update id="applyFee">
+        UPDATE accounts
+        SET balance = balance - #{fee}, available = available - #{fee}
+        WHERE id = #{accountId}
+    </update>
 
     <select id="findPosition" resultType="java.util.Map">
         SELECT long_qty, short_qty, today_long, today_short,

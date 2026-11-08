@@ -390,6 +390,11 @@ public final class PairSpreadRunner {
         }
 
         List<Map<String, Object>> openOrders = orderGateway.openOrders();
+        long newestTickMs = Math.max(t1.timestampMs(), t2.timestampMs());
+        if (newestTickMs > 0 && System.currentTimeMillis() - newestTickMs > config.maxTickAgeMillis()) {
+            if (!openOrders.isEmpty()) cancelAll(openOrders);
+            return;
+        }
         metrics.recordQueueDepth(openOrders.size());
         metrics.recordBackpressure(orderGateway.backpressureCount());
         metrics.recordControlPlaneLag(orderGateway.controlPlaneLagMs());
