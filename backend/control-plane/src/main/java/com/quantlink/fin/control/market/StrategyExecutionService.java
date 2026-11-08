@@ -1,8 +1,10 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
+import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyExecutionMapper;
+import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -12,6 +14,8 @@ import java.util.Map;
 @Service
 public class StrategyExecutionService {
     private final StrategyExecutionMapper executions;
+    private final StrategyOrderMapper riskOrders;
+    private final AccountRiskLimitMapper accountRiskLimits;
     private final AuditMapper auditMapper;
     private final SimExchangeService simExchange;
     private final MarketDataBroadcaster broadcaster;
@@ -22,7 +26,10 @@ public class StrategyExecutionService {
     private final int defaultMaxPosition;
     private final long orderTtlSeconds;
 
-    public StrategyExecutionService(StrategyExecutionMapper executions, AuditMapper auditMapper,
+    public StrategyExecutionService(StrategyExecutionMapper executions,
+                                    StrategyOrderMapper riskOrders,
+                                    AccountRiskLimitMapper accountRiskLimits,
+                                    AuditMapper auditMapper,
                                     SimExchangeService simExchange,
                                     MarketDataBroadcaster broadcaster,
                                     ManualOrderPublisher orderPublisher,
@@ -33,6 +40,8 @@ public class StrategyExecutionService {
                                     @Value("${qf.strategy.max-position:20}") int defaultMaxPosition,
                                     @Value("${qf.strategy.order-ttl-seconds:60}") long orderTtlSeconds) {
         this.executions = executions;
+        this.riskOrders = riskOrders;
+        this.accountRiskLimits = accountRiskLimits;
         this.auditMapper = auditMapper;
         this.simExchange = simExchange;
         this.broadcaster = broadcaster;
@@ -72,6 +81,28 @@ public class StrategyExecutionService {
             broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\"" + strategyId + "\",\"reason\":\"max-position\"}");
             return null;
         }
+        Map<String, Object> accountLimit = accountRiskLimits.find(accountId);
+        if (accountLimit == null) {
+            broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\"" + strategyId
+                + "\",\"reason\":\"account-limit-missing\"}");
+            return null;
+        }
+        int accountMaxOpen = configInt(accountLimit, "max_open_orders", 0);
+        if (accountMaxOpen > 0
+            && riskOrders.countOpenOrdersByAccount(accountId) >= accountMaxOpen) {
+            return null;
+        }
+        int accountMaxTraded = configInt(accountLimit, "max_traded_qty", 0);
+        if (accountMaxTraded > 0
+            && riskOrders.tradedQtyByAccount(accountId,
+                tradingCalendar.tradingDayForNow().toString()) + qty > accountMaxTraded) {
+            return null;
+        }
+        int accountMaxGross = configInt(accountLimit, "max_gross_position", 0);
+        if (accountMaxGross > 0
+            && riskOrders.grossPositionByAccount(accountId) + qty > accountMaxGross) {
+            return null;
+        }
         Long id = executions.nextOrderId();
         executions.insertOrder(id, accountId, instrumentId, side, price, qty, strategyId,
             tradingCalendar.tradingDayForNow().toString());
@@ -83,6 +114,11 @@ public class StrategyExecutionService {
             "{\"clientOrderId\":" + id + ",\"signal\":\"" + signal + "\"}");
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\"" + strategyId + "\",\"reason\":\"order\"}");
         return id;
+    }
+
+    private int configInt(Map<String, Object> row, String key, int fallback) {
+        Object value = row.get(key);
+        return value instanceof Number number ? number.intValue() : fallback;
     }
 
     private int configInt(String strategyId, String key, int fallback) {

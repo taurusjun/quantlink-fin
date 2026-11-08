@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
+import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
@@ -72,6 +73,7 @@ public class TradingController {
     private final TradingCalendarService tradingCalendar;
     private final AccountRiskLimitMapper accountRiskLimits;
     private final StrategyOrderMapper strategyOrders;
+    private final InstrumentSessionMapper sessionMapper;
     private final MarketDataService marketData;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
@@ -79,6 +81,7 @@ public class TradingController {
                              TradingCalendarService tradingCalendar,
                              AccountRiskLimitMapper accountRiskLimits,
                              StrategyOrderMapper strategyOrders,
+                             InstrumentSessionMapper sessionMapper,
                              MarketDataService marketData) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
@@ -86,6 +89,7 @@ public class TradingController {
         this.tradingCalendar = tradingCalendar;
         this.accountRiskLimits = accountRiskLimits;
         this.strategyOrders = strategyOrders;
+        this.sessionMapper = sessionMapper;
         this.marketData = marketData;
     }
 
@@ -256,6 +260,39 @@ public class TradingController {
         return normalized;
     }
 
+    private boolean sessionOpen(String instrumentId) {
+        List<Map<String, Object>> sessions = sessionMapper.findSessions(instrumentId);
+        if (sessions == null || sessions.isEmpty()) return true;
+        java.time.ZoneId zone = java.time.ZoneId.of("Asia/Shanghai");
+        java.time.LocalTime nowTime = java.time.LocalTime.now(zone);
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(zone);
+        for (Map<String, Object> session : sessions) {
+            java.time.LocalTime start = time(session.get("start_time"));
+            java.time.LocalTime end = time(session.get("end_time"));
+            if (start == null || end == null) continue;
+            boolean overnight = !end.isAfter(start);
+            boolean active = overnight
+                ? (!nowTime.isBefore(start) || !nowTime.isAfter(end))
+                : (!nowTime.isBefore(start) && !nowTime.isAfter(end));
+            if (!active) continue;
+            java.time.LocalDate sessionDate = overnight && !nowTime.isAfter(end)
+                ? now.minusDays(1).toLocalDate() : now.toLocalDate();
+            java.time.LocalDateTime sessionEnd = java.time.LocalDateTime.of(
+                sessionDate.plusDays(overnight ? 1 : 0), end);
+            return now.isBefore(sessionEnd.minusMinutes(3));
+        }
+        return false;
+    }
+
+    private static java.time.LocalTime time(Object value) {
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        try {
+            return java.time.LocalTime.parse(String.valueOf(value).substring(0, 5));
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
     private static boolean isSimulatedVenue(String exchange) {
         if (exchange == null) return true;
         String value = exchange.trim().toUpperCase();
@@ -298,6 +335,9 @@ public class TradingController {
             TradingCalendarService.Status calendar = tradingCalendar.status();
             if (!calendar.available() || !calendar.todayTradingDay()) {
                 reasons.add("非交易日或交易日历不可用，禁止开仓");
+            }
+            if (!sessionOpen(request.instrumentId())) {
+                reasons.add("当前不在交易时段或收盘平仓窗口");
             }
         }
         List<Map<String, Object>> instruments = mapper.findInstrument(request.instrumentId());
@@ -394,7 +434,13 @@ public class TradingController {
             double reference = 0;
             MarketDataService.Tick quote = marketData.tick(request.instrumentId());
             if (quote != null) reference = quote.lastPrice();
-            if (reference > 0) {
+            if (reference <= 0) {
+                reasons.add("缺少最新行情，禁止开仓");
+            } else {
+                long age = System.currentTimeMillis() - quote.timestampMs();
+                if (age > 5_000) {
+                    reasons.add("行情已过期 " + age + "ms，禁止开仓");
+                }
                 double deviation = Math.abs(request.price() / reference - 1);
                 if (deviation > 0.05) {
                     reasons.add("价格偏离最新价超过 5%: " + deviation);

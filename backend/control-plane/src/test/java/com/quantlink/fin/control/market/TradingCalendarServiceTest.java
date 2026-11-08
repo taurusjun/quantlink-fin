@@ -31,6 +31,18 @@ class TradingCalendarServiceTest {
     }
 
     @Test
+    void nextTradingDayIsImmediateNotArbitrarySetOrder() throws Exception {
+        Path calendar = temp.resolve("many-days.txt");
+        Files.writeString(calendar,
+            "20261102\n20261103\n20261104\n20261105\n20261106\n20261109\n"
+                + "20261110\n20261111\n20261112\n20261113\n20261116\n");
+        TradingCalendarService service = new TradingCalendarService(calendar.toString());
+        service.load();
+        assertEquals(LocalDate.of(2026, 11, 9),
+            service.tradingDayFor(LocalDateTime.of(2026, 11, 8, 18, 20)));
+    }
+
+    @Test
     void missingCalendarFailsClosed() {
         TradingCalendarService service = new TradingCalendarService("");
         assertThrows(IllegalStateException.class,

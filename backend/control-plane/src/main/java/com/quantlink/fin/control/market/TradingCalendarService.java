@@ -136,7 +136,7 @@ public class TradingCalendarService {
     }
 
     private LocalDate nextAfter(LocalDate base) {
-        return days.stream().filter(day -> day.isAfter(base)).findFirst()
+        return days.stream().sorted().filter(day -> day.isAfter(base)).findFirst()
             .orElseThrow(() -> new IllegalStateException("no trading day after " + base));
     }
 
