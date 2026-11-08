@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Consumes CTP adapter 5-level market data from Aeron into MarketDataService. */
@@ -46,13 +47,11 @@ public class MarketDataAeronConsumer {
                 context.aeronDirectoryName(aeronDir);
             }
             aeron = Aeron.connect(context);
-            Set<Integer> streams = new LinkedHashSet<>();
-            streams.add(AeronStreams.MARKET_DATA);
-            streams.addAll(mapper.listMdStreams());
-            for (Integer stream : streams) {
-                if (stream != null && stream > 0) {
-                    subscribers.add(new MarketDataSubscriber(aeron, stream));
-                }
+            Set<String> seen = new LinkedHashSet<>();
+            subscribe(AeronStreams.CHANNEL, AeronStreams.MARKET_DATA, seen);
+            for (Map<String, Object> row : mapper.listRoutes()) {
+                subscribe(string(row.get("md_channel")),
+                    integer(row.get("md_stream")), seen);
             }
             running = true;
             worker = new Thread(this::run, "qf-market-data");
@@ -61,6 +60,21 @@ public class MarketDataAeronConsumer {
         } catch (Exception ex) {
             running = false;
         }
+    }
+
+    private void subscribe(String channel, int stream, Set<String> seen) {
+        if (stream <= 0) return;
+        String actual = channel == null || channel.isBlank() ? AeronStreams.CHANNEL : channel;
+        if (!seen.add(actual + "|" + stream)) return;
+        subscribers.add(new MarketDataSubscriber(aeron, actual, stream));
+    }
+
+    private static String string(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static int integer(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     private void run() {

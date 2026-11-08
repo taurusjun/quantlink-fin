@@ -8,6 +8,8 @@ import java.util.Map;
 
 @Mapper
 public interface AeronOrderMapper {
+    List<Map<String, Object>> listRoutes();
+
     List<Map<String, Object>> listActiveStreams();
 
     List<Integer> listMdStreams();

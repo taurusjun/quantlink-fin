@@ -1,0 +1,33 @@
+[Unit]
+Description=quantlink-fin standalone simulated venue
+After=network.target quantlink-fin-aeron-driver.service
+
+[Service]
+Type=simple
+User=quantlink
+Group=quantlink
+EnvironmentFile=/etc/quantlink-fin/sim-venue.env
+ExecStartPre=/usr/bin/mkdir -p ${QF_SIM_VENUE_STATE_DIR}
+ExecStart=/opt/quantlink-fin/sim-venue/bin/sim-venue \
+  --aeron-dir ${QF_SIM_VENUE_AERON_DIR} \
+  --venue-id ${QF_SIM_VENUE_ID} \
+  --account ${QF_SIM_VENUE_ACCOUNT} \
+  --cash ${QF_SIM_VENUE_CASH} \
+  --order-channel ${QF_SIM_VENUE_ORDER_CHANNEL} \
+  --cancel-channel ${QF_SIM_VENUE_CANCEL_CHANNEL} \
+  --update-channel ${QF_SIM_VENUE_UPDATE_CHANNEL} \
+  --trade-channel ${QF_SIM_VENUE_TRADE_CHANNEL} \
+  --md-channel ${QF_SIM_VENUE_MD_CHANNEL} \
+  --order-stream ${QF_SIM_VENUE_ORDER_STREAM} \
+  --cancel-stream ${QF_SIM_VENUE_CANCEL_STREAM} \
+  --update-stream ${QF_SIM_VENUE_UPDATE_STREAM} \
+  --trade-stream ${QF_SIM_VENUE_TRADE_STREAM} \
+  --md-stream ${QF_SIM_VENUE_MD_STREAM} \
+  --snapshot-file ${QF_SIM_VENUE_STATE_DIR}/snapshot.json \
+  --journal-file ${QF_SIM_VENUE_STATE_DIR}/journal.jsonl
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

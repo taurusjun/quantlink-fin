@@ -27,6 +27,7 @@ include(
     ":backend:telemetry",
     ":backend:reconciliation",
     ":backend:sim-exchange",
+    ":backend:sim-venue",
     ":backend:synthetic-chain",
     ":backend:replay-gateway",
 )

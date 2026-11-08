@@ -86,27 +86,21 @@ public class AeronOrderUpdateConsumer {
                 context.aeronDirectoryName(aeronDir);
             }
             aeron = Aeron.connect(context);
-            updates = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ORDER_UPDATE);
-            trades = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.TRADE);
-            updateSubscriptions.add(updates);
-            tradeSubscriptions.add(trades);
-            orderSubscriptions.add(aeron.addSubscription(AeronStreams.CHANNEL,
-                AeronStreams.ORDER_REQUEST));
-            orders.listActiveOrderStreams().forEach(stream -> {
-                if (stream > 0 && stream != AeronStreams.ORDER_REQUEST) {
-                    orderSubscriptions.add(aeron.addSubscription(AeronStreams.CHANNEL, stream));
-                }
-            });
-            orders.listActiveStreams().forEach(row -> {
-                int updateStream = ((Number) row.get("update_stream")).intValue();
-                int tradeStream = ((Number) row.get("trade_stream")).intValue();
-                if (updateStream > 0 && updateStream != AeronStreams.ORDER_UPDATE) {
-                    updateSubscriptions.add(aeron.addSubscription(AeronStreams.CHANNEL, updateStream));
-                }
-                if (tradeStream > 0 && tradeStream != AeronStreams.TRADE) {
-                    tradeSubscriptions.add(aeron.addSubscription(AeronStreams.CHANNEL, tradeStream));
-                }
-            });
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            updates = subscribe(aeron, updateSubscriptions, seen,
+                AeronStreams.CHANNEL, AeronStreams.ORDER_UPDATE);
+            trades = subscribe(aeron, tradeSubscriptions, seen,
+                AeronStreams.CHANNEL, AeronStreams.TRADE);
+            subscribe(aeron, orderSubscriptions, seen,
+                AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST);
+            for (Map<String, Object> row : orders.listRoutes()) {
+                subscribe(aeron, orderSubscriptions, seen,
+                    string(row.get("order_channel")), integer(row.get("order_stream")));
+                subscribe(aeron, updateSubscriptions, seen,
+                    string(row.get("update_channel")), integer(row.get("update_stream")));
+                subscribe(aeron, tradeSubscriptions, seen,
+                    string(row.get("trade_channel")), integer(row.get("trade_stream")));
+            }
             running = true;
             worker = new Thread(this::run, "qf-order-updates");
             worker.setDaemon(true);
@@ -295,6 +289,27 @@ public class AeronOrderUpdateConsumer {
             return;
         }
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"trade\"}");
+    }
+
+    private static Subscription subscribe(Aeron aeron, List<Subscription> target,
+                                          java.util.Set<String> seen,
+                                          String channel, int stream) {
+        if (aeron == null || stream <= 0) return null;
+        String key = (channel == null || channel.isBlank() ? AeronStreams.CHANNEL : channel)
+            + "|" + stream;
+        if (!seen.add(key)) return null;
+        Subscription subscription = aeron.addSubscription(
+            channel == null || channel.isBlank() ? AeronStreams.CHANNEL : channel, stream);
+        target.add(subscription);
+        return subscription;
+    }
+
+    private static String string(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static int integer(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     @PreDestroy

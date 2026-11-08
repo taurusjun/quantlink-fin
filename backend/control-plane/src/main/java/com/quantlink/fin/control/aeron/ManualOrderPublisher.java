@@ -39,11 +39,13 @@ public class ManualOrderPublisher {
     private Publication publication;
     private Publication cancelPublication;
 
-    private record RouteInfo(int orderStream, int cancelStream, String agentId,
-                             String routeId, long fencingToken, String venueId) {
+    private record RouteInfo(String orderChannel, int orderStream,
+                             String cancelChannel, int cancelStream,
+                             String agentId, String routeId,
+                             long fencingToken, String venueId) {
     }
-    private final Map<Integer, Publication> orderPublications = new ConcurrentHashMap<>();
-    private final Map<Integer, Publication> cancelPublications = new ConcurrentHashMap<>();
+    private final Map<String, Publication> orderPublications = new ConcurrentHashMap<>();
+    private final Map<String, Publication> cancelPublications = new ConcurrentHashMap<>();
 
     @Autowired(required = false)
     private AeronOrderMapper routeMapper;
@@ -126,7 +128,7 @@ public class ManualOrderPublisher {
             .fencingToken(route.fencingToken())
             .requestId(requestId == null ? "" : requestId)
             .strategyKey(strategyKey == null ? "" : strategyKey);
-        Publication target = targetPublication(route.orderStream(), true);
+        Publication target = targetPublication(route.orderChannel(), route.orderStream(), true);
         if (target == null || !target.isConnected()) {
             return new Result(false, 0);
         }
@@ -162,7 +164,9 @@ public class ManualOrderPublisher {
             .accountId(accountId == null ? "TEST-001" : accountId)
             .timestamp(System.nanoTime())
             .requestId(java.util.UUID.randomUUID().toString());
-        Publication target = targetPublication(routeInfo(accountId).cancelStream(), false);
+        RouteInfo cancelRoute = routeInfo(accountId);
+        Publication target = targetPublication(cancelRoute.cancelChannel(),
+            cancelRoute.cancelStream(), false);
         if (target == null || !target.isConnected()) {
             return new Result(false, 0);
         }
@@ -177,41 +181,51 @@ public class ManualOrderPublisher {
 
     private RouteInfo routeInfo(String accountId) {
         if (routeMapper == null || accountId == null || accountId.isBlank() || aeron == null) {
-            return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
+            return new RouteInfo(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST,
+                AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST,
                 "legacy", "legacy", 0L, "SIM");
         }
         try {
             var row = routeMapper.findRunningRoute(accountId);
             if (row == null) {
-                return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
+                return new RouteInfo(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST,
+                    AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST,
                     "legacy", "legacy", 0L, "SIM");
             }
             int order = ((Number) row.get("order_stream")).intValue();
             int cancel = ((Number) row.get("cancel_stream")).intValue();
             String venue = row.get("venue_id") == null ? "SIM" : String.valueOf(row.get("venue_id"));
-            return new RouteInfo(order > 0 ? order : AeronStreams.ORDER_REQUEST,
+            String orderChannel = row.get("order_channel") == null
+                ? AeronStreams.CHANNEL : String.valueOf(row.get("order_channel"));
+            String cancelChannel = row.get("cancel_channel") == null
+                ? AeronStreams.CHANNEL : String.valueOf(row.get("cancel_channel"));
+            return new RouteInfo(orderChannel,
+                order > 0 ? order : AeronStreams.ORDER_REQUEST,
+                cancelChannel,
                 cancel > 0 ? cancel : AeronStreams.CANCEL_REQUEST,
                 String.valueOf(row.get("agent_id")), String.valueOf(row.get("route_id")),
                 ((Number) row.get("fencing_token")).longValue(), venue);
         } catch (RuntimeException ex) {
-            return new RouteInfo(AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
+            return new RouteInfo(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST,
+                AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST,
                 "legacy", "legacy", 0L, "SIM");
         }
     }
 
-    private Publication targetPublication(int stream, boolean order) {
+    private Publication targetPublication(String channel, int stream, boolean order) {
         if (aeron == null) {
             return null;
         }
-        if (order && stream == AeronStreams.ORDER_REQUEST) {
+        String key = channel + "|" + stream;
+        if (order && AeronStreams.CHANNEL.equals(channel) && stream == AeronStreams.ORDER_REQUEST) {
             return publication;
         }
-        if (!order && stream == AeronStreams.CANCEL_REQUEST) {
+        if (!order && AeronStreams.CHANNEL.equals(channel) && stream == AeronStreams.CANCEL_REQUEST) {
             return cancelPublication;
         }
-        Map<Integer, Publication> cache = order ? orderPublications : cancelPublications;
+        Map<String, Publication> cache = order ? orderPublications : cancelPublications;
         try {
-            return cache.computeIfAbsent(stream, key -> aeron.addPublication(AeronStreams.CHANNEL, key));
+            return cache.computeIfAbsent(key, ignored -> aeron.addPublication(channel, stream));
         } catch (RuntimeException ex) {
             return null;
         }

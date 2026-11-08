@@ -3,6 +3,16 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.quantlink.fin.control.mapper.AeronOrderMapper">
 
+    <select id="listRoutes" resultType="java.util.Map">
+        SELECT ors_id, account_id, venue_id, agent_id, status, fencing_token,
+               order_channel, order_stream, cancel_channel, cancel_stream,
+               update_channel, update_stream, trade_channel, trade_stream,
+               md_channel, md_stream
+        FROM ors_instances
+        WHERE order_stream &gt; 0 OR update_stream &gt; 0 OR md_stream &gt; 0
+        ORDER BY ors_id
+    </select>
+
     <select id="listMdStreams" resultType="int">
         SELECT DISTINCT md_stream FROM ors_instances WHERE md_stream &gt; 0
     </select>
@@ -17,8 +27,9 @@
     </select>
 
     <select id="findRunningRoute" resultType="java.util.Map">
-        SELECT order_stream, cancel_stream, agent_id, ors_id AS route_id, venue_id,
-               fencing_token
+        SELECT order_channel, order_stream, cancel_channel, cancel_stream,
+               update_channel, update_stream, trade_channel, trade_stream,
+               agent_id, ors_id AS route_id, venue_id, fencing_token
         FROM ors_instances WHERE account_id = #{accountId} AND status = 'RUNNING'
     </select>
 

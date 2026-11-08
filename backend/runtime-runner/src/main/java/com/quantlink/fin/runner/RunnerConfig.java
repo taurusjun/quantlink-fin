@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import com.quantlink.fin.aeron.AeronStreams;
+
 import java.util.Properties;
 
 public final class RunnerConfig {
@@ -115,6 +117,26 @@ public final class RunnerConfig {
 
     public int mdStream() {
         return getInt("mdStream", 0);
+    }
+
+    public String mdChannel() {
+        return get("mdChannel", AeronStreams.CHANNEL);
+    }
+
+    public String orderChannel() {
+        return get("orderChannel", AeronStreams.CHANNEL);
+    }
+
+    public String cancelChannel() {
+        return get("cancelChannel", AeronStreams.CHANNEL);
+    }
+
+    public String updateChannel() {
+        return get("updateChannel", AeronStreams.CHANNEL);
+    }
+
+    public String tradeChannel() {
+        return get("tradeChannel", AeronStreams.CHANNEL);
     }
 
     public String get(String key, String fallback) {

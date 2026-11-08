@@ -9,11 +9,15 @@ public final class MarketDataSubscriber implements AutoCloseable {
     private final Subscription subscription;
 
     public MarketDataSubscriber(Aeron aeron) {
-        this(aeron, AeronStreams.MARKET_DATA);
+        this(aeron, AeronStreams.CHANNEL, AeronStreams.MARKET_DATA);
     }
 
     public MarketDataSubscriber(Aeron aeron, int streamId) {
-        this.subscription = aeron.addSubscription(AeronStreams.CHANNEL, streamId);
+        this(aeron, AeronStreams.CHANNEL, streamId);
+    }
+
+    public MarketDataSubscriber(Aeron aeron, String channel, int streamId) {
+        this.subscription = aeron.addSubscription(channel, streamId);
     }
 
     public int poll(Consumer<MarketDataMessage> consumer, int fragmentLimit) {

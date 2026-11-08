@@ -23,7 +23,7 @@ final class AeronMarketData implements MarketDataProvider {
             context.aeronDirectoryName(config.aeronDir());
         }
         this.aeron = Aeron.connect(context);
-        this.subscriber = new MarketDataSubscriber(aeron, config.mdStream());
+        this.subscriber = new MarketDataSubscriber(aeron, config.mdChannel(), config.mdStream());
         this.worker = new Thread(this::run, "qf-runner-md");
         this.worker.setDaemon(true);
         this.worker.start();

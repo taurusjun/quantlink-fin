@@ -13,8 +13,10 @@
     <select id="listOrsInstances" resultType="java.util.Map">
         SELECT o.ors_id, o.agent_id, o.venue_id, v.name AS venue_name,
                o.account_id, a.name AS account_name, o.adapter_kind, o.process_key,
-               o.status, o.pid, o.started_at, o.error, o.fencing_token, o.order_stream, o.cancel_stream,
-               o.update_stream, o.trade_stream, o.md_stream,
+               o.status, o.pid, o.started_at, o.error, o.fencing_token,
+               o.order_channel, o.order_stream, o.cancel_channel, o.cancel_stream,
+               o.update_channel, o.update_stream, o.trade_channel, o.trade_stream,
+               o.md_channel, o.md_stream,
                o.last_heartbeat, o.updated_at
         FROM ors_instances o
         LEFT JOIN venue_configs v ON v.id = o.venue_id
@@ -75,6 +77,38 @@
         SELECT ors_id, agent_id, account_id, status FROM ors_instances WHERE ors_id = #{orsId}
     </select>
 
+    <insert id="upsertOrs">
+        INSERT INTO ors_instances
+            (ors_id, agent_id, venue_id, account_id, adapter_kind, process_key, status,
+             fencing_token, order_channel, order_stream, cancel_channel, cancel_stream,
+             update_channel, update_stream, trade_channel, trade_stream,
+             md_channel, md_stream, updated_at)
+        VALUES
+            (#{orsId}, #{agentId}, #{venueId}, #{accountId}, #{adapterKind}, #{processKey},
+             #{status}, #{fencingToken}, #{orderChannel}, #{orderStream},
+             #{cancelChannel}, #{cancelStream}, #{updateChannel}, #{updateStream},
+             #{tradeChannel}, #{tradeStream}, #{mdChannel}, #{mdStream}, now())
+        ON CONFLICT (ors_id) DO UPDATE SET
+            agent_id = EXCLUDED.agent_id,
+            venue_id = EXCLUDED.venue_id,
+            account_id = EXCLUDED.account_id,
+            adapter_kind = EXCLUDED.adapter_kind,
+            process_key = EXCLUDED.process_key,
+            status = EXCLUDED.status,
+            fencing_token = EXCLUDED.fencing_token,
+            order_channel = EXCLUDED.order_channel,
+            order_stream = EXCLUDED.order_stream,
+            cancel_channel = EXCLUDED.cancel_channel,
+            cancel_stream = EXCLUDED.cancel_stream,
+            update_channel = EXCLUDED.update_channel,
+            update_stream = EXCLUDED.update_stream,
+            trade_channel = EXCLUDED.trade_channel,
+            trade_stream = EXCLUDED.trade_stream,
+            md_channel = EXCLUDED.md_channel,
+            md_stream = EXCLUDED.md_stream,
+            updated_at = now()
+    </insert>
+
     <insert id="insertPositionHistory">
         INSERT INTO position_history (account_id, ors_id, snapshot_json)
         SELECT #{accountId}, #{orsId}, COALESCE(jsonb_agg(to_jsonb(p)), '[]'::jsonb)
@@ -103,7 +137,9 @@
     <select id="listContexts" resultType="java.util.Map">
         SELECT o.ors_id, o.account_id, a.name AS account_name, o.venue_id,
                v.name AS venue_name, o.agent_id, o.status, o.fencing_token,
-               o.order_stream, o.cancel_stream, o.update_stream, o.trade_stream
+               o.order_channel, o.order_stream, o.cancel_channel, o.cancel_stream,
+               o.update_channel, o.update_stream, o.trade_channel, o.trade_stream,
+               o.md_channel, o.md_stream
         FROM ors_instances o
         LEFT JOIN accounts a ON a.id = o.account_id
         LEFT JOIN venue_configs v ON v.id = o.venue_id

@@ -26,6 +26,25 @@ public interface ExecutionMapper {
 
     Map<String, Object> findOrs(@Param("orsId") String orsId);
 
+    int upsertOrs(@Param("orsId") String orsId,
+                  @Param("agentId") String agentId,
+                  @Param("venueId") String venueId,
+                  @Param("accountId") String accountId,
+                  @Param("adapterKind") String adapterKind,
+                  @Param("processKey") String processKey,
+                  @Param("status") String status,
+                  @Param("fencingToken") long fencingToken,
+                  @Param("orderChannel") String orderChannel,
+                  @Param("orderStream") int orderStream,
+                  @Param("cancelChannel") String cancelChannel,
+                  @Param("cancelStream") int cancelStream,
+                  @Param("updateChannel") String updateChannel,
+                  @Param("updateStream") int updateStream,
+                  @Param("tradeChannel") String tradeChannel,
+                  @Param("tradeStream") int tradeStream,
+                  @Param("mdChannel") String mdChannel,
+                  @Param("mdStream") int mdStream);
+
     int insertPositionHistory(@Param("accountId") String accountId,
                               @Param("orsId") String orsId);
 

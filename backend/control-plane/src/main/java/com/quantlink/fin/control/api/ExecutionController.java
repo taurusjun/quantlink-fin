@@ -25,8 +25,9 @@ public class ExecutionController {
     private static final String[] ORS_INSTANCE_COLUMNS = {
         "ors_id", "agent_id", "venue_id", "venue_name", "account_id", "account_name",
         "adapter_kind", "process_key", "status", "pid", "started_at", "error",
-        "fencing_token", "order_stream", "cancel_stream", "update_stream", "trade_stream",
-        "md_stream", "last_heartbeat", "updated_at"
+        "fencing_token", "order_channel", "order_stream", "cancel_channel", "cancel_stream",
+        "update_channel", "update_stream", "trade_channel", "trade_stream",
+        "md_channel", "md_stream", "last_heartbeat", "updated_at"
     };
     private static final String[] STRATEGY_BINDING_COLUMNS = {
         "binding_id", "agent_id", "ors_id", "strategy_id", "strategy_name",
@@ -44,7 +45,9 @@ public class ExecutionController {
     };
     private static final String[] CONTEXT_COLUMNS = {
         "ors_id", "account_id", "account_name", "venue_id", "venue_name", "agent_id",
-        "status", "fencing_token", "order_stream", "cancel_stream", "update_stream", "trade_stream"
+        "status", "fencing_token", "order_channel", "order_stream", "cancel_channel",
+        "cancel_stream", "update_channel", "update_stream", "trade_channel", "trade_stream",
+        "md_channel", "md_stream"
     };
     private static final String[] AGENT_SUMMARY_COLUMNS = {
         "agent_id", "display_name", "hostname", "status", "last_heartbeat", "agent_version"
@@ -101,6 +104,16 @@ public class ExecutionController {
         return row;
     }
 
+    public record OrsRequest(String orsId, String agentId, String venueId, String accountId,
+                             String adapterKind, String processKey, String status,
+                             Long fencingToken,
+                             String orderChannel, Integer orderStream,
+                             String cancelChannel, Integer cancelStream,
+                             String updateChannel, Integer updateStream,
+                             String tradeChannel, Integer tradeStream,
+                             String mdChannel, Integer mdStream) {
+    }
+
     public record PositionRow(String instrumentId, int longQty, int shortQty,
                               int todayLong, int todayShort,
                               int yesterdayLong, int yesterdayShort, double avgPrice) {
@@ -125,6 +138,44 @@ public class ExecutionController {
             count++;
         }
         return Map.of("orsId", orsId, "accountId", accountId, "positions", count);
+    }
+
+    @PostMapping("/ors")
+    @Transactional
+    public Map<String, Object> upsertOrs(@RequestBody OrsRequest request) {
+        if (request.orsId() == null || request.orsId().isBlank()
+            || request.agentId() == null || request.agentId().isBlank()
+            || request.venueId() == null || request.venueId().isBlank()
+            || request.accountId() == null || request.accountId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "orsId, agentId, venueId and accountId are required");
+        }
+        String channel = "aeron:ipc";
+        try {
+            mapper.upsertOrs(request.orsId(), request.agentId(), request.venueId(),
+                request.accountId(),
+                request.adapterKind() == null ? "SIM" : request.adapterKind(),
+                request.processKey() == null ? "" : request.processKey(),
+                request.status() == null ? "STOPPED" : request.status(),
+                request.fencingToken() == null ? 0 : request.fencingToken(),
+                channel(request.orderChannel(), channel), stream(request.orderStream()),
+                channel(request.cancelChannel(), channel), stream(request.cancelStream()),
+                channel(request.updateChannel(), channel), stream(request.updateStream()),
+                channel(request.tradeChannel(), channel), stream(request.tradeStream()),
+                channel(request.mdChannel(), channel), stream(request.mdStream()));
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "ORS conflicts with account/agent/venue: " + ex.getMostSpecificCause().getMessage());
+        }
+        return Map.of("orsId", request.orsId(), "registered", true);
+    }
+
+    private static String channel(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private static int stream(Integer value) {
+        return value == null ? 0 : value;
     }
 
     @GetMapping("/contexts")

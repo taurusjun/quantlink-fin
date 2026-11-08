@@ -1,0 +1,94 @@
+package com.quantlink.fin.venue;
+
+import com.quantlink.fin.aeron.AeronHarness;
+import com.quantlink.fin.aeron.MarketDataMessage;
+import com.quantlink.fin.aeron.MarketDataPublisher;
+import com.quantlink.fin.sim.SimExchange;
+import com.quantlink.fin.sim.SimOrderCodec;
+import com.quantlink.fin.sim.SimOrderRequest;
+import com.quantlink.fin.sim.SimOrderStatus;
+import com.quantlink.fin.sim.SimOrderUpdate;
+import com.quantlink.fin.sim.SimSide;
+import com.quantlink.fin.sim.SimTimeInForce;
+import io.aeron.Aeron;
+import io.aeron.Publication;
+import io.aeron.Subscription;
+import org.agrona.concurrent.UnsafeBuffer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SimVenueGatewayTest {
+    @TempDir
+    Path temp;
+
+    @Test
+    void orderFlowsAcrossConfiguredChannelsAndPersists() {
+        try (AeronHarness harness = new AeronHarness()) {
+            Aeron aeron = harness.aeron();
+            String channel = "aeron:ipc";
+            int orderStream = 3120;
+            int cancelStream = 3121;
+            int updateStream = 3122;
+            int tradeStream = 3123;
+            VenueStore store = new VenueStore(
+                temp.resolve("snapshot.json"), temp.resolve("journal.jsonl"));
+            SimExchange exchange = new SimExchange(1_000_000, 0);
+            SimVenueGateway.Config config = new SimVenueGateway.Config(
+                "SIMVENUE-TEST", "TEST-ACCOUNT", "", 0,
+                channel, orderStream, channel, cancelStream,
+                channel, updateStream, channel, tradeStream,
+                channel, 1001, channel, 0,
+                temp.resolve("snapshot.json"), temp.resolve("journal.jsonl"));
+
+            try (SimVenueGateway gateway = new SimVenueGateway(aeron, exchange, store, config);
+                 MarketDataPublisher md = new MarketDataPublisher(aeron, channel, 1001);
+                 Publication orderPublisher = aeron.addPublication(channel, orderStream);
+                 Publication cancelPublisher = aeron.addPublication(channel, cancelStream);
+                 Subscription updateSub = aeron.addSubscription(channel, updateStream);
+                 Subscription tradeSub = aeron.addSubscription(channel, tradeStream)) {
+                long deadline = System.nanoTime() + 5_000_000_000L;
+                while (!(gateway.isConnected() && orderPublisher.isConnected()
+                    && cancelPublisher.isConnected()
+                    && updateSub.isConnected() && tradeSub.isConnected())
+                    && System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                }
+                assertTrue(gateway.isConnected());
+
+                md.publish(new MarketDataMessage(
+                    "ag2612", 1L, 11801, 0, 0,
+                    new double[]{11800, 11799, 0, 0, 0}, new int[]{10, 10, 0, 0, 0},
+                    new double[]{11802, 11803, 0, 0, 0}, new int[]{10, 10, 0, 0, 0},
+                    false));
+
+                UnsafeBuffer buffer = new UnsafeBuffer(new byte[2048]);
+                int length = SimOrderCodec.encodeRequest(
+                    new SimOrderRequest(9001L, "ag2612", SimSide.BUY, 11802, 1,
+                        false, SimTimeInForce.DAY, "req-9001", "PAIR", "TEST-ACCOUNT", "OPEN"),
+                    buffer, 0);
+                while (orderPublisher.offer(buffer, 0, length) < 0) {
+                    gateway.poll(10);
+                }
+
+                List<SimOrderUpdate> updates = new ArrayList<>();
+                deadline = System.nanoTime() + 5_000_000_000L;
+                while (updates.isEmpty() && System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                    updateSub.poll((b, offset, len, header) ->
+                        updates.add(SimOrderCodec.decodeUpdate(b, offset, len)), 10);
+                }
+                assertEquals(1, updates.size());
+                assertEquals(SimOrderStatus.FILLED, updates.get(0).status());
+                assertTrue(store.latest() != null && store.latest().sequence() == 1);
+                assertEquals(1, store.latest().positions().size());
+            }
+        }
+    }
+}

@@ -112,6 +112,14 @@ public final class AeronOrderGateway implements OrderGateway {
         int cancelStream = config.getInt("cancelStream", integer(context.get("cancel_stream"), 0));
         int updateStream = config.getInt("updateStream", integer(context.get("update_stream"), 0));
         int tradeStream = config.getInt("tradeStream", integer(context.get("trade_stream"), 0));
+        String orderChannel = firstNonBlank(string(context.get("order_channel")),
+            config.orderChannel());
+        String cancelChannel = firstNonBlank(string(context.get("cancel_channel")),
+            config.cancelChannel());
+        String updateChannel = firstNonBlank(string(context.get("update_channel")),
+            config.updateChannel());
+        String tradeChannel = firstNonBlank(string(context.get("trade_channel")),
+            config.tradeChannel());
         if (orderStream <= 0 || cancelStream <= 0 || updateStream <= 0 || tradeStream <= 0) {
             throw new IllegalStateException("ORS execution streams are not configured for "
                 + config.orsId());
@@ -129,10 +137,10 @@ public final class AeronOrderGateway implements OrderGateway {
             aeronContext.aeronDirectoryName(config.aeronDir());
         }
         aeron = Aeron.connect(aeronContext);
-        orderPublication = aeron.addPublication(AeronStreams.CHANNEL, orderStream);
-        cancelPublication = aeron.addPublication(AeronStreams.CHANNEL, cancelStream);
-        updateSubscription = aeron.addSubscription(AeronStreams.CHANNEL, updateStream);
-        tradeSubscription = aeron.addSubscription(AeronStreams.CHANNEL, tradeStream);
+        orderPublication = aeron.addPublication(orderChannel, orderStream);
+        cancelPublication = aeron.addPublication(cancelChannel, cancelStream);
+        updateSubscription = aeron.addSubscription(updateChannel, updateStream);
+        tradeSubscription = aeron.addSubscription(tradeChannel, tradeStream);
 
         loadInstruments();
         loadSessions();
@@ -156,8 +164,9 @@ public final class AeronOrderGateway implements OrderGateway {
             throw new IllegalStateException("local risk snapshot unavailable; fail-closed");
         }
         System.out.println("[order] direct Aeron enabled account=" + accountId
-            + " orderStream=" + orderStream + " updateStream=" + updateStream
-            + " tradeStream=" + tradeStream + " agent=" + agentId);
+            + " order=" + orderChannel + ":" + orderStream
+            + " update=" + updateChannel + ":" + updateStream
+            + " trade=" + tradeChannel + ":" + tradeStream + " agent=" + agentId);
     }
 
     @Override

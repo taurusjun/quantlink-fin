@@ -1,0 +1,121 @@
+# T-029 独立模拟交易所（Sim Venue）— 实现证据
+
+- 日期：2026-11-08
+- 状态：核心链路已实现；跨主机/长稳/双跑仍受环境阻塞
+- 设计：`docs/architecture/19-独立模拟交易所与正式接入.md`
+- 任务：`docs/tasks/T-029-独立模拟交易所.md`
+
+## 1. 已实现
+
+### 1.1 独立 Sim Venue 进程
+
+```text
+backend/sim-venue
+  SimVenueMain
+  SimVenueGateway
+  VenueStore
+  VenueSnapshot
+```
+
+能力：
+
+```text
+- 独立 JVM / 独立 systemd 服务
+- 配置化 Aeron channel + stream
+- OrderRequest / CancelRequest
+- OrderUpdate / Trade
+- MarketData 订阅与可选转发
+- account / targetAgent / fencingToken 校验
+- snapshot + journal
+- 重启恢复
+```
+
+### 1.2 channel/stream 配置
+
+数据库迁移：
+
+```text
+tools/db/migrate-t029-venue-channels.sql
+```
+
+新增字段：
+
+```text
+order_channel / order_stream
+cancel_channel / cancel_stream
+update_channel / update_stream
+trade_channel / trade_stream
+md_channel / md_stream
+```
+
+已应用到影子库：
+
+```text
+SIMLOCAL-001: order 2120 / md 1001 / aeron:ipc
+SimNow:       order 2100 / md 1100 / aeron:ipc
+Shengli:      order 2110 / md 1110 / aeron:ipc
+SIMVENUE-001: order 3120 / md 1001 / aeron:ipc
+```
+
+### 1.3 控制面 / Runner 接入
+
+- `ExecutionController` 新增 `POST /api/v1/execution/ors`
+- `ExecutionMapper` / `AeronOrderMapper` 返回 channel + stream
+- `AeronOrderGateway` 使用 execution context 的 channel
+- `ManualOrderPublisher` 按 route channel 发布
+- `MarketDataAeronConsumer` 按 route channel 订阅
+- `RuntimeRunner` 支持 `mdChannel` / `orderChannel` 等配置
+- `AeronOrderUpdateConsumer` 按 route channel 订阅
+
+### 1.4 验证
+
+```text
+./gradlew :backend:sim-venue:test
+  VenueStoreTest: PASS
+  SimVenueGatewayTest: PASS（订单经自定义 channel 成交并持久化）
+
+./gradlew test
+  PASS
+```
+
+服务：
+
+```text
+quantlink-fin-sim-venue.service: active
+account=SIMVENUE-001
+order=aeron:ipc:3120
+update=aeron:ipc:3122
+md=aeron:ipc:1001
+recovered=0
+```
+
+## 2. 当前阻塞
+
+```text
+[ ] 独立主机/第二 media driver：当前只有单机环境
+[ ] 跨主机 aeron:udp 实测
+[ ] 多客户端 update/trade fan-out
+[ ] venue health / sequence gap / journal lag 指标
+[ ] 断网/重启/重复/backpressure/磁盘慢/时钟偏移故障注入
+[ ] 旧 SimLocal 与 SimVenue 双跑切换
+```
+
+## 3. 已知限制
+
+```text
+1. 当前 SimVenue v1 仍是 one account per venue instance
+2. SimVenue 与 SimLocal 同时运行时使用不同 stream（3120-3123）
+3. 手工单正式链路被交易日历拦截（当前非交易日），
+   不能在本日完成真实下单验收
+4. SimVenue 的 MD 订阅 1001；跨主机时需配置 aeron:udp 和 md channel
+5. 尚未替换旧 simInprocess 分支；新 SimVenue 不依赖该分支
+```
+
+## 4. 下一交易日待验证
+
+```text
+[ ] 手工单 / 策略单经 OrderRouter 到 SimVenue
+[ ] OrderUpdate / Trade 回到 Runner + Control Plane
+[ ] 场所 vs 本地 orders/trades/positions/accounts 对账
+[ ] SimNow / SimShengli CTP 行情与 SimVenue 并发运行
+```

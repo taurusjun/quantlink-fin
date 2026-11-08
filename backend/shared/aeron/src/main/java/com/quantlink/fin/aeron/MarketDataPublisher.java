@@ -11,7 +11,11 @@ public final class MarketDataPublisher implements AutoCloseable {
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
 
     public MarketDataPublisher(Aeron aeron) {
-        this.publication = aeron.addPublication(AeronStreams.CHANNEL, AeronStreams.MARKET_DATA);
+        this(aeron, AeronStreams.CHANNEL, AeronStreams.MARKET_DATA);
+    }
+
+    public MarketDataPublisher(Aeron aeron, String channel, int streamId) {
+        this.publication = aeron.addPublication(channel, streamId);
     }
 
     public long publish(MarketDataMessage message) {

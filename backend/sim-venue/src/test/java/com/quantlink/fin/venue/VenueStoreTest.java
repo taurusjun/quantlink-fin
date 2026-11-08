@@ -1,0 +1,42 @@
+package com.quantlink.fin.venue;
+
+import com.quantlink.fin.sim.SimExchange;
+import com.quantlink.fin.sim.SimOrderRequest;
+import com.quantlink.fin.sim.SimSide;
+import com.quantlink.fin.sim.SimTimeInForce;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+class VenueStoreTest {
+    @TempDir
+    Path temp;
+
+    @Test
+    void snapshotSurvivesRestart() throws Exception {
+        Path snapshot = temp.resolve("snapshot.json");
+        Path journal = temp.resolve("journal.jsonl");
+        VenueStore store = new VenueStore(snapshot, journal);
+        SimExchange exchange = new SimExchange(1_000_000, 0.0001);
+        exchange.submitOrder(new SimOrderRequest(42L, "ag2612", SimSide.BUY,
+            11800, 1, false, SimTimeInForce.DAY, "req-1", "PAIR", "SIMLOCAL-001", "OPEN"),
+            1L);
+        store.save(VenueStore.capture("SIMLOCAL-001", 1, exchange));
+
+        VenueStore recovered = new VenueStore(snapshot, journal);
+        VenueSnapshot state = recovered.load();
+        assertNotNull(state);
+        assertEquals(1, state.sequence());
+        assertEquals(1, state.orders().size());
+        assertEquals(42L, state.orders().get(0).clientOrderId());
+
+        SimExchange restored = new SimExchange(1, 0.0001);
+        VenueStore.restore(restored, state);
+        assertEquals(1, restored.openOrders().size());
+        assertEquals(1_000_000, restored.cash(), 0.0001);
+    }
+}

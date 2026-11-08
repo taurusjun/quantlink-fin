@@ -13,7 +13,11 @@ public final class SimExchange {
     public record SimAccount(double cash, double fees, double realisedPnl) {
     }
 
-    public record OpenOrder(SimOrderRequest request, int remaining) {
+    public record OpenOrder(SimOrderRequest request, int remaining, int filled,
+                            double filledAmount) {
+        public OpenOrder(SimOrderRequest request, int remaining) {
+            this(request, remaining, request.qty() - remaining, 0.0);
+        }
     }
 
     public record SimResult(SimOrderUpdate update, List<SimFill> fills) {
@@ -299,22 +303,53 @@ public final class SimExchange {
         return new SimPosition(instrumentId, p.netQty, p.avgPrice);
     }
 
+    public synchronized void seedAccount(double cash, double fees) {
+        this.cash = cash;
+        this.fees = fees;
+    }
+
     public synchronized void seedPosition(String instrumentId, int netQty, double avgPrice) {
+        seedPosition(instrumentId, netQty, avgPrice, 0.0);
+    }
+
+    public synchronized void seedPosition(String instrumentId, int netQty,
+                                          double avgPrice, double realisedPnl) {
         PositionState state = positions.computeIfAbsent(instrumentId, ignored -> new PositionState());
         state.netQty = netQty;
         state.avgPrice = avgPrice;
+        state.realisedPnl = realisedPnl;
     }
 
     public synchronized void seedOrder(SimOrderRequest request, int remaining) {
+        seedOrder(request, remaining, request == null ? 0 : request.qty() - remaining, 0.0);
+    }
+
+    public synchronized void seedOrder(SimOrderRequest request, int remaining,
+                                       int filled, double filledAmount) {
         if (request != null && remaining > 0) {
-            resting.put(request.clientOrderId(), new RestingOrder(request, remaining));
+            resting.put(request.clientOrderId(), new RestingOrder(request, remaining,
+                filled, filledAmount));
         }
     }
 
     public synchronized List<OpenOrder> openOrders() {
         return resting.values().stream()
-            .map(order -> new OpenOrder(order.request, order.remaining))
+            .map(order -> new OpenOrder(order.request, order.remaining,
+                order.filled, order.filledAmount))
             .toList();
+    }
+
+    public synchronized double cash() {
+        return cash;
+    }
+
+    public synchronized double fees() {
+        return fees;
+    }
+
+    public synchronized double realisedPnl(String instrumentId) {
+        PositionState state = positions.get(instrumentId);
+        return state == null ? 0.0 : state.realisedPnl;
     }
 
     public synchronized List<SimPosition> positionsSnapshot() {
