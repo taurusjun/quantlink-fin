@@ -51,3 +51,26 @@ recording: 已接通
 replay:    未接通
 消费位点:   未接通
 ```
+
+## 重放
+
+```bash
+javac -cp "/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" \
+  -d /opt/quantlink-fin/archive tools/archive/ArchiveReplayTool.java
+
+# 列出 recording
+java -Daeron.dir=/var/lib/quantlink-fin/aeron \
+  -cp "/opt/quantlink-fin/archive:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" \
+  ArchiveReplayTool --list
+
+# 重放到原 stream（控制面按 client_order_id/trade_id 幂等）
+java -Daeron.dir=/var/lib/quantlink-fin/aeron \
+  -cp "/opt/quantlink-fin/archive:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" \
+  ArchiveReplayTool --recording-id <id> --replay-channel aeron:ipc --replay-stream 2122
+```
+
+控制面消费位点：
+
+```text
+GET /api/v1/aeron/consumer-positions
+```
