@@ -17,6 +17,7 @@ import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,4 +104,87 @@ class SimVenueGatewayTest {
             }
         }
     }
+    @Test
+    void persistenceFailureIsVisibleInHealth() throws Exception {
+        try (AeronHarness harness = new AeronHarness()) {
+            Aeron aeron = harness.aeron();
+            String channel = "aeron:ipc";
+            Path journalDir = temp.resolve("journal-is-a-directory");
+            Files.createDirectories(journalDir);
+            Path health = temp.resolve("health-persist-error.json");
+            VenueStore store = new VenueStore(temp.resolve("snapshot-persist-error.json"), journalDir);
+            SimVenueGateway.Config config = new SimVenueGateway.Config(
+                "SIMVENUE-PERSIST", "TEST-ACCOUNT", "", 0,
+                channel, 4220, channel, 4221,
+                channel, 4222, channel, 4223,
+                channel, 1001, channel, 0,
+                temp.resolve("snapshot-persist-error.json"), journalDir, health);
+            try (SimVenueGateway gateway = new SimVenueGateway(
+                    aeron, new SimExchange(1_000_000, 0), store, config);
+                 Publication orders = aeron.addPublication(channel, 4220);
+                 Subscription updates = aeron.addSubscription(channel, 4222)) {
+                while (!orders.isConnected() || !updates.isConnected()) {
+                    gateway.poll(10);
+                }
+                UnsafeBuffer buffer = new UnsafeBuffer(new byte[2048]);
+                int length = SimOrderCodec.encodeRequest(
+                    new SimOrderRequest(9901L, "ag2612", SimSide.BUY, 1, 1,
+                        false, SimTimeInForce.DAY, "req-9901", "PAIR", "TEST-ACCOUNT", "OPEN"),
+                    buffer, 0);
+                while (orders.offer(buffer, 0, length) < 0) {
+                    gateway.poll(10);
+                }
+                long deadline = System.nanoTime() + 3_000_000_000L;
+                while (System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                    Thread.sleep(20);
+                }
+                String json = Files.readString(health);
+                assertTrue(json.contains("\"persistenceErrors\":1"), json);
+                assertTrue(json.contains("\"lastPersistenceError\""), json);
+            }
+        }
+    }
+
+    @Test
+    void publicationBackpressureIsBoundedAndVisibleInHealth() throws Exception {
+        try (AeronHarness harness = new AeronHarness()) {
+            Aeron aeron = harness.aeron();
+            String channel = "aeron:ipc";
+            Path health = temp.resolve("health-backpressure.json");
+            VenueStore store = new VenueStore(temp.resolve("snapshot-backpressure.json"),
+                temp.resolve("journal-backpressure.jsonl"));
+            SimVenueGateway.Config config = new SimVenueGateway.Config(
+                "SIMVENUE-BACKPRESSURE", "TEST-ACCOUNT", "", 0,
+                channel, 4320, channel, 4321,
+                channel, 4322, channel, 4323,
+                channel, 1001, channel, 0,
+                temp.resolve("snapshot-backpressure.json"),
+                temp.resolve("journal-backpressure.jsonl"), health);
+            try (SimVenueGateway gateway = new SimVenueGateway(
+                    aeron, new SimExchange(1_000_000, 0), store, config);
+                 Publication orders = aeron.addPublication(channel, 4320)) {
+                while (!orders.isConnected()) {
+                    gateway.poll(10);
+                }
+                UnsafeBuffer buffer = new UnsafeBuffer(new byte[2048]);
+                int length = SimOrderCodec.encodeRequest(
+                    new SimOrderRequest(9911L, "ag2612", SimSide.BUY, 1, 1,
+                        false, SimTimeInForce.DAY, "req-9911", "PAIR", "TEST-ACCOUNT", "OPEN"),
+                    buffer, 0);
+                while (orders.offer(buffer, 0, length) < 0) {
+                    gateway.poll(10);
+                }
+                long deadline = System.nanoTime() + 7_000_000_000L;
+                while (System.nanoTime() < deadline) {
+                    gateway.poll(10);
+                    Thread.sleep(20);
+                }
+                String json = Files.readString(health);
+                assertTrue(json.contains("\"backpressureEvents\":1"), json);
+                assertTrue(json.contains("\"ordersReceived\":1"), json);
+            }
+        }
+    }
+
 }
