@@ -33,13 +33,14 @@
 | TRD-P1-12 | 已修 | StrategyView 展示策略级对账 PASS/FAIL、issue、lastSuccess；Monitoring 5s 刷新并展开 issue |
 | TRD-P1-13 | 已修 | Runner 重复单判断加入 offset |
 | TRD-P1-14 | 已修 | Runner 缓存 execution context/instruments/sessions/risk/order-id block；控制面不可用时只平仓/撤单 |
-| TRD-P1-15 | 未做 | 账户级日止损/权益回撤熔断仍需先定义账户 PnL 口径和限额字段 |
+| TRD-P1-15 | 已修 | account_risk_limits.max_daily_loss + 定时账户日亏损熔断；触发后账户级只减仓、撤开仓单、P0 告警，需人工复位 |
 | TRD-P1-16 | 已修 | 手工单切换合约清价；无行情禁止提交；服务端价格笼子 |
 | TRD-P1-17 | 已修 | 手工单统一检查 Aeron 下单桥；无 route 不再回退 legacy；发布失败置 SEND_FAILED |
 
 ## P2
 
-已处理 Dashboard 环境、消息中心筛选、Monitoring 告警字段、审计筛选、审批 diff、订单刷新/导出等中的可执行项；剩余为体验增强。
+P2 已处理：Dashboard 环境、订单搜索/5s 刷新/CSV、账务结算页、Monitoring 对账 issue 展开、Pair 告警 30s 去重、组合持仓 account key。
+P2 剩余：消息中心多条件筛选、审计高级筛选导出、审批 diff、快捷键。
 
 ## 验证
 

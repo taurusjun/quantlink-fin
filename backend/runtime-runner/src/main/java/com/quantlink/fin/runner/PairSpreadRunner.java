@@ -96,6 +96,7 @@ public final class PairSpreadRunner {
     private volatile Map<String, Object> pendingState = Map.of();
     private long lastMetricTickTimestampNanos;
     private final ConcurrentLinkedQueue<PendingAlert> pendingAlerts = new ConcurrentLinkedQueue<>();
+    private final Map<String, Long> lastAlertAt = new ConcurrentHashMap<>();
     private final AtomicBoolean draining = new AtomicBoolean();
     private final CountDownLatch drainDone = new CountDownLatch(1);
     private final long drainTimeoutMillis;
@@ -854,10 +855,15 @@ public final class PairSpreadRunner {
 
     private void alert(ControlPlaneClient.Tick tick, String reason, double spread) {
         alert(tick.instrumentId(), spread > 0 ? Side.BUY : Side.SELL,
-            spread > 0 ? tick.askPrice() : tick.bidPrice(), reason, qtyFrom(spread));
+            spread > 0 ? tick.askPrice() : tick.bidPrice(), reason,
+            Math.max(1, orderQty));
     }
 
     private void alert(String instrument, Side side, double price, String reason, int qty) {
+        long now = System.currentTimeMillis();
+        long previous = lastAlertAt.getOrDefault(reason, 0L);
+        if (now - previous < 30_000) return;
+        lastAlertAt.put(reason, now);
         pendingAlerts.add(new PendingAlert(new OrderIntent(config.strategyId(), instrument, side,
             price, Math.max(1, qty), false, TimeInForce.DAY), reason));
     }

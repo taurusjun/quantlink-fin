@@ -64,7 +64,9 @@ public class EmergencyController {
 
     @PostMapping("/reduce-only")
     public Map<String, Object> reduceOnly(@RequestBody ReduceOnlyRequest request, Principal principal) {
-        mapper.upsertState("reduce_only", request.enabled() ? "true" : "false");
+        String stateKey = request.accountId() == null || request.accountId().isBlank()
+            ? "reduce_only" : "reduce_only:account:" + request.accountId();
+        mapper.upsertState(stateKey, request.enabled() ? "true" : "false");
         List<Map<String, Object>> canceled = new ArrayList<>();
         if (request.enabled()) {
             for (Map<String, Object> row : mapper.listOpenOffsetOrders(

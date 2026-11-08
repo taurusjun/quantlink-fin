@@ -4,27 +4,28 @@
 <mapper namespace="com.quantlink.fin.control.mapper.AccountRiskLimitMapper">
     <select id="find" resultType="java.util.Map">
         SELECT account_id, max_open_orders, max_traded_qty, max_gross_position,
-               max_notional, updated_at
+               max_notional, max_daily_loss, updated_at
         FROM account_risk_limits WHERE account_id = #{accountId}
     </select>
 
     <select id="listAll" resultType="java.util.Map">
         SELECT account_id, max_open_orders, max_traded_qty, max_gross_position,
-               max_notional, updated_at
+               max_notional, max_daily_loss, updated_at
         FROM account_risk_limits ORDER BY account_id
     </select>
 
     <insert id="upsert">
         INSERT INTO account_risk_limits
             (account_id, max_open_orders, max_traded_qty, max_gross_position,
-             max_notional, updated_at)
+             max_notional, max_daily_loss, updated_at)
         VALUES (#{row.accountId}, #{row.maxOpenOrders}, #{row.maxTradedQty},
-                #{row.maxGrossPosition}, #{row.maxNotional}, now())
+                #{row.maxGrossPosition}, #{row.maxNotional}, #{row.maxDailyLoss}, now())
         ON CONFLICT (account_id) DO UPDATE SET
             max_open_orders = EXCLUDED.max_open_orders,
             max_traded_qty = EXCLUDED.max_traded_qty,
             max_gross_position = EXCLUDED.max_gross_position,
             max_notional = EXCLUDED.max_notional,
+            max_daily_loss = EXCLUDED.max_daily_loss,
             updated_at = now()
     </insert>
 

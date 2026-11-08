@@ -258,6 +258,8 @@ public class StrategyOrderService {
         }
 
         String reduceOnly = mapper.findSystemState("reduce_only");
+        String accountReduceOnly = mapper.findSystemState("reduce_only:account:" + accountId);
+        if ("true".equalsIgnoreCase(accountReduceOnly)) reduceOnly = "true";
         if ("true".equalsIgnoreCase(reduceOnly) && "OPEN".equals(resolution.offset())) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "system is in reduce-only mode");

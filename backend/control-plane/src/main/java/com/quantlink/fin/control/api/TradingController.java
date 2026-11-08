@@ -468,6 +468,8 @@ public class TradingController {
             available = ((Number) account.get("available")).doubleValue();
         }
         String reduceOnly = mapper.findSystemState("reduce_only");
+        String accountReduceOnly = mapper.findSystemState("reduce_only:account:" + request.accountId());
+        if ("true".equalsIgnoreCase(accountReduceOnly)) reduceOnly = "true";
         if (reduceOnly == null) {
             throw new EmptyResultDataAccessException(1);
         }

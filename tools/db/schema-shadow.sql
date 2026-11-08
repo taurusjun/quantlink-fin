@@ -527,6 +527,7 @@ CREATE TABLE IF NOT EXISTS account_risk_limits (
     max_traded_qty      BIGINT NOT NULL DEFAULT 0,
     max_gross_position  INTEGER NOT NULL DEFAULT 0,
     max_notional        NUMERIC(20, 4) NOT NULL DEFAULT 0,
+    max_daily_loss      NUMERIC(20, 4) NOT NULL DEFAULT 0,
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -781,3 +782,7 @@ CREATE INDEX IF NOT EXISTS idx_reconciliation_runs_scope
 -- TRD-P0-07: request id is idempotent for manual/HTTP order submission.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_request_id_unique
     ON orders (request_id) WHERE request_id IS NOT NULL AND request_id <> '';
+
+
+ALTER TABLE account_risk_limits
+    ADD COLUMN IF NOT EXISTS max_daily_loss NUMERIC(20, 4) NOT NULL DEFAULT 0;

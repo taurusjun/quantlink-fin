@@ -110,7 +110,12 @@ public class StrategyRuntimeController {
                 : orders.tradedQtyByAccount(accountId, tradingDay));
             out.put("accountGrossPosition", orders.grossPositionByAccount(accountId));
         }
-        out.put("reduceOnly", "true".equalsIgnoreCase(orders.findSystemState("reduce_only")));
+        boolean reduceOnly = "true".equalsIgnoreCase(orders.findSystemState("reduce_only"));
+        if (!reduceOnly && accountId != null) {
+            reduceOnly = "true".equalsIgnoreCase(
+                orders.findSystemState("reduce_only:account:" + accountId));
+        }
+        out.put("reduceOnly", reduceOnly);
         ScopedReconciliationService.State local = scopedReconciliation.check(strategyId);
         ScopedReconciliationService.State accountState = accountId == null ? null
             : scopedReconciliation.checkAccount(accountId);

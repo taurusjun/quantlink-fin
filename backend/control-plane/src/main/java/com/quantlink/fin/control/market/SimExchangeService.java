@@ -172,7 +172,7 @@ public class SimExchangeService {
         SimExchange.SimResult result = exchange(accountId).submitOrder(new SimOrderRequest(
             clientOrderId, instrumentId,
             "B".equalsIgnoreCase(side) ? SimSide.BUY : SimSide.SELL,
-            price, qty, false, tif
+            price, qty, false, tif, "", "", accountId, "OPEN"
         ), System.nanoTime());
         return new Result(true, result.update().status().name(),
             result.update().filledQty(), result.update().remainingQty(), result.update().avgPrice(),

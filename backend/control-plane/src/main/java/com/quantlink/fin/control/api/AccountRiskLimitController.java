@@ -43,6 +43,7 @@ public class AccountRiskLimitController {
         row.put("maxTradedQty", integer(body, "max_traded_qty", "maxTradedQty"));
         row.put("maxGrossPosition", integer(body, "max_gross_position", "maxGrossPosition"));
         row.put("maxNotional", number(body, "max_notional", "maxNotional"));
+        row.put("maxDailyLoss", number(body, "max_daily_loss", "maxDailyLoss"));
         mapper.upsert(row);
         return Map.of("updated", true);
     }

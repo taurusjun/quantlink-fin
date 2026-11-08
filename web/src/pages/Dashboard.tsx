@@ -38,6 +38,7 @@ type AuditRow = {
 }
 
 type PositionRow = {
+  accountId: string
   symbol: string
   type: string
   net: number
@@ -61,6 +62,7 @@ type ApiPortfolio = {
   theta: number
   source: string
   positions: Array<{
+    accountId: string
     instrumentId: string
     type: string
     netQty: number
@@ -120,6 +122,7 @@ export default function Dashboard() {
           if (cancelled) return
           setPortfolio(result.data)
           setPositions(result.data.positions.map((row) => ({
+            accountId: row.accountId,
             symbol: row.instrumentId,
             type: row.type === 'OPTION' ? '期权' : '期货',
             net: row.netQty,
@@ -279,7 +282,7 @@ export default function Dashboard() {
               </TableHead>
               <TableBody>
                 {positions.map((p) => (
-                  <TableRow key={p.symbol} hover>
+                  <TableRow key={`${p.accountId}:${p.symbol}`} hover>
                     <TableCell>{p.symbol}</TableCell>
                     <TableCell>{p.type}</TableCell>
                     <TableCell align="right">{p.net}</TableCell>
