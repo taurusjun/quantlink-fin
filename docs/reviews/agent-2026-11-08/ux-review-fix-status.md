@@ -2,60 +2,62 @@
 
 日期：2026-11-08
 
-## 已修复
-
-| 编号 | 状态 | 说明 |
-|---|---|---|
-| UX-P0-01 | 已修 | `historyAlerts` 乐观 ACK + `loadHistory`；ACK 锁；PAIR/横幅共用入口 |
-| UX-P0-02 | 已修 | 手动激活改为确认 Dialog；仅 INACTIVE/FAILED 且已部署显示；激活不再隐式 ACK |
-| UX-P0-03 | 已修 | 无行情合约清空价格并禁用预检；行情刷新不覆盖用户输入 |
-| UX-P0-04 | 已修 | 确认按钮 busy 锁定、提交中文本、双击防护 |
-| UX-P0-05 | 已修 | 期权快捷单 previewKey；改价/改量/方向清空预检；未预检禁止提交；Drawer 避开 AppBar |
-| UX-P1-02 | 已修 | 行情条断点 `lg`，1366/1440 可见 |
-| UX-P1-03 | 已修 | 策略详情标题、返回策略中心、侧栏高亮 |
-| UX-P1-04 | 已修 | 期权链 minWidth/隐藏 OI/Vol/Strike sticky |
-| UX-P1-05 | 已修 | Drawer top 偏移 |
-| UX-P1-06 | 已修 | 默认 OPEN、5s 刷新、搜索、sticky header、批量撤单、详情 Drawer |
-| UX-P1-07 | 已修 | 单笔/批量撤单确认、逐单回执、时间格式化、来源列 |
-| UX-P1-08 | 已修 | 状态筛选 chip、搜索、ACTIVE 隐藏部署、生命周期状态 |
-| UX-P1-09 | 部分 | 第一步校验、创建 busy；逐字段完整校验/关闭未保存提示仍待 |
-| UX-P1-10 | 部分 | 状态/日期筛选、批量确认/静默、确认人/时间；severity/系统告警待 |
-| UX-P1-11 | 部分 | 5s 自动刷新、kiosk 两列、状态色；告警 ack/runbook 待 |
-| UX-P1-12 | 已修 | 审批确认、busy、拒绝、备注列 |
-| UX-P1-13 | 部分 | 账户选择器、tick/lot step；盘口/持仓上下文待 |
-| UX-P1-14 | 已修 | MUI focus-visible、badge 0、日历 aria-label |
-| UX-P1-15 | 已修 | 买卖/涨跌语义色拆分 token |
-| UX-P1-16 | 已修 | Electron monitor 自动 kiosk、2 列 |
-| UX-P1-17 | 已修 | Dashboard 环境动态、保证金阈值；重复日历 Alert 移除 |
-| UX-P1-18 | 部分 | 策略向导 beforeunload；全局更新 reload 保护待 |
-| UX-P1-19 | 已修 | 顶栏 connected 纳入 agent/ORS/market |
-| UX-P1-20 | 已修 | 审批选择器 + `X-Approval-Id` |
-| UX-P2-01 | 已修 | main maxWidth 1680 |
-| UX-P2-02 | 部分 | 订单时间格式化；格式化工具全站接线待 |
-| UX-P2-03 | 已修 | 无报价禁用、错误关闭、strike sticky |
-| UX-P2-04 | 已修 | StrategyView Tabs 真正切换面板 |
-| UX-P2-05 | 已修 | 生命周期状态、PnL 正负色 |
-| UX-P2-06 | 已修 | 全局待处理计数、日期切换、空态刷新 |
-| UX-P2-07 | 已修 | 空对账/ENABLED 颜色区分 |
-| UX-P2-08 | 已修 | 日历文案、月份 aria-label |
-| UX-P2-09 | 已修 | Skeleton table/chain/detail 变体 |
-| UX-P2-10 | 已修 | 顶栏移除静态环境/路径 |
-| UX-P2-11 | 部分 | 登录默认用户名、品牌文案；生产隐藏离线演示待 |
-| UX-P2-12 | 已修 | badge 0、chip 字号 |
-| UX-P2-13 | 部分 | 向导视觉断言更新；ACK/双击等交互用例待 |
-| UX-P2-14 | 部分 | 审计搜索/动作筛选/展开；审批详情 diff 待 |
-
-## 仍需下一轮
+## P0
 
 ```text
-UX-P1-01 导航最终归属：与用户指定的“策略中心/指标中心在交易、日历在数据接入”冲突，
-          保留用户当前选择，等待产品最终拍板。
-UX-P1-09 向导完整字段校验/关闭未保存。
-UX-P1-10 系统告警统一、severity。
-UX-P1-11 监控告警 ack/silence/runbook。
-UX-P1-18 全局未保存/更新 reload 阻断。
-UX-P2-02 全站 format 接线。
-UX-P2-11 生产构建隐藏离线演示。
-UX-P2-13 Playwright 交互用例。
-UX-P2-14 审批 payload/diff 详情。
+UX-P0-01  FIXED  确认后 historyAlerts 乐观 ACK + loadHistory；ACK 锁；单一入口
+UX-P0-02  FIXED  手动激活走确认 Dialog；仅 INACTIVE/FAILED 且已部署显示
+UX-P0-03  FIXED  无行情合约清空价格/禁用预检；行情刷新不覆盖输入
+UX-P0-04  FIXED  确认按钮 busy 锁定；提交防双击
+UX-P0-05  FIXED  期权快捷单 previewKey；未预检/失效禁止提交；Drawer 避开 AppBar
+```
+
+## P1（主要项）
+
+```text
+UX-P1-02  FIXED  行情条 lg 断点，1366/1440 可见
+UX-P1-03  FIXED  策略详情标题/返回策略中心/侧栏高亮
+UX-P1-04  FIXED  期权链隐藏 OI/Vol、Strike sticky、缩小 minWidth
+UX-P1-05  FIXED  Drawer top 偏移
+UX-P1-06  FIXED  订单默认 OPEN、5s 刷新、搜索、sticky、批量撤单、详情
+UX-P1-07  FIXED  撤单确认/逐单回执/时间格式化/来源
+UX-P1-08  FIXED  策略状态筛选、搜索、ACTIVE 隐藏部署、生命周期
+UX-P1-09  PARTIAL 首步校验/创建 busy；完整逐字段校验仍待
+UX-P1-10  PARTIAL 状态/日期筛选、批量确认/静默、确认人/时间；系统告警/severity 待
+UX-P1-11  PARTIAL 5s 自动刷新、kiosk 两列、状态色；告警 ack/runbook 待
+UX-P1-12  FIXED  审批确认/busy/拒绝/详情 payload
+UX-P1-13  FIXED  账户选择器、tick/lot、盘口 bid/ask
+UX-P1-14  FIXED  MUI focus-visible、badge 0、日历 aria-label
+UX-P1-15  FIXED  买/卖/涨跌 token 分离
+UX-P1-16  FIXED  Electron monitor kiosk、两列布局
+UX-P1-17  FIXED  Dashboard 环境/保证金语义、移除重复日历 Alert
+UX-P1-18  PARTIAL 更新 reload 确认；部分表单关闭未保存仍待
+UX-P1-19  FIXED  connected 纳入 agent/ORS/market
+UX-P1-20  FIXED  审批选择器 + X-Approval-Id
+```
+
+## P2
+
+```text
+FIXED: maxWidth 1680、订单时间格式、无报价禁用、Tabs 面板、PnL 语义、
+       全局待处理计数、空态、Skeleton 变体、顶栏清理、登录用户名/品牌、
+       badge/chip、审计筛选、向导视觉断言
+PARTIAL: format.ts 全站接线、生产隐藏离线演示、Playwright 交互用例
+```
+
+## 仍需产品/工程确认
+
+```text
+1. 导航最终归属：用户当前指定“策略中心/指标中心在交易、日历在数据接入”，
+   与 UX 报告建议不同，保留用户选择。
+2. “系统告警”是否并入消息中心：需要后端新增 system_alerts/severity 模型。
+3. 监控告警 ack/silence/runbook 是否复用消息中心模型。
+4. 是否投入 Playwright 登录态交互测试（ACK/双击/预检失效）。
+```
+
+## 部署
+
+```text
+web build PASS
+已部署 190
 ```
