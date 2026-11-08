@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/candidate.json",
+    "sha256": "97e9507ba58df184542eeae8b060c598610d0e9b2ecd8076d0dd774744483190",
+    "bytes": 14063
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+    "sha256": "eb25e2aef8b6d0f3794d7a73814ce3013545c3aba1c59530ab567fc697521308",
+    "bytes": 872500
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/review-2/quantlink-fin-dataflow.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/review-2/quantlink-fin-dataflow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/review-2/quantlink-fin-dataflow.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-08T07:01:11.885Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2816,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 7,
+      "routesOverSuggestedBends": 4,
+      "routesOverSuggestedStretch": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "from": "execbus",
+            "to": "ctp",
+            "label": "2100 / 2110",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "from": "mdbus",
+            "to": "control",
+            "label": "行情镜像",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "point": [
+            430.5,
+            280
+          ]
+        },
+        {
+          "left": {
+            "from": "simlocal",
+            "to": "execbus",
+            "label": "2122 / 2123",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "right": {
+            "from": "mdbus",
+            "to": "control",
+            "label": "行情镜像",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "point": [
+            430.5,
+            172
+          ]
+        },
+        {
+          "left": {
+            "from": "ctp",
+            "to": "execbus",
+            "label": "2102 / 2103",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "right": {
+            "from": "mdbus",
+            "to": "control",
+            "label": "行情镜像",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "point": [
+            430.5,
+            262
+          ]
+        },
+        {
+          "left": {
+            "from": "runner",
+            "to": "control",
+            "label": "风控 / 指标",
+            "collectionIndex": 13,
+            "artifactIndex": 14
+          },
+          "right": {
+            "from": "execbus",
+            "to": "archive",
+            "label": "录制执行流",
+            "collectionIndex": 19,
+            "artifactIndex": 20
+          },
+          "point": [
+            422.5,
+            512
+          ]
+        },
+        {
+          "left": {
+            "from": "runner",
+            "to": "control",
+            "label": "风控 / 指标",
+            "collectionIndex": 13,
+            "artifactIndex": 14
+          },
+          "right": {
+            "from": "archive",
+            "to": "execbus",
+            "label": "启动重放",
+            "collectionIndex": 21,
+            "artifactIndex": 22
+          },
+          "point": [
+            422.50000000000006,
+            512
+          ]
+        },
+        {
+          "left": {
+            "from": "control",
+            "to": "web",
+            "label": "REST / WS",
+            "collectionIndex": 16,
+            "artifactIndex": 17
+          },
+          "right": {
+            "from": "pg",
+            "to": "reconcile",
+            "label": "账本快照",
+            "collectionIndex": 18,
+            "artifactIndex": 19
+          },
+          "point": [
+            852.5,
+            494.6666666666667
+          ]
+        },
+        {
+          "left": {
+            "from": "control",
+            "to": "monitor",
+            "label": "telemetry API",
+            "collectionIndex": 17,
+            "artifactIndex": 18
+          },
+          "right": {
+            "from": "pg",
+            "to": "reconcile",
+            "label": "账本快照",
+            "collectionIndex": 18,
+            "artifactIndex": 19
+          },
+          "point": [
+            852.5,
+            512
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "from": "simfeed",
+            "to": "mdbus",
+            "label": "5 档 MD",
+            "collectionIndex": 0,
+            "artifactIndex": 1
+          },
+          "bends": 4,
+          "stretch": 1.271
+        },
+        {
+          "relationship": {
+            "from": "runner",
+            "to": "execbus",
+            "label": "OrderRequest",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "bends": 4,
+          "stretch": 1.322
+        },
+        {
+          "relationship": {
+            "from": "execbus",
+            "to": "runner",
+            "label": "回报 / 成交",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "bends": 4,
+          "stretch": 1.312
+        },
+        {
+          "relationship": {
+            "from": "mdbus",
+            "to": "archive",
+            "label": "录制行情",
+            "collectionIndex": 20,
+            "artifactIndex": 21
+          },
+          "bends": 4,
+          "stretch": 2.012
+        }
+      ],
+      "truncated": false
+    },
+    "repair": "Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings."
+  }
+}

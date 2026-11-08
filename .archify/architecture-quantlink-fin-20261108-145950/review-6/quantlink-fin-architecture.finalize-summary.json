@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/candidate.json",
+    "sha256": "a24b401af0648417bf0f960b18575937290f0417d17be3d2be7cc05ac17c6013",
+    "bytes": 12111
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/quantlink-fin-architecture.html",
+    "sha256": "b76b11ae0ff3cff29f732cb57d96caab07a1852fe1ac6579cc37ac3a13e62cb4",
+    "bytes": 861040
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "clean-flow/endpoint-side-direction",
+      "severity": "error",
+      "message": "[clean-flow/endpoint-side-direction] architecture connections[11] \"aeron\" -> \"control\" first segment 0 [1015, 250] -> [1020, 20] does not honor fromSide \"top\" — it must run vertical upward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 11,
+        "from": "aeron",
+        "to": "control"
+      },
+      "evidence": {
+        "endpoint": "source",
+        "authoredField": "fromSide",
+        "sideOrigin": "authored",
+        "side": "top",
+        "segmentIndex": 0,
+        "from": [
+          1015,
+          250
+        ],
+        "to": [
+          1020,
+          20
+        ],
+        "expectedAxis": "vertical",
+        "expectedDirection": "upward"
+      },
+      "supportedFixes": [
+        "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/review-6/quantlink-fin-architecture.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/review-6/quantlink-fin-architecture.finalize-summary.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-08T07:01:11.885Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 311,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/candidate.json",
+    "constraint": "Preserve all semantics and user-fixed geometry. Use references/architecture-layout-repair.md to choose a local repair or connected-scene reflow; edit the existing candidate.",
+    "then": "finalize-once"
+  }
+}

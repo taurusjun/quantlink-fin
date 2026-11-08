@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/candidate.json",
+    "sha256": "571f01ea0a6af157a5e14df86e8717572c6dd505d1e8e989036daf9879bf6616",
+    "bytes": 11794
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/quantlink-fin-architecture.html",
+    "sha256": "b76b11ae0ff3cff29f732cb57d96caab07a1852fe1ac6579cc37ac3a13e62cb4",
+    "bytes": 861040
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/review-5/quantlink-fin-architecture.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/review-5/quantlink-fin-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-20261108-145950/review-5/quantlink-fin-architecture.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-08T07:01:11.885Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2151,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

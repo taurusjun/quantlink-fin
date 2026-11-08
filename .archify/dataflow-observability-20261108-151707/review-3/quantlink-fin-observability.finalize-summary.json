@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-observability-20261108-151707/candidate.json",
+    "sha256": "e2b0d93052aca2266087430e23c3fa1a4bc63b6361a9980fb3d52cedf7c72264",
+    "bytes": 8368
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-observability-20261108-151707/quantlink-fin-observability.html",
+    "sha256": "ab6ea64ae091fd64761f7640f9b72f44850254b9b96f63a15414e4cc17c626a6",
+    "bytes": 846210
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-observability-20261108-151707/review-3/quantlink-fin-observability.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-observability-20261108-151707/review-3/quantlink-fin-observability.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-observability-20261108-151707/review-3/quantlink-fin-observability.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-08T07:01:11.885Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2209,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

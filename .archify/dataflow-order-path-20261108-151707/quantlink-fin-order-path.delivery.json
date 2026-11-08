@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "7706b801-a4e2-4a05-9514-8937fd6f3c71",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-order-path-20261108-151707/candidate.json",
+  "output": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-order-path-20261108-151707/quantlink-fin-order-path.html",
+  "specification": {
+    "sha256": "c4dd10d66e1e75e3eb9ca670a4999f6ea0a972cb8b6ab9921ce1a23c9b04e112",
+    "bytes": 9595
+  },
+  "artifact": {
+    "sha256": "e95348608c9a641443c10a596fd54fcc6eb76572dcd8adafdb9bda7d88176af6",
+    "bytes": 850763
+  }
+}

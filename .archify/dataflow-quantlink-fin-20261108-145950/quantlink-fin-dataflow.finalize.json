@@ -1,0 +1,565 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "dataflow",
+  "quality": "showcase",
+  "startedAt": "2026-11-08T07:04:41.836Z",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/candidate.json",
+    "sha256": "97e9507ba58df184542eeae8b060c598610d0e9b2ecd8076d0dd774744483190",
+    "bytes": 14063
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+    "sha256": "eb25e2aef8b6d0f3794d7a73814ce3013545c3aba1c59530ab567fc697521308",
+    "bytes": 872500
+  },
+  "stages": {
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "/Users/wangjun/.nvm/versions/node/v22.22.3/bin/node",
+        "/Users/wangjun/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "dataflow",
+        "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/candidate.json",
+        "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/wangjun/PG/quantlink-fin",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "97e9507ba58df184542eeae8b060c598610d0e9b2ecd8076d0dd774744483190",
+          "bytes": 14063
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 719,
+      "command": [
+        "/Users/wangjun/.nvm/versions/node/v22.22.3/bin/node",
+        "/Users/wangjun/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "dataflow",
+        "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/candidate.json",
+        "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/wangjun/PG/quantlink-fin",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "389844b5-51b1-4461-84ed-c671f7405ced",
+        "ok": true,
+        "command": "deliver",
+        "type": "dataflow",
+        "input": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/candidate.json",
+        "output": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+        "specification": {
+          "sha256": "97e9507ba58df184542eeae8b060c598610d0e9b2ecd8076d0dd774744483190",
+          "bytes": 14063
+        },
+        "artifact": {
+          "sha256": "eb25e2aef8b6d0f3794d7a73814ce3013545c3aba1c59530ab567fc697521308",
+          "bytes": 872500
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "evidence": {
+          "verified": true,
+          "repository": "https://github.com/taurusjun/quantlink-fin",
+          "revision": "901e366df85db96b5fb88f6c6afeb6c502539e94",
+          "references": 30
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 142,
+      "command": [
+        "/Users/wangjun/.nvm/versions/node/v22.22.3/bin/node",
+        "/Users/wangjun/.agents/skills/archify/bin/archify.mjs",
+        "check",
+        "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+        "artifact": {
+          "sha256": "eb25e2aef8b6d0f3794d7a73814ce3013545c3aba1c59530ab567fc697521308",
+          "bytes": 872500
+        },
+        "checks": [
+          {
+            "name": "single_svg",
+            "ok": true,
+            "details": [
+              "found 1 <svg> block(s)"
+            ]
+          },
+          {
+            "name": "finite_svg",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "orthogonal_arrows",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "label_route_clearance",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_crossings",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_corridors",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "container_border_runs",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "route_rhythm",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "legend_clearance",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "metrics": {
+            "properCrossings": 0,
+            "resolvedCrossovers": 7,
+            "ambiguousCorridors": 0,
+            "arrowheadCollisions": 0,
+            "containerBorderRuns": 0,
+            "labelRouteClearanceIssues": 0,
+            "labelCanvasOverflowIssues": 0,
+            "minLabelRouteClearance": 5,
+            "desktopReadabilityIssues": 0,
+            "viewportHeightIssues": 0,
+            "minProjectedNodeTextPx": 6.095505617977528,
+            "maxBends": 4,
+            "routesOverSuggestedBends": 4,
+            "maxStretch": 2.012,
+            "routesOverSuggestedStretch": 1,
+            "minSegmentPx": 16,
+            "minInteriorSegmentPx": 16,
+            "shortSegmentCount": 0,
+            "shortEndpointSegmentCount": 0,
+            "shortInteriorSegmentCount": 0,
+            "microSegmentCount": 0
+          },
+          "suggestedLimits": {
+            "bendsPerRelationship": 2,
+            "stretch": 1.35,
+            "segmentPx": 16,
+            "microSegmentPx": 8
+          },
+          "routeReview": {
+            "crossings": [
+              {
+                "left": {
+                  "from": "execbus",
+                  "to": "ctp",
+                  "label": "2100 / 2110",
+                  "collectionIndex": 6,
+                  "artifactIndex": 7
+                },
+                "right": {
+                  "from": "mdbus",
+                  "to": "control",
+                  "label": "行情镜像",
+                  "collectionIndex": 11,
+                  "artifactIndex": 12
+                },
+                "point": [
+                  430.5,
+                  280
+                ]
+              },
+              {
+                "left": {
+                  "from": "simlocal",
+                  "to": "execbus",
+                  "label": "2122 / 2123",
+                  "collectionIndex": 8,
+                  "artifactIndex": 9
+                },
+                "right": {
+                  "from": "mdbus",
+                  "to": "control",
+                  "label": "行情镜像",
+                  "collectionIndex": 11,
+                  "artifactIndex": 12
+                },
+                "point": [
+                  430.5,
+                  172
+                ]
+              },
+              {
+                "left": {
+                  "from": "ctp",
+                  "to": "execbus",
+                  "label": "2102 / 2103",
+                  "collectionIndex": 9,
+                  "artifactIndex": 10
+                },
+                "right": {
+                  "from": "mdbus",
+                  "to": "control",
+                  "label": "行情镜像",
+                  "collectionIndex": 11,
+                  "artifactIndex": 12
+                },
+                "point": [
+                  430.5,
+                  262
+                ]
+              },
+              {
+                "left": {
+                  "from": "runner",
+                  "to": "control",
+                  "label": "风控 / 指标",
+                  "collectionIndex": 13,
+                  "artifactIndex": 14
+                },
+                "right": {
+                  "from": "execbus",
+                  "to": "archive",
+                  "label": "录制执行流",
+                  "collectionIndex": 19,
+                  "artifactIndex": 20
+                },
+                "point": [
+                  422.5,
+                  512
+                ]
+              },
+              {
+                "left": {
+                  "from": "runner",
+                  "to": "control",
+                  "label": "风控 / 指标",
+                  "collectionIndex": 13,
+                  "artifactIndex": 14
+                },
+                "right": {
+                  "from": "archive",
+                  "to": "execbus",
+                  "label": "启动重放",
+                  "collectionIndex": 21,
+                  "artifactIndex": 22
+                },
+                "point": [
+                  422.50000000000006,
+                  512
+                ]
+              },
+              {
+                "left": {
+                  "from": "control",
+                  "to": "web",
+                  "label": "REST / WS",
+                  "collectionIndex": 16,
+                  "artifactIndex": 17
+                },
+                "right": {
+                  "from": "pg",
+                  "to": "reconcile",
+                  "label": "账本快照",
+                  "collectionIndex": 18,
+                  "artifactIndex": 19
+                },
+                "point": [
+                  852.5,
+                  494.6666666666667
+                ]
+              },
+              {
+                "left": {
+                  "from": "control",
+                  "to": "monitor",
+                  "label": "telemetry API",
+                  "collectionIndex": 17,
+                  "artifactIndex": 18
+                },
+                "right": {
+                  "from": "pg",
+                  "to": "reconcile",
+                  "label": "账本快照",
+                  "collectionIndex": 18,
+                  "artifactIndex": 19
+                },
+                "point": [
+                  852.5,
+                  512
+                ]
+              }
+            ],
+            "detours": [
+              {
+                "relationship": {
+                  "from": "simfeed",
+                  "to": "mdbus",
+                  "label": "5 档 MD",
+                  "collectionIndex": 0,
+                  "artifactIndex": 1
+                },
+                "bends": 4,
+                "stretch": 1.271
+              },
+              {
+                "relationship": {
+                  "from": "runner",
+                  "to": "execbus",
+                  "label": "OrderRequest",
+                  "collectionIndex": 4,
+                  "artifactIndex": 5
+                },
+                "bends": 4,
+                "stretch": 1.322
+              },
+              {
+                "relationship": {
+                  "from": "execbus",
+                  "to": "runner",
+                  "label": "回报 / 成交",
+                  "collectionIndex": 10,
+                  "artifactIndex": 11
+                },
+                "bends": 4,
+                "stretch": 1.312
+              },
+              {
+                "relationship": {
+                  "from": "mdbus",
+                  "to": "archive",
+                  "label": "录制行情",
+                  "collectionIndex": 20,
+                  "artifactIndex": 21
+                },
+                "bends": 4,
+                "stretch": 2.012
+              }
+            ]
+          },
+          "leadingSpace": {
+            "measured": false,
+            "reviewSuggested": false
+          },
+          "desktopReadability": {
+            "budgetBasis": "legacy-930",
+            "readerContract": "declared-wide-v1",
+            "availableDiagramWidth": 930,
+            "actualBudgetPx": 930,
+            "limit": "legacy",
+            "requestedTargetPx": null,
+            "requestedTargetMet": null,
+            "hardFloorPx": 6,
+            "hardFloorMet": true,
+            "minimumOwner": {
+              "kind": "node",
+              "id": "simfeed"
+            },
+            "minimumSourceTextPx": 7,
+            "minimumProjectedTextPx": 6.095505617977528,
+            "semanticTextCount": 52
+          },
+          "issues": []
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "389844b5-51b1-4461-84ed-c671f7405ced"
+      }
+    },
+    "browser-check": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": 11,
+      "command": [
+        "/Users/wangjun/.nvm/versions/node/v22.22.3/bin/node",
+        "/Users/wangjun/.agents/skills/archify/bin/archify.mjs",
+        "browser-check",
+        "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+        "--json",
+        "--require-provenance"
+      ],
+      "execution": "in-process",
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "browser-check",
+        "evidenceKind": "automated-browser",
+        "status": "fail",
+        "visualReview": "not-requested",
+        "provenance": "current",
+        "deliveryReceiptId": "389844b5-51b1-4461-84ed-c671f7405ced",
+        "artifact": {
+          "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+          "sha256": "eb25e2aef8b6d0f3794d7a73814ce3013545c3aba1c59530ab567fc697521308",
+          "bytes": 872500
+        },
+        "state": {
+          "detail": "read",
+          "motion": "still"
+        },
+        "chrome": {
+          "status": "not-checked",
+          "executable": null
+        },
+        "diagnostics": [
+          {
+            "code": "viewer/evidence-path-conflict",
+            "severity": "error",
+            "message": "browser-check will not replace the existing unowned evidence path \"/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json\".",
+            "subject": {
+              "artifact": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+              "evidencePath": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json"
+            },
+            "evidence": {
+              "reason": {
+                "code": "ownership-artifact-mismatch"
+              }
+            },
+            "supportedFixes": [
+              "move the conflicting file aside, or choose a separate --out-dir, then rerun browser-check"
+            ]
+          }
+        ],
+        "containment": {
+          "status": "fail",
+          "policy": "fit-or-reader-declared-readable-vertical-scroll",
+          "viewports": []
+        },
+        "themeStates": {
+          "status": "fail",
+          "viewports": []
+        },
+        "readability": {
+          "status": "fail",
+          "minimumProjectedNodeTextPx": 6,
+          "viewports": []
+        },
+        "viewerChrome": {
+          "status": "fail",
+          "viewports": []
+        },
+        "captures": {
+          "status": "not-requested",
+          "screenshots": [],
+          "contactSheet": null
+        },
+        "sidecars": {
+          "receipt": "quantlink-fin-dataflow.browser-check.json",
+          "files": []
+        },
+        "error": "browser-check will not replace the existing unowned evidence path \"/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json\"."
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "viewer/evidence-path-conflict",
+      "severity": "error",
+      "message": "browser-check will not replace the existing unowned evidence path \"/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json\".",
+      "subject": {
+        "artifact": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+        "evidencePath": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json"
+      },
+      "evidence": {
+        "reason": {
+          "code": "ownership-artifact-mismatch"
+        }
+      },
+      "supportedFixes": [
+        "move the conflicting file aside, or choose a separate --out-dir, then rerun browser-check"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "browser-check",
+  "finishedAt": "2026-11-08T07:04:42.846Z",
+  "durationMs": 1009,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-08T07:01:11.885Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

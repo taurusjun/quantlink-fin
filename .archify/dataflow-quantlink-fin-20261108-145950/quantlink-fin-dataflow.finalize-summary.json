@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/candidate.json",
+    "sha256": "97e9507ba58df184542eeae8b060c598610d0e9b2ecd8076d0dd774744483190",
+    "bytes": 14063
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+    "sha256": "eb25e2aef8b6d0f3794d7a73814ce3013545c3aba1c59530ab567fc697521308",
+    "bytes": 872500
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "fail"
+  },
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/evidence-path-conflict",
+      "severity": "error",
+      "message": "browser-check will not replace the existing unowned evidence path \"/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json\".",
+      "subject": {
+        "artifact": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.html",
+        "evidencePath": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json"
+      },
+      "evidence": {
+        "reason": {
+          "code": "ownership-artifact-mismatch"
+        }
+      },
+      "supportedFixes": [
+        "move the conflicting file aside, or choose a separate --out-dir, then rerun browser-check"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-quantlink-fin-20261108-145950/quantlink-fin-dataflow.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-08T07:01:11.885Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 1009,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  }
+}

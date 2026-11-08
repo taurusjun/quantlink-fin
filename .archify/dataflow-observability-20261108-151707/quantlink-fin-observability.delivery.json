@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "007bacce-772f-4526-acb6-183d1f4ecc98",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-observability-20261108-151707/candidate.json",
+  "output": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-observability-20261108-151707/quantlink-fin-observability.html",
+  "specification": {
+    "sha256": "e2b0d93052aca2266087430e23c3fa1a4bc63b6361a9980fb3d52cedf7c72264",
+    "bytes": 8368
+  },
+  "artifact": {
+    "sha256": "ab6ea64ae091fd64761f7640f9b72f44850254b9b96f63a15414e4cc17c626a6",
+    "bytes": 846210
+  }
+}
