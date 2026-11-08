@@ -132,7 +132,7 @@ export default function Login() {
         <Box sx={{ maxWidth: 620 }}>
           <Chip
             size="small"
-            label="SHADOW ENVIRONMENT"
+            label="SECURE TRADING ACCESS"
             sx={{
               mb: 3,
               color: '#f5a623',

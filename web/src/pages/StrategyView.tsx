@@ -229,17 +229,14 @@ function PairStrategyPage({
       </Card>
 
       <Tabs value={tab} variant="scrollable" allowScrollButtonsMobile
-        onChange={(_, value) => {
-          setTab(value)
-          document.getElementById(`sv-${value}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }}>
+        onChange={(_, value) => setTab(value)}>
         <Tab value="overview" label="概览" />
         <Tab value="risk" label="指标/提醒" />
         <Tab value="orders" label="持仓/订单" />
         <Tab value="config" label="配置/部署" />
       </Tabs>
 
-      <Box id="sv-overview" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 1.2fr 1fr' }, gap: 1.5 }}>
+      <Box id="sv-overview" sx={{ display: tab === 'overview' ? 'grid' : 'none', gridTemplateColumns: { xs: '1fr', lg: '1fr 1.2fr 1fr' }, gap: 1.5 }}>
         <Card variant="outlined">
           <CardContent>
             <Stack direction="row" justifyContent="space-between">
@@ -293,7 +290,7 @@ function PairStrategyPage({
         </Card>
       </Box>
 
-      <Box id="sv-risk" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(5, 1fr)' }, gap: 1.5 }}>
+      <Box id="sv-risk" sx={{ display: tab === 'risk' ? 'grid' : 'none', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(5, 1fr)' }, gap: 1.5 }}>
         {[
           ['价差持仓', String(pairPosition)],
           ['挂单数', String(pair.openOrders ?? 0)],
@@ -310,7 +307,7 @@ function PairStrategyPage({
         ))}
       </Box>
 
-      <Box id="sv-config" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.4fr 0.6fr' }, gap: 2 }}>
+      <Box id="sv-config" sx={{ display: tab === 'config' || tab === 'risk' ? 'grid' : 'none', gridTemplateColumns: { xs: '1fr', lg: '1.4fr 0.6fr' }, gap: 2 }}>
         <Card variant="outlined">
           <CardContent>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
@@ -374,7 +371,7 @@ function PairStrategyPage({
         </Card>
       </Box>
 
-      <Box id="sv-orders" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
+      <Box id="sv-orders" sx={{ display: tab === 'orders' ? 'grid' : 'none', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
         <Card variant="outlined">
           <CardContent>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>最近订单</Typography>
@@ -931,7 +928,7 @@ export default function StrategyView() {
           </Card>
           )}
 
-          <Box id="sv-orders" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 2 }}>
             <Card variant="outlined">
               <CardContent>
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>最近订单</Typography>
