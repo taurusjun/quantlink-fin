@@ -125,8 +125,8 @@ R-P0-15 DONE: stop-all 同步暂停 deployments + cancel-all；Pair/generic runn
 R-P0-08 DONE: /api/v1/option-chain 用真实合约+实时tick，IV/Greeks 由真实中间价计算；OI/成交量无源时保持 null
 R-P0-14 DONE: venue snapshot gate 已启用，venueReconciliationPass=true
 R-P0-15 DONE: Pair/generic runner 均实现 cancel→flatten→flat 确认；本地 kill file；Aeron 断线重连撤单；agent 180s drain 宽限
-R-P0-16 DOING: 手续费/保证金静态表、double-entry ledger、账户限额、CTP式结算 API 已完成；margin_refresh CTP 生产者与 CTP 对账受非交易日阻塞
-R-P0-17 DOING: Archive 持续录制；ArchiveReplayTool 可列/重放；控制面 checkpoint 已写入；自动恢复策略仍待补
+R-P0-16 DOING: fee_refresh 已扩展 ReqQryInstrumentMarginRate；保证金/账本/结算 API 已完成；CTP 实盘对账待交易日
+R-P0-17 DONE: Archive 录制、latest replay service、checkpoint、OrderUpdate 时间戳防回退
 R-P0-18 DONE: 账户级 open/traded/gross 限额、策略限额、合约 tick/lot、价格笼子、可选报单间隔、自成交防护
 R-P0-19 DONE: 所有入口统一交易日历；PAIR 两腿时段取交集并按较早收盘 closeout；夜盘日期归属已单测
 R-P1-01 DONE: config_hash/ generation / history / rollback / ACK 超时 FAILED

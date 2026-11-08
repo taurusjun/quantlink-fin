@@ -1,0 +1,15 @@
+[Unit]
+Description=quantlink-fin startup Aeron replay from latest recordings
+After=network.target quantlink-fin-aeron-driver.service quantlink-fin-aeron-archive.service quantlink-fin-control.service
+Requires=quantlink-fin-aeron-driver.service quantlink-fin-aeron-archive.service
+Wants=quantlink-fin-control.service
+
+[Service]
+Type=oneshot
+User=quantlink
+Group=quantlink
+ExecStart=/usr/lib/jvm/java-25-openjdk/bin/java --add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED -Daeron.dir=/var/lib/quantlink-fin/aeron -cp "/opt/quantlink-fin/archive:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" ArchiveReplayTool --latest-for-stream 2120 --latest-for-stream 2121 --latest-for-stream 2122 --latest-for-stream 2123 --duration-seconds 30
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -25,9 +25,13 @@ public final class ArchiveReplayTool {
         String replayChannel = "aeron:ipc";
         int replayStream = 0;
         boolean list = false;
+        int durationSeconds = 30;
+        java.util.List<Integer> latestStreams = new java.util.ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--list" -> list = true;
+                case "--latest-for-stream" -> latestStreams.add(Integer.parseInt(args[++i]));
+                case "--duration-seconds" -> durationSeconds = Integer.parseInt(args[++i]);
                 case "--recording-id" -> recordingId = Long.parseLong(args[++i]);
                 case "--position" -> position = Long.parseLong(args[++i]);
                 case "--length" -> length = Long.parseLong(args[++i]);
@@ -52,6 +56,31 @@ public final class ArchiveReplayTool {
                  .controlResponseStreamId(responseStream)
                  .recordingEventsChannel(events)
                  .recordingEventsStreamId(eventsStream))) {
+            if (!latestStreams.isEmpty()) {
+                java.util.List<Long> replaySessions = new java.util.ArrayList<>();
+                for (int stream : latestStreams) {
+                    long[] latest = {-1};
+                    archive.listRecordingsForUri(0, 1000, "aeron:ipc", stream,
+                        (controlSessionId, correlationId, id, startTimestamp, stopTimestamp,
+                         startPosition, stopPosition, initialTermId, segmentFileLength,
+                         termBufferLength, mtuLength, sessionId, streamId, strippedChannel,
+                         originalChannel, sourceIdentity) -> latest[0] = Math.max(latest[0], id));
+                    if (latest[0] < 0) {
+                        System.out.println("[replay] no recording for stream=" + stream);
+                        continue;
+                    }
+                    long sessionId = archive.startReplay(latest[0], AeronArchive.NULL_POSITION,
+                        Long.MAX_VALUE, "aeron:ipc", stream);
+                    replaySessions.add(sessionId);
+                    System.out.println("[replay] recordingId=" + latest[0]
+                        + " stream=" + stream + " session=" + sessionId);
+                }
+                Thread.sleep(Math.max(1, durationSeconds) * 1000L);
+                for (long session : replaySessions) {
+                    archive.stopReplay(session);
+                }
+                return;
+            }
             if (list || recordingId < 0) {
                 archive.listRecordings(0, 1000, (controlSessionId, correlationId, id,
                     startTimestamp, stopTimestamp, startPosition, stopPosition, initialTermId,

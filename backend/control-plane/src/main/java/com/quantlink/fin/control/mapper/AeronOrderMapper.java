@@ -20,7 +20,8 @@ public interface AeronOrderMapper {
                          @Param("filledQty") int filledQty,
                          @Param("reason") String reason,
                          @Param("clientOrderId") long clientOrderId,
-                         @Param("requestId") String requestId);
+                         @Param("requestId") String requestId,
+                         @Param("eventTimestamp") long eventTimestamp);
 
     Map<String, Object> findOrder(@Param("clientOrderId") long clientOrderId);
 

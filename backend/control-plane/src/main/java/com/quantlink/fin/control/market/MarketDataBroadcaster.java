@@ -22,10 +22,17 @@ public class MarketDataBroadcaster {
 
     public void broadcast(String json) {
         sessions.removeIf(session -> !session.isOpen());
+        TextMessage message = new TextMessage(json);
         for (WebSocketSession session : sessions) {
             try {
-                session.sendMessage(new TextMessage(json));
-            } catch (IOException ex) {
+                // WebSocketSession is not safe for concurrent sends. Telemetry
+                // and market ticks are published from different threads.
+                synchronized (session) {
+                    if (session.isOpen()) {
+                        session.sendMessage(message);
+                    }
+                }
+            } catch (Exception ex) {
                 sessions.remove(session);
             }
         }

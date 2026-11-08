@@ -50,7 +50,7 @@ public class AeronOrderUpdateConsumer {
     private volatile long lastCheckpointMs;
 
     private record PendingUpdate(String status, int filledQty, String reason,
-                                 String requestId) {
+                                 String requestId, long eventTimestamp) {
     }
 
     private record PendingTrade(String tradeId, long clientOrderId, String instrumentId,
@@ -149,11 +149,11 @@ public class AeronOrderUpdateConsumer {
                         reason = reason.substring("CANCEL_FAILED:".length());
                     }
                     int updated = orders.applyOrderUpdate(status, decoder.filledQty(), reason,
-                        decoder.clientOrderId(), decoder.requestId());
+                        decoder.clientOrderId(), decoder.requestId(), decoder.timestamp());
                     if (updated == 0) {
                         pendingUpdates.put(decoder.clientOrderId(),
                             new PendingUpdate(status, decoder.filledQty(), reason,
-                                decoder.requestId()));
+                                decoder.requestId(), decoder.timestamp()));
                     }
                     emitOrder(decoder.clientOrderId(), status, reason);
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
@@ -282,7 +282,7 @@ public class AeronOrderUpdateConsumer {
         PendingUpdate update = pendingUpdates.remove(clientOrderId);
         if (update != null) {
             orders.applyOrderUpdate(update.status(), update.filledQty(), update.reason(),
-                clientOrderId, update.requestId());
+                clientOrderId, update.requestId(), update.eventTimestamp());
         }
         ConcurrentLinkedQueue<PendingTrade> trades = pendingTrades.remove(clientOrderId);
         if (trades != null) {

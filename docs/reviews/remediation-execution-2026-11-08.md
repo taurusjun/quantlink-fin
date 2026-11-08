@@ -136,8 +136,10 @@ reconciliationPass=true
 已完成：ledger_entries 双分录、手续费、已实现盈亏、账户限额
 已完成：instrument_margins 静态表 + import API + Fees 展示
 已完成：SettlementService（CTP逐日盯市/保证金/today-yesterday），价格必须由 CTP 提供
-未完成：margin_refresh CTP 生产者；CTP 实盘账户权益对账
-阻塞：非交易日无法查询 CTP 保证金率/结算价
+已完成：trading 的 fee_refresh 扩展 ReqQryInstrumentMarginRate，输出 margin CSV
+已完成：quantlink-fin-fee-refresh.sh 同时导入 fee/margin
+未完成：CTP 实盘账户权益对账（需交易日）
+阻塞：非交易日无法执行真实 CTP margin refresh 验证
 ```
 
 ### 3.3 R-P0-15

@@ -35,8 +35,10 @@
     <update id="applyOrderUpdate">
         UPDATE orders SET status = #{status}, filled_qty = #{filledQty},
             request_id = CASE WHEN request_id IS NULL OR request_id = '' THEN #{requestId} ELSE request_id END,
-            error_msg = CASE WHEN #{reason} = '' OR #{reason} = 'ACCEPTED' THEN error_msg ELSE #{reason} END
+            error_msg = CASE WHEN #{reason} = '' OR #{reason} = 'ACCEPTED' THEN error_msg ELSE #{reason} END,
+            last_update_ts = #{eventTimestamp}
         WHERE client_order_id = #{clientOrderId}
+          AND (last_update_ts = 0 OR last_update_ts &lt;= #{eventTimestamp})
     </update>
 
     <select id="findOrder" resultType="java.util.Map">

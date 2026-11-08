@@ -569,3 +569,6 @@ CREATE TABLE IF NOT EXISTS change_approvals (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     approved_at   TIMESTAMPTZ
 );
+
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS last_update_ts BIGINT NOT NULL DEFAULT 0;
