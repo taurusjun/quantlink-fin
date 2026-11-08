@@ -37,7 +37,7 @@ contextIsolation/sandbox；preload 白名单；窗口状态持久化；macOS 权
 
 ## 5. 验收标准
 
-- [x] Windows/macOS 启动
+- [x] macOS 启动（已实机截图）；Windows 安装包待 Windows 测试机
 - [x] 多窗口/布局恢复
 - [x] 托盘/快捷键/声音
 - [x] 截图通过

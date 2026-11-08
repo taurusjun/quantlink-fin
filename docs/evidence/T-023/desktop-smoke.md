@@ -1,6 +1,7 @@
 # T-023 Electron 桌面壳验收证据
 
 执行日期：2026-11-08
+平台：macOS arm64（Windows 安装包待 Windows 测试机）
 应用：`desktop/release/mac-arm64/quantlink-fin.app`
 连接：`https://101.43.54.190:8443`
 
