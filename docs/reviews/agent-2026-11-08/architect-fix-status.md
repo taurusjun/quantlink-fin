@@ -1,55 +1,68 @@
 # 架构师审查修复状态（新分支）
 
 分支：`feature/architect-review-fixes`  
-基线：`main@5bbd044`（包含 sim-venue、7x24、场所对账等新代码）
+基线：已 rebase 到 `main@1f98fa1`（包含 sim-venue、7x24、场所对账、健康 fail-closed）
 
-## 已修复/部分修复
+## P0 状态
 
 | 编号 | 状态 | 修复 |
 |---|---|---|
-| P0-01 stop-all | 已改 | deployment 改 `PAUSED`，Agent 不再把 INACTIVE 当应运行；取消状态补齐 `SENT/ACK_TIMEOUT/CANCEL_FAILED`；stop-all 顺序改为 pause→cancel→flatten→stop |
-| P0-02 auto-sim | 已修 | `qf.market.auto` 默认 false；模拟/回放不得覆盖 `aeron/ctp/external`；仓库模板补 `QF_MARKET_AUTO=false` |
+| P0-01 stop-all | 已修 | deployment 改 `PAUSED`；stop-all 顺序 pause→cancel→flatten→stop；取消状态补齐 `SENT/ACK_TIMEOUT/CANCEL_FAILED` |
+| P0-02 auto-sim | 已修 | `qf.market.auto` 默认 false；simulated 不得覆盖 `aeron/ctp/external`；模板补 `QF_MARKET_AUTO=false` |
 | P0-03 HTTP 行情 | 已修 | 策略配置补 `mdStream`；Aeron order mode 缺 `mdStream` 且未显式允许 HTTP 时启动失败 |
-| P0-04 Archive | 部分 | Recorder 增加 CTP 流；Runner tradeId 持久化去重；replay 已读取 consumer checkpoint，但 stopped recording 会回退到起点 |
-| P0-05 OrderUpdate | 已修 | `filled_qty` GREATEST、终态不被旧事件回退；SimLocal/CTP 改用 epoch 纳秒时间戳；跨重启 sequence 未做 |
-| P0-06 consumer 位点 | 部分 | 订单/成交 DB 失败已内存重试；持久化死信/checkpoint 恢复仍未做 |
-| P0-07 账本键 | 已修 | trades 物理主键已迁移 `(account_id,trading_day,trade_id)`；ledger 唯一键含 account；settlement reference 含 account |
-| P0-08 本地持仓 | 部分 | 每次 risk 刷新都按控制面快照重置；replay trade 去重仍只看进程内 |
-| P0-09 结算 | 部分 | 同日重复结算直接返回历史结果；ledger 现金只在插入成功时变动；多空并存/盘中保证金未做 |
-| P0-10 场所对账 | 部分 | 快照 TTL 5s、按 account 过滤、写快照 temp+rename；trades/accounts/CTP 仍缺 |
-| P0-11 手工/canary | 部分 | 手工单已接入账户限额与 5% 价格笼子；canary 非 TEST 禁用；统一账本仍未完全收敛 |
-| P0-12 CTP orderMeta | 部分 | orderMeta 已落盘并在启动恢复；仍需 CTP 未完成订单查询回填 |
-| P0-13 持仓快照 | 已修 | 整快照事务化 + timestamp 防旧快照 + 与最新成交时间比较；CTP 交易日验证待做 |
+| P0-04 Archive | 已修（运维约束） | Recorder 覆盖 2006/2007/2100-2103/2110-2113/2120-2123；启动时强制重挂当前 publication；replay 读取 consumer checkpoint 并校验 recording 范围；Runner tradeId 持久化去重。源 publication 重启后需重启 recorder 重挂 |
+| P0-05 OrderUpdate | 已修 | SBE `OrderUpdate.sequence`；Sim/CTP/SimVenue 持久化单调序号；DB `last_update_seq` 先比序号再比时间；`filled_qty` GREATEST；`filledQty` 本地只增不减 |
+| P0-06 consumer 位点 | 已修 | 失败时 checkpoint 不前进；成功后才推进；持久化 `aeron_consumer_failures`；订单/成交/请求内存重试；checkpoint 取多 image 最大位点 |
+| P0-07 账本键 | 已修 | trades 主键 `(account_id,trading_day,trade_id)`；ledger 唯一键含 account；settlement reference 含 account |
+| P0-08 本地持仓 | 已修 | 每次 risk 刷新用权威快照重置；trade 去重文件持久化 `(account,tradingDay,tradeId 命名空间)`；filledQty 累计只增 |
+| P0-09 结算/保证金 | 已修（CTP 数据待验） | positions 增加 long/short 独立均价；开平按 offset 分方向处理；结算按多空两边 PnL/保证金；重复结算返回历史；成交后按 `instrument_margins` 重算盘中保证金；CTP AccountSnapshot 落 `account_snapshots` |
+| P0-10 场所对账 | 部分 | SimLocal 已补 TTL/account/filled/原子快照；SimVenue 已补 health 新鲜度/sequenceGap；CTP 增加账户权益对账 `CTP_VENUE`。CTP orders/trades 全量对账仍需交易日 ReqQry 快照 |
+| P0-11 手工/canary | 部分 | 手工单接入日历/时段/行情龄/账户限额/5% 价格笼子；canary 非 TEST 禁用、走统一 `ExecutionLedgerService`、强制账户限额；手工单四眼审批和 CTP 分方向保证金仍待做 |
+| P0-12 CTP orderMeta | 已修（CTP 待验） | orderMeta 持久化 FrontID/SessionID/requestId/strategyKey；登录后 `ReqQryOrder` 回填；撤单使用订单原 FrontID/SessionID |
+| P0-13 持仓快照 | 已修 | 整批事务；timestamp 与最新成交时间比较；缺失合约定向删除而非 delete-all；long/short 均价随快照落库 |
 
-## 新 main 代码影响
+## P1/P2 进展
 
-```text
-P0-03 报告基线已过时：190 实际策略配置已有 mdStream=1001/1100。
-P0-10 main 新增 SimVenueReconciler/场所级对账，但原 SimLocal reconciler 缺 TTL/account，已补。
-P0-02 main 仍未默认关闭 auto-sim，已修。
-P0-01 main 仍未修 stop-all 语义，已修。
-```
+| 编号 | 状态 | 修复 |
+|---|---|---|
+| P1-01 对账刷新 | 部分 | `refresh` 改 REPEATABLE_READ 事务；risk 不再同步 refresh，只读缓存 |
+| P1-02 今昨仓拆单 | 未做 | 仍拒绝混合 CLOSE；需在 closeout 层拆两笔 |
+| P1-03 收盘双 owner | 未做 | Pair Runner 与 Scheduler 仍可能同时平仓 |
+| P1-04 交易日归属 | 已修 | `TradingCalendarService.tradingDayFor` 支持夜盘归属；orders/trades 显式写 trading_day；日限额按 trading_day；修复 Set 无序导致跳到错误交易日 |
+| P1-05 订单 ID | 已修 | control-plane `order_id_blocks` 原子分配；Runner 启动/耗尽时取一块，不再用毫秒取模；12 位空间校验 |
+| P1-06 配置 hash | 未做 | 仍只 hash strategies.config_json |
+| P1-07 审计链 | 已修 | advisory lock；SHA-256；id/created_at 纳入 hash；retention 已改为不 DELETE append-only 表 |
+| P1-08 安全 | 部分 | Agent token 支持 `agentId:token` 绑定；RISK 可执行 emergency POST；登录锁定/CTP 凭据加密仍待做 |
+| P1-09 SimLocal 语义 | 部分 | 增加 targetAgent/fencing 校验；账户/挂单/现金/手续费/已实现 PnL 快照恢复；today/yesterday 分桶；重启恢复已有基础 |
+| P1-10 配置缺失 | 部分 | fee/multiplier 缺失拒绝成交/结算；available 缺失拒绝开仓；账户限额缺失仍只告警不拒绝 |
+| P1-11 备份/运维 | 部分 | 增加 db-backup service+timer；replay 失败重启；Archive 容量/lag 告警未做 |
+| P1-12 自动化测试 | 部分 | 增加交易日历、Agent token、SBE sequence、position avg 测试；DB 故障注入/Testcontainers 未做 |
+| P1-13 runbook | 已修 | 补配置真相、行情 provenance、stop-all、控制面宕机、Archive replay、Adapter 重启、证据清单 |
+| P2-05 SimExchange 状态 | 已修 | snapshot 增加 cash/fees/orders/realisedPnl，启动恢复 open orders/account/positions |
+| P2-07 模板默认 | 已修 | 模板改为 `QF_AERON_ENABLED=true`、`QF_RECON_GATE_ENABLED=true`、canary=false |
+| P2-08 Aeron 背压 | 已修 | Sim/ORS/CTP publish 改为 5 秒有界等待，超时抛错而非无限自旋 |
 
 ## 验证
 
 ```text
 ./gradlew test PASS
-control-plane/runtime-runner/sim-exchange 已部署
-market ticks source=aeron，marketFresh=true
-Archive recorder 已录制 2006/2100-2103/2110-2113
+control-plane / runtime-agent / sim-exchange / sim-venue / archive-recorder 已部署
+market ticks source=aeron
+SimLocal venueReconciliationPass=true
+order_id_blocks 已分配且不重复
+aeron_consumer_positions 与 replay checkpoint 一致
+trades 主键 (account_id,trading_day,trade_id) 已生效
+positions.long_avg_price/short_avg_price 已迁移
 ```
 
-## 仍待
+## 仍需交易日/环境验证
 
 ```text
-P0-04 replay checkpoint 起点 / Runner 持久化去重
-P0-05 跨重启订单 sequence
-P0-06 消费失败重试/位点
-P0-07 trades 复合主键迁移
-P0-09 多空并存/盘中保证金/CTP 权益
-P0-11 手工单/canary 统一风控
-P0-12 CTP Adapter orderMeta 恢复
-P0-13 成交位点与快照顺序
-P1/P2 剩余项
-交易日真实验证
+CTP ReqQryOrder 回填与 Adapter kill -9 恢复
+CTP AccountSnapshot/CTP_VENUE 对账
+CTP 多空并存/盘中保证金/结算改价重跑
+Archive 在 CTP adapter 重启后的 recording 重挂
+stop-all + 持仓 + drain 实测
+控制面 10 分钟宕机 + replay 恰好一次
+5 日长稳 / HA / PITR / Windows Electron
 ```
