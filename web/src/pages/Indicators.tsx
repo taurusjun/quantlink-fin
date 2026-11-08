@@ -278,6 +278,13 @@ export default function Indicators() {
         data-testid="indicator-grid"
         sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 2 }}
       >
+        {filteredRows.length === 0 && (
+          <Card variant="outlined" sx={{ gridColumn: '1 / -1' }}>
+            <CardContent>
+              <Typography color="text.secondary">暂无指标数据</Typography>
+            </CardContent>
+          </Card>
+        )}
         {filteredRows.map((row) => {
           const displayStatus = isStale(row.value_ts) ? 'STALE' : row.status
           return (

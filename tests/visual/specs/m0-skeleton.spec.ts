@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 async function settle(page: import('@playwright/test').Page) {
-  await page.waitForLoadState('networkidle')
+  await page.waitForLoadState('load')
   await page.evaluate(async () => {
     if ('fonts' in document) await document.fonts.ready
   })
@@ -62,6 +62,19 @@ test.describe('M0 web skeleton', () => {
   })
 
   test('strategy wizard', async ({ page }) => {
+    await page.route('**/api/v1/me', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ username: 'test_admin', role: 'ADMIN', canTrade: true }),
+    }))
+    await page.route('**/api/v1/strategies', (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: '[]',
+    }))
+    await page.route('**/api/v1/strategy-deployments', (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: '[]',
+    }))
+    await page.route('**/api/v1/exchanges', (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: '[]',
+    }))
     await page.goto('/strategies')
     await page.getByTestId('create-strategy').click()
     await expect(page.getByText('新建策略 · 5 步向导')).toBeVisible()
