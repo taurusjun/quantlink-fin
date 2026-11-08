@@ -1,0 +1,53 @@
+# Aeron Archive 执行事件持久化
+
+## 组件
+
+```text
+quantlink-fin-aeron-archive.service   Archive 服务
+quantlink-fin-archive-recorder.service 录制执行流
+tools/archive/ArchiveRecorder.java   录制客户端
+```
+
+当前录制流：
+
+```text
+1001 行情
+2001/2002/2003/2004 通用执行流
+2120/2121/2122/2123 SimLocal ORS 订单/撤单/回报/成交
+```
+
+## 安装
+
+```bash
+curl -L -o /opt/quantlink-fin/archive/aeron-archive-1.54.0.jar \
+  https://repo1.maven.org/maven2/io/aeron/aeron-archive/1.54.0/aeron-archive-1.54.0.jar
+
+javac -cp "/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" \
+  -d /opt/quantlink-fin/archive tools/archive/ArchiveRecorder.java
+```
+
+服务单元：
+
+```text
+deploy/quantlink-fin-aeron-archive.service
+deploy/quantlink-fin-archive-recorder.service
+```
+
+关键配置：
+
+```text
+aeron.archive.control.stream.id=8010
+aeron.archive.control.response.channel=aeron:udp?endpoint=127.0.0.1:0
+aeron.archive.recording.events.stream.id=8011
+```
+
+注意：Archive 控制通道必须是 UDP；`aeron.archive.control.stream` 不是有效属性，正确名称为
+`aeron.archive.control.stream.id`。
+
+## 当前状态
+
+```text
+recording: 已接通
+replay:    未接通
+消费位点:   未接通
+```
