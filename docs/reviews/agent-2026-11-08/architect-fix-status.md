@@ -19,7 +19,7 @@
 | P0-10 场所对账 | 部分 | 快照 TTL 5s、按 account 过滤、写快照 temp+rename；trades/accounts/CTP 仍缺 |
 | P0-11 手工/canary | 部分 | 手工单已接入账户限额与 5% 价格笼子；canary 非 TEST 禁用；统一账本仍未完全收敛 |
 | P0-12 CTP orderMeta | 部分 | orderMeta 已落盘并在启动恢复；仍需 CTP 未完成订单查询回填 |
-| P0-13 持仓快照 | 部分 | 整快照事务化 + timestamp 防旧快照；成交位点比较未做 |
+| P0-13 持仓快照 | 已修 | 整快照事务化 + timestamp 防旧快照 + 与最新成交时间比较；CTP 交易日验证待做 |
 
 ## 新 main 代码影响
 
