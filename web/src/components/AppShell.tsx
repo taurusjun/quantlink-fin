@@ -122,10 +122,10 @@ export default function AppShell() {
     const onKey = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      if (event.altKey && event.key.toLowerCase() === 'c') {
+      if (event.altKey && event.code === 'KeyC') {
         event.preventDefault()
         setEmergency('cancel')
-      } else if (event.altKey && event.key.toLowerCase() === 's') {
+      } else if (event.altKey && event.code === 'KeyS') {
         event.preventDefault()
         setEmergency('stop')
       } else if (event.key === '/' && !event.metaKey && !event.ctrlKey) {
