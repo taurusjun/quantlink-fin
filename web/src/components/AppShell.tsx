@@ -52,10 +52,10 @@ const NAV_GROUPS = [
     items: [
       { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
       { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
+      { to: '/strategies', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
       { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
       { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
-      { to: '/strategies', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
     ],
   },
   {
