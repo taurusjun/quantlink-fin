@@ -16,6 +16,8 @@ public interface StrategyAlertMapper {
 
     Map<String, Object> findOrs(@Param("orsId") String orsId);
 
+    Map<String, Object> findAlert(@Param("alertId") long alertId);
+
     Map<String, Object> findLatest(@Param("strategyId") String strategyId,
                                    @Param("instrumentId") String instrumentId,
                                    @Param("side") String side);

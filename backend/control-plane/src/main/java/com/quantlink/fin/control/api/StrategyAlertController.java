@@ -133,7 +133,17 @@ public class StrategyAlertController {
     public Map<String, Object> ack(@PathVariable long id, Principal principal) {
         int updated = mapper.ackAlert(id, principal == null ? "trader" : principal.getName());
         if (updated == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unacknowledged alert: " + id);
+            Map<String, Object> current = mapper.findAlert(id);
+            if (current == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown alert: " + id);
+            }
+            if ("ACK".equals(String.valueOf(current.get("status")))) {
+                // A second browser tab or a retry after successful ACK is
+                // idempotent; do not surface a misleading 404.
+                return Map.of("alertId", id, "status", "ACK", "duplicate", true);
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "alert cannot be acknowledged in status: " + current.get("status"));
         }
         return Map.of("alertId", id, "status", "ACK");
     }

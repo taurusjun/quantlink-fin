@@ -26,6 +26,11 @@
         SELECT ors_id, account_id FROM ors_instances WHERE ors_id = #{orsId}
     </select>
 
+    <select id="findAlert" resultType="java.util.Map">
+        SELECT alert_id, status, acked_at, acked_by, silenced_until
+        FROM strategy_alerts WHERE alert_id = #{alertId}
+    </select>
+
     <select id="findLatest" resultType="java.util.Map">
         SELECT alert_id, status, acked_at, silenced_until FROM strategy_alerts
         WHERE strategy_id = #{strategyId} AND instrument_id = #{instrumentId} AND side = #{side}
