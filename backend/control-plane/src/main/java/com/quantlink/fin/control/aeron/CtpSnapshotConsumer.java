@@ -1,0 +1,139 @@
+package com.quantlink.fin.control.aeron;
+
+import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.control.market.CtpSnapshotService;
+import com.quantlink.fin.sbe.CtpOrderSnapshotDecoder;
+import com.quantlink.fin.sbe.CtpTradeSnapshotDecoder;
+import com.quantlink.fin.sbe.MessageHeaderDecoder;
+import io.aeron.Aeron;
+import io.aeron.Subscription;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Consumes CTP ReqQryOrder/ReqQryTrade snapshots. The empty-id message is the
+ * end-of-snapshot marker and triggers an atomic replacement.
+ */
+@Component
+public class CtpSnapshotConsumer {
+    private final CtpSnapshotService snapshots;
+    private final boolean enabled;
+    private final String aeronDir;
+    private final Map<String, List<CtpSnapshotService.OrderRow>> orders = new HashMap<>();
+    private final Map<String, List<CtpSnapshotService.TradeRow>> trades = new HashMap<>();
+    private Aeron aeron;
+    private Subscription orderSubscription;
+    private Subscription tradeSubscription;
+    private Thread worker;
+    private volatile boolean running;
+
+    public CtpSnapshotConsumer(CtpSnapshotService snapshots,
+                               @Value("${qf.aeron.enabled:false}") boolean enabled,
+                               @Value("${qf.aeron.dir:}") String aeronDir) {
+        this.snapshots = snapshots;
+        this.enabled = enabled;
+        this.aeronDir = aeronDir;
+    }
+
+    @PostConstruct
+    public void start() {
+        if (!enabled) return;
+        try {
+            Aeron.Context context = new Aeron.Context();
+            if (aeronDir != null && !aeronDir.isBlank()) context.aeronDirectoryName(aeronDir);
+            aeron = Aeron.connect(context);
+            orderSubscription = aeron.addSubscription(
+                AeronStreams.CHANNEL, AeronStreams.CTP_ORDER_SNAPSHOT);
+            tradeSubscription = aeron.addSubscription(
+                AeronStreams.CHANNEL, AeronStreams.CTP_TRADE_SNAPSHOT);
+            running = true;
+            worker = new Thread(this::run, "qf-ctp-snapshots");
+            worker.setDaemon(true);
+            worker.start();
+        } catch (Exception ex) {
+            running = false;
+        }
+    }
+
+    private void run() {
+        while (running) {
+            orderSubscription.poll((buffer, offset, length, header) -> {
+                try {
+                    CtpOrderSnapshotDecoder decoder = new CtpOrderSnapshotDecoder()
+                        .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                    String account = trim(decoder.accountId());
+                    if (decoder.clientOrderId() == 0 && trim(decoder.instrumentId()).isEmpty()) {
+                        applyOrders(account, decoder.timestamp());
+                    } else {
+                        orders.computeIfAbsent(account, ignored -> new ArrayList<>()).add(
+                            new CtpSnapshotService.OrderRow(
+                                decoder.clientOrderId(), trim(decoder.instrumentId()),
+                                trim(decoder.exchangeId()), trim(decoder.orderSysId()),
+                                decoder.status().name(), decoder.price(), decoder.qty(),
+                                decoder.filledQty(), decoder.remainingQty(),
+                                trim(decoder.tradingDay())));
+                    }
+                } catch (RuntimeException ex) {
+                    System.err.println("[ctp-snapshot] order: " + ex.getMessage());
+                }
+            }, 10);
+            tradeSubscription.poll((buffer, offset, length, header) -> {
+                try {
+                    CtpTradeSnapshotDecoder decoder = new CtpTradeSnapshotDecoder()
+                        .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                    String account = trim(decoder.accountId());
+                    if (trim(decoder.tradeId()).isEmpty()) {
+                        applyTrades(account, decoder.timestamp());
+                    } else {
+                        trades.computeIfAbsent(account, ignored -> new ArrayList<>()).add(
+                            new CtpSnapshotService.TradeRow(
+                                decoder.clientOrderId(), trim(decoder.tradeId()),
+                                trim(decoder.instrumentId()), trim(decoder.exchangeId()),
+                                decoder.side() == com.quantlink.fin.sbe.Side.BUY ? "B" : "S",
+                                decoder.price(), decoder.qty(), trim(decoder.tradingDay())));
+                    }
+                } catch (RuntimeException ex) {
+                    System.err.println("[ctp-snapshot] trade: " + ex.getMessage());
+                }
+            }, 10);
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private void applyOrders(String account, long timestamp) {
+        List<CtpSnapshotService.OrderRow> rows = orders.remove(account);
+        if (rows != null) snapshots.replaceOrders(account, rows, timestamp);
+    }
+
+    private void applyTrades(String account, long timestamp) {
+        List<CtpSnapshotService.TradeRow> rows = trades.remove(account);
+        if (rows != null) snapshots.replaceTrades(account, rows, timestamp);
+    }
+
+    private static String trim(String value) {
+        int end = 0;
+        while (end < value.length() && value.charAt(end) != 0) end++;
+        return value.substring(0, end).trim();
+    }
+
+    @PreDestroy
+    public void stop() {
+        running = false;
+        if (worker != null) worker.interrupt();
+        if (orderSubscription != null) orderSubscription.close();
+        if (tradeSubscription != null) tradeSubscription.close();
+        if (aeron != null) aeron.close();
+    }
+}

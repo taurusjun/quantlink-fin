@@ -26,6 +26,7 @@
         <type name="TradeId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
         <type name="RequestId" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
         <type name="StrategyKey" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
+        <type name="TradingDay" primitiveType="char" length="8" characterEncoding="US-ASCII"/>
         <type name="Reason" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
         <type name="GatewayId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
         <type name="HealthMessage" primitiveType="char" length="128" characterEncoding="US-ASCII"/>
@@ -201,4 +202,32 @@
         <field name="message" id="5" type="HealthMessage"/>
         <field name="timestamp" id="6" type="uint64"/>
     </sbe:message>
+    <sbe:message name="CtpOrderSnapshot" id="12" description="CTP order query snapshot">
+        <field name="accountId" id="1" type="AccountId"/>
+        <field name="clientOrderId" id="2" type="uint64"/>
+        <field name="instrumentId" id="3" type="InstrumentId"/>
+        <field name="exchangeId" id="4" type="GatewayId"/>
+        <field name="orderSysId" id="5" type="OrderId"/>
+        <field name="status" id="6" type="OrderStatus"/>
+        <field name="price" id="7" type="double"/>
+        <field name="qty" id="8" type="int32"/>
+        <field name="filledQty" id="9" type="int32"/>
+        <field name="remainingQty" id="10" type="int32"/>
+        <field name="tradingDay" id="11" type="TradingDay"/>
+        <field name="timestamp" id="12" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="CtpTradeSnapshot" id="13" description="CTP trade query snapshot">
+        <field name="accountId" id="1" type="AccountId"/>
+        <field name="clientOrderId" id="2" type="uint64"/>
+        <field name="tradeId" id="3" type="TradeId"/>
+        <field name="instrumentId" id="4" type="InstrumentId"/>
+        <field name="exchangeId" id="5" type="GatewayId"/>
+        <field name="side" id="6" type="Side"/>
+        <field name="price" id="7" type="double"/>
+        <field name="qty" id="8" type="int32"/>
+        <field name="tradingDay" id="9" type="TradingDay"/>
+        <field name="timestamp" id="10" type="uint64"/>
+    </sbe:message>
+
 </sbe:messageSchema>

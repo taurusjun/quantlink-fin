@@ -19,6 +19,8 @@
 
 #include "quantlink_fin_sbe/AccountSnapshot.h"
 #include "quantlink_fin_sbe/CancelRequest.h"
+#include "quantlink_fin_sbe/CtpOrderSnapshot.h"
+#include "quantlink_fin_sbe/CtpTradeSnapshot.h"
 #include "quantlink_fin_sbe/MarketData.h"
 #include "quantlink_fin_sbe/MessageHeader.h"
 #include "quantlink_fin_sbe/OrderRequest.h"
@@ -45,7 +47,8 @@ public:
                    int updateStream = 2002, int tradeStream = 2003,
                    int cancelStream = 2004, std::string agentId = "",
                    std::string boundAccount = "", long expectedFencingToken = 0,
-                   int positionStream = 2006, int accountStream = 2007)
+                   int positionStream = 2006, int accountStream = 2007,
+                   int orderSnapshotStream = 2008, int tradeSnapshotStream = 2009)
         : session_(session), agentId_(std::move(agentId)),
           boundAccount_(std::move(boundAccount)),
           expectedFencingToken_(expectedFencingToken) {
@@ -61,6 +64,10 @@ public:
         cancelSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", cancelStream));
         positionPub_ = findPublication(aeron_->addPublication("aeron:ipc", positionStream));
         accountPub_ = findPublication(aeron_->addPublication("aeron:ipc", accountStream));
+        orderSnapshotPub_ = findPublication(
+            aeron_->addPublication("aeron:ipc", orderSnapshotStream));
+        tradeSnapshotPub_ = findPublication(
+            aeron_->addPublication("aeron:ipc", tradeSnapshotStream));
 
         session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
         session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
@@ -117,6 +124,75 @@ public:
             .positionProfit(0)
             .timestamp(epochNanos());
         offer(*accountPub_, buffer, message.encodedLength() + 8);
+    }
+
+    void publishOrderSnapshot(const std::string& accountId,
+                              const std::vector<OrderSnapshot>& orders,
+                              std::uint64_t timestamp) {
+        for (const auto& order : orders) {
+            alignas(64) char storage[2048];
+            std::memset(storage, 0, sizeof(storage));
+            aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+            quantlink_fin_sbe::CtpOrderSnapshot message;
+            message.wrapAndApplyHeader(storage, 0, sizeof(storage))
+                .putAccountId(accountId)
+                .clientOrderId(order.clientOrderId)
+                .putInstrumentId(order.instrumentId)
+                .putExchangeId(order.exchangeId)
+                .putOrderSysId(order.orderSysId)
+                .status(status(order.status))
+                .price(order.price)
+                .qty(order.qty)
+                .filledQty(order.filledQty)
+                .remainingQty(order.remainingQty)
+                .putTradingDay(order.tradingDay)
+                .timestamp(timestamp);
+            offer(*orderSnapshotPub_, buffer, message.encodedLength() + 8);
+        }
+        alignas(64) char storage[512];
+        std::memset(storage, 0, sizeof(storage));
+        aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        quantlink_fin_sbe::CtpOrderSnapshot end;
+        end.wrapAndApplyHeader(storage, 0, sizeof(storage))
+            .putAccountId(accountId)
+            .clientOrderId(0)
+            .putInstrumentId("")
+            .timestamp(timestamp);
+        offer(*orderSnapshotPub_, buffer, end.encodedLength() + 8);
+    }
+
+    void publishTradeSnapshot(const std::string& accountId,
+                              const std::vector<TradeSnapshot>& trades,
+                              std::uint64_t timestamp) {
+        for (const auto& trade : trades) {
+            alignas(64) char storage[2048];
+            std::memset(storage, 0, sizeof(storage));
+            aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+            quantlink_fin_sbe::CtpTradeSnapshot message;
+            message.wrapAndApplyHeader(storage, 0, sizeof(storage))
+                .putAccountId(accountId)
+                .clientOrderId(trade.clientOrderId)
+                .putTradeId(trade.tradeId)
+                .putInstrumentId(trade.instrumentId)
+                .putExchangeId(trade.exchangeId)
+                .side(trade.side == Side::BUY ? quantlink_fin_sbe::Side::BUY
+                    : quantlink_fin_sbe::Side::SELL)
+                .price(trade.price)
+                .qty(trade.qty)
+                .putTradingDay(trade.tradingDay)
+                .timestamp(timestamp);
+            offer(*tradeSnapshotPub_, buffer, message.encodedLength() + 8);
+        }
+        alignas(64) char storage[512];
+        std::memset(storage, 0, sizeof(storage));
+        aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        quantlink_fin_sbe::CtpTradeSnapshot end;
+        end.wrapAndApplyHeader(storage, 0, sizeof(storage))
+            .putAccountId(accountId)
+            .clientOrderId(0)
+            .putTradeId("")
+            .timestamp(timestamp);
+        offer(*tradeSnapshotPub_, buffer, end.encodedLength() + 8);
     }
 
     void poll() {
@@ -190,6 +266,8 @@ public:
         tradePub_.reset();
         positionPub_.reset();
         accountPub_.reset();
+        orderSnapshotPub_.reset();
+        tradeSnapshotPub_.reset();
         orderSub_.reset();
         cancelSub_.reset();
         aeron_.reset();
@@ -338,6 +416,8 @@ private:
     std::shared_ptr<aeron::Publication> tradePub_;
     std::shared_ptr<aeron::Publication> positionPub_;
     std::shared_ptr<aeron::Publication> accountPub_;
+    std::shared_ptr<aeron::Publication> orderSnapshotPub_;
+    std::shared_ptr<aeron::Publication> tradeSnapshotPub_;
     std::shared_ptr<aeron::Subscription> orderSub_;
     std::shared_ptr<aeron::Subscription> cancelSub_;
     std::string agentId_;

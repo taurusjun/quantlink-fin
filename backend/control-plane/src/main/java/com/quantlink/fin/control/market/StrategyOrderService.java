@@ -20,6 +20,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -135,6 +136,24 @@ public class StrategyOrderService {
             intValue(position.get("today_long")), intValue(position.get("today_short")),
             intValue(position.get("yesterday_long")), intValue(position.get("yesterday_short")));
         if (!resolution.allowed()) {
+            List<Map<String, Object>> legs = splitClose(request, side, exchange, position);
+            if (legs.size() > 1) {
+                List<Map<String, Object>> executed = new ArrayList<>();
+                for (Map<String, Object> leg : legs) {
+                    executed.add(submit(new Request(request.strategyId(), request.orsId(),
+                        request.accountId(), request.instrumentId(), request.side(),
+                        request.price(), ((Number) leg.get("qty")).intValue(),
+                        String.valueOf(leg.get("offset")), request.timeInForce(),
+                        request.signal()), principal));
+                }
+                Map<String, Object> out = new LinkedHashMap<>(executed.get(0));
+                out.put("clientOrderId", executed.get(0).get("clientOrderId"));
+                out.put("clientOrderIds", executed.stream()
+                    .map(row -> row.get("clientOrderId")).toList());
+                out.put("legs", executed);
+                out.put("split", true);
+                return out;
+            }
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, resolution.reason());
         }
 
@@ -301,6 +320,30 @@ public class StrategyOrderService {
                 "signal", request.signal() == null ? "" : request.signal())),
             requestId);
         return out;
+    }
+
+    private List<Map<String, Object>> splitClose(Request request, String side,
+                                                  String exchange,
+                                                  Map<String, Object> position) {
+        if (!"CLOSE".equalsIgnoreCase(request.offset())) return List.of();
+        if (!"SHFE".equalsIgnoreCase(exchange) && !"INE".equalsIgnoreCase(exchange)) {
+            return List.of();
+        }
+        int today = "B".equals(side)
+            ? intValue(position.get("today_short")) : intValue(position.get("today_long"));
+        int yesterday = "B".equals(side)
+            ? intValue(position.get("yesterday_short")) : intValue(position.get("yesterday_long"));
+        if (today <= 0 || yesterday <= 0 || request.qty() <= Math.max(today, yesterday)) {
+            return List.of();
+        }
+        int total = today + yesterday;
+        if (request.qty() > total) return List.of();
+        int first = Math.min(today, request.qty());
+        int second = request.qty() - first;
+        if (second <= 0) return List.of();
+        return List.of(
+            Map.of("offset", "CLOSE_TODAY", "qty", first),
+            Map.of("offset", "CLOSE_YESTERDAY", "qty", second));
     }
 
     private boolean sessionOpen(String instrumentId, Map<String, Object> common) {

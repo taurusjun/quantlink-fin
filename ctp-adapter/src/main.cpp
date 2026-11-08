@@ -41,6 +41,8 @@ int main(int argc, char** argv) {
     int cancelStream = 2004;
     int positionStream = 2006;
     int accountStream = 2007;
+    int orderSnapshotStream = 2008;
+    int tradeSnapshotStream = 2009;
     int positionIntervalSeconds = 30;
     std::string agentId;
     std::string boundAccount;
@@ -88,6 +90,10 @@ int main(int argc, char** argv) {
             positionStream = std::atoi(argv[++i]);
         } else if (arg == "--account-stream" && i + 1 < argc) {
             accountStream = std::atoi(argv[++i]);
+        } else if (arg == "--order-snapshot-stream" && i + 1 < argc) {
+            orderSnapshotStream = std::atoi(argv[++i]);
+        } else if (arg == "--trade-snapshot-stream" && i + 1 < argc) {
+            tradeSnapshotStream = std::atoi(argv[++i]);
         } else if (arg == "--position-interval" && i + 1 < argc) {
             positionIntervalSeconds = std::atoi(argv[++i]);
         } else if (arg == "--agent-id" && i + 1 < argc) {
@@ -242,10 +248,13 @@ int main(int argc, char** argv) {
         if (!aeronDir.empty()) {
             bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session,
                 mdStream, orderStream, updateStream, tradeStream, cancelStream,
-                agentId, boundAccount, expectedFencingToken, positionStream, accountStream);
+                agentId, boundAccount, expectedFencingToken, positionStream, accountStream,
+                orderSnapshotStream, tradeSnapshotStream);
             if (!boundAccount.empty()) {
                 bridge->publishPositions(boundAccount, session->queryPositions());
                 bridge->publishAccount(boundAccount, session->queryAccount());
+                bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
+                bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
             }
         }
         if (streamSeconds > 0 || daemonMode) {
@@ -258,6 +267,8 @@ int main(int argc, char** argv) {
                     && i > 0 && i % (positionIntervalSeconds * 10L) == 0) {
                     bridge->publishPositions(boundAccount, session->queryPositions());
                     bridge->publishAccount(boundAccount, session->queryAccount());
+                    bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
+                    bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }

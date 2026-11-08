@@ -119,6 +119,12 @@ public:
     virtual OrderReport cancelOrder(std::uint64_t clientOrderId) = 0;
     virtual AccountSnapshot queryAccount() = 0;
     virtual std::vector<PositionSnapshot> queryPositions() = 0;
+    virtual std::vector<OrderSnapshot> queryOrders() {
+        return {};
+    }
+    virtual std::vector<TradeSnapshot> queryTrades() {
+        return {};
+    }
     virtual SessionState state() const = 0;
 
     // Optional simulation hooks. Live CTP ignores them.

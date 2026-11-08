@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.fin.control.mapper.CtpSnapshotMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -17,7 +18,9 @@ import java.util.Map;
 @Service
 public class CtpVenueReconciler {
     private final AccountSnapshotService snapshots;
+    private final CtpSnapshotMapper ctpSnapshots;
     private final TradingMapper trading;
+    private final TradingCalendarService calendar;
     private final boolean enabled;
     private final long maxAgeSeconds;
     private final double absoluteTolerance;
@@ -25,13 +28,17 @@ public class CtpVenueReconciler {
 
     public CtpVenueReconciler(
         AccountSnapshotService snapshots,
+        CtpSnapshotMapper ctpSnapshots,
         TradingMapper trading,
+        TradingCalendarService calendar,
         @Value("${qf.recon.ctp.enabled:true}") boolean enabled,
         @Value("${qf.recon.ctp.max-age-seconds:90}") long maxAgeSeconds,
         @Value("${qf.recon.ctp.absolute-tolerance:1.0}") double absoluteTolerance,
         @Value("${qf.recon.ctp.relative-tolerance:0.0001}") double relativeTolerance) {
         this.snapshots = snapshots;
+        this.ctpSnapshots = ctpSnapshots;
         this.trading = trading;
+        this.calendar = calendar;
         this.enabled = enabled;
         this.maxAgeSeconds = maxAgeSeconds;
         this.absoluteTolerance = absoluteTolerance;
@@ -66,8 +73,70 @@ public class CtpVenueReconciler {
         compare("balance", local.get("balance"), snapshot.get("balance"), differences);
         compare("available", local.get("available"), snapshot.get("available"), differences);
         compare("margin", local.get("margin"), snapshot.get("margin"), differences);
+
+        java.time.Instant ordersAt = ctpSnapshots.latestState(accountId, "ORDERS");
+        java.time.Instant tradesAt = ctpSnapshots.latestState(accountId, "TRADES");
+        if (ordersAt == null || ordersAt.isBefore(java.time.Instant.now()
+            .minusSeconds(maxAgeSeconds))) {
+            differences.add("CTP order snapshot missing or stale: " + ordersAt);
+        } else {
+            compareOrders(accountId, differences);
+        }
+        if (tradesAt == null || tradesAt.isBefore(java.time.Instant.now()
+            .minusSeconds(maxAgeSeconds))) {
+            differences.add("CTP trade snapshot missing or stale: " + tradesAt);
+        } else {
+            compareTrades(accountId, differences);
+        }
         return new VenueReconciler.Result(differences.isEmpty(), "CTP_VENUE", true,
             0, 0, differences);
+    }
+
+    private void compareOrders(String accountId, List<String> differences) {
+        Map<Long, Map<String, Object>> local = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> row : ctpSnapshots.listLocalOpenOrders(accountId)) {
+            local.put(((Number) row.get("client_order_id")).longValue(), row);
+        }
+        Map<Long, Map<String, Object>> venue = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> row : ctpSnapshots.listCtpOpenOrders(accountId)) {
+            venue.put(((Number) row.get("client_order_id")).longValue(), row);
+        }
+        for (Long id : local.keySet()) {
+            if (!venue.containsKey(id)) differences.add("CTP missing order=" + id);
+        }
+        for (Long id : venue.keySet()) {
+            if (!local.containsKey(id)) differences.add("local missing CTP order=" + id);
+        }
+        for (Map.Entry<Long, Map<String, Object>> entry : local.entrySet()) {
+            Map<String, Object> remote = venue.get(entry.getKey());
+            if (remote == null) continue;
+            int localFilled = ((Number) entry.getValue().get("filled_qty")).intValue();
+            int remoteFilled = ((Number) remote.get("filled_qty")).intValue();
+            if (localFilled != remoteFilled) {
+                differences.add("CTP filled order=" + entry.getKey()
+                    + " local=" + localFilled + " ctp=" + remoteFilled);
+            }
+        }
+    }
+
+    private void compareTrades(String accountId, List<String> differences) {
+        String day;
+        try {
+            day = calendar.tradingDayForNow()
+                .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+        } catch (RuntimeException ex) {
+            differences.add("trading calendar unavailable for CTP trade reconciliation");
+            return;
+        }
+        List<Map<String, Object>> local = ctpSnapshots.listLocalTrades(accountId, day);
+        List<Map<String, Object>> venue = ctpSnapshots.listCtpTrades(accountId, day);
+        long localQty = local.stream().mapToLong(row -> ((Number) row.get("qty")).longValue()).sum();
+        long venueQty = venue.stream().mapToLong(row -> ((Number) row.get("qty")).longValue()).sum();
+        if (local.size() != venue.size() || localQty != venueQty) {
+            differences.add("CTP trades day=" + day + " localCount=" + local.size()
+                + " ctpCount=" + venue.size() + " localQty=" + localQty
+                + " ctpQty=" + venueQty);
+        }
     }
 
     private void compare(String field, Object localValue, Object venueValue,

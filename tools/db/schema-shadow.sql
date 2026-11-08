@@ -719,3 +719,46 @@ CREATE TABLE IF NOT EXISTS aeron_consumer_failures (
 );
 CREATE INDEX IF NOT EXISTS idx_aeron_consumer_failures_open
     ON aeron_consumer_failures (event_type, event_key) WHERE resolved_at IS NULL;
+
+
+-- P0-10: CTP ReqQryOrder/ReqQryTrade snapshots used for venue reconciliation.
+CREATE TABLE IF NOT EXISTS ctp_order_snapshots (
+    account_id      TEXT NOT NULL,
+    client_order_id BIGINT NOT NULL,
+    instrument_id   TEXT NOT NULL DEFAULT '',
+    exchange_id     TEXT NOT NULL DEFAULT '',
+    order_sys_id    TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'NEW',
+    price           NUMERIC(20, 6) NOT NULL DEFAULT 0,
+    qty             INTEGER NOT NULL DEFAULT 0,
+    filled_qty      INTEGER NOT NULL DEFAULT 0,
+    remaining_qty   INTEGER NOT NULL DEFAULT 0,
+    trading_day     DATE,
+    snapshot_at     TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (account_id, client_order_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ctp_order_snapshots_account
+    ON ctp_order_snapshots (account_id, snapshot_at DESC);
+
+CREATE TABLE IF NOT EXISTS ctp_trade_snapshots (
+    account_id      TEXT NOT NULL,
+    trading_day     DATE NOT NULL,
+    trade_id        TEXT NOT NULL,
+    client_order_id BIGINT NOT NULL,
+    instrument_id   TEXT NOT NULL DEFAULT '',
+    exchange_id     TEXT NOT NULL DEFAULT '',
+    side            CHAR(1) NOT NULL DEFAULT 'B',
+    price           NUMERIC(20, 6) NOT NULL DEFAULT 0,
+    qty             INTEGER NOT NULL DEFAULT 0,
+    snapshot_at     TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (account_id, trading_day, trade_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ctp_trade_snapshots_account
+    ON ctp_trade_snapshots (account_id, trading_day, snapshot_at DESC);
+
+CREATE TABLE IF NOT EXISTS ctp_snapshot_state (
+    account_id      TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    snapshot_at     TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (account_id, kind)
+);

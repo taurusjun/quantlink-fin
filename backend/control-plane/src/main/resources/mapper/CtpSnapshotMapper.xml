@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.CtpSnapshotMapper">
+
+    <delete id="deleteOrders">
+        DELETE FROM ctp_order_snapshots WHERE account_id = #{accountId}
+    </delete>
+
+    <insert id="insertOrder">
+        INSERT INTO ctp_order_snapshots
+            (account_id, client_order_id, instrument_id, exchange_id, order_sys_id,
+             status, price, qty, filled_qty, remaining_qty, trading_day, snapshot_at)
+        VALUES (#{accountId}, #{clientOrderId}, #{instrumentId}, #{exchangeId},
+                #{orderSysId}, #{status}, #{price}, #{qty}, #{filledQty}, #{remainingQty},
+                NULLIF(#{tradingDay}, '')::date,
+                to_timestamp(#{snapshotAt} / 1000000000.0))
+    </insert>
+
+    <delete id="deleteTrades">
+        DELETE FROM ctp_trade_snapshots WHERE account_id = #{accountId}
+    </delete>
+
+    <insert id="insertTrade">
+        INSERT INTO ctp_trade_snapshots
+            (account_id, client_order_id, trade_id, instrument_id, exchange_id,
+             side, price, qty, trading_day, snapshot_at)
+        VALUES (#{accountId}, #{clientOrderId}, #{tradeId}, #{instrumentId},
+                #{exchangeId}, #{side}, #{price}, #{qty},
+                NULLIF(#{tradingDay}, '')::date,
+                to_timestamp(#{snapshotAt} / 1000000000.0))
+    </insert>
+
+    <insert id="upsertState">
+        INSERT INTO ctp_snapshot_state (account_id, kind, snapshot_at)
+        VALUES (#{accountId}, #{kind}, to_timestamp(#{snapshotAt} / 1000000000.0))
+        ON CONFLICT (account_id, kind) DO UPDATE SET
+            snapshot_at = GREATEST(ctp_snapshot_state.snapshot_at, EXCLUDED.snapshot_at)
+    </insert>
+
+    <select id="latestState" resultType="java.time.Instant">
+        SELECT snapshot_at FROM ctp_snapshot_state
+        WHERE account_id = #{accountId} AND kind = #{kind}
+    </select>
+
+    <select id="listCtpOpenOrders" resultType="java.util.Map">
+        SELECT client_order_id, instrument_id, status, qty, filled_qty, remaining_qty, price
+        FROM ctp_order_snapshots
+        WHERE account_id = #{accountId}
+          AND status NOT IN ('FILLED', 'CANCELED', 'REJECTED', 'FAILED')
+        ORDER BY client_order_id
+    </select>
+
+    <select id="listLocalOpenOrders" resultType="java.util.Map">
+        SELECT client_order_id, instrument_id, status, qty, filled_qty, price
+        FROM orders
+        WHERE account_id = #{accountId}
+          AND status NOT IN ('FILLED', 'CANCELED', 'REJECTED', 'FAILED')
+        ORDER BY client_order_id
+    </select>
+
+    <select id="listCtpTrades" resultType="java.util.Map">
+        SELECT trade_id, client_order_id, instrument_id, side, price, qty
+        FROM ctp_trade_snapshots
+        WHERE account_id = #{accountId} AND trading_day = #{tradingDay}::date
+        ORDER BY trade_id
+    </select>
+
+    <select id="listLocalTrades" resultType="java.util.Map">
+        SELECT trade_id, client_order_id, instrument_id, side, price, qty
+        FROM trades
+        WHERE account_id = #{accountId} AND trading_day = #{tradingDay}::date
+        ORDER BY trade_id
+    </select>
+</mapper>

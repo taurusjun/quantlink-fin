@@ -225,6 +225,44 @@ public:
         return positions_;
     }
 
+    std::vector<OrderSnapshot> queryOrders() override {
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            return orders_;
+        }
+        CThostFtdcQryOrderField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            orders_.clear();
+            ordersReady_ = false;
+        }
+        trader_->ReqQryOrder(&field, nextRequestId());
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait_for(lock, std::chrono::seconds(5), [this] { return ordersReady_; });
+        return orders_;
+    }
+
+    std::vector<TradeSnapshot> queryTrades() override {
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            return trades_;
+        }
+        CThostFtdcQryTradeField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            trades_.clear();
+            tradesReady_ = false;
+        }
+        trader_->ReqQryTrade(&field, nextRequestId());
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait_for(lock, std::chrono::seconds(5), [this] { return tradesReady_; });
+        return trades_;
+    }
+
     SessionState state() const override {
         return state_.load();
     }
@@ -266,6 +304,18 @@ public:
     }
 
 private:
+    static std::string orderStatusText(char status) {
+        switch (status) {
+            case '0': return "FILLED";
+            case '1': return "PARTIAL";
+            case '2': return "PARTIAL";
+            case '3': return "OPEN";
+            case '4': return "CANCELED";
+            case '5': return "CANCELED";
+            default: return "NEW";
+        }
+    }
+
     class TraderSpi final : public CThostFtdcTraderSpi {
     public:
         explicit TraderSpi(CtpLiveSession& owner) : owner_(owner) {
@@ -456,14 +506,57 @@ private:
                 if (meta.exchangeId.empty()) meta.exchangeId = order->ExchangeID;
                 if (order->FrontID > 0) meta.frontId = order->FrontID;
                 if (order->SessionID > 0) meta.sessionId = order->SessionID;
+                OrderSnapshot snapshot;
+                snapshot.clientOrderId = clientOrderId;
+                snapshot.instrumentId = order->InstrumentID;
+                snapshot.exchangeId = order->ExchangeID;
+                snapshot.orderSysId = order->OrderSysID;
+                snapshot.status = orderStatusText(order->OrderStatus);
+                snapshot.price = order->LimitPrice;
+                snapshot.qty = order->VolumeTotal;
+                snapshot.filledQty = order->VolumeTraded;
+                snapshot.remainingQty = std::max(0, order->VolumeTotal - order->VolumeTraded);
+                snapshot.tradingDay = order->TradingDay;
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.orders_.push_back(std::move(snapshot));
                 // requestId/strategyKey remain from the persisted file when
                 // present. The control plane can also attribute by
                 // clientOrderId for orders that predate this adapter process.
             }
             if (isLast) {
                 owner_.saveOrderMeta();
+                {
+                    std::lock_guard<std::mutex> lock(owner_.mutex_);
+                    owner_.ordersReady_ = true;
+                }
+                owner_.cv_.notify_all();
                 std::cout << "[ctp] order meta recovered count="
                           << owner_.orderMeta_.size() << "\n";
+            }
+        }
+
+        void OnRspQryTrade(CThostFtdcTradeField* trade, CThostFtdcRspInfoField* info,
+                           int, bool isLast) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] trade query failed: " << info->ErrorID << " "
+                          << info->ErrorMsg << "\n";
+            } else if (trade != nullptr) {
+                TradeSnapshot snapshot;
+                snapshot.clientOrderId = std::strtoull(trade->OrderRef, nullptr, 10);
+                snapshot.tradeId = trade->TradeID;
+                snapshot.instrumentId = trade->InstrumentID;
+                snapshot.exchangeId = trade->ExchangeID;
+                snapshot.side = trade->Direction == THOST_FTDC_D_Buy ? Side::BUY : Side::SELL;
+                snapshot.price = trade->Price;
+                snapshot.qty = trade->Volume;
+                snapshot.tradingDay = trade->TradingDay;
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.trades_.push_back(std::move(snapshot));
+            }
+            if (isLast) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.tradesReady_ = true;
+                owner_.cv_.notify_all();
             }
         }
 
@@ -632,8 +725,12 @@ private:
     bool mdReady_{false};
     bool accountReady_{false};
     bool positionsReady_{false};
+    bool ordersReady_{false};
+    bool tradesReady_{false};
     AccountSnapshot account_;
     std::vector<PositionSnapshot> positions_;
+    std::vector<OrderSnapshot> orders_;
+    std::vector<TradeSnapshot> trades_;
     ReportHandler orderHandler_;
     TickHandler tickHandler_;
     TradeHandler tradeHandler_;
