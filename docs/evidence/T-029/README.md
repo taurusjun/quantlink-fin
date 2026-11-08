@@ -204,7 +204,7 @@ Sim Venue 作为 7×24 模拟交易所，被允许绕过真实交易日历。
 }
 ```
 
-验证后策略已置为 `STOPPED`，临时绑定已删除。
+验证后临时策略、绑定、测试订单/成交/持仓已清理。
 
 ## 7. 下一交易日
 
@@ -240,3 +240,19 @@ Sim Venue 作为 7×24 模拟交易所，被允许绕过真实交易日历。
   "positions": 1
 }
 ```
+
+## 9. 测试数据清理
+
+2026-11-08 已完成清理：
+
+```text
+临时策略 T029-SIMVENUE-STRAT       已删除
+测试 orders                          8 条删除
+测试 trades                          5 条删除
+测试 positions                       1 条删除
+测试 strategy_positions              1 条删除
+SIMVENUE-001 账户余额/可用资金       重置为 1,000,000
+SimVenue snapshot/journal/health     重置，恢复后 sequence=0、positions=0
+```
+
+`ledger_entries` 和 `audit_log` 是追加式审计表，按设计未删除；它们保留测试动作的审计痕迹。
