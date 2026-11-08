@@ -21,7 +21,18 @@ public class PositionSnapshotService {
     }
 
     @Transactional
-    public void replace(String accountId, List<Row> rows) {
+    public void replace(String accountId, List<Row> rows, long snapshotTimestampNanos) {
+        if (snapshotTimestampNanos > 0) {
+            java.time.Instant latestTrade = mapper.latestTradeAt(accountId);
+            java.time.Instant snapshot = java.time.Instant.ofEpochSecond(
+                snapshotTimestampNanos / 1_000_000_000L,
+                snapshotTimestampNanos % 1_000_000_000L);
+            if (latestTrade != null && snapshot.isBefore(latestTrade)) {
+                System.err.println("[position-snapshot] ignoring snapshot older than fill account="
+                    + accountId + " snapshot=" + snapshot + " trade=" + latestTrade);
+                return;
+            }
+        }
         mapper.insertHistory(accountId);
         mapper.deletePositions(accountId);
         for (Row row : rows) {

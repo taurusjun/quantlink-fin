@@ -27,4 +27,9 @@
             yesterday_short=EXCLUDED.yesterday_short,
             avg_price=EXCLUDED.avg_price, updated_at=now()
     </insert>
+    <select id="latestTradeAt" resultType="java.time.Instant">
+        SELECT max(t.created_at)
+        FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
+        WHERE o.account_id = #{accountId}
+    </select>
 </mapper>

@@ -99,7 +99,7 @@ public class PositionSnapshotConsumer {
             return;
         }
         if (newest > 0) lastSnapshotTs.put(account, newest);
-        positionSnapshots.replace(account, rows);
+        positionSnapshots.replace(account, rows, newest);
     }
 
     private static String trim(String value) {

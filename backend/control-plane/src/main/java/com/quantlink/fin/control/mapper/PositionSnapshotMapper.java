@@ -7,6 +7,8 @@ import org.apache.ibatis.annotations.Param;
 public interface PositionSnapshotMapper {
     int insertHistory(@Param("accountId") String accountId);
 
+    java.time.Instant latestTradeAt(@Param("accountId") String accountId);
+
     int deletePositions(@Param("accountId") String accountId);
 
     int upsertPosition(@Param("accountId") String accountId,
