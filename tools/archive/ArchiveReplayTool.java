@@ -143,7 +143,8 @@ public final class ArchiveReplayTool {
                     } else if (checkpoint > latest.stopPosition && !latest.active) {
                         System.err.println("[replay] checkpoint beyond recording stream=" + stream
                             + " checkpoint=" + checkpoint + " recordingStop=" + latest.stopPosition
-                            + "; the unrecorded gap cannot be replayed");
+                            + "; skipping stale recording");
+                        continue;
                     }
                     long sessionId;
                     try {
