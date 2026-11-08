@@ -49,15 +49,6 @@ type PositionRow = {
   theta: number
 }
 
-type CalendarStatus = {
-  available: boolean
-  today: string
-  todayTradingDay: boolean
-  nextTradingDay: string
-  nextGapDays: number | null
-  nightSessionOk: boolean
-}
-
 type ApiPortfolio = {
   balance: number
   available: number
@@ -101,7 +92,6 @@ function effectiveStatus(status: string | null, ts: string | null) {
 export default function Dashboard() {
   const navigate = useNavigate()
   const { alerts } = useStrategyAlerts(5000)
-  const [calendar, setCalendar] = useState<CalendarStatus | null>(null)
   const [environment, setEnvironment] = useState('ENV?')
   const [positions, setPositions] = useState<PositionRow[]>([])
   const [source, setSource] = useState<'API' | 'OFFLINE' | 'ERROR'>('API')
@@ -168,12 +158,6 @@ export default function Dashboard() {
   }, [])
 
   useEffect(() => {
-    void apiGet<CalendarStatus>('/api/v1/calendar/status')
-      .then(setCalendar)
-      .catch(() => setCalendar(null))
-  }, [])
-
-  useEffect(() => {
     let cancelled = false
     void apiGetOrCache<StrategyRow[]>('/api/v1/strategies', 'strategies')
       .then((result) => { if (!cancelled) setStrategies(result.data) })
@@ -210,21 +194,10 @@ export default function Dashboard() {
 
       {dataError && <Alert severity="error">{dataError}</Alert>}
 
-      {calendar && (
-        <Alert
-          severity={calendar.todayTradingDay ? 'info' : 'warning'}
-          action={<Button size="small" color="inherit" onClick={() => navigate('/calendar')}>查看日历</Button>}
-        >
-          {calendar.todayTradingDay
-            ? `今天是交易日 · 下一交易日 ${calendar.nextTradingDay}（${calendar.nextGapDays ?? '—'} 天后）· ${calendar.nightSessionOk ? '夜盘允许' : '夜盘取消'}`
-            : `今天休市 · 下一交易日 ${calendar.nextTradingDay || '无'}（${calendar.nextGapDays ?? '—'} 天后）`}
-        </Alert>
-      )}
-
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 2 }}>
         {(portfolio ? [
-          { label: '组合 Delta', value: portfolio.delta.toFixed(1), hint: `Gamma ${portfolio.gamma.toFixed(2)}`, tone: Math.abs(portfolio.delta) < 200 ? 'success' as const : 'warning' as const },
-          { label: '组合 Vega', value: portfolio.vega.toFixed(1), hint: `Theta ${portfolio.theta.toFixed(1)}`, tone: Math.abs(portfolio.vega) < 5000 ? 'success' as const : 'warning' as const },
+          { label: '组合 Delta', value: portfolio.delta.toFixed(1), hint: '阈值 200', tone: Math.abs(portfolio.delta) < 200 ? 'success' as const : 'warning' as const },
+          { label: '组合 Vega', value: portfolio.vega.toFixed(1), hint: '阈值 5000', tone: Math.abs(portfolio.vega) < 5000 ? 'success' as const : 'warning' as const },
           { label: '组合浮动 PNL', value: portfolio.pnl.toLocaleString('zh-CN', { maximumFractionDigits: 2 }), hint: `权益 ${portfolio.balance.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: portfolio.pnl >= 0 ? 'success' as const : 'error' as const },
           { label: '保证金占用', value: portfolio.balance > 0 ? `${(portfolio.margin / portfolio.balance * 100).toFixed(1)}%` : '—', hint: `可用 ${portfolio.available.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: (portfolio.balance > 0 && portfolio.margin / portfolio.balance > 0.8 ? 'warning' : 'success') as 'warning' | 'success' },
         ] : []).map((m) => (

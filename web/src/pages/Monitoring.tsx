@@ -36,6 +36,7 @@ type SystemStatus = {
     accountId?: string
     sequence?: number
     journalBytes?: number
+    journalLagMs?: number
     lastEventAt?: number
     healthAt?: number
     connected?: boolean
@@ -177,7 +178,7 @@ export default function Monitoring() {
       status: system.simVenue.connected ? 'RUNNING' : 'DOWN',
       detail: system.simVenue.error
         ? `health error: ${system.simVenue.error}`
-        : `seq=${system.simVenue.sequence ?? '—'} · lag=${system.simVenue.healthAt ? Math.max(0, Date.now() - system.simVenue.healthAt) : '—'}ms · journal=${system.simVenue.journalBytes ?? 0}B · orders=${system.simVenue.orders ?? 0}`
+        : `seq=${system.simVenue.sequence ?? '—'} · journalLag=${system.simVenue.journalLagMs ?? '—'}ms · journal=${system.simVenue.journalBytes ?? 0}B · orders=${system.simVenue.orders ?? 0}`
     }] : []),
     { name: 'Market', status: system?.marketFresh ? 'FRESH' : 'STALE',
       detail: system?.marketAgeMs == null ? '行情年龄未知' : `行情年龄 ${system.marketAgeMs} ms` },
