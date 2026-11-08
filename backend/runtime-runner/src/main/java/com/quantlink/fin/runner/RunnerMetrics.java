@@ -1,5 +1,8 @@
 package com.quantlink.fin.runner;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -11,6 +14,8 @@ import java.util.concurrent.atomic.AtomicLongArray;
  * calculation and logging run on the state/metrics thread only.
  */
 public final class RunnerMetrics {
+    private static final Logger log = LoggerFactory.getLogger(RunnerMetrics.class);
+
     private static final int WINDOW = 4096;
     private final String strategyId;
     private final AtomicLongArray tickToDecision = new AtomicLongArray(WINDOW);
@@ -87,7 +92,7 @@ public final class RunnerMetrics {
     }
 
     public void log() {
-        System.out.println("[metrics] " + snapshot());
+        log.info("[metrics] " + snapshot());
     }
 
     private static long percentile(AtomicLongArray values, long count, double p) {

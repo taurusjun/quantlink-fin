@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.aeron;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.market.PositionSnapshotService;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
@@ -22,6 +25,8 @@ import java.util.Map;
  */
 @Component
 public class PositionSnapshotConsumer {
+    private static final Logger log = LoggerFactory.getLogger(PositionSnapshotConsumer.class);
+
     private final PositionSnapshotService positionSnapshots;
     private final boolean enabled;
     private final String aeronDir;
@@ -77,7 +82,7 @@ public class PositionSnapshotConsumer {
                                 decoder.shortAvgPrice(), decoder.timestamp()));
                     }
                 } catch (RuntimeException ex) {
-                    System.err.println("[position-snapshot] " + ex.getMessage());
+                    log.error("[position-snapshot] failed", ex);
                 }
             }, 10);
             try {
@@ -95,8 +100,8 @@ public class PositionSnapshotConsumer {
         long newest = rows.stream().mapToLong(PositionSnapshotService.Row::timestamp).max().orElse(0);
         long previous = lastSnapshotTs.getOrDefault(account, 0L);
         if (newest > 0 && newest < previous) {
-            System.err.println("[position-snapshot] ignoring stale snapshot account=" + account
-                + " ts=" + newest + " last=" + previous);
+            log.warn("[position-snapshot] ignoring stale snapshot account={} ts={} last={}",
+                account, newest, previous);
             return;
         }
         if (newest > 0) lastSnapshotTs.put(account, newest);

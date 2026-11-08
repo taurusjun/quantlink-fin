@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.aeron;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
@@ -32,6 +35,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  */
 @Component
 public class AeronOrderUpdateConsumer {
+    private static final Logger log = LoggerFactory.getLogger(AeronOrderUpdateConsumer.class);
+
     private final AeronOrderMapper orders;
     private final AuditMapper auditMapper;
     private final ExecutionLedgerService executionLedger;
@@ -330,7 +335,7 @@ public class AeronOrderUpdateConsumer {
                     subscription.streamId(), position);
             }
         } catch (Exception ex) {
-            System.err.println("[aeron] checkpoint failed: " + ex.getMessage());
+            log.error("[aeron] checkpoint failed", ex);
         }
     }
 
@@ -343,7 +348,7 @@ public class AeronOrderUpdateConsumer {
         String accountId = request.accountId();
         Map<String, Object> route = orders.findRunningRoute(accountId);
         if (route == null) {
-            System.err.println("[order-request] no RUNNING ORS for account " + accountId
+            log.error("[order-request] no RUNNING ORS for account " + accountId
                 + " clientOrderId=" + clientOrderId);
             return;
         }

@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.api;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.control.mapper.StrategyDeploymentMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -10,6 +13,8 @@ import java.util.Map;
 /** Marks deployments FAILED when the agent never ACKs an ACTIVE generation. */
 @Component
 public class DeploymentAckMonitor {
+    private static final Logger log = LoggerFactory.getLogger(DeploymentAckMonitor.class);
+
     private final StrategyDeploymentMapper deployments;
     private final int timeoutSeconds;
 
@@ -25,7 +30,7 @@ public class DeploymentAckMonitor {
             long id = ((Number) row.get("deployment_id")).longValue();
             deployments.markFailed(id, "deployment ACK timeout after "
                 + timeoutSeconds + "s; generation=" + row.get("generation"));
-            System.err.println("[deployment] ACK timeout deployment=" + id);
+            log.error("[deployment] ACK timeout deployment=" + id);
         }
     }
 }

@@ -1,5 +1,8 @@
 package com.quantlink.fin.venue;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.sim.SimExchange;
 import io.aeron.Aeron;
@@ -13,6 +16,8 @@ import java.nio.file.Path;
  * CTP adapter. The trading host does not call Java objects in this process.
  */
 public final class SimVenueMain {
+    private static final Logger log = LoggerFactory.getLogger(SimVenueMain.class);
+
     private SimVenueMain() {
     }
 
@@ -85,7 +90,7 @@ public final class SimVenueMain {
         if (!aeronDir.isBlank()) context.aeronDirectoryName(aeronDir);
         try (Aeron aeron = Aeron.connect(context);
              SimVenueGateway gateway = new SimVenueGateway(aeron, exchange, store, config)) {
-            System.out.println("[sim-venue] id=" + venueId + " account=" + accountId
+            log.info("[sim-venue] id=" + venueId + " account=" + accountId
                 + " order=" + orderChannel + ":" + orderStream
                 + " update=" + updateChannel + ":" + updateStream
                 + " md=" + mdChannel + ":" + mdStream

@@ -1,4 +1,7 @@
 package com.quantlink.fin.runner;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.time.Instant;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -21,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 
 public final class ControlPlaneClient {
+    private static final Logger log = LoggerFactory.getLogger(ControlPlaneClient.class);
+
     public record Tick(
         String instrumentId,
         double lastPrice,
@@ -196,7 +201,7 @@ public final class ControlPlaneClient {
         try {
             post("/api/v1/telemetry/runner", mapper.writeValueAsString(body));
         } catch (Exception ex) {
-            System.err.println("[metrics] telemetry post failed: " + ex.getMessage());
+            log.error("[metrics] telemetry post failed", ex);
         }
     }
 

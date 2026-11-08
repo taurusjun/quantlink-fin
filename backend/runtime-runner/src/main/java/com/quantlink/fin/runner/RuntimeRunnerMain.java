@@ -1,5 +1,8 @@
 package com.quantlink.fin.runner;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.runtime.engine.RuntimeEngine;
 import com.quantlink.fin.runtime.order.OrderIntent;
@@ -29,6 +32,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *   other    -> drop
  */
 public final class RuntimeRunnerMain {
+    private static final Logger log = LoggerFactory.getLogger(RuntimeRunnerMain.class);
+
     public static void main(String[] args) throws Exception {
         Path configPath = null;
         for (int i = 0; i < args.length; i++) {
@@ -39,7 +44,7 @@ public final class RuntimeRunnerMain {
             }
         }
         if (configPath == null) {
-            System.err.println("usage: runtime-runner --config <strategy.properties>");
+            log.error("usage: runtime-runner --config <strategy.properties>");
             System.exit(2);
         }
         RunnerConfig config = RunnerConfig.load(configPath);
@@ -72,7 +77,7 @@ public final class RuntimeRunnerMain {
                         lastMetricsPost = now;
                     }
                 } catch (Exception ex) {
-                    System.err.println("[runner] state refresh failed: " + ex.getMessage());
+                    log.error("[runner] state refresh failed", ex);
                 }
                 try {
                     Thread.sleep(2000);
@@ -92,7 +97,7 @@ public final class RuntimeRunnerMain {
                 commonConfig, config.orderThrottleMillis()));
         engine.start();
 
-        System.out.println("[runner] strategy=" + config.strategyId()
+        log.info("[runner] strategy=" + config.strategyId()
             + " type=" + config.strategyType()
             + " ors=" + config.orsId()
             + " controlPlane=" + config.controlPlaneUrl()
@@ -114,7 +119,7 @@ public final class RuntimeRunnerMain {
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 if (java.nio.file.Files.exists(killFile)) {
-                    System.err.println("[runner] local kill switch engaged: " + killFile);
+                    log.error("[runner] local kill switch engaged: " + killFile);
                     draining.set(true);
                     drain(orderGateway, lastTicks, config);
                     break;
@@ -164,7 +169,7 @@ public final class RuntimeRunnerMain {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception ex) {
-                System.err.println("[runner] " + Instant.now() + " "
+                log.error("[runner] " + Instant.now() + " "
                     + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
@@ -200,7 +205,7 @@ public final class RuntimeRunnerMain {
                 List<ControlPlaneClient.Position> positions = orderGateway.positions();
                 boolean flat = positions.stream().allMatch(position -> position.netQty() == 0);
                 if (flat) {
-                    System.out.println("[runner] drain complete strategy=" + config.strategyId());
+                    log.info("[runner] drain complete strategy=" + config.strategyId());
                     return;
                 }
                 if (System.currentTimeMillis() - lastOrderAt < 1000) {
@@ -224,9 +229,9 @@ public final class RuntimeRunnerMain {
                 lastOrderAt = System.currentTimeMillis();
                 Thread.sleep(250);
             }
-            System.err.println("[runner] drain timeout strategy=" + config.strategyId());
+            log.error("[runner] drain timeout strategy=" + config.strategyId());
         } catch (Exception ex) {
-            System.err.println("[runner] drain failed: " + ex.getMessage());
+            log.error("[runner] drain failed", ex);
         }
     }
 
@@ -238,7 +243,7 @@ public final class RuntimeRunnerMain {
                 portfolio.replacePosition(position.instrumentId(), position.netQty(), position.avgPrice());
             }
         } catch (Exception ex) {
-            System.err.println("[runner] position refresh failed: " + ex.getMessage());
+            log.error("[runner] position refresh failed", ex);
         }
     }
 
@@ -325,7 +330,7 @@ public final class RuntimeRunnerMain {
                         orderGateway.submit(sized);
                         metrics.recordOrder(orderStart);
                     } catch (Exception ex) {
-                        System.err.println("[runner] order rejected: " + ex.getMessage());
+                        log.error("[runner] order rejected", ex);
                     }
                 }
                 return;
@@ -338,13 +343,13 @@ public final class RuntimeRunnerMain {
                         try {
                             client.alert(sized, "INACTIVE strategy trigger");
                         } catch (Exception ex) {
-                            System.err.println("[runner] alert rejected: " + ex.getMessage());
+                            log.error("[runner] alert rejected", ex);
                         }
                     });
                 }
                 return;
             }
-            System.out.println("[runner] intent ignored: deployment=" + status
+            log.info("[runner] intent ignored: deployment=" + status
                 + " instrument=" + intent.instrumentId());
         }
 

@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
+// CLI output: intentionally uses stdout/stderr, not application logging.
 public final class SyntheticChainCli {
     private SyntheticChainCli() {
     }

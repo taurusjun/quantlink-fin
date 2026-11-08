@@ -10,6 +10,7 @@ import com.quantlink.fin.sim.SimTimeInForce;
  * Small local throughput benchmark. Not a JMH benchmark; used for the
  * pre-production sanity check and regression trend.
  */
+// CLI output: intentionally uses stdout/stderr, not application logging.
 public final class OrsBench {
     public static void main(String[] args) {
         int orders = Integer.parseInt(args.length > 0 ? args[0] : "100000");

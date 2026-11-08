@@ -1,8 +1,13 @@
 package com.quantlink.fin.agent;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.nio.file.Path;
 
 public final class RuntimeAgentMain {
+    private static final Logger log = LoggerFactory.getLogger(RuntimeAgentMain.class);
+
     public static void main(String[] args) throws Exception {
         Path configPath = Path.of("runtime-agent.properties");
         for (int i = 0; i < args.length; i++) {
@@ -16,15 +21,15 @@ public final class RuntimeAgentMain {
         OrsProcessManager ors = new OrsProcessManager(config.ors(), logDir);
         if (config.ors().autostart() && config.ors().configured()) {
             OrsProcessManager.Snapshot started = ors.start();
-            System.out.println("[agent] autostart ORS " + started.orsId()
+            log.info("[agent] autostart ORS " + started.orsId()
                 + " status=" + started.status() + " pid=" + started.pid());
         }
         AgentServer server = new AgentServer(config, processes, ors);
         server.start();
         HeartbeatClient heartbeat = new HeartbeatClient(config, processes, ors);
         heartbeat.start();
-        System.out.println("[agent] listening on http://" + config.host() + ":" + server.port());
-        System.out.println("[agent] instances=" + config.instances().keySet()
+        log.info("[agent] listening on http://" + config.host() + ":" + server.port());
+        log.info("[agent] instances=" + config.instances().keySet()
             + " controlPlane=" + (config.controlPlaneUrl().isBlank() ? "<disabled>" : config.controlPlaneUrl()));
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

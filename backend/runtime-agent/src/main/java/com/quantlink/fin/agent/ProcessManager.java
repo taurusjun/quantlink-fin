@@ -1,5 +1,8 @@
 package com.quantlink.fin.agent;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +18,8 @@ import java.util.Map;
  * directly; it asks the local agent, and the agent applies the desired state.
  */
 public final class ProcessManager implements AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(ProcessManager.class);
+
     public record Snapshot(
         String id,
         String strategyId,
@@ -91,7 +96,7 @@ public final class ProcessManager implements AutoCloseable {
                 // SIGTERM starts the runner's local drain (cancel -> flatten ->
                 // flat confirmation). Do not force-kill while it is still flat.
                 if (!process.waitFor(stopTimeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)) {
-                    System.err.println("[agent] process " + id + " did not drain within "
+                    log.error("[agent] process " + id + " did not drain within "
                         + stopTimeoutSeconds + "s; force killing");
                     process.destroyForcibly();
                 }

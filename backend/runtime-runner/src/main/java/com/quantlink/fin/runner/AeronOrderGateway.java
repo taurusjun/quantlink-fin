@@ -1,5 +1,8 @@
 package com.quantlink.fin.runner;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
@@ -44,6 +47,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * risk-increasing orders while still allowing reducing orders.
  */
 public final class AeronOrderGateway implements OrderGateway {
+    private static final Logger log = LoggerFactory.getLogger(AeronOrderGateway.class);
+
     private record LocalOrder(long id, String instrumentId, String side, String offset,
                               double price, int qty, int filledQty, String status,
                               String requestId, long createdAtMillis) {
@@ -176,7 +181,7 @@ public final class AeronOrderGateway implements OrderGateway {
         if (!riskLoaded) {
             throw new IllegalStateException("local risk snapshot unavailable; fail-closed");
         }
-        System.out.println("[order] direct Aeron enabled account=" + accountId
+        log.info("[order] direct Aeron enabled account=" + accountId
             + " order=" + orderChannel + ":" + orderStream
             + " update=" + updateChannel + ":" + updateStream
             + " trade=" + tradeChannel + ":" + tradeStream + " agent=" + agentId);
@@ -250,7 +255,7 @@ public final class AeronOrderGateway implements OrderGateway {
         long result = cancelPublication.offer(buffer, 0,
             encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         if (result < 0) {
-            System.err.println("[order] cancel publish failed id=" + clientOrderId
+            log.error("[order] cancel publish failed id=" + clientOrderId
                 + " result=" + result);
             return false;
         }
@@ -592,7 +597,7 @@ public final class AeronOrderGateway implements OrderGateway {
                     System.currentTimeMillis()));
             }
         } catch (Exception ex) {
-            System.err.println("[order] open-order seed failed: " + ex.getMessage());
+            log.error("[order] open-order seed failed", ex);
         }
     }
 
@@ -607,7 +612,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 Thread.currentThread().interrupt();
                 return;
             } catch (RuntimeException ex) {
-                System.err.println("[order] event poll failed: " + ex.getMessage());
+                log.error("[order] event poll failed", ex);
             }
         }
     }
@@ -621,14 +626,14 @@ public final class AeronOrderGateway implements OrderGateway {
         if (!orderPublication.isConnected()) {
             if (orderPublicationDisconnectedSince == 0) {
                 orderPublicationDisconnectedSince = System.currentTimeMillis();
-                System.err.println("[order] order publication disconnected; blocking OPEN");
+                log.error("[order] order publication disconnected; blocking OPEN");
             }
             return;
         }
         if (orderPublicationDisconnectedSince > 0) {
             long outageMs = System.currentTimeMillis() - orderPublicationDisconnectedSince;
             orderPublicationDisconnectedSince = 0;
-            System.err.println("[order] order publication reconnected after " + outageMs
+            log.error("[order] order publication reconnected after " + outageMs
                 + "ms; cancelling local working orders");
             for (LocalOrder order : new ArrayList<>(orders.values())) {
                 if (!isTerminal(order.status()) && !"CANCEL_REQUESTED".equals(order.status())) {
@@ -752,12 +757,12 @@ public final class AeronOrderGateway implements OrderGateway {
                 reconcileOpenOrders();
                 lastRiskRefreshMs = System.currentTimeMillis();
                 if (!riskLoaded) {
-                    System.out.println("[risk] snapshot loaded: positions=" + positions.size()
+                    log.info("[risk] snapshot loaded: positions=" + positions.size()
                         + " openOrders=" + risk.get("openOrders") + " pnl=" + risk.get("pnl"));
                 }
                 riskLoaded = true;
             } catch (Exception ex) {
-                System.err.println("[risk] snapshot refresh failed (fail-closed for opens): "
+                log.error("[risk] snapshot refresh failed (fail-closed for opens): "
                     + ex.getMessage());
             }
             try {
@@ -784,7 +789,7 @@ public final class AeronOrderGateway implements OrderGateway {
                     && !active.contains(order.id());
             });
         } catch (Exception ex) {
-            System.err.println("[order] open-order reconcile failed: " + ex.getMessage());
+            log.error("[order] open-order reconcile failed", ex);
         }
     }
 

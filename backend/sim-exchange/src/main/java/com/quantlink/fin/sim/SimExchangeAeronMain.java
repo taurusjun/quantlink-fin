@@ -1,5 +1,8 @@
 package com.quantlink.fin.sim;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import io.aeron.Aeron;
 
 import java.nio.file.Files;
@@ -15,6 +18,8 @@ import java.util.regex.Pattern;
  * mirrors these events asynchronously; it is not in the execution path.
  */
 public final class SimExchangeAeronMain {
+    private static final Logger log = LoggerFactory.getLogger(SimExchangeAeronMain.class);
+
     private SimExchangeAeronMain() {
     }
 
@@ -113,7 +118,7 @@ public final class SimExchangeAeronMain {
             }
             System.out.println("[sim-exchange] seeded account/orders/positions from " + snapshot);
         } catch (Exception ex) {
-            System.err.println("[sim-exchange] snapshot seed failed: " + ex.getMessage());
+            log.error("[sim-exchange] snapshot seed failed", ex);
         }
     }
 

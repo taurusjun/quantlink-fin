@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.market;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.control.api.CommonConfigStore;
 import com.quantlink.fin.control.api.EmergencyController;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
@@ -22,6 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Component
 public class StrategyCloseoutScheduler {
+    private static final Logger log = LoggerFactory.getLogger(StrategyCloseoutScheduler.class);
+
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     private final StrategyPositionMapper positionMapper;
@@ -83,7 +88,7 @@ public class StrategyCloseoutScheduler {
                                 Map.of("strategyId", strategyId), null);
                         } catch (Exception ex) {
                             handled.remove(key);
-                            System.err.println("[closeout] flatten failed " + strategyId
+                            log.error("[closeout] flatten failed " + strategyId
                                 + ": " + ex.getMessage());
                         }
                         return;

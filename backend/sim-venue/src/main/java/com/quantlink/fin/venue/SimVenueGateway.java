@@ -1,5 +1,8 @@
 package com.quantlink.fin.venue;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataPublisher;
 import com.quantlink.fin.aeron.MarketDataSubscriber;
@@ -30,6 +33,8 @@ import java.util.concurrent.TimeUnit;
 
 /** Formal Aeron/SBE boundary of a standalone simulated venue. */
 public final class SimVenueGateway implements AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(SimVenueGateway.class);
+
     public record Config(
         String venueId,
         String accountId,
@@ -259,7 +264,7 @@ public final class SimVenueGateway implements AutoCloseable {
                 + "}";
             Files.writeString(config.healthFile(), json, java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException ex) {
-            System.err.println("[sim-venue] health write failed: " + ex.getMessage());
+            log.error("[sim-venue] health write failed", ex);
         }
     }
 
@@ -295,7 +300,7 @@ public final class SimVenueGateway implements AutoCloseable {
         } catch (IOException ex) {
             persistenceErrors++;
             lastPersistenceError = ex.getMessage() == null ? "persistence failed" : ex.getMessage();
-            System.err.println("[sim-venue] persistence failed: " + lastPersistenceError);
+            log.error("[sim-venue] persistence failed: " + lastPersistenceError);
         }
     }
 
@@ -304,7 +309,7 @@ public final class SimVenueGateway implements AutoCloseable {
         while (publication.offer(src, 0, length) < 0) {
             if (System.nanoTime() >= deadline) {
                 backpressureEvents++;
-                System.err.println("[sim-venue] publication backpressure: "
+                log.error("[sim-venue] publication backpressure: "
                     + publication.channel() + " stream=" + publication.streamId());
                 return;
             }

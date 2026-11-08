@@ -1,5 +1,8 @@
 package com.quantlink.fin.sim;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataSubscriber;
@@ -17,6 +20,8 @@ import java.nio.file.Path;
 import org.agrona.concurrent.UnsafeBuffer;
 
 public final class SimExchangeAeronGateway implements AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(SimExchangeAeronGateway.class);
+
     private final SimExchange exchange;
     private final String boundAccount;
     private final String boundAgentId;
@@ -128,7 +133,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             CancelRequestDecoder request = new CancelRequestDecoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
             SimOrderUpdate update = exchange.cancel(request.clientOrderId());
-            System.out.println("[sim-exchange] cancel id=" + request.clientOrderId()
+            log.info("[sim-exchange] cancel id=" + request.clientOrderId()
                 + " -> " + update.status());
             publishUpdate(update);
             processed[0]++;
@@ -225,7 +230,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         Files.move(tmp, snapshotFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
             java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException ex) {
-            System.err.println("[sim-exchange] snapshot write failed: " + ex.getMessage());
+            log.error("[sim-exchange] snapshot write failed", ex);
         }
     }
 
