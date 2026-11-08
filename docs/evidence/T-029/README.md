@@ -213,3 +213,30 @@ Sim Venue 作为 7×24 模拟交易所，被允许绕过真实交易日历。
 ```
 
 交易日历查询结果：`today=2026-11-08` 非交易日，`nextTradingDay=2026-11-09`，`nextGapDays=1`。
+
+## 8. 移除 simInprocess 后复测
+
+2026-11-08 再次验证（非交易日）：
+
+```text
+900000000011  手工单 B @11700  → NEW → CANCELED
+900000000012  策略单 B @11700  → NEW → CANCELED
+```
+
+两条订单均经 `ManualOrderPublisher` / `OrderRouter` → Aeron 3120 → SimVenue，
+再经 3122/3123 回到 Control Plane；控制面不再调用本地 `SimExchangeService` 下单。
+
+当前 health：
+
+```json
+{
+  "sequence": 12,
+  "sequenceGap": 0,
+  "journalBytes": 4455,
+  "journalLagMs": 0,
+  "lastEventAgeMs": 5491,
+  "connected": true,
+  "orders": 0,
+  "positions": 1
+}
+```
