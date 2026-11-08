@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
+import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert, Box, Button, Card, CardContent, Chip, Stack, Table, TableBody,
@@ -113,8 +114,8 @@ export default function SystemAlerts() {
                     <Chip size="small" label={row.status}
                       color={row.status === 'RESOLVED' ? 'success' : row.status === 'NEW' ? 'warning' : 'default'} />
                   </TableCell>
-                  <TableCell>{new Date(row.first_seen).toLocaleString('zh-CN')}</TableCell>
-                  <TableCell>{new Date(row.last_seen).toLocaleString('zh-CN')}</TableCell>
+                  <TableCell>{formatDateTime(row.first_seen)}</TableCell>
+                  <TableCell>{formatDateTime(row.last_seen)}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Button size="small" href={runbookHref(row.runbook_url)} target="_blank">Runbook</Button>
                     {row.status !== 'RESOLVED' && (
