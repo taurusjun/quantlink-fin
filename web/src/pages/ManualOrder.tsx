@@ -41,6 +41,8 @@ type InstrumentOption = {
 type TickOption = {
   instrumentId: string
   lastPrice: number
+  bidPrice?: number
+  askPrice?: number
 }
 
 type Preview = {
@@ -80,7 +82,7 @@ export default function ManualOrder() {
   const [price, setPrice] = useState('')
   const [qty, setQty] = useState('1')
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
-  const [ticks, setTicks] = useState<Record<string, number>>({})
+  const [ticks, setTicks] = useState<Record<string, TickOption>>({})
   const [result, setResult] = useState<ManualOrderResult | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -91,7 +93,8 @@ export default function ManualOrder() {
   const { venue, venues } = useVenues()
   const { canTrade, role } = useRole()
   const venueInfo = venues.find((item) => item.id === venue)
-  const lastPrice = ticks[instrumentId]
+  const tick = ticks[instrumentId]
+  const lastPrice = tick?.lastPrice
   const selectedInstrument = instruments.find((instrument) => instrument.id === instrumentId)
   const splitTodayYesterday = ['SHFE', 'INE'].includes((selectedInstrument?.exchange ?? '').toUpperCase())
   const availableOffsets = splitTodayYesterday
@@ -110,7 +113,7 @@ export default function ManualOrder() {
       .catch(() => setInstruments([]))
     const loadTicks = () => {
       void apiGet<TickOption[]>('/api/v1/market/ticks')
-        .then((rows) => setTicks(Object.fromEntries(rows.map((row) => [row.instrumentId, row.lastPrice]))))
+        .then((rows) => setTicks(Object.fromEntries(rows.map((row) => [row.instrumentId, row]))))
         .catch(() => setTicks({}))
     }
     loadTicks()
@@ -289,7 +292,9 @@ export default function ManualOrder() {
               <Stack direction="row" spacing={1} alignItems="center">
                 <TextField size="small" label="价格" value={price} fullWidth
                   type="number" onChange={(e) => setPrice(e.target.value)}
-                  helperText={lastPrice != null ? `最新价 ${lastPrice}` : '等待行情'}
+                  helperText={lastPrice != null
+                    ? `最新价 ${lastPrice} · 买一 ${tick?.bidPrice ?? '—'} / 卖一 ${tick?.askPrice ?? '—'}`
+                    : '等待行情'}
                   inputProps={{ 'data-testid': 'manual-price', step: selectedInstrument?.tick_size ?? 'any' }} />
                 <Button size="small" variant="outlined" disabled={lastPrice == null}
                   onClick={() => lastPrice != null && setPrice(String(lastPrice))}>

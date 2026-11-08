@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
-import { Alert, Box, Button, Card, CardContent, Chip, Stack, Table, TableBody,
-  TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions,
+  DialogContent, DialogTitle, Stack, Table, TableBody, TableCell, TableHead,
+  TableRow, TextField, Typography } from '@mui/material'
 
 type Approval = {
   approval_id: number
@@ -13,6 +14,7 @@ type Approval = {
   approved_by: string
   created_at: string
   approved_at: string | null
+  payload_json?: string
 }
 
 export default function Approvals() {
@@ -23,6 +25,7 @@ export default function Approvals() {
   const [target, setTarget] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [detail, setDetail] = useState<Approval | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -121,6 +124,7 @@ export default function Approvals() {
                   <TableCell align="right">
                     {row.status === 'PENDING' && (
                       <>
+                        <Button size="small" onClick={() => setDetail(row)}>详情</Button>
                         <Button size="small" disabled={busy}
                           onClick={() => void approve(row.approval_id)}>通过</Button>
                         <Button size="small" color="error" disabled={busy}
@@ -135,6 +139,28 @@ export default function Approvals() {
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog open={detail !== null} onClose={() => setDetail(null)} fullWidth maxWidth="sm">
+        <DialogTitle>审批详情 #{detail?.approval_id}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1} sx={{ mt: 1 }}>
+            {detail && [['动作', detail.action], ['目标', detail.target],
+              ['状态', detail.status], ['发起人', detail.requested_by],
+              ['审批人', detail.approved_by || '—'], ['时间', detail.created_at]]
+              .map(([label, value]) => (
+                <Stack key={label} direction="row" justifyContent="space-between">
+                  <Typography variant="body2" color="text.secondary">{label}</Typography>
+                  <Typography variant="body2">{value}</Typography>
+                </Stack>
+              ))}
+            <Typography variant="caption" color="text.secondary">payload</Typography>
+            <Box component="pre" sx={{ p: 1.5, maxHeight: 240, overflow: 'auto', bgcolor: 'action.hover', borderRadius: 1, fontSize: 11 }}>
+              {detail?.payload_json ?? '{}'}
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setDetail(null)}>关闭</Button></DialogActions>
+      </Dialog>
     </Stack>
   )
 }
