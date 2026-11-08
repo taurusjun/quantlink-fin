@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { apiGet, fetchWsTicket } from '../api/client'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
@@ -70,6 +71,7 @@ export default function Monitoring() {
   const [scoped, setScoped] = useState<ScopedStatus[]>([])
   const [loading, setLoading] = useState(true)
   const { venues } = useVenues()
+  const kiosk = new URLSearchParams(useLocation().search).get('kiosk') === '1'
 
   useEffect(() => {
     let cancelled = false
@@ -183,7 +185,7 @@ export default function Monitoring() {
       </Box>
       {apiError && <Alert severity="error">{apiError}</Alert>}
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 2 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: kiosk ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))', gap: 2 }}>
         {services.map((s) => (
           <Card key={s.name} variant="outlined">
             <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>

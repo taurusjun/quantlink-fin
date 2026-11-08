@@ -72,6 +72,11 @@ export function buildTheme(mode: ThemeMode): Theme {
           root: { backgroundImage: 'none' },
         },
       },
+      MuiChip: {
+        styleOverrides: {
+          root: { fontSize: 11 },
+        },
+      },
       MuiTableCell: {
         styleOverrides: {
           root: { padding: '6px 10px', fontSize: 12 },

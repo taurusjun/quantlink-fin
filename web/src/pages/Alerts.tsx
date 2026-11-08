@@ -37,18 +37,30 @@ export default function Alerts() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [statusFilter, setStatusFilter] = useState<'NEW' | 'ACK' | 'ALL'>('NEW')
+  const [todayOnly, setTodayOnly] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [pendingCount, setPendingCount] = useState(0)
 
   const load = useCallback(async () => {
     try {
       setAlerts(await apiGet<StrategyAlert[]>(
-        `/api/v1/strategy/alerts?status=${statusFilter}&today=true&limit=200`))
+        `/api/v1/strategy/alerts?status=${statusFilter}&today=${todayOnly}&limit=200`))
       setError('')
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '加载消息失败')
     } finally {
       setLoading(false)
     }
-  }, [statusFilter])
+  }, [statusFilter, todayOnly])
+
+  useEffect(() => {
+    const loadPending = () => apiGet<StrategyAlert[]>(
+      `/api/v1/strategy/alerts?status=NEW&today=${todayOnly}&limit=200`)
+      .then((rows) => setPendingCount(rows.length)).catch(() => setPendingCount(0))
+    void loadPending()
+    const timer = window.setInterval(loadPending, 5000)
+    return () => window.clearInterval(timer)
+  }, [todayOnly])
 
   useEffect(() => {
     void load()
@@ -57,10 +69,21 @@ export default function Alerts() {
   }, [load])
 
   const ackAll = async () => {
-    for (const alert of alerts.filter((item) => item.status === 'NEW')) {
-      await apiPost(`/api/v1/strategy/alerts/${alert.alert_id}/ack`, {})
+    const targets = alerts.filter((item) => item.status === 'NEW')
+    if (targets.length === 0 || busy) return
+    if (!window.confirm(`确认 ${targets.length} 条提醒？`)) return
+    setBusy(true)
+    let failed = 0
+    for (const alert of targets) {
+      try {
+        await apiPost(`/api/v1/strategy/alerts/${alert.alert_id}/ack`, {})
+      } catch {
+        failed++
+      }
     }
     await load()
+    setBusy(false)
+    if (failed > 0) setError(`${failed} 条确认失败`)
   }
 
   const silence = async (id: number) => {
@@ -98,7 +121,7 @@ export default function Alerts() {
       {error && <Alert severity="error">{error}</Alert>}
 
       <Stack direction="row" spacing={1} alignItems="center">
-        <Chip size="small" color="warning" label={`待处理 ${newCount}`} />
+        <Chip size="small" color="warning" label={`待处理 ${pendingCount}`} />
         <Chip size="small" variant="outlined" label={`当前 ${alerts.length}`} />
         {(['NEW', 'ACK', 'ALL'] as const).map((value) => (
           <Chip key={value} size="small" clickable
@@ -109,8 +132,10 @@ export default function Alerts() {
         ))}
         <Box sx={{ flex: 1 }} />
         <Button size="small" variant="outlined" onClick={() => void load()}>刷新</Button>
-        <Button size="small" variant="contained" disabled={newCount === 0}
-          onClick={() => void ackAll()}>全部确认</Button>
+        <Chip size="small" clickable variant={todayOnly ? 'filled' : 'outlined'}
+          label={todayOnly ? '仅今天' : '全部日期'} onClick={() => setTodayOnly((value) => !value)} />
+        <Button size="small" variant="contained" disabled={newCount === 0 || busy}
+          onClick={() => void ackAll()}>{busy ? '确认中…' : '全部确认'}</Button>
       </Stack>
 
       <Card variant="outlined">
@@ -126,6 +151,7 @@ export default function Alerts() {
                 <TableCell>原因</TableCell>
                 <TableCell>时间</TableCell>
                 <TableCell>状态</TableCell>
+                <TableCell>确认人/时间</TableCell>
                 <TableCell align="right">操作</TableCell>
               </TableRow>
             </TableHead>
@@ -142,6 +168,10 @@ export default function Alerts() {
                   <TableCell>
                     <Chip size="small" color={alert.status === 'NEW' ? 'warning' : 'success'} label={alert.status} />
                   </TableCell>
+                  <TableCell>
+                    {alert.acked_by || '—'}
+                    {alert.acked_at ? ` · ${new Date(alert.acked_at).toLocaleString('zh-CN')}` : ''}
+                  </TableCell>
                   <TableCell align="right">
                     {alert.status === 'NEW' && (
                       <>
@@ -154,7 +184,9 @@ export default function Alerts() {
                 </TableRow>
               ))}
               {alerts.length === 0 && (
-                <TableRow><TableCell colSpan={9} align="center">今天暂无策略提醒</TableCell></TableRow>
+                <TableRow><TableCell colSpan={11} align="center">
+                  暂无策略提醒 · <Button size="small" onClick={() => void load()}>刷新</Button>
+                </TableCell></TableRow>
               )}
             </TableBody>
           </Table>

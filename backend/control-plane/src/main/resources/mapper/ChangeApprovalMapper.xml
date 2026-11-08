@@ -27,6 +27,12 @@
         WHERE approval_id = #{id} AND status = 'PENDING'
     </update>
 
+    <update id="reject">
+        UPDATE change_approvals
+        SET status = 'REJECTED', approved_by = #{rejectedBy}, approved_at = now()
+        WHERE approval_id = #{id} AND status = 'PENDING'
+    </update>
+
     <select id="list" resultType="java.util.Map">
         SELECT approval_id, action, target, payload_json, status, requested_by,
                approved_by, created_at, approved_at

@@ -22,6 +22,7 @@ export default function Approvals() {
   const [action, setAction] = useState('DEPLOY_ACTIVATE')
   const [target, setTarget] = useState('')
   const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -47,12 +48,32 @@ export default function Approvals() {
   }
 
   const approve = async (id: number) => {
+    if (busy) return
+    if (!window.confirm(`确认审批通过 #${id}？此操作不可撤销。`)) return
+    setBusy(true)
     try {
       await apiPost(`/api/v1/approvals/${id}/approve`, {})
       setNotice(`审批 ${id} 已通过`)
       await load()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '审批失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const reject = async (id: number) => {
+    if (busy) return
+    if (!window.confirm(`拒绝审批 #${id}？`)) return
+    setBusy(true)
+    try {
+      await apiPost(`/api/v1/approvals/${id}/reject`, {})
+      setNotice(`审批 ${id} 已拒绝`)
+      await load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '拒绝失败')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -99,7 +120,12 @@ export default function Approvals() {
                   <TableCell>{new Date(row.created_at).toLocaleString('zh-CN')}</TableCell>
                   <TableCell align="right">
                     {row.status === 'PENDING' && (
-                      <Button size="small" onClick={() => void approve(row.approval_id)}>通过</Button>
+                      <>
+                        <Button size="small" disabled={busy}
+                          onClick={() => void approve(row.approval_id)}>通过</Button>
+                        <Button size="small" color="error" disabled={busy}
+                          onClick={() => void reject(row.approval_id)}>拒绝</Button>
+                      </>
                     )}
                   </TableCell>
                 </TableRow>

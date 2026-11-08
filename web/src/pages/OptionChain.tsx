@@ -147,7 +147,6 @@ export default function OptionChain() {
         .then((rows) => {
           if (cancelled) return
           setChainRows(rows)
-          setError('')
         })
         .catch((ex) => {
           if (cancelled) return
@@ -320,7 +319,7 @@ export default function OptionChain() {
         <Chip size="small" variant="outlined" label={`场所 ${venues.find((item) => item.id === venue)?.name ?? venue}`} />
       </Stack>
 
-      {error && <Alert severity="error">{error}</Alert>}
+      {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
       {!error && allRows.length === 0 && (
         <Alert severity="warning">当前标的/到期没有真实期权合约数据。</Alert>
       )}
@@ -333,7 +332,7 @@ export default function OptionChain() {
       <Card variant="outlined">
         <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
           <Box sx={{ overflowX: 'auto' }}>
-            <Table size="small" data-testid="option-chain-table" sx={{ minWidth: 1280 }}>
+            <Table size="small" data-testid="option-chain-table" sx={{ minWidth: { xs: 980, lg: 1100 } }}>
               <TableHead>
                 <TableRow>
                   <TableCell colSpan={8} align="center" sx={{ borderRight: 1, borderColor: 'divider' }}>
@@ -346,11 +345,11 @@ export default function OptionChain() {
                 </TableRow>
                 <TableRow>
                   {['Bid', 'Ask', 'IV', 'Delta', 'Gamma', 'Vega', 'OI', 'Vol'].map((label) => (
-                    <TableCell key={`c-${label}`} align="right">{label}</TableCell>
+                    <TableCell key={`c-${label}`} align="right" sx={label === 'OI' || label === 'Vol' ? { display: { xs: 'none', xl: 'table-cell' } } : undefined}>{label}</TableCell>
                   ))}
-                  <TableCell align="center">K</TableCell>
+                  <TableCell align="center" sx={{ position: 'sticky', left: 0, zIndex: 4, bgcolor: 'background.paper' }}>K</TableCell>
                   {['Bid', 'Ask', 'IV', 'Delta', 'Gamma', 'Vega', 'OI', 'Vol'].map((label) => (
-                    <TableCell key={`p-${label}`} align="right">{label}</TableCell>
+                    <TableCell key={`p-${label}`} align="right" sx={label === 'OI' || label === 'Vol' ? { display: { xs: 'none', xl: 'table-cell' } } : undefined}>{label}</TableCell>
                   ))}
                 </TableRow>
               </TableHead>
@@ -359,30 +358,34 @@ export default function OptionChain() {
                   const isAtm = atm?.strike === row.strike
                   return (
                     <TableRow key={row.strike} hover sx={isAtm ? { bgcolor: 'action.selected' } : undefined}>
-                      <TableCell align="right" sx={{ cursor: 'pointer', color: 'success.main' }}
-                        onClick={() => openOrder('C', row, row.callBid, 'S')}>{fmt(row.callBid)}</TableCell>
-                      <TableCell align="right" sx={{ cursor: 'pointer', color: 'success.main' }}
-                        onClick={() => openOrder('C', row, row.callAsk, 'B')}>{fmt(row.callAsk)}</TableCell>
+                      <TableCell align="right" aria-disabled={row.callBid <= 0}
+                        sx={{ cursor: row.callBid > 0 ? 'pointer' : 'default', color: row.callBid > 0 ? 'success.main' : 'text.disabled' }}
+                        onClick={() => row.callBid > 0 && openOrder('C', row, row.callBid, 'S')}>{fmt(row.callBid)}</TableCell>
+                      <TableCell align="right" aria-disabled={row.callAsk <= 0}
+                        sx={{ cursor: row.callAsk > 0 ? 'pointer' : 'default', color: row.callAsk > 0 ? 'success.main' : 'text.disabled' }}
+                        onClick={() => row.callAsk > 0 && openOrder('C', row, row.callAsk, 'B')}>{fmt(row.callAsk)}</TableCell>
                       <TableCell align="right">{pct(row.callIV)}</TableCell>
                       <TableCell align="right">{num(row.callDelta, 2)}</TableCell>
                       <TableCell align="right">{num(row.callGamma, 3)}</TableCell>
                       <TableCell align="right">{num(row.callVega, 1)}</TableCell>
-                      <TableCell align="right">{row.callOI ?? '—'}</TableCell>
-                      <TableCell align="right">{row.callVol ?? '—'}</TableCell>
-                      <TableCell align="center" sx={{ fontWeight: 700, borderLeft: 1, borderRight: 1, borderColor: 'divider' }}>
+                      <TableCell align="right" sx={{ display: { xs: 'none', xl: 'table-cell' } }}>{row.callOI ?? '—'}</TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', xl: 'table-cell' } }}>{row.callVol ?? '—'}</TableCell>
+                      <TableCell align="center" sx={{ fontWeight: 700, borderLeft: 1, borderRight: 1, borderColor: 'divider', position: 'sticky', left: 0, zIndex: 3, bgcolor: 'background.paper' }}>
                         {row.strike}
                         {isAtm && <Chip size="small" color="primary" label="ATM" sx={{ ml: 0.5, height: 16, fontSize: 9 }} />}
                       </TableCell>
-                      <TableCell align="right" sx={{ cursor: 'pointer', color: 'error.main' }}
-                        onClick={() => openOrder('P', row, row.putBid, 'S')}>{fmt(row.putBid)}</TableCell>
-                      <TableCell align="right" sx={{ cursor: 'pointer', color: 'error.main' }}
-                        onClick={() => openOrder('P', row, row.putAsk, 'B')}>{fmt(row.putAsk)}</TableCell>
+                      <TableCell align="right" aria-disabled={row.putBid <= 0}
+                        sx={{ cursor: row.putBid > 0 ? 'pointer' : 'default', color: row.putBid > 0 ? 'error.main' : 'text.disabled' }}
+                        onClick={() => row.putBid > 0 && openOrder('P', row, row.putBid, 'S')}>{fmt(row.putBid)}</TableCell>
+                      <TableCell align="right" aria-disabled={row.putAsk <= 0}
+                        sx={{ cursor: row.putAsk > 0 ? 'pointer' : 'default', color: row.putAsk > 0 ? 'error.main' : 'text.disabled' }}
+                        onClick={() => row.putAsk > 0 && openOrder('P', row, row.putAsk, 'B')}>{fmt(row.putAsk)}</TableCell>
                       <TableCell align="right">{pct(row.putIV)}</TableCell>
                       <TableCell align="right">{num(row.putDelta, 2)}</TableCell>
                       <TableCell align="right">{num(row.putGamma, 3)}</TableCell>
                       <TableCell align="right">{num(row.putVega, 1)}</TableCell>
-                      <TableCell align="right">{row.putOI ?? '—'}</TableCell>
-                      <TableCell align="right">{row.putVol ?? '—'}</TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', xl: 'table-cell' } }}>{row.putOI ?? '—'}</TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', xl: 'table-cell' } }}>{row.putVol ?? '—'}</TableCell>
                     </TableRow>
                   )
                 })}
@@ -452,7 +455,7 @@ export default function OptionChain() {
                 value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
             )}
             {!canTrade && <Alert severity="warning">当前角色 {role} 无交易权限，仅可查看。</Alert>}
-            {error && <Alert severity="error">{error}</Alert>}
+            {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
             {result && <Alert severity="success">{result}</Alert>}
             <Button variant="contained" onClick={() => void submit()}
               disabled={!canTrade || busy || !preview || previewKey !== currentPreviewKey

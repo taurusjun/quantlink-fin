@@ -20,5 +20,7 @@ public interface ChangeApprovalMapper {
 
     int approve(@Param("id") long id, @Param("approvedBy") String approvedBy);
 
+    int reject(@Param("id") long id, @Param("rejectedBy") String rejectedBy);
+
     List<Map<String, Object>> list(@Param("status") String status);
 }

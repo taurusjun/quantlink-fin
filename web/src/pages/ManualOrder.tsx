@@ -33,6 +33,9 @@ type InstrumentOption = {
   exchange: string
   instrument_type: string
   active: boolean
+  tick_size?: number
+  lot_size?: number
+  multiplier?: number
 }
 
 type TickOption = {
@@ -230,8 +233,17 @@ export default function ManualOrder() {
             <Chip size="small" color={venueInfo?.type === 'SIM' ? 'primary' : 'warning'} label={`执行场所 ${venueInfo?.name ?? venue}`} />
           </Stack>
             <Stack spacing={2}>
-              <TextField size="small" label="账户" value={accountId}
-                onChange={(e) => setAccountId(e.target.value)} />
+              <TextField size="small" select label="账户" value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}>
+                {venues.filter((item) => item.accountId).map((item) => (
+                  <MenuItem key={`${item.id}:${item.accountId}`} value={item.accountId}>
+                    {item.accountId} · {item.name}
+                  </MenuItem>
+                ))}
+                {!venues.some((item) => item.accountId === accountId) && accountId && (
+                  <MenuItem value={accountId}>{accountId}</MenuItem>
+                )}
+              </TextField>
               <TextField size="small" select label="合约" value={instrumentId}
                 onChange={(e) => setInstrumentId(e.target.value)}
                 inputProps={{ 'data-testid': 'manual-instrument' }}>
@@ -278,7 +290,7 @@ export default function ManualOrder() {
                 <TextField size="small" label="价格" value={price} fullWidth
                   type="number" onChange={(e) => setPrice(e.target.value)}
                   helperText={lastPrice != null ? `最新价 ${lastPrice}` : '等待行情'}
-                  inputProps={{ 'data-testid': 'manual-price', step: 'any' }} />
+                  inputProps={{ 'data-testid': 'manual-price', step: selectedInstrument?.tick_size ?? 'any' }} />
                 <Button size="small" variant="outlined" disabled={lastPrice == null}
                   onClick={() => lastPrice != null && setPrice(String(lastPrice))}>
                   最新价 {lastPrice ?? '—'}
@@ -286,7 +298,7 @@ export default function ManualOrder() {
               </Stack>
               <TextField size="small" label="数量" value={qty} type="number"
                 onChange={(e) => setQty(e.target.value)}
-                inputProps={{ 'data-testid': 'manual-qty', step: 1, min: 1 }} />
+                inputProps={{ 'data-testid': 'manual-qty', step: selectedInstrument?.lot_size ?? 1, min: 1 }} />
               {Math.abs(priceDeviation) > 0.005 && (
                 <Alert severity="warning">
                   价格偏离最新价 {(priceDeviation * 100).toFixed(2)}%，请确认不是过期价格。

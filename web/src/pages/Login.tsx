@@ -30,7 +30,7 @@ const FEATURES = [
 
 export default function Login() {
   const navigate = useNavigate()
-  const [username, setUsername] = useState('test_admin')
+  const [username, setUsername] = useState(() => localStorage.getItem('qf_username') ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -43,6 +43,7 @@ export default function Login() {
     setError('')
     setBusy(true)
     clearOfflineDemo()
+    localStorage.setItem('qf_username', username.trim())
     setBasicCredentials(username.trim(), password)
     try {
       await apiGet('/api/v1/instruments')

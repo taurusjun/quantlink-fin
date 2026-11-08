@@ -11,12 +11,15 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   Divider,
+  Drawer,
   Menu,
   MenuItem,
   Stack,
   Table,
+  TableContainer,
   TextField,
   TableBody,
   TableCell,
@@ -156,6 +159,9 @@ export default function Orders() {
   const [cancelMessage, setCancelMessage] = useState('')
   const [search, setSearch] = useState('')
   const [refreshTick, setRefreshTick] = useState(0)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [detailOrder, setDetailOrder] = useState<OrderRow | null>(null)
+  const [cancelResults, setCancelResults] = useState<Record<number, string>>({})
 
   const rangeQuery = `${range.start != null ? `&startMs=${range.start}` : ''}${range.end != null ? `&endMs=${range.end}` : ''}`
 
@@ -242,25 +248,43 @@ export default function Orders() {
   const canCancel = (status: string) => source === 'API'
     && ['NEW', 'OPEN', 'PARTIAL', 'SENT', 'CANCEL_FAILED'].includes(status)
 
-  const cancelOrder = async (row: OrderRow) => {
+  const cancelOrder = async (row: OrderRow, skipConfirm = false) => {
+    if (!skipConfirm && !window.confirm(`确认撤销订单 ${row.id}？`)) return
     setCancelBusy(row.rawId)
     setCancelMessage('')
     setDataError('')
     try {
       const result = await apiPost<{ status?: string; canceled?: boolean }>(
         `/api/v1/strategy/orders/${row.rawId}/cancel`, {})
-      setCancelMessage(`订单 ${row.id} 撤单请求：${result.status ?? (result.canceled ? '已提交' : '失败')}`)
+      const text = `撤单请求：${result.status ?? (result.canceled ? '已提交' : '失败')}`
+      setCancelMessage(`订单 ${row.id} ${text}`)
+      setCancelResults((current) => ({ ...current, [row.rawId]: text }))
       setOrders((current) => current.map((item) => item.rawId === row.rawId
         ? { ...item, status: result.status ?? item.status }
         : item))
     } catch (ex) {
-      setDataError(ex instanceof Error ? `撤单失败：${ex.message}` : '撤单失败')
+      const text = `撤单失败：${ex instanceof Error ? ex.message : '未知错误'}`
+      setDataError(text)
+      setCancelResults((current) => ({ ...current, [row.rawId]: text }))
     } finally {
       setCancelBusy(null)
     }
   }
 
-  if (loading && orders.length === 0) return <PageSkeleton cards={4} />
+  const cancelSelected = async () => {
+    const targets = orders.filter((order) => selectedIds.has(order.rawId) && canCancel(order.status))
+    if (targets.length === 0) return
+    if (!window.confirm(`撤单 ${targets.length} 笔？`)) return
+    for (const order of targets) {
+      await cancelOrder(order, true)
+    }
+    setSelectedIds(new Set())
+  }
+
+  const visibleOrders = orders.filter((o) =>
+    !search || o.id.includes(search) || o.symbol.includes(search))
+
+  if (loading && orders.length === 0) return <PageSkeleton variant="table" />
 
   const exportCsv = () => {
     const headers = ['client_order_id', 'account_id', 'instrument_id', 'side',
@@ -406,6 +430,10 @@ export default function Orders() {
             }}>{density === 'small' ? '紧凑' : '标准'}</Button>
             <Button size="small" variant="outlined" onClick={(event) => setColumnAnchor(event.currentTarget)}>列</Button>
             <Button size="small" variant="outlined" onClick={exportCsv}>导出 CSV</Button>
+            <Button size="small" variant="outlined" color="warning"
+              disabled={selectedIds.size === 0} onClick={() => void cancelSelected()}>
+              批量撤单 {selectedIds.size > 0 ? `(${selectedIds.size})` : ''}
+            </Button>
             <Menu anchorEl={columnAnchor} open={Boolean(columnAnchor)} onClose={() => setColumnAnchor(null)}>
               {[['accountId', '账户'], ['time', '时间'], ['venue', '场所']].map(([key, label]) => (
                 <MenuItem key={key} onClick={() => toggleColumn(key)}>
@@ -415,9 +443,16 @@ export default function Orders() {
             </Menu>
           </Stack>
           <Divider sx={{ mb: 1 }} />
-          <Table size={density} data-testid="orders-table">
+          <TableContainer sx={{ maxHeight: 560 }}>
+          <Table size={density} stickyHeader data-testid="orders-table">
             <TableHead>
               <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox size="small" checked={visibleOrders.length > 0
+                    && visibleOrders.every((order) => selectedIds.has(order.rawId))}
+                    onChange={(event) => setSelectedIds(event.target.checked
+                      ? new Set(visibleOrders.map((order) => order.rawId)) : new Set())} />
+                </TableCell>
                 <TableCell>订单号</TableCell>
                 {!hiddenColumns.has('accountId') && <TableCell>账户</TableCell>}
                 {!hiddenColumns.has('time') && <TableCell>时间</TableCell>}
@@ -433,8 +468,18 @@ export default function Orders() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {orders.filter((o) => !search || o.id.includes(search) || o.symbol.includes(search)).map((o) => (
+              {visibleOrders.map((o) => (
                 <TableRow key={`${o.id}-${o.time}`} hover>
+                  <TableCell padding="checkbox">
+                    <Checkbox size="small" checked={selectedIds.has(o.rawId)}
+                      onChange={(event) => {
+                        setSelectedIds((current) => {
+                          const next = new Set(current)
+                          event.target.checked ? next.add(o.rawId) : next.delete(o.rawId)
+                          return next
+                        })
+                      }} />
+                  </TableCell>
                   <TableCell>{o.id}</TableCell>
                   {!hiddenColumns.has('accountId') && <TableCell>{o.accountId}</TableCell>}
                   {!hiddenColumns.has('time') && <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatDateTime(o.time)}</TableCell>}
@@ -447,18 +492,25 @@ export default function Orders() {
                     <Chip size="small" color={statusColor[o.status] ?? 'default'} label={o.status} title={o.error || undefined} />
                   </TableCell>
                   {!hiddenColumns.has('venue') && <TableCell><Chip size="small" variant="outlined" label={venues.find((v) => v.id === o.venue)?.name ?? o.venue ?? '-'} /></TableCell>}
-                  <TableCell align="right">
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <Button size="small" onClick={() => setDetailOrder(o)}>详情</Button>
                     {canCancel(o.status) ? (
                       <Button size="small" color="warning" disabled={cancelBusy === o.rawId}
                         onClick={() => void cancelOrder(o)}>
                         {cancelBusy === o.rawId ? '提交中…' : '撤单'}
                       </Button>
-                    ) : <Typography variant="caption" color="text.secondary">—</Typography>}
+                    ) : null}
+                    {cancelResults[o.rawId] && (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {cancelResults[o.rawId]}
+                      </Typography>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+          </TableContainer>
           <TablePagination
             component="div"
             count={orderTotal}
@@ -475,6 +527,28 @@ export default function Orders() {
           />
         </CardContent>
       </Card>
+
+      <Drawer anchor="right" open={detailOrder !== null} onClose={() => setDetailOrder(null)}>
+        <Box sx={{ width: 380, p: 3 }}>
+          <Typography variant="h6">订单详情</Typography>
+          {detailOrder && (
+            <Stack spacing={1.2} sx={{ mt: 2 }}>
+              {[['订单号', detailOrder.id], ['账户', detailOrder.accountId],
+                ['合约', detailOrder.symbol], ['方向', detailOrder.side],
+                ['价格', detailOrder.price.toFixed(2)], ['数量', String(detailOrder.qty)],
+                ['已成交', String(detailOrder.filled)], ['状态', detailOrder.status],
+                ['来源', detailOrder.source ?? '—'], ['场所', detailOrder.venue ?? '—'],
+                ['时间', formatDateTime(detailOrder.time)], ['错误', detailOrder.error || '—']]
+                .map(([label, value]) => (
+                  <Stack key={label} direction="row" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">{label}</Typography>
+                    <Typography variant="body2">{value}</Typography>
+                  </Stack>
+                ))}
+            </Stack>
+          )}
+        </Box>
+      </Drawer>
 
       <Card variant="outlined">
         <CardContent>
@@ -498,7 +572,7 @@ export default function Orders() {
               {trades.map((t) => (
                 <TableRow key={t.id} hover>
                   <TableCell>{t.id}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{t.time}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatDateTime(t.time)}</TableCell>
                   <TableCell>{t.orderId}</TableCell>
                   <TableCell>{t.symbol}</TableCell>
                   <TableCell sx={{ color: t.side === 'BUY' ? 'success.main' : 'error.main' }}>{t.side}</TableCell>

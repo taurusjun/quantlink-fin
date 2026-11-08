@@ -40,6 +40,13 @@ public class ChangeApprovalController {
         return Map.of("approvalId", id, "status", "PENDING");
     }
 
+    @PostMapping("/{id}/reject")
+    public Map<String, Object> reject(@PathVariable long id, Principal principal) {
+        int updated = mapper.reject(id, principal == null ? "system" : principal.getName());
+        if (updated == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "not pending");
+        return Map.of("approvalId", id, "status", "REJECTED");
+    }
+
     @PostMapping("/{id}/approve")
     public Map<String, Object> approve(@PathVariable long id, Principal principal) {
         Map<String, Object> row = mapper.find(id);

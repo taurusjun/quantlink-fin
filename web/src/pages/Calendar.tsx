@@ -107,7 +107,7 @@ export default function Calendar() {
         <Box>
           <Typography variant="h5">交易日历</Typography>
           <Typography variant="caption" color="text.secondary">
-            与 quantlink-trading 共用 trading_days.txt · 交易日、夜盘与下一交易日
+            交易所交易日、夜盘与下一交易日
           </Typography>
         </Box>
         {status && (

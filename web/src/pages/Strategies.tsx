@@ -153,6 +153,9 @@ const EMPTY_FORM = {
 
 export default function Strategies() {
   const [strategies, setStrategies] = useState<StrategyRow[]>([])
+  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [strategySearch, setStrategySearch] = useState('')
+  const [createBusy, setCreateBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [source, setSource] = useState<'API' | 'OFFLINE' | 'ERROR'>('API')
   const [open, setOpen] = useState(false)
@@ -185,6 +188,11 @@ export default function Strategies() {
   return () => window.removeEventListener('beforeunload', guard)
   }, [open])
 
+  const visibleStrategies = strategies.filter((row) =>
+    (statusFilter === 'ALL' || row.deploymentStatus === statusFilter)
+    && (!strategySearch || row.id.includes(strategySearch) || row.target.includes(strategySearch)))
+
+  const stepValid = step > 0 || (form.name.trim().length > 0 && form.underlying.trim().length > 0 && form.expiry.trim().length > 0)
   const steps = form.template === 'FUTURES_PAIR'
     ? ['模板', '两腿与价差', '策略覆盖', '部署']
     : STEPS
@@ -301,6 +309,7 @@ export default function Strategies() {
   }
 
   const createStrategy = async () => {
+    if (createBusy) return
     setError('')
     if (form.mode !== 'DRAFT' && !window.confirm(
       `将创建并部署 ${form.name}（${form.mode}），可能立即启动策略。确认继续？`)) return
@@ -308,6 +317,7 @@ export default function Strategies() {
       setError('策略 ID 必填')
       return
     }
+    setCreateBusy(true)
     try {
       const strategyType = form.template === 'FUTURES_PAIR' ? 'futures_pair'
         : form.template.toLowerCase()
@@ -373,6 +383,8 @@ export default function Strategies() {
       await reload()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '创建失败')
+    } finally {
+      setCreateBusy(false)
     }
   }
 
@@ -519,11 +531,25 @@ export default function Strategies() {
       <Card variant="outlined">
         <CardContent>
           <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
-            <Chip size="small" label={`全部 ${strategies.length}`} color="primary" />
-            <Chip size="small" variant="outlined" label={`ACTIVE ${strategies.filter((s) => s.deploymentStatus === 'ACTIVE').length}`} />
-            <Chip size="small" variant="outlined" label={`INACTIVE ${strategies.filter((s) => s.deploymentStatus === 'INACTIVE').length}`} />
-            <Chip size="small" variant="outlined" label={`UNDEPLOYED ${strategies.filter((s) => s.deploymentStatus === 'UNDEPLOYED').length}`} />
+            <Chip size="small" clickable color={statusFilter === 'ALL' ? 'primary' : 'default'}
+              variant={statusFilter === 'ALL' ? 'filled' : 'outlined'}
+              label={`全部 ${strategies.length}`} onClick={() => setStatusFilter('ALL')} />
+            <Chip size="small" clickable color={statusFilter === 'ACTIVE' ? 'success' : 'default'}
+              variant={statusFilter === 'ACTIVE' ? 'filled' : 'outlined'}
+              label={`ACTIVE ${strategies.filter((s) => s.deploymentStatus === 'ACTIVE').length}`}
+              onClick={() => setStatusFilter('ACTIVE')} />
+            <Chip size="small" clickable color={statusFilter === 'INACTIVE' ? 'warning' : 'default'}
+              variant={statusFilter === 'INACTIVE' ? 'filled' : 'outlined'}
+              label={`INACTIVE ${strategies.filter((s) => s.deploymentStatus === 'INACTIVE').length}`}
+              onClick={() => setStatusFilter('INACTIVE')} />
+            <Chip size="small" clickable color={statusFilter === 'UNDEPLOYED' ? 'default' : 'default'}
+              variant={statusFilter === 'UNDEPLOYED' ? 'filled' : 'outlined'}
+              label={`UNDEPLOYED ${strategies.filter((s) => s.deploymentStatus === 'UNDEPLOYED').length}`}
+              onClick={() => setStatusFilter('UNDEPLOYED')} />
             <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'error'} label={source} />
+            <Box sx={{ flex: 1 }} />
+            <TextField size="small" label="搜索策略/标的" value={strategySearch}
+              onChange={(event) => setStrategySearch(event.target.value)} sx={{ minWidth: 190 }} />
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="strategy-table">
@@ -543,14 +569,17 @@ export default function Strategies() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {strategies.map((s) => (
+              {visibleStrategies.map((s) => (
                 <TableRow key={s.id} hover>
                   <TableCell>{s.id}</TableCell>
                   <TableCell>{s.type}</TableCell>
                   <TableCell>{s.target}</TableCell>
                   <TableCell>{s.version}</TableCell>
                   <TableCell>
-                    <Chip size="small" color={s.deploymentStatus === 'ACTIVE' ? 'success' : s.deploymentStatus === 'INACTIVE' ? 'warning' : s.deploymentStatus === 'FAILED' ? 'error' : 'default'} label={s.deploymentStatus} />
+                    <Stack direction="row" spacing={0.5}>
+                      <Chip size="small" color={s.deploymentStatus === 'ACTIVE' ? 'success' : s.deploymentStatus === 'INACTIVE' ? 'warning' : s.deploymentStatus === 'FAILED' ? 'error' : 'default'} label={s.deploymentStatus} />
+                      <Chip size="small" variant="outlined" label={s.status} />
+                    </Stack>
                   </TableCell>
                   <TableCell>
                     <Chip
@@ -560,7 +589,9 @@ export default function Strategies() {
                       label={signals[s.id]?.signal ?? '—'}
                     />
                   </TableCell>
-                  <TableCell align="right">{Number(s.pnl ?? 0).toFixed(2)}</TableCell>
+                  <TableCell align="right" sx={{ color: Number(s.pnl ?? 0) >= 0 ? 'success.main' : 'error.main' }}>
+                    {Number(s.pnl ?? 0) >= 0 ? '+' : ''}{Number(s.pnl ?? 0).toFixed(2)}
+                  </TableCell>
                   <TableCell align="right">{s.positionQty ?? 0}</TableCell>
                   <TableCell align="right">{s.openOrders ?? 0}</TableCell>
                   <TableCell>
@@ -579,7 +610,11 @@ export default function Strategies() {
                     {s.type === 'futures_pair' && (
                       <Button size="small" onClick={() => setPairTarget(s.id)} disabled={readOnly}>PAIR参数</Button>
                     )}
-                    <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade || readOnly}>部署</Button>
+                    {s.deploymentStatus !== 'ACTIVE' && (
+                      <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade || readOnly}>
+                        {s.deploymentStatus === 'INACTIVE' || s.deploymentStatus === 'FAILED' ? '重新部署' : '部署'}
+                      </Button>
+                    )}
                     {s.deploymentStatus === 'ACTIVE' ? (
                       <Button size="small" color="error"
                         onClick={() => setStatusTarget({ row: s, status: 'INACTIVE' })} disabled={!canTrade || readOnly}>
@@ -841,9 +876,11 @@ export default function Strategies() {
           <Button onClick={() => setOpen(false)}>取消</Button>
           <Button disabled={step === 0} onClick={() => setStep((v) => Math.max(0, v - 1))}>上一步</Button>
           {step < maxStep ? (
-            <Button variant="contained" onClick={() => setStep((v) => Math.min(maxStep, v + 1))}>下一步</Button>
+            <Button variant="contained" disabled={!stepValid}
+              onClick={() => setStep((v) => Math.min(maxStep, v + 1))}>下一步</Button>
           ) : (
-            <Button variant="contained" onClick={() => void createStrategy()}>创建并部署</Button>
+            <Button variant="contained" disabled={createBusy}
+              onClick={() => void createStrategy()}>{createBusy ? '创建中…' : '创建并部署'}</Button>
           )}
         </DialogActions>
       </Dialog>

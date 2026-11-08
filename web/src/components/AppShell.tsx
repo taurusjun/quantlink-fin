@@ -142,7 +142,7 @@ export default function AppShell() {
         .then((status) => {
           if (cancelled) return
           setSystem(status)
-          setConnected(status.controlPlane === 'UP' && Boolean(status.orsRunning))
+          setConnected(status.controlPlane === 'UP' && Boolean(status.agentOnline) && Boolean(status.orsRunning) && Boolean(status.marketFresh))
         })
         .catch(() => { if (!cancelled) { setSystem(null); setConnected(false) } })
     }
@@ -284,14 +284,6 @@ export default function AppShell() {
               sx={{ display: { xs: 'none', lg: 'inline-flex' }, flexShrink: 0 }}
             />
           )}
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            noWrap
-            sx={{ display: { xs: 'none', xl: 'block' }, whiteSpace: 'nowrap' }}
-          >
-            SimLocal / SimNow / SimShengli
-          </Typography>
           <Box sx={{ display: { xs: 'none', md: canTrade ? 'flex' : 'none' }, gap: 1, flexShrink: 0 }}>
             <Button size="small" variant="outlined" color="warning"
               onClick={() => setEmergency('cancel')} data-testid="kill-cancel-all">
@@ -306,14 +298,6 @@ export default function AppShell() {
               {reduceOnly ? '只减仓中' : '只减仓'}
             </Button>
           </Box>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            noWrap
-            sx={{ display: { xs: 'none', xl: 'block' }, whiteSpace: 'nowrap' }}
-          >
-            {location.pathname}
-          </Typography>
         </Toolbar>
       </AppBar>}
 
@@ -403,7 +387,7 @@ export default function AppShell() {
         </Box>
       </Drawer>}
 
-      <Box component="main" id="main-content" sx={{ flex: 1, minWidth: 0, p: 2, mt: kiosk ? 0 : 6 }}>
+      <Box component="main" id="main-content" sx={{ flex: 1, minWidth: 0, width: '100%', maxWidth: 1680, mx: 'auto', p: 2, mt: kiosk ? 0 : 6 }}>
         <Outlet />
       </Box>
 

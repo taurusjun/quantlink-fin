@@ -696,6 +696,9 @@ export default function StrategyView() {
             />
           </Stack>
         </Box>
+        <Button size="small" variant="text" onClick={() => window.location.assign('/strategies')}>
+          ← 策略中心
+        </Button>
         <TextField
           select
           size="small"
