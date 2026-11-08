@@ -48,10 +48,9 @@ ON CONFLICT (client_order_id) DO NOTHING;
 
 INSERT INTO positions (account_id, instrument_id, long_qty, short_qty, avg_price)
 VALUES
-    ('TEST-001', 'au2612', 2, 0, 918.42),
-    ('TEST-001', 'au2612C920', 0, 6, 8.12),
-    ('TEST-001', 'au2612P900', 4, 0, 5.36),
-    ('TEST-001', 'ad2605', 0, 1, 7821.00)
+    -- Must match the seeded trades above so reconciliation passes from a clean seed.
+    ('TEST-001', 'au2612C920', 2, 0, 15.82),
+    ('TEST-001', 'au2612', 0, 1, 918.40)
 ON CONFLICT (account_id, instrument_id) DO UPDATE
 SET long_qty = EXCLUDED.long_qty,
     short_qty = EXCLUDED.short_qty,

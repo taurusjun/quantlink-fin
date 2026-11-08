@@ -62,6 +62,6 @@
 - [x] fencing token 从 1000 开始
 - [ ] 多主机 Aeron（需要第二台主机与独立 media driver，当前单机环境阻塞）
 - [x] Agent token / mTLS（已实现 X-Agent-Token，mTLS 未启用）
-- [x] 对账门禁（`QF_RECON_GATE_ENABLED`，默认关闭，历史影子数据未清）
+- [x] 对账门禁（影子库已清理历史差异并启用 `QF_RECON_GATE_ENABLED=true`）
 - [ ] SimNow 日盘实盘联调
 - [ ] SimShengli 日盘联调
