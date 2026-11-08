@@ -302,6 +302,13 @@ public class TradingController {
         return normalized;
     }
 
+    private static boolean isSimulatedVenue(String exchange) {
+        if (exchange == null) return true;
+        String value = exchange.trim().toUpperCase();
+        return value.isBlank() || "SIM".equals(value) || "SIMLOCAL".equals(value)
+            || "SIMVENUE".equals(value) || "REPLAY".equals(value);
+    }
+
     private static String normalizeOffset(String value) {
         if (value == null || value.isBlank()) return "OPEN";
         String normalized = value.trim().toUpperCase();
@@ -333,7 +340,7 @@ public class TradingController {
         if ("INVALID".equals(offset)) {
             reasons.add("开平必须是 OPEN/CLOSE/CLOSE_TODAY/CLOSE_YESTERDAY");
         }
-        if ("OPEN".equals(offset)) {
+        if ("OPEN".equals(offset) && !isSimulatedVenue(request.exchange())) {
             TradingCalendarService.Status calendar = tradingCalendar.status();
             if (!calendar.available() || !calendar.todayTradingDay()) {
                 reasons.add("非交易日或交易日历不可用，禁止开仓");

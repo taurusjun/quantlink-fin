@@ -81,6 +81,12 @@ public class StrategyRuntimeController {
         String accountId = account == null ? null : String.valueOf(account.get("account_id"));
         out.put("accountId", accountId);
         out.put("available", account == null ? null : account.get("available"));
+        String venueType = account == null || account.get("venue_type") == null
+            ? "" : String.valueOf(account.get("venue_type"));
+        boolean simulatedVenue = "SIM".equalsIgnoreCase(venueType);
+        out.put("venueType", venueType);
+        out.put("simulatedVenue", simulatedVenue);
+        out.put("calendarRequired", !simulatedVenue);
         if (accountId != null) {
             out.put("accountLimits", accountRiskLimits.find(accountId));
             out.put("accountOpenOrders", orders.countOpenOrdersByAccount(accountId));

@@ -105,8 +105,8 @@ recovered=0
 ```text
 1. 当前 SimVenue v1 仍是 one account per venue instance
 2. SimVenue 与 SimLocal 同时运行时使用不同 stream（3120-3123）
-3. 手工单正式链路被交易日历拦截（当前非交易日），
-   不能在本日完成真实下单验收
+3. 手工单正式链路已通过 7×24 Sim Venue 例外验证（非交易日可用）
+4. SimVenue health.json 已暴露 sequence / journalLag / journalBytes
 4. SimVenue 的 MD 订阅 1001；跨主机时需配置 aeron:udp 和 md channel
 5. 尚未替换旧 simInprocess 分支；新 SimVenue 不依赖该分支
 ```
@@ -114,8 +114,57 @@ recovered=0
 ## 4. 下一交易日待验证
 
 ```text
-[ ] 手工单 / 策略单经 OrderRouter 到 SimVenue
-[ ] OrderUpdate / Trade 回到 Runner + Control Plane
+[x] 手工单经 OrderRouter 到 SimVenue（非交易日 24×7 验证）
+[x] OrderUpdate / Trade 回到 Control Plane
+[ ] OrderUpdate / Trade 回到 Runner（策略 Runner 待部署 SimVenue 绑定）
 [ ] 场所 vs 本地 orders/trades/positions/accounts 对账
 [ ] SimNow / SimShengli CTP 行情与 SimVenue 并发运行
 ```
+
+## 5. 2026-11-08 正式链路验收（非交易日）
+
+Sim Venue 作为 7×24 模拟交易所，被允许绕过真实交易日历。
+
+```text
+手工单 API
+  → T-029 OrderRouter
+  → Aeron 3120
+  → SimVenue
+  → OrderUpdate/Trade 3122/3123
+  → Control Plane
+```
+
+结果：
+
+```text
+900000000003  OPEN
+900000000004  FILLED  @ 11802
+900000000005  FILLED  @ 11800
+900000000006  FILLED  @ 11801
+900000000007  CANCELED
+```
+
+控制面 `orders` / `trades` 均能观察；SimVenue 状态文件：
+
+```text
+/var/lib/quantlink-fin/sim-venue-simvenue/snapshot.json
+/var/lib/quantlink-fin/sim-venue-simvenue/journal.jsonl
+/var/lib/quantlink-fin/sim-venue-simvenue/health.json
+```
+
+健康接口：
+
+```json
+{
+  "venueId": "SIMVENUE-001",
+  "accountId": "SIMVENUE-001",
+  "sequence": 5,
+  "journalBytes": 1857,
+  "journalLagMs": 0,
+  "connected": true,
+  "orders": 0,
+  "positions": 1
+}
+```
+
+已接入 `/api/v1/system/status` 的 `simVenue` 字段，Monitoring 页面显示 Sim Venue 状态、sequence、journal 大小、journal lag、未完成订单。

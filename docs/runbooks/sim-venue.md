@@ -73,10 +73,27 @@ ls -l /var/lib/quantlink-fin/sim-venue-simvenue/
 5. 重启后 sequence/orders/positions 恢复
 ```
 
+## 24×7
+
+Sim Venue 是模拟交易所，不受真实交易日历/交易时段限制。
+
+```text
+venue_type = SIM
+  → Control Plane 跳过日历/时段门禁
+  → Runner risk snapshot calendarRequired=false
+  → CTP / SimNow / SimShengli 仍走真实日历
+```
+
+Pair Runner 如需在周末运行，需在策略配置中设置：
+
+```text
+trading247=true
+```
+
 ## 注意
 
 ```text
 - 不要和 SimLocal 使用同一组 stream/channel 同时跑同一账户
 - 一个 account 只能有一个 ACTIVE ORS
-- 当前非交易日时手工单会被日历门禁拒绝
+- health.json 由 SimVenue 每秒更新，Control Plane 通过 system/status 读取
 ```

@@ -12,6 +12,8 @@ ExecStart=/opt/quantlink-fin/sim-venue/bin/sim-venue \
   --aeron-dir ${QF_SIM_VENUE_AERON_DIR} \
   --venue-id ${QF_SIM_VENUE_ID} \
   --account ${QF_SIM_VENUE_ACCOUNT} \
+  --agent-id ${QF_SIM_VENUE_AGENT_ID} \
+  --fencing-token ${QF_SIM_VENUE_FENCING_TOKEN} \
   --cash ${QF_SIM_VENUE_CASH} \
   --order-channel ${QF_SIM_VENUE_ORDER_CHANNEL} \
   --cancel-channel ${QF_SIM_VENUE_CANCEL_CHANNEL} \
@@ -24,7 +26,8 @@ ExecStart=/opt/quantlink-fin/sim-venue/bin/sim-venue \
   --trade-stream ${QF_SIM_VENUE_TRADE_STREAM} \
   --md-stream ${QF_SIM_VENUE_MD_STREAM} \
   --snapshot-file ${QF_SIM_VENUE_STATE_DIR}/snapshot.json \
-  --journal-file ${QF_SIM_VENUE_STATE_DIR}/journal.jsonl
+  --journal-file ${QF_SIM_VENUE_STATE_DIR}/journal.jsonl \
+  --health-file ${QF_SIM_VENUE_STATE_DIR}/health.json
 Restart=always
 RestartSec=3
 LimitNOFILE=65536

@@ -85,6 +85,7 @@ public final class PairSpreadRunner {
     private long lastActionAt;
     private long lastCloseAt;
     private boolean alertLatched;
+    private boolean trading247;
     private volatile Map<String, Object> pendingState = Map.of();
     private long lastMetricTickTimestampNanos;
     private final ConcurrentLinkedQueue<PendingAlert> pendingAlerts = new ConcurrentLinkedQueue<>();
@@ -144,6 +145,7 @@ public final class PairSpreadRunner {
         this.initialized = avg != 0;
         this.drainTimeoutMillis = Math.max(1_000,
             config.getLong("drainTimeoutMillis", 120_000));
+        this.trading247 = config.getBoolean("trading247", false);
     }
 
     public static void run(RunnerConfig config) throws Exception {
@@ -547,25 +549,27 @@ public final class PairSpreadRunner {
         }
 
         LocalTime nowTime = LocalTime.now(ZONE);
-        TradingSession session = activeSession(nowTime);
-        if (session == null) {
+        TradingSession session = trading247 ? null : activeSession(nowTime);
+        if (!trading247 && session == null) {
             if (!openOrders.isEmpty()) {
                 cancelAll(openOrders);
             }
             return;
         }
         LocalDateTime nowDateTime = LocalDateTime.now(ZONE);
-        LocalDate sessionDate = sessionStartDate(session, nowTime, LocalDate.now(ZONE));
-        LocalDateTime sessionEnd = sessionEnd(session, nowTime);
-        String sessionKey = session.type() + ":" + sessionDate;
-        boolean closeout = !nowDateTime.isBefore(
+        LocalDate sessionDate = session == null ? LocalDate.now(ZONE)
+            : sessionStartDate(session, nowTime, LocalDate.now(ZONE));
+        LocalDateTime sessionEnd = session == null ? nowDateTime.plusYears(1)
+            : sessionEnd(session, nowTime);
+        String sessionKey = session == null ? "" : session.type() + ":" + sessionDate;
+        boolean closeout = !trading247 && !nowDateTime.isBefore(
             sessionEnd.minusMinutes(closeoutBeforeEndMinutes))
             && !sessionKey.equals(closedSessionKey);
-        boolean aggressiveClose = !nowDateTime.isBefore(
+        boolean aggressiveClose = !trading247 && !nowDateTime.isBefore(
             sessionEnd.minusMinutes(aggressiveBeforeEndMinutes))
             && !sessionKey.equals(aggressiveClosedSessionKey);
         boolean shock = Math.abs(spread - avg) > tickSize * avgSpreadAway;
-        boolean sessionClosed = sessionKey.equals(closedSessionKey);
+        boolean sessionClosed = !trading247 && sessionKey.equals(closedSessionKey);
         if (closeout || aggressiveClose || shock) {
             cancelAll(openOrders);
             if (pairPosition != 0 && !"INACTIVE".equals(mode)) {

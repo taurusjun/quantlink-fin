@@ -45,7 +45,8 @@ class SimVenueGatewayTest {
                 channel, orderStream, channel, cancelStream,
                 channel, updateStream, channel, tradeStream,
                 channel, 1001, channel, 0,
-                temp.resolve("snapshot.json"), temp.resolve("journal.jsonl"));
+                temp.resolve("snapshot.json"), temp.resolve("journal.jsonl"),
+                temp.resolve("health.json"));
 
             try (SimVenueGateway gateway = new SimVenueGateway(aeron, exchange, store, config);
                  MarketDataPublisher md = new MarketDataPublisher(aeron, channel, 1001);

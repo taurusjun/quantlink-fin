@@ -129,10 +129,11 @@
     </select>
 
     <select id="findStrategyAccount" resultType="java.util.Map">
-        SELECT o.account_id, a.available
+        SELECT o.account_id, a.available, o.venue_id, v.venue_type
         FROM agent_strategy_bindings b
         JOIN ors_instances o ON o.ors_id = b.ors_id
         JOIN accounts a ON a.id = o.account_id
+        LEFT JOIN venue_configs v ON v.id = o.venue_id
         WHERE b.strategy_id = #{strategyId}
         LIMIT 1
     </select>

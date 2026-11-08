@@ -342,8 +342,9 @@ public final class AeronOrderGateway implements OrderGateway {
         if (Boolean.TRUE.equals(risk.get("reduceOnly"))) {
             throw new IllegalStateException("system is in reduce-only mode");
         }
-        if (Boolean.FALSE.equals(risk.get("calendarAvailable"))
-            || Boolean.FALSE.equals(risk.get("tradingDay"))) {
+        boolean calendarRequired = !Boolean.FALSE.equals(risk.get("calendarRequired"));
+        if (calendarRequired && (Boolean.FALSE.equals(risk.get("calendarAvailable"))
+            || Boolean.FALSE.equals(risk.get("tradingDay")))) {
             throw new IllegalStateException("not a trading day or trading calendar unavailable");
         }
         if (Boolean.TRUE.equals(risk.get("reconciliationGateEnabled"))
@@ -354,7 +355,7 @@ public final class AeronOrderGateway implements OrderGateway {
         if (available >= 0 && available <= 0) {
             throw new IllegalStateException("account has no available funds");
         }
-        if (!sessionOpen(intent.instrumentId(), limits)) {
+        if (calendarRequired && !sessionOpen(intent.instrumentId(), limits)) {
             throw new IllegalStateException("outside trading session or closeout window: "
                 + intent.instrumentId());
         }

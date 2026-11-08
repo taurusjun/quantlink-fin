@@ -39,6 +39,7 @@ public final class SimVenueMain {
         int mdOutStream = 0;
         Path snapshot = Path.of("state/sim-venue-snapshot.json");
         Path journal = Path.of("state/sim-venue-journal.jsonl");
+        Path health = Path.of("state/sim-venue-health.json");
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -63,6 +64,7 @@ public final class SimVenueMain {
                 case "--md-out-stream" -> mdOutStream = Integer.parseInt(args[++i]);
                 case "--snapshot-file" -> snapshot = Path.of(args[++i]);
                 case "--journal-file" -> journal = Path.of(args[++i]);
+                case "--health-file" -> health = Path.of(args[++i]);
                 default -> throw new IllegalArgumentException("unknown argument: " + args[i]);
             }
         }
@@ -77,7 +79,7 @@ public final class SimVenueMain {
             orderChannel, orderStream, cancelChannel, cancelStream,
             updateChannel, updateStream, tradeChannel, tradeStream,
             mdChannel, mdStream, mdOutChannel, mdOutStream,
-            snapshot, journal);
+            snapshot, journal, health);
 
         Aeron.Context context = new Aeron.Context();
         if (!aeronDir.isBlank()) context.aeronDirectoryName(aeronDir);

@@ -7,6 +7,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,14 +20,19 @@ import java.util.Map;
 @RequestMapping("/api/v1/system")
 public class SystemStatusController {
     private final ExecutionMapper execution;
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final MarketDataService marketData;
     private final String environment;
+    private final String simVenueHealthFile;
 
     public SystemStatusController(ExecutionMapper execution, MarketDataService marketData,
-                                  @Value("${qf.environment:SHADOW}") String environment) {
+                                  @Value("${qf.environment:SHADOW}") String environment,
+                                  @Value("${qf.sim.venue.health-file:/var/lib/quantlink-fin/sim-venue-simvenue/health.json}")
+                                  String simVenueHealthFile) {
         this.execution = execution;
         this.marketData = marketData;
         this.environment = environment == null ? "SHADOW" : environment;
+        this.simVenueHealthFile = simVenueHealthFile == null ? "" : simVenueHealthFile;
     }
 
     @GetMapping("/status")
@@ -48,7 +57,19 @@ public class SystemStatusController {
         out.put("marketAgeMs", age == Long.MAX_VALUE ? -1 : age);
         out.put("agents", agents);
         out.put("ors", ors);
+        out.put("simVenue", readSimVenueHealth());
         out.put("serverTime", System.currentTimeMillis());
         return out;
+    }
+
+    private Map<String, Object> readSimVenueHealth() {
+        if (simVenueHealthFile.isBlank()) return null;
+        try {
+            Path path = Path.of(simVenueHealthFile);
+            if (!Files.isRegularFile(path)) return null;
+            return JSON.readValue(Files.readString(path), Map.class);
+        } catch (Exception ex) {
+            return Map.of("error", ex.getMessage() == null ? "read failed" : ex.getMessage());
+        }
     }
 }

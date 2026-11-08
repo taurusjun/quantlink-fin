@@ -22,6 +22,7 @@ import org.agrona.concurrent.BusySpinIdleStrategy;
 import org.agrona.concurrent.UnsafeBuffer;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Formal Aeron/SBE boundary of a standalone simulated venue. */
@@ -44,7 +45,8 @@ public final class SimVenueGateway implements AutoCloseable {
         String mdOutChannel,
         int mdOutStream,
         Path snapshotFile,
-        Path journalFile
+        Path journalFile,
+        Path healthFile
     ) {
     }
 
@@ -60,6 +62,8 @@ public final class SimVenueGateway implements AutoCloseable {
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[8192]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
     private long sequence;
+    private volatile long lastEventAt = System.currentTimeMillis();
+    private volatile long lastHealthAt;
 
     public SimVenueGateway(Aeron aeron, SimExchange exchange, VenueStore store, Config config) {
         this.config = config;
@@ -97,15 +101,27 @@ public final class SimVenueGateway implements AutoCloseable {
             onCancel(request);
             cancels[0]++;
         }, fragmentLimit);
+        writeHealth();
         return work + orders[0] + cancels[0];
     }
 
     private void onMarketData(MarketDataMessage message) {
-        exchange.updateMarketData(new com.quantlink.fin.sim.SimMarketData(
-            message.instrumentId(), message.bidPrices(), message.bidQtys(),
-            message.askPrices(), message.askQtys()));
+        java.util.List<SimExchange.SimResult> results = exchange.updateMarketData(
+            new com.quantlink.fin.sim.SimMarketData(
+                message.instrumentId(), message.bidPrices(), message.bidQtys(),
+                message.askPrices(), message.askQtys()));
         if (marketDataOut != null) {
             marketDataOut.publish(message);
+        }
+        for (SimExchange.SimResult result : results) {
+            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), buffer, 0));
+            for (SimFill fill : result.fills()) {
+                publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
+            }
+        }
+        if (!results.isEmpty()) {
+            lastEventAt = System.currentTimeMillis();
+            persist();
         }
     }
 
@@ -126,6 +142,7 @@ public final class SimVenueGateway implements AutoCloseable {
         for (SimFill fill : result.fills()) {
             publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
         }
+        lastEventAt = System.currentTimeMillis();
         persist();
     }
 
@@ -139,6 +156,7 @@ public final class SimVenueGateway implements AutoCloseable {
         }
         SimOrderUpdate update = exchange.cancel(request.clientOrderId());
         publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, buffer, 0));
+        lastEventAt = System.currentTimeMillis();
         persist();
     }
 
@@ -154,6 +172,35 @@ public final class SimVenueGateway implements AutoCloseable {
         if (!config.accountId().isBlank() && !config.accountId().equals(account)) return false;
         if (!config.agentId().isBlank() && !config.agentId().equals(targetAgent)) return false;
         return config.fencingToken() <= 0 || config.fencingToken() == fencingToken;
+    }
+
+    private void writeHealth() {
+        if (config.healthFile() == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastHealthAt < 1_000) return;
+        lastHealthAt = now;
+        try {
+            Files.createDirectories(config.healthFile().toAbsolutePath().getParent());
+            String json = "{\"venueId\":\"" + json(config.venueId())
+                + "\",\"accountId\":\"" + json(config.accountId())
+                + "\",\"sequence\":" + sequence
+                + ",\"journalBytes\":" + (store == null ? 0 : store.journalBytes())
+                + ",\"lastEventAt\":" + lastEventAt
+                + ",\"journalLagMs\":" + Math.max(0, now - lastEventAt)
+                + ",\"healthAt\":" + now
+                + ",\"connected\":" + marketData.isConnected()
+                + ",\"reportConnected\":" + orderUpdates.isConnected()
+                + ",\"orders\":" + exchange.openOrders().size()
+                + ",\"positions\":" + exchange.positionsSnapshot().size()
+                + "}";
+            Files.writeString(config.healthFile(), json, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            System.err.println("[sim-venue] health write failed: " + ex.getMessage());
+        }
+    }
+
+    private static String json(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private void persist() {

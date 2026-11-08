@@ -111,6 +111,7 @@ public class StrategyOrderService {
         String accountId = String.valueOf(ors.get("account_id"));
         String venueId = String.valueOf(ors.get("venue_id"));
         String venueType = String.valueOf(ors.get("venue_type"));
+        boolean simulatedVenue = "SIM".equalsIgnoreCase(venueType);
         if (request.accountId() != null && !request.accountId().isBlank()
             && !request.accountId().equals(accountId)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -143,14 +144,15 @@ public class StrategyOrderService {
         }
 
         Map<String, Object> common = commonConfigStore.effective(request.strategyId());
-        if ("OPEN".equals(resolution.offset())) {
+        if ("OPEN".equals(resolution.offset()) && !simulatedVenue) {
             TradingCalendarService.Status calendar = tradingCalendar.status();
             if (!calendar.available() || !calendar.todayTradingDay()) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "not a trading day or trading calendar unavailable: " + calendar.error());
             }
         }
-        if ("OPEN".equals(resolution.offset()) && !sessionOpen(request.instrumentId(), common)) {
+        if ("OPEN".equals(resolution.offset()) && !simulatedVenue
+            && !sessionOpen(request.instrumentId(), common)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "outside trading session or closeout window: " + request.instrumentId());
         }

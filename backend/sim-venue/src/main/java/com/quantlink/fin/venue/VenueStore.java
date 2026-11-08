@@ -88,6 +88,15 @@ public final class VenueStore {
         return latest;
     }
 
+    public long journalBytes() {
+        try {
+            return journalFile != null && Files.isRegularFile(journalFile)
+                ? Files.size(journalFile) : 0;
+        } catch (IOException ex) {
+            return 0;
+        }
+    }
+
     public static VenueSnapshot capture(String accountId, long sequence, SimExchange exchange) {
         List<VenueSnapshot.Position> positions = new ArrayList<>();
         for (SimExchange.SimPosition position : exchange.positionsSnapshot()) {
