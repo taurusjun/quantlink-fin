@@ -77,6 +77,8 @@ public final class PairSpreadRunner {
     private boolean initialized;
     private volatile String mode = "UNKNOWN";
     private volatile boolean stateRunning = true;
+    private long configGeneration = -1;
+    private volatile int lastPairPosition;
     private Thread stateThread;
     private String closedSessionKey = "";
     private String aggressiveClosedSessionKey = "";
@@ -274,7 +276,6 @@ public final class PairSpreadRunner {
     private void startStatePoller() {
         long refreshMillis = config.getLong("deploymentRefreshMillis", 2000);
         stateThread = new Thread(() -> {
-            long lastConfigRefresh = System.currentTimeMillis();
             long lastMetricsLog = System.currentTimeMillis();
             while (stateRunning && !Thread.currentThread().isInterrupted()) {
                 try {
@@ -285,6 +286,18 @@ public final class PairSpreadRunner {
                     if (!"UNKNOWN".equals(next.status())) {
                         mode = next.status();
                     }
+                    if (next.generation() > 0 && next.generation() != configGeneration) {
+                        if (lastPairPosition == 0) {
+                            refreshConfig();
+                            configGeneration = next.generation();
+                            System.out.println("[pair] config generation " + configGeneration
+                                + " loaded at flat position");
+                        } else {
+                            System.out.println("[pair] config generation " + next.generation()
+                                + " deferred until flat; current pairPosition="
+                                + lastPairPosition);
+                        }
+                    }
                     Map<String, Object> state = pendingState;
                     if (state != null && !state.isEmpty()) {
                         client.updatePairState(state);
@@ -294,10 +307,6 @@ public final class PairSpreadRunner {
                         client.alert(alert.intent(), alert.reason());
                     }
                     long now = System.currentTimeMillis();
-                    if (now - lastConfigRefresh > 30_000) {
-                        refreshConfig();
-                        lastConfigRefresh = now;
-                    }
                     if (now - lastMetricsLog > 30_000) {
                         metrics.log();
                         client.runnerMetrics(metrics.snapshot());
@@ -541,6 +550,7 @@ public final class PairSpreadRunner {
             hedgeOrderId = 0;
         }
 
+        lastPairPosition = pairPosition;
         publishState(t1, t2, leg1Net, leg2Net, pairPosition, spread, openOrders.size());
 
         if (!"ACTIVE".equals(mode) && !"INACTIVE".equals(mode)) {
