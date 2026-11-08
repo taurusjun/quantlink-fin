@@ -8,6 +8,7 @@ import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
 import com.quantlink.fin.control.market.SimExchangeService;
+import com.quantlink.fin.control.market.TradingCalendarService;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -64,16 +65,19 @@ public class TradingController {
     private final AuditMapper auditMapper;
     private final ManualOrderPublisher manualOrderPublisher;
     private final SimExchangeService simExchange;
+    private final TradingCalendarService tradingCalendar;
     private final boolean simInprocess;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
                              ManualOrderPublisher manualOrderPublisher,
                              SimExchangeService simExchange,
+                             TradingCalendarService tradingCalendar,
                              @Value("${qf.sim.inprocess:false}") boolean simInprocess) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.manualOrderPublisher = manualOrderPublisher;
         this.simExchange = simExchange;
+        this.tradingCalendar = tradingCalendar;
         this.simInprocess = simInprocess;
     }
 
@@ -285,6 +289,12 @@ public class TradingController {
         String offset = normalizeOffset(request.offset());
         if ("INVALID".equals(offset)) {
             reasons.add("开平必须是 OPEN/CLOSE/CLOSE_TODAY/CLOSE_YESTERDAY");
+        }
+        if ("OPEN".equals(offset)) {
+            TradingCalendarService.Status calendar = tradingCalendar.status();
+            if (!calendar.available() || !calendar.todayTradingDay()) {
+                reasons.add("非交易日或交易日历不可用，禁止开仓");
+            }
         }
         List<Map<String, Object>> instruments = mapper.findInstrument(request.instrumentId());
         if (instruments.isEmpty()) {

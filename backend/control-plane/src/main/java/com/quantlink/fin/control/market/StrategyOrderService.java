@@ -8,6 +8,7 @@ import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
+import com.quantlink.fin.control.market.TradingCalendarService;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -54,6 +55,7 @@ public class StrategyOrderService {
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
     private final StrategyPositionService strategyPositionService;
+    private final TradingCalendarService tradingCalendar;
     private final boolean simInprocess;
 
     public StrategyOrderService(StrategyOrderMapper mapper, AuditMapper auditMapper,
@@ -63,6 +65,7 @@ public class StrategyOrderService {
                                 CommonConfigStore commonConfigStore,
                                 StrategyPnlService strategyPnlService,
                                 StrategyPositionService strategyPositionService,
+                                TradingCalendarService tradingCalendar,
                                 @Value("${qf.sim.inprocess:false}") boolean simInprocess) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
@@ -72,6 +75,7 @@ public class StrategyOrderService {
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
         this.strategyPositionService = strategyPositionService;
+        this.tradingCalendar = tradingCalendar;
         this.simInprocess = simInprocess;
     }
 
@@ -134,6 +138,13 @@ public class StrategyOrderService {
         }
 
         Map<String, Object> common = commonConfigStore.effective(request.strategyId());
+        if ("OPEN".equals(resolution.offset())) {
+            TradingCalendarService.Status calendar = tradingCalendar.status();
+            if (!calendar.available() || !calendar.todayTradingDay()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "not a trading day or trading calendar unavailable: " + calendar.error());
+            }
+        }
         if ("OPEN".equals(resolution.offset()) && !sessionOpen(request.instrumentId(), common)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "outside trading session or closeout window: " + request.instrumentId());
