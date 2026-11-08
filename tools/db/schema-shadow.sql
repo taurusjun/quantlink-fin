@@ -476,3 +476,72 @@ CREATE TABLE IF NOT EXISTS instrument_margins (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (account_id, instrument_id, hedge_flag)
 );
+
+
+CREATE TABLE IF NOT EXISTS ledger_entries (
+    id              BIGSERIAL PRIMARY KEY,
+    account_id      TEXT NOT NULL REFERENCES accounts(id),
+    trade_id        TEXT,
+    entry_type      TEXT NOT NULL,
+    direction       TEXT NOT NULL CHECK (direction IN ('DEBIT', 'CREDIT')),
+    ledger_account  TEXT NOT NULL,
+    amount          NUMERIC(20, 4) NOT NULL CHECK (amount >= 0),
+    currency        TEXT NOT NULL DEFAULT 'CNY',
+    description     TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (trade_id, entry_type, direction)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ledger_account_created
+    ON ledger_entries (account_id, created_at DESC);
+
+DROP TRIGGER IF EXISTS trg_ledger_append_only ON ledger_entries;
+CREATE TRIGGER trg_ledger_append_only
+BEFORE UPDATE OR DELETE ON ledger_entries
+FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
+
+
+CREATE TABLE IF NOT EXISTS account_daily_settlements (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    trading_day   INTEGER NOT NULL,
+    total_pnl     NUMERIC(20, 4) NOT NULL DEFAULT 0,
+    margin        NUMERIC(20, 4) NOT NULL DEFAULT 0,
+    details_json  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (account_id, trading_day)
+);
+
+
+CREATE TABLE IF NOT EXISTS account_risk_limits (
+    account_id          TEXT PRIMARY KEY REFERENCES accounts(id),
+    max_open_orders     INTEGER NOT NULL DEFAULT 0,
+    max_traded_qty      BIGINT NOT NULL DEFAULT 0,
+    max_gross_position  INTEGER NOT NULL DEFAULT 0,
+    max_notional        NUMERIC(20, 4) NOT NULL DEFAULT 0,
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+
+CREATE TABLE IF NOT EXISTS aeron_consumer_positions (
+    consumer    TEXT NOT NULL,
+    stream_id   INTEGER NOT NULL,
+    position    BIGINT NOT NULL DEFAULT 0,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (consumer, stream_id)
+);
+
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_type TEXT NOT NULL DEFAULT 'LIMIT';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS time_in_force TEXT NOT NULL DEFAULT 'DAY';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS reduce_only BOOLEAN NOT NULL DEFAULT FALSE;
+
+
+CREATE TABLE IF NOT EXISTS strategy_deployment_history (
+    id              BIGSERIAL PRIMARY KEY,
+    deployment_id   BIGINT NOT NULL REFERENCES strategy_deployments(deployment_id),
+    strategy_version TEXT NOT NULL,
+    config_hash     TEXT NOT NULL DEFAULT '',
+    generation      BIGINT NOT NULL,
+    requested_by    TEXT NOT NULL DEFAULT 'system',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);

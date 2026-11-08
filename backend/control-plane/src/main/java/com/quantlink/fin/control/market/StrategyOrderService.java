@@ -5,6 +5,7 @@ import com.quantlink.fin.control.api.CommonConfigPayload;
 import com.quantlink.fin.control.api.CommonConfigStore;
 import com.quantlink.fin.control.config.RequestIdFilter;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
+import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
@@ -48,6 +49,7 @@ public class StrategyOrderService {
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     private final StrategyOrderMapper mapper;
+    private final AccountRiskLimitMapper accountRiskLimits;
     private final AuditMapper auditMapper;
     private final InstrumentSessionMapper sessionMapper;
     private final SimExchangeService simExchange;
@@ -58,7 +60,9 @@ public class StrategyOrderService {
     private final TradingCalendarService tradingCalendar;
     private final boolean simInprocess;
 
-    public StrategyOrderService(StrategyOrderMapper mapper, AuditMapper auditMapper,
+    public StrategyOrderService(StrategyOrderMapper mapper,
+                                AccountRiskLimitMapper accountRiskLimits,
+                                AuditMapper auditMapper,
                                 InstrumentSessionMapper sessionMapper,
                                 SimExchangeService simExchange,
                                 ManualOrderPublisher orderPublisher,
@@ -68,6 +72,7 @@ public class StrategyOrderService {
                                 TradingCalendarService tradingCalendar,
                                 @Value("${qf.sim.inprocess:false}") boolean simInprocess) {
         this.mapper = mapper;
+        this.accountRiskLimits = accountRiskLimits;
         this.auditMapper = auditMapper;
         this.sessionMapper = sessionMapper;
         this.simExchange = simExchange;
@@ -173,6 +178,27 @@ public class StrategyOrderService {
             if (maxSize > 0 && request.qty() > maxSize) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "order qty exceeds MAX_SIZE: " + request.qty() + " > " + maxSize);
+            }
+            Map<String, Object> accountLimit = accountRiskLimits.find(accountId);
+            if (accountLimit != null) {
+                int accountMaxOpen = intConfig(accountLimit.get("max_open_orders"), 0);
+                if (accountMaxOpen > 0
+                    && mapper.countOpenOrdersByAccount(accountId) >= accountMaxOpen) {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "account max open orders reached: " + accountMaxOpen);
+                }
+                int accountMaxTraded = intConfig(accountLimit.get("max_traded_qty"), 0);
+                if (accountMaxTraded > 0
+                    && mapper.tradedQtyByAccount(accountId) + request.qty() > accountMaxTraded) {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "account max traded qty reached: " + accountMaxTraded);
+                }
+                int accountMaxGross = intConfig(accountLimit.get("max_gross_position"), 0);
+                if (accountMaxGross > 0
+                    && mapper.grossPositionByAccount(accountId) + request.qty() > accountMaxGross) {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "account max gross position reached: " + accountMaxGross);
+                }
             }
             int signedQty = "B".equals(side) ? request.qty() : -request.qty();
             int net = mapper.netTradedQty(request.strategyId());

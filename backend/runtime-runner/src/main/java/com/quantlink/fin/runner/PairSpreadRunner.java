@@ -6,6 +6,8 @@ import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -323,8 +325,15 @@ public final class PairSpreadRunner {
     private void loop() throws Exception {
         System.out.println("[pair] strategy=" + config.strategyId() + " leg1=" + leg1
             + " leg2=" + leg2 + " ors=" + config.orsId());
+        Path killFile = Path.of(config.localKillFile());
         while (!Thread.currentThread().isInterrupted() && !draining.get()) {
             try {
+                if (Files.exists(killFile)) {
+                    System.err.println("[pair] local kill switch engaged: " + killFile);
+                    drainOnShutdown();
+                    Thread.currentThread().interrupt();
+                    break;
+                }
                 tick();
                 long sleepNanos = config.loopSleepNanos();
                 if (sleepNanos > 0) {

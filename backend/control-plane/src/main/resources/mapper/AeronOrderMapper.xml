@@ -65,6 +65,83 @@
         WHERE id = #{accountId}
     </update>
 
+    <update id="applyCashDelta">
+        UPDATE accounts
+        SET balance = balance + #{amount}, available = available + #{amount}
+        WHERE id = #{accountId}
+    </update>
+
+    <select id="findMultiplier" resultType="java.lang.Double">
+        SELECT multiplier FROM instruments WHERE id = #{instrumentId}
+    </select>
+
+    <insert id="insertLedgerEntry">
+        INSERT INTO ledger_entries
+            (account_id, trade_id, entry_type, direction, ledger_account, amount, description)
+        VALUES (#{accountId}, #{tradeId}, #{entryType}, #{direction}, #{ledgerAccount},
+                #{amount}, #{description})
+        ON CONFLICT (trade_id, entry_type, direction) DO NOTHING
+    </insert>
+
+    <select id="listLedger" resultType="java.util.Map">
+        SELECT id, account_id, trade_id, entry_type, direction, ledger_account,
+               amount, description, created_at
+        FROM ledger_entries
+        WHERE account_id = #{accountId}
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="listPositions" resultType="java.util.Map">
+        SELECT instrument_id, long_qty, short_qty, today_long, today_short,
+               yesterday_long, yesterday_short, avg_price
+        FROM positions WHERE account_id = #{accountId}
+    </select>
+
+    <select id="countOpenOrdersByAccount" resultType="int">
+        SELECT count(*) FROM orders
+        WHERE account_id = #{accountId}
+          AND status NOT IN ('FILLED', 'CANCELED', 'REJECTED', 'FAILED')
+    </select>
+
+    <select id="tradedQtyByAccount" resultType="long">
+        SELECT COALESCE(sum(t.qty), 0)
+        FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
+        WHERE o.account_id = #{accountId}
+    </select>
+
+    <select id="grossPositionByAccount" resultType="int">
+        SELECT COALESCE(sum(abs(long_qty - short_qty)), 0)
+        FROM positions WHERE account_id = #{accountId}
+    </select>
+
+    <update id="updateAccountMargin">
+        UPDATE accounts
+        SET margin = #{margin}, available = balance - #{margin}
+        WHERE id = #{accountId}
+    </update>
+
+    <insert id="upsertConsumerPosition">
+        INSERT INTO aeron_consumer_positions (consumer, stream_id, position, updated_at)
+        VALUES (#{consumer}, #{streamId}, #{position}, now())
+        ON CONFLICT (consumer, stream_id) DO UPDATE SET
+            position = EXCLUDED.position, updated_at = now()
+    </insert>
+
+    <select id="listConsumerPositions" resultType="java.util.Map">
+        SELECT consumer, stream_id, position, updated_at
+        FROM aeron_consumer_positions ORDER BY consumer, stream_id
+    </select>
+
+    <insert id="insertSettlement">
+        INSERT INTO account_daily_settlements
+            (account_id, trading_day, total_pnl, margin, details_json)
+        VALUES (#{accountId}, #{tradingDay}, #{totalPnl}, #{margin}, #{detailsJson}::jsonb)
+        ON CONFLICT (account_id, trading_day) DO UPDATE SET
+            total_pnl = EXCLUDED.total_pnl, margin = EXCLUDED.margin,
+            details_json = EXCLUDED.details_json, created_at = now()
+    </insert>
+
     <select id="findPosition" resultType="java.util.Map">
         SELECT long_qty, short_qty, today_long, today_short,
                yesterday_long, yesterday_short, avg_price

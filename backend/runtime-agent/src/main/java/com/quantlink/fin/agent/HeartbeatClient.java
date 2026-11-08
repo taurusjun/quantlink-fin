@@ -93,12 +93,13 @@ public final class HeartbeatClient implements AutoCloseable {
         String body = get("/api/v1/strategy-deployments/agent?agentId=" + agentId);
         Map<String, Deployment> deployments = parseDeployments(body);
         boolean orsReady = !config.ors().configured() || ors.isRunning();
+        boolean localKill = processes.localKillEngaged();
         java.util.Set<String> configured = new java.util.HashSet<>();
 
         for (AgentConfig.Instance instance : config.instances().values()) {
             configured.add(instance.strategyId());
             Deployment deployment = deployments.get(instance.strategyId());
-            boolean shouldRun = orsReady && deployment != null
+            boolean shouldRun = !localKill && orsReady && deployment != null
                 && ("ACTIVE".equals(deployment.status())
                     || "INACTIVE".equals(deployment.status()));
             if (deployment != null && shouldRun && !deployment.version().equals(instance.version())) {
@@ -129,7 +130,9 @@ public final class HeartbeatClient implements AutoCloseable {
                 if (processes.isRunning(instance.id())) {
                     processes.stop(instance.id());
                 }
-                if (deployment != null && "INACTIVE".equals(deployment.status())) {
+                if (deployment != null && localKill) {
+                    report(deployment, "STOPPED", "local kill switch: " + processes.localKillFile());
+                } else if (deployment != null && "INACTIVE".equals(deployment.status())) {
                     report(deployment, "STOPPED", "");
                 }
             }

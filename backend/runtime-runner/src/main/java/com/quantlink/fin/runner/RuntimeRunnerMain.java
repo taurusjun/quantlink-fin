@@ -102,8 +102,13 @@ public final class RuntimeRunnerMain {
         long nextPositionRefresh = 0;
         long nextPairState = 0;
         long nextMetricsLog = 0;
+        Path killFile = Path.of(config.localKillFile());
         while (!Thread.currentThread().isInterrupted()) {
             try {
+                if (java.nio.file.Files.exists(killFile)) {
+                    System.err.println("[runner] local kill switch engaged: " + killFile);
+                    break;
+                }
                 long now = System.currentTimeMillis();
                 if (now >= nextPositionRefresh) {
                     refreshPositions(portfolio, orderGateway);

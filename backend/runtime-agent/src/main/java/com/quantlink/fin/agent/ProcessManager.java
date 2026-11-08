@@ -39,6 +39,8 @@ public final class ProcessManager implements AutoCloseable {
     private final Path logDir;
     private final long stopTimeoutSeconds = Long.parseLong(
         System.getenv().getOrDefault("QF_PROCESS_STOP_TIMEOUT_SECONDS", "180"));
+    private final Path localKillFile = Path.of(
+        System.getenv().getOrDefault("QF_LOCAL_KILL_FILE", "/var/lib/quantlink-fin/KILL"));
 
     public ProcessManager(Map<String, AgentConfig.Instance> configs, Path logDir) {
         this.logDir = logDir;
@@ -52,6 +54,11 @@ public final class ProcessManager implements AutoCloseable {
     public synchronized Snapshot start(String id) {
         Managed managed = required(id);
         if (managed.process != null && managed.process.isAlive()) {
+            return snapshot(managed);
+        }
+        if (localKillEngaged()) {
+            managed.status = "STOPPED";
+            managed.error = "local kill switch engaged: " + localKillFile;
             return snapshot(managed);
         }
         try {
@@ -101,6 +108,14 @@ public final class ProcessManager implements AutoCloseable {
     public synchronized Snapshot reload(String id) {
         stop(id);
         return start(id);
+    }
+
+    public boolean localKillEngaged() {
+        return Files.exists(localKillFile);
+    }
+
+    public Path localKillFile() {
+        return localKillFile;
     }
 
     public synchronized boolean isRunning(String id) {

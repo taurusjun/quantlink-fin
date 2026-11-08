@@ -40,24 +40,30 @@
         WHERE agent_id = #{agentId} AND ors_id = #{orsId} AND strategy_id = #{strategyId}
     </select>
 
+    <select id="strategyConfig" resultType="string">
+        SELECT config_json FROM strategies WHERE id = #{strategyId}
+    </select>
+
     <select id="findExisting" resultType="java.util.Map">
-        SELECT deployment_id, generation FROM strategy_deployments
+        SELECT deployment_id, generation, strategy_version, config_hash
+        FROM strategy_deployments
         WHERE strategy_id = #{strategyId} AND account_id = #{accountId}
     </select>
 
     <select id="insert" resultType="long" flushCache="true">
         INSERT INTO strategy_deployments
-            (strategy_id, strategy_version, target_agent_id, account_id,
+            (strategy_id, strategy_version, config_hash, target_agent_id, account_id,
              generation, desired_state, actual_state, status,
              error, requested_by, target_ors_id)
-        VALUES (#{strategyId}, #{strategyVersion}, #{agentId}, #{accountId}, 1, 'STOPPED', 'STOPPED', 'INACTIVE', '',
-                #{requestedBy}, #{orsId})
+        VALUES (#{strategyId}, #{strategyVersion}, #{configHash}, #{agentId}, #{accountId},
+                1, 'STOPPED', 'STOPPED', 'INACTIVE', '', #{requestedBy}, #{orsId})
         RETURNING deployment_id
     </select>
 
     <update id="updateExisting">
         UPDATE strategy_deployments
-        SET strategy_version = #{strategyVersion}, target_agent_id = #{agentId},
+        SET strategy_version = #{strategyVersion}, config_hash = #{configHash},
+            target_agent_id = #{agentId},
             target_ors_id = #{orsId}, account_id = #{accountId}, generation = #{generation},
             desired_state = 'STOPPED', actual_state = 'STOPPED', status = 'INACTIVE', error = '',
             requested_by = #{requestedBy}, updated_at = now()
@@ -90,6 +96,50 @@
               SELECT 1 FROM strategy_deployments d
               WHERE d.strategy_id = s.id AND d.status = 'ACTIVE'
           )
+    </update>
+
+    <insert id="insertHistory">
+        INSERT INTO strategy_deployment_history
+            (deployment_id, strategy_version, config_hash, generation, requested_by)
+        VALUES (#{deploymentId}, #{strategyVersion}, #{configHash}, #{generation}, #{requestedBy})
+    </insert>
+
+    <select id="listHistory" resultType="java.util.Map">
+        SELECT id, deployment_id, strategy_version, config_hash, generation,
+               requested_by, created_at
+        FROM strategy_deployment_history
+        WHERE deployment_id = #{deploymentId}
+        ORDER BY id DESC
+    </select>
+
+    <select id="latestHistory" resultType="java.util.Map">
+        SELECT id, deployment_id, strategy_version, config_hash, generation,
+               requested_by, created_at
+        FROM strategy_deployment_history
+        WHERE deployment_id = #{deploymentId}
+        ORDER BY id DESC LIMIT 1
+    </select>
+
+    <update id="rollback">
+        UPDATE strategy_deployments
+        SET strategy_version = #{strategyVersion}, config_hash = #{configHash},
+            generation = #{generation}, status = 'INACTIVE',
+            desired_state = 'STOPPED', actual_state = 'STOPPED', error = '',
+            requested_by = #{requestedBy}, updated_at = now()
+        WHERE deployment_id = #{deploymentId}
+    </update>
+
+    <select id="staleActive" resultType="java.util.Map">
+        SELECT deployment_id, generation, strategy_id
+        FROM strategy_deployments
+        WHERE status = 'ACTIVE' AND actual_state = 'UNKNOWN'
+          AND updated_at &lt; now() - (#{ageSeconds} * interval '1 second')
+    </select>
+
+    <update id="markFailed">
+        UPDATE strategy_deployments
+        SET status = 'FAILED', error = #{error}, updated_at = now()
+        WHERE deployment_id = #{deploymentId}
     </update>
 
     <update id="ack">

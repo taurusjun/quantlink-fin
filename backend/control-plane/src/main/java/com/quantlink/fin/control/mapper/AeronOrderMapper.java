@@ -39,6 +39,45 @@ public interface AeronOrderMapper {
     int applyFee(@Param("accountId") String accountId,
                  @Param("fee") double fee);
 
+    int applyCashDelta(@Param("accountId") String accountId,
+                       @Param("amount") double amount);
+
+    Double findMultiplier(@Param("instrumentId") String instrumentId);
+
+    int insertLedgerEntry(@Param("accountId") String accountId,
+                          @Param("tradeId") String tradeId,
+                          @Param("entryType") String entryType,
+                          @Param("direction") String direction,
+                          @Param("ledgerAccount") String ledgerAccount,
+                          @Param("amount") double amount,
+                          @Param("description") String description);
+
+    List<Map<String, Object>> listLedger(@Param("accountId") String accountId,
+                                         @Param("limit") int limit);
+
+    List<Map<String, Object>> listPositions(@Param("accountId") String accountId);
+
+    int countOpenOrdersByAccount(@Param("accountId") String accountId);
+
+    long tradedQtyByAccount(@Param("accountId") String accountId);
+
+    int grossPositionByAccount(@Param("accountId") String accountId);
+
+    int updateAccountMargin(@Param("accountId") String accountId,
+                            @Param("margin") double margin);
+
+    int upsertConsumerPosition(@Param("consumer") String consumer,
+                               @Param("streamId") int streamId,
+                               @Param("position") long position);
+
+    List<Map<String, Object>> listConsumerPositions();
+
+    int insertSettlement(@Param("accountId") String accountId,
+                         @Param("tradingDay") int tradingDay,
+                         @Param("totalPnl") double totalPnl,
+                         @Param("margin") double margin,
+                         @Param("detailsJson") String detailsJson);
+
     int insertOrderFromAeron(@Param("clientOrderId") long clientOrderId,
                              @Param("requestId") String requestId,
                              @Param("strategyId") String strategyId,

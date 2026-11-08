@@ -54,9 +54,11 @@
 
     <insert id="insertManualOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
-                            price, qty, filled_qty, status, source, venue, request_id)
+                            price, qty, filled_qty, status, source, venue, request_id,
+                            order_type, time_in_force, reduce_only)
         VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
-                #{price}, #{qty}, 0, 'NEW', 'manual', #{venue}, #{requestId})
+                #{price}, #{qty}, 0, 'NEW', 'manual', #{venue}, #{requestId},
+                #{orderType}, #{timeInForce}, #{reduceOnly})
     </insert>
 
     <update id="updateOrderFill">

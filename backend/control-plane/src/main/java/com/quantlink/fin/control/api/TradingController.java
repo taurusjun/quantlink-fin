@@ -38,7 +38,10 @@ public class TradingController {
         int qty,
         Boolean confirm,
         String exchange,
-        String offset
+        String offset,
+        String timeInForce,
+        String orderType,
+        Boolean reduceOnly
     ) {
     }
 
@@ -189,8 +192,10 @@ public class TradingController {
         }
         Long nextId = mapper.nextClientOrderId();
         String requestId = java.util.UUID.randomUUID().toString();
+        String timeInForce = normalizeTimeInForce(request.timeInForce());
         mapper.insertManualOrder(nextId, request.accountId(), request.instrumentId(), side,
-            resolvedOffset, request.price(), request.qty(), venue, requestId);
+            resolvedOffset, request.price(), request.qty(), venue, requestId,
+            timeInForce, "LIMIT", Boolean.TRUE.equals(request.reduceOnly()));
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "requestedOffset", offset,
                 "resolvedOffset", resolvedOffset, "price", request.price(), "qty", request.qty()));
@@ -252,7 +257,7 @@ public class TradingController {
         ManualOrderPublisher.Result published = simResult.enabled()
             ? new ManualOrderPublisher.Result(false, 0)
             : manualOrderPublisher.publish(nextId, request.accountId(), request.instrumentId(),
-                side, resolvedOffset, request.price(), request.qty(), "DAY",
+                side, resolvedOffset, request.price(), request.qty(), timeInForce,
                 requestId, "");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("clientOrderId", nextId);
@@ -265,6 +270,16 @@ public class TradingController {
         out.put("aeronPublished", published.published());
         out.put("aeronPosition", published.position());
         return out;
+    }
+
+    private static String normalizeTimeInForce(String value) {
+        if (value == null || value.isBlank()) return "DAY";
+        String normalized = value.trim().toUpperCase();
+        if (!List.of("DAY", "FAK", "FOK", "IOC").contains(normalized)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "timeInForce must be DAY, FAK, FOK or IOC");
+        }
+        return normalized;
     }
 
     private static String normalizeOffset(String value) {
@@ -285,6 +300,14 @@ public class TradingController {
         String side = request.side() == null ? "" : request.side().toUpperCase();
         if (!side.equals("B") && !side.equals("S")) {
             reasons.add("方向必须是 B 或 S");
+        }
+        String requestedTif = request.timeInForce() == null ? "DAY"
+            : request.timeInForce().trim().toUpperCase();
+        if (!List.of("DAY", "FAK", "FOK", "IOC").contains(requestedTif)) {
+            reasons.add("TIF 必须是 DAY/FAK/FOK/IOC");
+        }
+        if (request.orderType() != null && !"LIMIT".equalsIgnoreCase(request.orderType())) {
+            reasons.add("当前仅支持 LIMIT 订单");
         }
         String offset = normalizeOffset(request.offset());
         if ("INVALID".equals(offset)) {

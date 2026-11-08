@@ -46,7 +46,10 @@ public interface TradingMapper {
                           @Param("price") double price,
                           @Param("qty") int qty,
                           @Param("venue") String venue,
-                          @Param("requestId") String requestId);
+                          @Param("requestId") String requestId,
+                          @Param("timeInForce") String timeInForce,
+                          @Param("orderType") String orderType,
+                          @Param("reduceOnly") boolean reduceOnly);
 
     int updateOrderFill(@Param("clientOrderId") Long clientOrderId,
                         @Param("status") String status,

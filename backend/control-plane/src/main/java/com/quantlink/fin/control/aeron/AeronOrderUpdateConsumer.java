@@ -3,6 +3,7 @@ package com.quantlink.fin.control.aeron;
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
+import com.quantlink.fin.control.ledger.LedgerService;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import com.quantlink.fin.telemetry.TelemetryEvent;
@@ -33,6 +34,7 @@ public class AeronOrderUpdateConsumer {
     private final AeronOrderMapper orders;
     private final AuditMapper auditMapper;
     private final StrategyPositionService strategyPositions;
+    private final LedgerService ledger;
     private final TelemetryService telemetry;
     private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
@@ -45,6 +47,7 @@ public class AeronOrderUpdateConsumer {
     private final List<Subscription> tradeSubscriptions = new ArrayList<>();
     private Thread worker;
     private volatile boolean running;
+    private volatile long lastCheckpointMs;
 
     private record PendingUpdate(String status, int filledQty, String reason,
                                  String requestId) {
@@ -61,6 +64,7 @@ public class AeronOrderUpdateConsumer {
     public AeronOrderUpdateConsumer(AeronOrderMapper orders,
                                     AuditMapper auditMapper,
                                     StrategyPositionService strategyPositions,
+                                    LedgerService ledger,
                                     TelemetryService telemetry,
                                     MarketDataBroadcaster broadcaster,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
@@ -68,6 +72,7 @@ public class AeronOrderUpdateConsumer {
         this.orders = orders;
         this.auditMapper = auditMapper;
         this.strategyPositions = strategyPositions;
+        this.ledger = ledger;
         this.telemetry = telemetry;
         this.broadcaster = broadcaster;
         this.enabled = enabled;
@@ -173,12 +178,41 @@ public class AeronOrderUpdateConsumer {
                 }
             }, 10);
             }
+            checkpoint();
             try {
                 Thread.sleep(5);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    private void checkpoint() {
+        long now = System.currentTimeMillis();
+        if (now - lastCheckpointMs < 1_000) return;
+        lastCheckpointMs = now;
+        for (Subscription subscription : updateSubscriptions) {
+            recordPosition(subscription);
+        }
+        for (Subscription subscription : tradeSubscriptions) {
+            recordPosition(subscription);
+        }
+        for (Subscription subscription : orderSubscriptions) {
+            recordPosition(subscription);
+        }
+    }
+
+    private void recordPosition(Subscription subscription) {
+        try {
+            if (subscription.imageCount() == 0) return;
+            long position = subscription.imageAtIndex(0).position();
+            if (position > 0) {
+                orders.upsertConsumerPosition("control-plane",
+                    subscription.streamId(), position);
+            }
+        } catch (Exception ex) {
+            System.err.println("[aeron] checkpoint failed: " + ex.getMessage());
         }
     }
 
@@ -260,6 +294,20 @@ public class AeronOrderUpdateConsumer {
         }
     }
 
+    private double realizedPnl(String accountId, String instrumentId, String side,
+                               int qty, double price) {
+        Map<String, Object> position = orders.findPosition(accountId, instrumentId);
+        if (position == null) return 0;
+        int longQty = ((Number) position.get("long_qty")).intValue();
+        int shortQty = ((Number) position.get("short_qty")).intValue();
+        double avg = ((Number) position.get("avg_price")).doubleValue();
+        int closed = "B".equals(side) ? Math.min(qty, shortQty) : Math.min(qty, longQty);
+        if (closed <= 0 || avg <= 0) return 0;
+        Double multiplier = orders.findMultiplier(instrumentId);
+        double mult = multiplier == null || multiplier <= 0 ? 1 : multiplier;
+        return ("B".equals(side) ? avg - price : price - avg) * closed * mult;
+    }
+
     private void applyTrade(String tradeId, long clientOrderId, String tradeInstrument,
                             String tradeSide, double tradePrice, int tradeQty,
                             String tradeRequestId) {
@@ -289,9 +337,9 @@ public class AeronOrderUpdateConsumer {
             // Do not apply it to the position a second time.
             return;
         }
-        if (fee > 0) {
-            orders.applyFee(accountId, fee);
-        }
+        double realized = realizedPnl(accountId, instrumentId, side, qty, tradePrice);
+        ledger.recordFee(accountId, tradeId, fee);
+        ledger.recordRealizedPnl(accountId, tradeId, realized);
         if (strategyId != null && !strategyId.isBlank()) {
             strategyPositions.applyFill(strategyId, accountId, instrumentId,
                 side, offset, qty, tradePrice);

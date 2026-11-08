@@ -71,6 +71,9 @@ export default function ManualOrder() {
   const [instrumentId, setInstrumentId] = useState('au2612')
   const [side, setSide] = useState('B')
   const [offset, setOffset] = useState('OPEN')
+  const [timeInForce, setTimeInForce] = useState('DAY')
+  const [orderType, setOrderType] = useState('LIMIT')
+  const [reduceOnly, setReduceOnly] = useState(false)
   const [price, setPrice] = useState('')
   const [qty, setQty] = useState('1')
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
@@ -130,6 +133,9 @@ export default function ManualOrder() {
     instrumentId,
     side,
     offset,
+    timeInForce,
+    orderType,
+    reduceOnly,
     price: Number(price),
     qty: Number(qty),
     exchange: venueInfo?.venueId ?? venue,
@@ -222,6 +228,23 @@ export default function ManualOrder() {
                   {availableOffsets.map(([value, label]) => (
                     <MenuItem key={value} value={value}>{label}</MenuItem>
                   ))}
+                </TextField>
+              </Stack>
+              <Stack direction="row" spacing={1}>
+                <TextField size="small" select label="订单类型" value={orderType} fullWidth
+                  onChange={(e) => setOrderType(e.target.value)}>
+                  <MenuItem value="LIMIT">限价</MenuItem>
+                </TextField>
+                <TextField size="small" select label="TIF" value={timeInForce} fullWidth
+                  onChange={(e) => setTimeInForce(e.target.value)}>
+                  {['DAY', 'FAK', 'FOK', 'IOC'].map((value) => (
+                    <MenuItem key={value} value={value}>{value}</MenuItem>
+                  ))}
+                </TextField>
+                <TextField size="small" select label="只减仓" value={reduceOnly ? 'Y' : 'N'} fullWidth
+                  onChange={(e) => setReduceOnly(e.target.value === 'Y')}>
+                  <MenuItem value="N">否</MenuItem>
+                  <MenuItem value="Y">是</MenuItem>
                 </TextField>
               </Stack>
               <Stack direction="row" spacing={1} alignItems="center">

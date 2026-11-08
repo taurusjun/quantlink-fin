@@ -54,6 +54,23 @@
         WHERE o.strategy_id = #{strategyId} AND t.created_at::date = CURRENT_DATE
     </select>
 
+    <select id="countOpenOrdersByAccount" resultType="int">
+        SELECT count(*) FROM orders
+        WHERE account_id = #{accountId}
+          AND status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT')
+    </select>
+
+    <select id="tradedQtyByAccount" resultType="long">
+        SELECT COALESCE(SUM(t.qty), 0)
+        FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
+        WHERE o.account_id = #{accountId} AND t.created_at::date = CURRENT_DATE
+    </select>
+
+    <select id="grossPositionByAccount" resultType="int">
+        SELECT COALESCE(SUM(abs(long_qty - short_qty)), 0)
+        FROM positions WHERE account_id = #{accountId}
+    </select>
+
     <select id="findDailyPnl" resultType="double">
         SELECT pnl FROM strategy_daily_state WHERE strategy_id = #{strategyId}
     </select>

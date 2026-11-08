@@ -41,6 +41,15 @@
             updated_at = now()
     </insert>
 
+    <select id="find" resultType="java.util.Map">
+        SELECT long_margin_ratio_by_money, long_margin_ratio_by_volume,
+               short_margin_ratio_by_money, short_margin_ratio_by_volume,
+               is_relative, hedge_flag
+        FROM instrument_margins
+        WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
+          AND hedge_flag = #{hedgeFlag}
+    </select>
+
     <select id="countAccount" resultType="int">
         SELECT count(*) FROM accounts WHERE id = #{accountId}
     </select>

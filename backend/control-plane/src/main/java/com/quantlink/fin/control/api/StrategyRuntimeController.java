@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.StrategyPnlService;
@@ -25,6 +26,7 @@ public class StrategyRuntimeController {
     private final SimLocalVenueReconciler venueReconciler;
     private final TradingCalendarService tradingCalendar;
     private final MarketDataService marketData;
+    private final AccountRiskLimitMapper accountRiskLimits;
     private final boolean reconciliationGateEnabled;
 
     public StrategyRuntimeController(CommonConfigStore commonConfigStore,
@@ -35,6 +37,7 @@ public class StrategyRuntimeController {
                                      SimLocalVenueReconciler venueReconciler,
                                      TradingCalendarService tradingCalendar,
                                      MarketDataService marketData,
+                                     AccountRiskLimitMapper accountRiskLimits,
                                      @org.springframework.beans.factory.annotation.Value(
                                          "${qf.recon.gate.enabled:false}") boolean reconciliationGateEnabled) {
         this.commonConfigStore = commonConfigStore;
@@ -45,6 +48,7 @@ public class StrategyRuntimeController {
         this.venueReconciler = venueReconciler;
         this.tradingCalendar = tradingCalendar;
         this.marketData = marketData;
+        this.accountRiskLimits = accountRiskLimits;
         this.reconciliationGateEnabled = reconciliationGateEnabled;
     }
 
@@ -70,8 +74,15 @@ public class StrategyRuntimeController {
         Integer maxPosition = orders.configInt(strategyId, "maxPosition");
         out.put("maxPosition", maxPosition == null ? 0 : maxPosition);
         Map<String, Object> account = orders.findStrategyAccount(strategyId);
-        out.put("accountId", account == null ? null : account.get("account_id"));
+        String accountId = account == null ? null : String.valueOf(account.get("account_id"));
+        out.put("accountId", accountId);
         out.put("available", account == null ? null : account.get("available"));
+        if (accountId != null) {
+            out.put("accountLimits", accountRiskLimits.find(accountId));
+            out.put("accountOpenOrders", orders.countOpenOrdersByAccount(accountId));
+            out.put("accountTradedQty", orders.tradedQtyByAccount(accountId));
+            out.put("accountGrossPosition", orders.grossPositionByAccount(accountId));
+        }
         out.put("reduceOnly", "true".equalsIgnoreCase(orders.findSystemState("reduce_only")));
         boolean localPass = Boolean.TRUE.equals(reconciliation.consistency().get("passed"));
         SimLocalVenueReconciler.Result venue = venueReconciler.check();

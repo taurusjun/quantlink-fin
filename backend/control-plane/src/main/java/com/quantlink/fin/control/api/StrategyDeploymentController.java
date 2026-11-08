@@ -7,7 +7,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.Principal;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,19 +102,25 @@ public class StrategyDeploymentController {
                 "strategy is not bound to agent/ORS: " + request.strategyId());
         }
 
+        String requestedBy = principal == null ? "system" : principal.getName();
+        String configHash = configHash(request.strategyId(), version, request.orsId());
         List<Map<String, Object>> existing = mapper.findExisting(request.strategyId(), accountId);
         if (existing.isEmpty()) {
-            Long id = mapper.insert(request.strategyId(), version, agentId, accountId,
-                principal == null ? "system" : principal.getName(), request.orsId());
+            Long id = mapper.insert(request.strategyId(), version, configHash, agentId, accountId,
+                requestedBy, request.orsId());
+            mapper.insertHistory(id, version, configHash, 1, requestedBy);
             return Map.of("deploymentId", id, "generation", 1,
-                "status", "INACTIVE", "orsId", request.orsId());
+                "status", "INACTIVE", "orsId", request.orsId(), "configHash", configHash);
         }
-        long id = ((Number) existing.get(0).get("deployment_id")).longValue();
-        long generation = ((Number) existing.get(0).get("generation")).longValue() + 1;
-        mapper.updateExisting(version, agentId, request.orsId(), accountId, generation,
-            principal == null ? "system" : principal.getName(), id);
+        Map<String, Object> current = existing.get(0);
+        long id = ((Number) current.get("deployment_id")).longValue();
+        long generation = ((Number) current.get("generation")).longValue() + 1;
+        mapper.insertHistory(id, String.valueOf(current.get("strategy_version")),
+            String.valueOf(current.get("config_hash")), generation - 1, requestedBy);
+        mapper.updateExisting(version, configHash, agentId, request.orsId(), accountId, generation,
+            requestedBy, id);
         return Map.of("deploymentId", id, "generation", generation,
-            "status", "INACTIVE", "orsId", request.orsId());
+            "status", "INACTIVE", "orsId", request.orsId(), "configHash", configHash);
     }
 
     @PostMapping("/{id}/activate")
@@ -122,6 +131,29 @@ public class StrategyDeploymentController {
         }
         mapper.markStrategyActive(id);
         return Map.of("deploymentId", id, "status", "ACTIVE");
+    }
+
+    @GetMapping("/{id}/history")
+    public List<Map<String, Object>> history(@PathVariable long id) {
+        return mapper.listHistory(id);
+    }
+
+    @PostMapping("/{id}/rollback")
+    public Map<String, Object> rollback(@PathVariable long id, Principal principal) {
+        Map<String, Object> previous = mapper.latestHistory(id);
+        if (previous == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "no previous deployment version");
+        }
+        long generation = System.currentTimeMillis();
+        String requestedBy = principal == null ? "system" : principal.getName();
+        int updated = mapper.rollback(id, String.valueOf(previous.get("strategy_version")),
+            String.valueOf(previous.get("config_hash")), generation, requestedBy);
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
+        }
+        return Map.of("deploymentId", id, "generation", generation, "status", "INACTIVE",
+            "rolledBackTo", previous.get("strategy_version"),
+            "configHash", previous.get("config_hash"));
     }
 
     @PostMapping("/{id}/deactivate")
@@ -155,6 +187,19 @@ public class StrategyDeploymentController {
      * JDBC row mapping included them. Rebuild each row with the complete column set so
      * the JSON shape stays identical.
      */
+    private String configHash(String strategyId, String version, String orsId) {
+        try {
+            String config = mapper.strategyConfig(strategyId);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update((strategyId + "|" + version + "|" + orsId + "|"
+                + (config == null ? "" : config)).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "cannot hash deployment config: " + ex.getMessage());
+        }
+    }
+
     private static List<Map<String, Object>> withResponseColumns(List<Map<String, Object>> rows,
                                                                  String... columns) {
         return rows.stream().map(row -> {

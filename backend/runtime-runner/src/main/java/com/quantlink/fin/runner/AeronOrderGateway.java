@@ -89,6 +89,7 @@ public final class AeronOrderGateway implements OrderGateway {
     private volatile long lastOpeningOrderAtMillis;
     private final java.util.concurrent.atomic.AtomicLong backpressure = new java.util.concurrent.atomic.AtomicLong();
     private volatile long controlPlaneLagMs;
+    private volatile long orderPublicationDisconnectedSince;
 
     public AeronOrderGateway(RunnerConfig config, ControlPlaneClient client) {
         this.config = config;
@@ -160,6 +161,9 @@ public final class AeronOrderGateway implements OrderGateway {
 
     @Override
     public Long submit(OrderIntent intent) throws Exception {
+        if (!orderPublication.isConnected()) {
+            throw new IllegalStateException("order publication is disconnected; rejecting order");
+        }
         ensureRisk(intent);
         for (LocalOrder existing : orders.values()) {
             if (!isTerminal(existing.status())
@@ -349,6 +353,27 @@ public final class AeronOrderGateway implements OrderGateway {
                     + " max=" + maxDeviation);
             }
         }
+        Map<String, Object> accountLimits = map(risk.get("accountLimits"));
+        if (accountLimits.isEmpty() && config.getBoolean("requireAccountLimits", false)) {
+            throw new IllegalStateException("account risk limits are not configured");
+        }
+        if (!accountLimits.isEmpty()) {
+            int accountMaxOpen = integer(accountLimits.get("max_open_orders"), 0);
+            if (accountMaxOpen > 0
+                && integer(risk.get("accountOpenOrders"), 0) >= accountMaxOpen) {
+                throw new IllegalStateException("account max open orders reached: " + accountMaxOpen);
+            }
+            int accountMaxTraded = integer(accountLimits.get("max_traded_qty"), 0);
+            if (accountMaxTraded > 0
+                && longValue(risk.get("accountTradedQty"), 0) + intent.qty() > accountMaxTraded) {
+                throw new IllegalStateException("account max traded qty reached: " + accountMaxTraded);
+            }
+            int accountMaxGross = integer(accountLimits.get("max_gross_position"), 0);
+            if (accountMaxGross > 0
+                && integer(risk.get("accountGrossPosition"), 0) + intent.qty() > accountMaxGross) {
+                throw new IllegalStateException("account max gross position reached: " + accountMaxGross);
+            }
+        }
         int maxOpen = integer(limits.get("max_open_orders"), 20);
         int maxOrders = integer(limits.get("max_orders"), 0);
         int openCap = maxOpen;
@@ -504,6 +529,7 @@ public final class AeronOrderGateway implements OrderGateway {
     private void poll() {
         while (running && !Thread.currentThread().isInterrupted()) {
             try {
+                monitorOrderPublication();
                 updateSubscription.poll(this::onOrderUpdate, 20);
                 tradeSubscription.poll(this::onTrade, 20);
                 Thread.sleep(1);
@@ -512,6 +538,32 @@ public final class AeronOrderGateway implements OrderGateway {
                 return;
             } catch (RuntimeException ex) {
                 System.err.println("[order] event poll failed: " + ex.getMessage());
+            }
+        }
+    }
+
+    /**
+     * A disconnected order publication means the venue cannot receive new
+     * orders. Open orders may still exist at the venue, so after reconnect we
+     * cancel every local working order before allowing new risk.
+     */
+    private void monitorOrderPublication() {
+        if (!orderPublication.isConnected()) {
+            if (orderPublicationDisconnectedSince == 0) {
+                orderPublicationDisconnectedSince = System.currentTimeMillis();
+                System.err.println("[order] order publication disconnected; blocking OPEN");
+            }
+            return;
+        }
+        if (orderPublicationDisconnectedSince > 0) {
+            long outageMs = System.currentTimeMillis() - orderPublicationDisconnectedSince;
+            orderPublicationDisconnectedSince = 0;
+            System.err.println("[order] order publication reconnected after " + outageMs
+                + "ms; cancelling local working orders");
+            for (LocalOrder order : new ArrayList<>(orders.values())) {
+                if (!isTerminal(order.status()) && !"CANCEL_REQUESTED".equals(order.status())) {
+                    cancel(order.id());
+                }
             }
         }
     }

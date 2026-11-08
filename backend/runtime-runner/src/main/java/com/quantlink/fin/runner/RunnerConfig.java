@@ -104,6 +104,11 @@ public final class RunnerConfig {
         return get("aeronDir", "");
     }
 
+    /** Local, control-plane-independent kill switch. The agent refuses to start while it exists. */
+    public String localKillFile() {
+        return get("localKillFile", "/var/lib/quantlink-fin/KILL");
+    }
+
     public int mdStream() {
         return getInt("mdStream", 0);
     }

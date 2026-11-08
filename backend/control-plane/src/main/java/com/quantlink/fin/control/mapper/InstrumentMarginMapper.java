@@ -17,4 +17,8 @@ public interface InstrumentMarginMapper {
     int countAccount(@Param("accountId") String accountId);
 
     int countInstrument(@Param("instrumentId") String instrumentId);
+
+    Map<String, Object> find(@Param("accountId") String accountId,
+                             @Param("instrumentId") String instrumentId,
+                             @Param("hedgeFlag") String hedgeFlag);
 }

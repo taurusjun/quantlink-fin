@@ -24,14 +24,18 @@ public interface StrategyDeploymentMapper {
     List<Map<String, Object>> findExisting(@Param("strategyId") String strategyId,
                                            @Param("accountId") String accountId);
 
+    String strategyConfig(@Param("strategyId") String strategyId);
+
     Long insert(@Param("strategyId") String strategyId,
                 @Param("strategyVersion") String strategyVersion,
+                @Param("configHash") String configHash,
                 @Param("agentId") String agentId,
                 @Param("accountId") String accountId,
                 @Param("requestedBy") String requestedBy,
                 @Param("orsId") String orsId);
 
     int updateExisting(@Param("strategyVersion") String strategyVersion,
+                       @Param("configHash") String configHash,
                        @Param("agentId") String agentId,
                        @Param("orsId") String orsId,
                        @Param("accountId") String accountId,
@@ -48,6 +52,27 @@ public interface StrategyDeploymentMapper {
                    @Param("requestedBy") String requestedBy);
 
     int pauseStrategyIfNoActiveDeployments(@Param("deploymentId") long deploymentId);
+
+    int insertHistory(@Param("deploymentId") long deploymentId,
+                      @Param("strategyVersion") String strategyVersion,
+                      @Param("configHash") String configHash,
+                      @Param("generation") long generation,
+                      @Param("requestedBy") String requestedBy);
+
+    List<Map<String, Object>> listHistory(@Param("deploymentId") long deploymentId);
+
+    Map<String, Object> latestHistory(@Param("deploymentId") long deploymentId);
+
+    int rollback(@Param("deploymentId") long deploymentId,
+                 @Param("strategyVersion") String strategyVersion,
+                 @Param("configHash") String configHash,
+                 @Param("generation") long generation,
+                 @Param("requestedBy") String requestedBy);
+
+    List<Map<String, Object>> staleActive(@Param("ageSeconds") int ageSeconds);
+
+    int markFailed(@Param("deploymentId") long deploymentId,
+                   @Param("error") String error);
 
     int ack(@Param("actualState") String actualState,
             @Param("forcedStatus") String forcedStatus,

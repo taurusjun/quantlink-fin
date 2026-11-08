@@ -53,4 +53,10 @@ public interface StrategyOrderMapper {
     Integer configInt(@Param("strategyId") String strategyId, @Param("key") String key);
 
     Map<String, Object> findStrategyAccount(@Param("strategyId") String strategyId);
+
+    int countOpenOrdersByAccount(@Param("accountId") String accountId);
+
+    long tradedQtyByAccount(@Param("accountId") String accountId);
+
+    int grossPositionByAccount(@Param("accountId") String accountId);
 }
