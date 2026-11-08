@@ -1,0 +1,15 @@
+profile: prod
+agent:
+  id: agent-control-local
+  port: 19100
+  heartbeat_seconds: 5
+  token: secret-file:/etc/quantlink-fin/secrets/agent.token
+control_plane:
+  url: http://127.0.0.1:18081
+  user: runtime
+  password: secret-file:/etc/quantlink-fin/secrets/control.password
+ors:
+  id: ors-simlocal-001
+  command: /opt/quantlink-fin/ctp-adapter/qf-ctp-aeron --config /etc/quantlink-fin/ctp/ors.cfg --daemon
+  work_dir: /opt/quantlink-fin
+  autostart: false

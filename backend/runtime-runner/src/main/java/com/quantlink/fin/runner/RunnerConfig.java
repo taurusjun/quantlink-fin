@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.fin.config.ConfigException;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
@@ -18,7 +20,25 @@ public final class RunnerConfig {
         try (Reader reader = Files.newBufferedReader(path)) {
             properties.load(reader);
         }
-        return new RunnerConfig(properties);
+        RunnerConfig config = new RunnerConfig(properties);
+        config.validate();
+        return config;
+    }
+
+    private void validate() {
+        required("strategyId");
+        required("strategyType");
+        required("orsId");
+        required("controlPlaneUrl");
+        if (pollMillis() < 1) {
+            throw new ConfigException("pollMillis", "must be >= 1");
+        }
+        if (mdStream() < 0) {
+            throw new ConfigException("mdStream", "must be >= 0");
+        }
+        if (loopSleepNanos() < 0) {
+            throw new ConfigException("loopSleepNanos", "must be >= 0");
+        }
     }
 
     public String strategyId() {
@@ -116,7 +136,7 @@ public final class RunnerConfig {
     private String required(String key) {
         String value = properties.getProperty(key);
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("missing " + key + " in runner config");
+            throw new ConfigException(key, "required in runner config");
         }
         return value.trim();
     }

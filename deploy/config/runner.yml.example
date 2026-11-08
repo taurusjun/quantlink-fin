@@ -1,0 +1,18 @@
+# Example only; production values come from deployment configuration.
+strategy:
+  id: TEST-STRAT-PAIR-01
+  type: futures_pair
+  ors_id: ors-simlocal-001
+
+control_plane:
+  url: http://127.0.0.1:18081
+  user: runtime
+  password: secret-file:/etc/quantlink-fin/secrets/control.password
+
+runtime:
+  poll_millis: 500
+  loop_sleep_nanos: 200000
+
+aeron:
+  dir: /var/lib/quantlink-fin/aeron
+  md_stream: 1001

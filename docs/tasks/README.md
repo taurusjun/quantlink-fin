@@ -10,7 +10,7 @@
 | T-001 | 仓库与工程骨架 | M0 | DONE | [T-001](T-001-仓库与工程骨架.md) |
 | T-002 | SBE 协议与领域模型 | M0 | DONE | [T-002](T-002-SBE-协议与领域模型.md) |
 | T-003 | Aeron IPC 基础设施 | M0 | DONE | [T-003](T-003-Aeron-IPC-基础设施.md) |
-| T-004 | 配置、密钥与环境管理 | M0 | TODO | [T-004](T-004-配置、密钥与环境管理.md) |
+| T-004 | 配置、密钥与环境管理 | M0 | DONE | [T-004](T-004-配置、密钥与环境管理.md) |
 | T-005 | Replay Gateway（期货+期权） | M1 | DONE | [T-005](T-005-Replay-Gateway（期货+期权）.md) |
 | T-006 | Synthetic Option Chain | M1 | DONE | [T-006](T-006-Synthetic-Option-Chain.md) |
 | T-007 | Sim Exchange（期货+期权） | M1 | DONE | [T-007](T-007-Sim-Exchange（期货+期权）.md) |

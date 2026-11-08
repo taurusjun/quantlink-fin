@@ -1,5 +1,7 @@
 package com.quantlink.fin.agent;
 
+import com.quantlink.fin.config.ConfigException;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
@@ -83,14 +85,22 @@ public final class AgentConfig {
             properties.getProperty("ors.workDir", ".").trim(),
             Boolean.parseBoolean(properties.getProperty("ors.autostart", "true"))
         );
+        int port = Integer.parseInt(properties.getProperty("port", "19100"));
+        int heartbeatSeconds = Integer.parseInt(properties.getProperty("heartbeatSeconds", "5"));
+        if (port < 1 || port > 65535) {
+            throw new ConfigException("port", "must be between 1 and 65535");
+        }
+        if (heartbeatSeconds < 1) {
+            throw new ConfigException("heartbeatSeconds", "must be >= 1");
+        }
         return new Config(
             properties.getProperty("host", "127.0.0.1"),
-            Integer.parseInt(properties.getProperty("port", "19100")),
+            port,
             properties.getProperty("token", ""),
             properties.getProperty("controlPlaneUrl", ""),
             properties.getProperty("controlPlaneUser", ""),
             properties.getProperty("controlPlanePassword", ""),
-            Integer.parseInt(properties.getProperty("heartbeatSeconds", "5")),
+            heartbeatSeconds,
             instances,
             ors
         );
@@ -99,7 +109,7 @@ public final class AgentConfig {
     private static String require(Properties properties, String key) {
         String value = properties.getProperty(key);
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("missing " + key);
+            throw new ConfigException(key, "required");
         }
         return value.trim();
     }

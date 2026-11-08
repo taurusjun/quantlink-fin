@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "required": ["strategy", "runtime", "control_plane", "aeron"],
+  "properties": {
+    "strategy": {
+      "type": "object",
+      "required": ["id", "type", "ors_id"],
+      "properties": {
+        "id": {"type": "string"},
+        "type": {"type": "string"},
+        "ors_id": {"type": "string"}
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "poll_millis": {"type": "integer", "minimum": 1},
+        "loop_sleep_nanos": {"type": "integer", "minimum": 0}
+      }
+    },
+    "control_plane": {
+      "type": "object",
+      "required": ["url"],
+      "properties": {
+        "url": {"type": "string"},
+        "user": {"type": "string"},
+        "password": {"type": "string"}
+      }
+    },
+    "aeron": {
+      "type": "object",
+      "required": ["dir"],
+      "properties": {
+        "dir": {"type": "string"},
+        "md_stream": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}
