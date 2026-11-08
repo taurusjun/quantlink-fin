@@ -1,4 +1,5 @@
 import { createTheme, type Theme } from '@mui/material/styles'
+import { tokens } from './theme/tokens'
 
 export type ThemeMode = 'dark' | 'light'
 
@@ -9,8 +10,8 @@ export function buildTheme(mode: ThemeMode): Theme {
       mode,
       primary: { main: dark ? '#f5a623' : '#b26a00' },
       secondary: { main: '#4fc3f7' },
-      success: { main: '#26a69a' },
-      error: { main: '#ef5350' },
+      success: { main: tokens.buy },
+      error: { main: tokens.sell },
       warning: { main: '#ffb74d' },
       background: {
         default: dark ? '#0f1218' : '#f5f7fa',
@@ -42,6 +43,7 @@ export function buildTheme(mode: ThemeMode): Theme {
         styleOverrides: {
           body: { margin: 0, fontVariantNumeric: 'tabular-nums' },
           '.qf-num': { fontVariantNumeric: 'tabular-nums' },
+          ':focus-visible': { outline: '2px solid #f5a623', outlineOffset: 2 },
           '*::-webkit-scrollbar': { width: 8, height: 8 },
           '*::-webkit-scrollbar-thumb': {
             background: dark ? '#2a3240' : '#c7ced8',

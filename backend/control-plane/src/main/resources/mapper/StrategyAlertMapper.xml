@@ -27,7 +27,7 @@
     </select>
 
     <select id="findLatest" resultType="java.util.Map">
-        SELECT alert_id, status, acked_at FROM strategy_alerts
+        SELECT alert_id, status, acked_at, silenced_until FROM strategy_alerts
         WHERE strategy_id = #{strategyId} AND instrument_id = #{instrumentId} AND side = #{side}
         ORDER BY alert_id DESC LIMIT 1
     </select>
@@ -43,6 +43,13 @@
                 #{price}, #{qty}, #{reason}, #{requestId})
         RETURNING alert_id
     </select>
+
+    <update id="silenceAlert">
+        UPDATE strategy_alerts
+        SET silenced_until = now() + (#{minutes} * interval '1 minute'),
+            silenced_by = #{silencedBy}
+        WHERE alert_id = #{alertId}
+    </update>
 
     <update id="ackAlert">
         UPDATE strategy_alerts

@@ -24,7 +24,9 @@ public class ApiController {
     };
     private static final String[] STRATEGY_COLUMNS = {
         "id", "name", "strategy_type", "status", "version", "config_json", "target",
-        "deployment_status", "deployment_id", "target_ors_id", "actual_state", "last_mode", "created_at"
+        "deployment_status", "deployment_id", "target_ors_id", "actual_state", "last_mode",
+        "pnl", "position_qty", "open_orders", "new_alerts", "runtime_status", "last_heartbeat",
+        "created_at"
     };
     private static final String[] AUDIT_COLUMNS = {
         "actor", "action", "target", "payload_json", "created_at"

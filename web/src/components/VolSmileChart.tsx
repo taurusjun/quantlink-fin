@@ -1,15 +1,19 @@
 import { useEffect, useRef } from 'react'
 import * as echarts from 'echarts'
+import { useTheme } from '@mui/material/styles'
+import { tokens } from '../theme/tokens'
 
 type Point = { strike: number; callIV: number; putIV: number }
 
 export default function VolSmileChart({ data }: { data: Point[] }) {
+  const theme = useTheme()
   const ref = useRef<HTMLDivElement | null>(null)
   const chartRef = useRef<echarts.ECharts | null>(null)
 
   useEffect(() => {
     if (!ref.current) return
-    const chart = echarts.init(ref.current, 'dark', { renderer: 'canvas' })
+    const chart = echarts.init(ref.current, theme.palette.mode === 'dark' ? 'dark' : undefined,
+      { renderer: 'canvas' })
     chartRef.current = chart
     chart.setOption({
       backgroundColor: 'transparent',
@@ -33,8 +37,8 @@ export default function VolSmileChart({ data }: { data: Point[] }) {
           smooth: true,
           symbolSize: 5,
           data: [],
-          lineStyle: { color: '#4caf50' },
-          itemStyle: { color: '#4caf50' },
+          lineStyle: { color: tokens.buy },
+          itemStyle: { color: tokens.buy },
         },
         {
           name: 'Put IV',
@@ -42,8 +46,8 @@ export default function VolSmileChart({ data }: { data: Point[] }) {
           smooth: true,
           symbolSize: 5,
           data: [],
-          lineStyle: { color: '#ef5350' },
-          itemStyle: { color: '#ef5350' },
+          lineStyle: { color: tokens.sell },
+          itemStyle: { color: tokens.sell },
         },
       ],
     })
@@ -54,7 +58,7 @@ export default function VolSmileChart({ data }: { data: Point[] }) {
       chart.dispose()
       chartRef.current = null
     }
-  }, [])
+  }, [theme.palette.mode])
 
   useEffect(() => {
     const chart = chartRef.current

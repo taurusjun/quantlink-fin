@@ -115,13 +115,17 @@ const pickerSx = {
 
 export default function Orders() {
   const [orders, setOrders] = useState<OrderRow[]>([])
+  const [density, setDensity] = useState<'small' | 'medium'>(() => (localStorage.getItem('qf_orders_density') === 'medium' ? 'medium' : 'small'))
   const [trades, setTrades] = useState<TradeRow[]>([])
   const [orderTotal, setOrderTotal] = useState(0)
   const [tradeTotal, setTradeTotal] = useState(0)
   const [orderPage, setOrderPage] = useState(0)
   const [tradePage, setTradePage] = useState(0)
   const [orderSize, setOrderSize] = useState(20)
-  const [orderFilter, setOrderFilter] = useState<OrderStatusFilter>('ALL')
+  const [orderFilter, setOrderFilter] = useState<OrderStatusFilter>(() => {
+    const saved = localStorage.getItem('qf_orders_filter')
+    return saved === 'OPEN' || saved === 'FILLED' || saved === 'CANCELED' ? saved : 'ALL'
+  })
   const [orderCounts, setOrderCounts] = useState<OrderCounts>({ total: 0, open: 0, filled: 0, canceled: 0 })
   const [startValue, setStartValue] = useState<Dayjs | null>(null)
   const [endValue, setEndValue] = useState<Dayjs | null>(null)
@@ -131,7 +135,7 @@ export default function Orders() {
   const [tradeSize, setTradeSize] = useState(20)
   const [loading, setLoading] = useState(true)
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([])
-  const [accountFilter, setAccountFilter] = useState('')
+  const [accountFilter, setAccountFilter] = useState(() => localStorage.getItem('qf_orders_account') ?? '')
   const { venues } = useVenues()
   const [source, setSource] = useState<'API' | 'OFFLINE' | 'ERROR'>('API')
   const [dataError, setDataError] = useState('')
@@ -146,6 +150,10 @@ export default function Orders() {
   }, [])
 
   const accountQuery = accountFilter ? `&accountId=${encodeURIComponent(accountFilter)}` : ''
+  useEffect(() => {
+    localStorage.setItem('qf_orders_filter', orderFilter)
+    localStorage.setItem('qf_orders_account', accountFilter)
+  }, [orderFilter, accountFilter])
 
   useEffect(() => {
     let cancelled = false
@@ -368,10 +376,15 @@ export default function Orders() {
               ))}
             </TextField>
             <Box sx={{ flex: 1 }} />
+            <Button size="small" variant="outlined" onClick={() => {
+              const next = density === 'small' ? 'medium' : 'small'
+              setDensity(next)
+              localStorage.setItem('qf_orders_density', next)
+            }}>{density === 'small' ? '紧凑' : '标准'}</Button>
             <Button size="small" variant="outlined" onClick={exportCsv}>导出 CSV</Button>
           </Stack>
           <Divider sx={{ mb: 1 }} />
-          <Table size="small" data-testid="orders-table">
+          <Table size={density} data-testid="orders-table">
             <TableHead>
               <TableRow>
                 <TableCell>订单号</TableCell>

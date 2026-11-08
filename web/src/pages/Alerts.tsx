@@ -29,6 +29,7 @@ type StrategyAlert = {
   created_at: string
   acked_at: string | null
   acked_by: string
+  silenced_until?: string | null
 }
 
 export default function Alerts() {
@@ -60,6 +61,15 @@ export default function Alerts() {
       await apiPost(`/api/v1/strategy/alerts/${alert.alert_id}/ack`, {})
     }
     await load()
+  }
+
+  const silence = async (id: number) => {
+    try {
+      await apiPost(`/api/v1/strategy/alerts/${id}/silence`, { minutes: 30 })
+      await load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '静默失败')
+    }
   }
 
   const ack = async (id: number) => {
@@ -133,7 +143,11 @@ export default function Alerts() {
                   </TableCell>
                   <TableCell align="right">
                     {alert.status === 'NEW' && (
-                      <Button size="small" onClick={() => void ack(alert.alert_id)}>确认</Button>
+                      <>
+                        <Button size="small" onClick={() => void ack(alert.alert_id)}>确认</Button>
+                        <Button size="small" color="warning"
+                          onClick={() => void silence(alert.alert_id)}>静默30m</Button>
+                      </>
                     )}
                   </TableCell>
                 </TableRow>

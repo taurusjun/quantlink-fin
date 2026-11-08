@@ -34,4 +34,8 @@ public interface StrategyAlertMapper {
 
     int ackAlert(@Param("alertId") long alertId,
                  @Param("ackedBy") String ackedBy);
+
+    int silenceAlert(@Param("alertId") long alertId,
+                     @Param("minutes") int minutes,
+                     @Param("silencedBy") String silencedBy);
 }

@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useState } from 'react'
+import { apiGet, apiPost } from '../api/client'
+import PageSkeleton from '../components/PageSkeleton'
+import { Alert, Box, Button, Card, CardContent, Chip, Stack, Table, TableBody,
+  TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
+
+type Approval = {
+  approval_id: number
+  action: string
+  target: string
+  status: string
+  requested_by: string
+  approved_by: string
+  created_at: string
+  approved_at: string | null
+}
+
+export default function Approvals() {
+  const [rows, setRows] = useState<Approval[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [action, setAction] = useState('DEPLOY_ACTIVATE')
+  const [target, setTarget] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      setRows(await apiGet<Approval[]>('/api/v1/approvals?status=ALL'))
+      setError('')
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '审批列表加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  const create = async () => {
+    try {
+      await apiPost('/api/v1/approvals', { action, target, payloadJson: '{}' })
+      setNotice('审批请求已创建')
+      await load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '创建失败')
+    }
+  }
+
+  const approve = async (id: number) => {
+    try {
+      await apiPost(`/api/v1/approvals/${id}/approve`, {})
+      setNotice(`审批 ${id} 已通过`)
+      await load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '审批失败')
+    }
+  }
+
+  if (loading) return <PageSkeleton cards={2} />
+
+  return (
+    <Stack spacing={2} data-testid="approvals-page">
+      <Box>
+        <Typography variant="h5">变更审批</Typography>
+        <Typography variant="caption" color="text.secondary">
+          LIVE 环境部署激活需要另一名操作员审批；当前 SHADOW 仅记录不强制。
+        </Typography>
+      </Box>
+      {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
+      {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
+      <Card variant="outlined">
+        <CardContent>
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+            <TextField size="small" label="动作" value={action}
+              onChange={(event) => setAction(event.target.value)} sx={{ width: 220 }} />
+            <TextField size="small" label="目标（deployment id）" value={target}
+              onChange={(event) => setTarget(event.target.value)} sx={{ width: 220 }} />
+            <Button variant="outlined" disabled={!target} onClick={() => void create()}>发起审批</Button>
+            <Button variant="outlined" onClick={() => void load()}>刷新</Button>
+          </Stack>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>ID</TableCell><TableCell>动作</TableCell><TableCell>目标</TableCell>
+                <TableCell>状态</TableCell><TableCell>发起人</TableCell><TableCell>审批人</TableCell>
+                <TableCell>时间</TableCell><TableCell align="right">操作</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.approval_id} hover>
+                  <TableCell>{row.approval_id}</TableCell>
+                  <TableCell>{row.action}</TableCell>
+                  <TableCell>{row.target}</TableCell>
+                  <TableCell><Chip size="small" label={row.status}
+                    color={row.status === 'APPROVED' ? 'success' : row.status === 'PENDING' ? 'warning' : 'default'} /></TableCell>
+                  <TableCell>{row.requested_by}</TableCell>
+                  <TableCell>{row.approved_by || '—'}</TableCell>
+                  <TableCell>{new Date(row.created_at).toLocaleString('zh-CN')}</TableCell>
+                  <TableCell align="right">
+                    {row.status === 'PENDING' && (
+                      <Button size="small" onClick={() => void approve(row.approval_id)}>通过</Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {rows.length === 0 && <TableRow><TableCell colSpan={8} align="center">暂无审批</TableCell></TableRow>}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </Stack>
+  )
+}

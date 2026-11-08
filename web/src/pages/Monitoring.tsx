@@ -38,12 +38,24 @@ type Consistency = {
   issues: Array<{ type: string; instrumentId: string; detail: string; severity: string }>
 }
 
+function Sparkline({ values }: { values: number[] }) {
+  if (values.length === 0) return <Typography variant="caption" color="text.secondary">—</Typography>
+  const max = Math.max(...values, 1)
+  const points = values.map((value, index) => `${(index / Math.max(1, values.length - 1)) * 100},${28 - (value / max) * 26}`).join(' ')
+  return (
+    <svg viewBox="0 0 100 30" preserveAspectRatio="none" style={{ width: '100%', height: 28 }}>
+      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
 export default function Monitoring() {
   const [telemetry, setTelemetry] = useState<TelemetryStatus | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
   const [system, setSystem] = useState<SystemStatus | null>(null)
   const [apiError, setApiError] = useState('')
   const [paused, setPaused] = useState(false)
+  const [history, setHistory] = useState<number[]>([])
   const pausedRef = useRef(false)
   const [consistency, setConsistency] = useState<Consistency | null>(null)
   const [loading, setLoading] = useState(true)
@@ -86,6 +98,13 @@ export default function Monitoring() {
   }, [])
 
   useEffect(() => { pausedRef.current = paused }, [paused])
+  useEffect(() => {
+    if (!telemetry) return
+    const values = Object.values(telemetry.runtime ?? {})
+    const p99 = values.length ? Math.max(...values.map((row) => Number(row.tickToDecisionP99Ns ?? 0))) / 1_000_000 : 0
+    setHistory((current) => [...current, p99].slice(-60))
+  }, [telemetry])
+
 
   if (loading) return <PageSkeleton cards={6} />
 
@@ -166,6 +185,7 @@ export default function Monitoring() {
                 </Stack>
                 <LinearProgress variant="determinate"
                   value={runtimeP99Ms == null ? 0 : Math.min(100, runtimeP99Ms / 20 * 100)} />
+                <Box sx={{ color: 'primary.main', height: 28 }}><Sparkline values={history} /></Box>
               </Box>
               <Box>
                 <Stack direction="row" justifyContent="space-between">

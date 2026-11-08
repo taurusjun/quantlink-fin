@@ -155,6 +155,10 @@ public class StrategyOrderService {
                 "outside trading session or closeout window: " + request.instrumentId());
         }
         boolean opening = "OPEN".equals(resolution.offset());
+        if (opening && nearExpiry(instrument)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "option near/after expiry: only CLOSE allowed: " + request.instrumentId());
+        }
         if (opening) {
             int maxOpen = intConfig(common.get("max_open_orders"), 20);
             int maxPosition = configInt(request.strategyId(), "maxPosition", 20);
@@ -374,6 +378,19 @@ public class StrategyOrderService {
                 "no RUNNING ORS for strategy order");
         }
         return ors;
+    }
+
+    private static boolean nearExpiry(Map<String, Object> instrument) {
+        if (!"OPTION".equals(String.valueOf(instrument.get("instrument_type")))) return false;
+        Object expiryValue = instrument.get("expiry");
+        if (!(expiryValue instanceof Number number)) return false;
+        try {
+            LocalDate end = java.time.YearMonth.of(
+                number.intValue() / 100, number.intValue() % 100).atEndOfMonth();
+            return !LocalDate.now(ZONE).isBefore(end.minusDays(3));
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private Map<String, Object> requireInstrument(String instrumentId) {

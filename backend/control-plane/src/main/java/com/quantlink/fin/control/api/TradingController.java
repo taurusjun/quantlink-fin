@@ -190,6 +190,12 @@ public class TradingController {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "C++ CTP Adapter Aeron bridge not connected");
         }
+        List<Map<String, Object>> instrumentRows = mapper.findInstrument(request.instrumentId());
+        if ("OPEN".equals(resolvedOffset) && !instrumentRows.isEmpty()
+            && nearExpiry(instrumentRows.get(0))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "option near/after expiry: only CLOSE allowed: " + request.instrumentId());
+        }
         Long nextId = mapper.nextClientOrderId();
         String requestId = java.util.UUID.randomUUID().toString();
         String timeInForce = normalizeTimeInForce(request.timeInForce());
@@ -270,6 +276,20 @@ public class TradingController {
         out.put("aeronPublished", published.published());
         out.put("aeronPosition", published.position());
         return out;
+    }
+
+    private static boolean nearExpiry(Map<String, Object> instrument) {
+        if (!"OPTION".equals(String.valueOf(instrument.get("instrument_type")))) return false;
+        Object expiryValue = instrument.get("expiry");
+        if (!(expiryValue instanceof Number number)) return false;
+        try {
+            java.time.LocalDate end = java.time.YearMonth.of(
+                number.intValue() / 100, number.intValue() % 100).atEndOfMonth();
+            return !java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))
+                .isBefore(end.minusDays(3));
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private static String normalizeTimeInForce(String value) {

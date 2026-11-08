@@ -120,6 +120,17 @@
                COALESCE(d.status, 'UNDEPLOYED') AS deployment_status,
                d.deployment_id, d.target_ors_id, d.actual_state,
                d.mode AS last_mode,
+               COALESCE(ds.pnl, 0) AS pnl,
+               COALESCE(ds.today1, 0) + COALESCE(ds.ytd1, 0)
+                 + COALESCE(ds.ytd2, 0) AS position_qty,
+               (SELECT count(*) FROM orders o
+                 WHERE o.strategy_id = s.id
+                   AND o.status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT')) AS open_orders,
+               (SELECT count(*) FROM strategy_alerts a
+                 WHERE a.strategy_id = s.id AND a.status = 'NEW'
+                   AND a.created_at::date = CURRENT_DATE) AS new_alerts,
+               ri.status AS runtime_status,
+               ri.last_heartbeat,
                s.created_at
         FROM strategies s
         LEFT JOIN LATERAL (
@@ -129,6 +140,18 @@
             WHERE strategy_id = s.id
             ORDER BY deployment_id DESC LIMIT 1
         ) d ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT strategy_id, pnl, today1, ytd1, ytd2
+            FROM strategy_daily_state
+            WHERE strategy_id = s.id
+            ORDER BY trade_date DESC LIMIT 1
+        ) ds ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT status, last_heartbeat
+            FROM runtime_instances
+            WHERE strategy_id = s.id
+            ORDER BY updated_at DESC LIMIT 1
+        ) ri ON TRUE
         ORDER BY s.id
     </select>
 

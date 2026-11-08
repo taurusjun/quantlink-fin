@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { isAuthenticated } from './api/client'
 import AppShell from './components/AppShell'
 import Alerts from './pages/Alerts'
+import Approvals from './pages/Approvals'
 import Audit from './pages/Audit'
 import Calendar from './pages/Calendar'
 import CommonConfig from './pages/CommonConfig'
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/execution" element={<Execution />} />
         <Route path="/monitor" element={<Monitoring />} />
         <Route path="/alerts" element={<Alerts />} />
+        <Route path="/approvals" element={<Approvals />} />
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />

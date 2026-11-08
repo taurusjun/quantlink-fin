@@ -84,6 +84,12 @@ public class StrategyAlertController {
                 return Map.of("alertId", latest.get("alert_id"),
                     "status", "NEW", "duplicate", true);
             }
+            Object silencedUntil = latest.get("silenced_until");
+            if (silencedUntil != null
+                && ((java.sql.Timestamp) silencedUntil).getTime() > System.currentTimeMillis()) {
+                return Map.of("alertId", latest.get("alert_id"), "status", "SILENCED",
+                    "duplicate", true, "silenced", true);
+            }
             if ("ACK".equals(String.valueOf(latest.get("status")))
                 && latest.get("acked_at") != null
                 && mapper.ackedWithin30Minutes(latest.get("acked_at"))) {
@@ -105,6 +111,22 @@ public class StrategyAlertController {
             + ",\"reason\":\"" + escape(request.reason()) + "\"}";
         broadcaster.broadcast(json);
         return Map.of("alertId", alertId, "status", "NEW");
+    }
+
+    public record SilenceRequest(int minutes) {
+    }
+
+    @PostMapping("/{id}/silence")
+    public Map<String, Object> silence(@PathVariable long id,
+                                       @RequestBody SilenceRequest request,
+                                       Principal principal) {
+        int minutes = Math.max(1, Math.min(1440, request.minutes()));
+        int updated = mapper.silenceAlert(id, minutes,
+            principal == null ? "trader" : principal.getName());
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown alert: " + id);
+        }
+        return Map.of("alertId", id, "silencedMinutes", minutes);
     }
 
     @PostMapping("/{id}/ack")

@@ -48,6 +48,12 @@ type StrategyRow = {
   deploymentStatus: string
   deploymentId?: number
   mode: string
+  pnl?: number
+  positionQty?: number
+  openOrders?: number
+  newAlerts?: number
+  runtimeStatus?: string
+  lastHeartbeat?: string | null
 }
 
 type ApiStrategy = {
@@ -62,6 +68,12 @@ type ApiStrategy = {
   deployment_id?: number
   target_ors_id?: string | null
   actual_state?: string
+  pnl?: number
+  position_qty?: number
+  open_orders?: number
+  new_alerts?: number
+  runtime_status?: string
+  last_heartbeat?: string | null
 }
 
 type DeploymentRow = {
@@ -200,6 +212,12 @@ export default function Strategies() {
           deploymentStatus,
           deploymentId: row.deployment_id,
           mode: deploymentStatus,
+          pnl: row.pnl ?? 0,
+          positionQty: row.position_qty ?? 0,
+          openOrders: row.open_orders ?? 0,
+          newAlerts: row.new_alerts ?? 0,
+          runtimeStatus: row.runtime_status ?? '—',
+          lastHeartbeat: row.last_heartbeat ?? null,
         }
       }))
       setSource(result.source)
@@ -492,7 +510,10 @@ export default function Strategies() {
                 <TableCell>版本</TableCell>
                 <TableCell>状态</TableCell>
                 <TableCell>实时信号</TableCell>
-                <TableCell>模式</TableCell>
+                <TableCell align="right">PnL</TableCell>
+                <TableCell align="right">持仓</TableCell>
+                <TableCell align="right">挂单</TableCell>
+                <TableCell>运行/告警</TableCell>
                 <TableCell align="right">操作</TableCell>
               </TableRow>
             </TableHead>
@@ -514,7 +535,15 @@ export default function Strategies() {
                       label={signals[s.id]?.signal ?? '—'}
                     />
                   </TableCell>
-                  <TableCell>{s.mode}</TableCell>
+                  <TableCell align="right">{Number(s.pnl ?? 0).toFixed(2)}</TableCell>
+                  <TableCell align="right">{s.positionQty ?? 0}</TableCell>
+                  <TableCell align="right">{s.openOrders ?? 0}</TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5}>
+                      <Chip size="small" variant="outlined" label={s.runtimeStatus ?? '—'} />
+                      {(s.newAlerts ?? 0) > 0 && <Chip size="small" color="warning" label={`${s.newAlerts} 告警`} />}
+                    </Stack>
+                  </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Button size="small" component={Link} to={`/strategy-view?strategy=${s.id}`}>
                       详情

@@ -40,7 +40,6 @@ import MonitorHeartIcon from '@mui/icons-material/MonitorHeart'
 import HistoryIcon from '@mui/icons-material/History'
 import InsightsIcon from '@mui/icons-material/Insights'
 import SettingsIcon from '@mui/icons-material/Settings'
-import QueryStatsIcon from '@mui/icons-material/QueryStats'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import NotificationsIcon from '@mui/icons-material/Notifications'
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
@@ -49,22 +48,20 @@ const DRAWER_WIDTH = 220
 
 const NAV_GROUPS = [
   {
-    label: '实时交易',
+    label: '交易',
     items: [
       { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
       { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
       { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
-      { to: '/strategy-view', label: '策略详情', icon: <QueryStatsIcon fontSize="small" /> },
       { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
       { to: '/calendar', label: '交易日历', icon: <CalendarMonthIcon fontSize="small" /> },
     ],
   },
   {
-    label: '配置',
+    label: '数据与接入',
     items: [
       { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
-      { to: '/strategies', label: '策略配置', icon: <TuneIcon fontSize="small" /> },
       { to: '/common-config', label: '通用配置', icon: <TuneIcon fontSize="small" /> },
       { to: '/meta', label: '合约配置', icon: <SettingsIcon fontSize="small" /> },
       { to: '/venues', label: '柜台与账户', icon: <SettingsIcon fontSize="small" /> },
@@ -72,16 +69,18 @@ const NAV_GROUPS = [
     ],
   },
   {
-    label: '执行管理',
+    label: '策略',
     items: [
+      { to: '/strategies', label: '策略配置', icon: <TuneIcon fontSize="small" /> },
       { to: '/execution', label: '执行拓扑', icon: <MonitorHeartIcon fontSize="small" /> },
     ],
   },
   {
-    label: '系统',
+    label: '运维与审计',
     items: [
       { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
       { to: '/audit', label: '审计日志', icon: <HistoryIcon fontSize="small" /> },
+      { to: '/approvals', label: '变更审批', icon: <HistoryIcon fontSize="small" /> },
     ],
   },
 ]
@@ -183,6 +182,7 @@ export default function AppShell() {
     }
   }
   const location = useLocation()
+  const kiosk = new URLSearchParams(location.search).get('kiosk') === '1'
 
   useEffect(() => {
     setMessage('')
@@ -210,7 +210,7 @@ export default function AppShell() {
           px: 2, py: 1, borderRadius: 1, '&:focus': { top: 8 } }}>
         跳到主内容
       </Box>
-      <AppBar
+      {!kiosk && <AppBar
         position="fixed"
         color="inherit"
         elevation={0}
@@ -308,9 +308,9 @@ export default function AppShell() {
             {location.pathname}
           </Typography>
         </Toolbar>
-      </AppBar>
+      </AppBar>}
 
-      <Drawer
+      {!kiosk && <Drawer
         variant="permanent"
         sx={{
           width: DRAWER_WIDTH,
@@ -395,9 +395,9 @@ export default function AppShell() {
             退出登录
           </Button>
         </Box>
-      </Drawer>
+      </Drawer>}
 
-      <Box component="main" id="main-content" sx={{ flex: 1, minWidth: 0, p: 2, mt: 6 }}>
+      <Box component="main" id="main-content" sx={{ flex: 1, minWidth: 0, p: 2, mt: kiosk ? 0 : 6 }}>
         <Outlet />
       </Box>
 
