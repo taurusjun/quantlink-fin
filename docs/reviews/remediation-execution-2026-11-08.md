@@ -191,3 +191,47 @@ P2 BLOCKED：多主机 Aeron、Windows Electron、CTP 5日长稳/场所对账
 5. UI 信息架构与设计系统改造
 6. 交易日：SimShengli/CTP/手续费/5 日长稳
 ```
+
+
+## 5. 最终状态（2026-11-08）
+
+### 已完成
+
+```text
+P0 全部关闭（CTP 实盘数据验证除外）
+P1 除 HA、期权的 CTP 到期数据外全部关闭
+P2 除外部资源阻塞项外全部关闭
+```
+
+关键收口：
+
+```text
+fee_refresh 扩展 ReqQryInstrumentMarginRate
+Archive 启动自动重放 + OrderUpdate 时间戳防回退
+WS ticket 鉴权 + Origin 白名单 + 写接口限流
+审计哈希链 + append-only
+告警静默/批量确认 + runner 指标自动进入 AlertEngine
+策略健康板 + 配置历史/回滚 UI + 变更审批页
+StrategyView tabs + Monitoring sparkline/kiosk
+Orders 列配置/密度/CSV/筛选持久化
+Inter 字体自托管 + tabular numbers
+```
+
+### BLOCKED
+
+```text
+R-P1-07 HA/主备       无第二台主机
+R-P1-08 期权行权/换月  需 CTP 到期/行权数据，等交易日
+R-P2-06 多主机 Aeron   无第二台主机
+R-P2-07 Windows Electron 无 Windows 测试机
+R-P2-08 CTP 日盘/5日长稳/场所对账 等交易日
+SimNow / SimShengli   按用户要求暂不验证
+```
+
+### 取舍说明
+
+```text
+orders/trades 已带 trading_day，保留策略已脚本化；
+物理分区留到数据量增长后执行，不在单机试点阶段做在线分区迁移。
+CTP 凭据加密按用户确认暂缓。
+```
