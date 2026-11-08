@@ -62,11 +62,11 @@
     </select>
 
     <insert id="insertTradeIfAbsent">
-        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee,
-                            request_id)
-        VALUES (#{tradeId}, #{clientOrderId}, #{instrumentId}, #{side}, #{price}, #{qty},
-                #{fee}, #{requestId})
-        ON CONFLICT (trade_id) DO NOTHING
+        INSERT INTO trades (trade_id, account_id, trading_day, client_order_id,
+                            instrument_id, side, price, qty, fee, request_id)
+        VALUES (#{tradeId}, #{accountId}, #{tradingDay}::date, #{clientOrderId},
+                #{instrumentId}, #{side}, #{price}, #{qty}, #{fee}, #{requestId})
+        ON CONFLICT (account_id, trading_day, trade_id) DO NOTHING
     </insert>
 
     <select id="findFee" resultType="java.util.Map">

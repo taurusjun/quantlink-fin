@@ -56,6 +56,8 @@ public interface TradingMapper {
                         @Param("filledQty") int filledQty);
 
     int insertTrade(@Param("tradeId") String tradeId,
+                    @Param("accountId") String accountId,
+                    @Param("tradingDay") String tradingDay,
                     @Param("clientOrderId") Long clientOrderId,
                     @Param("instrumentId") String instrumentId,
                     @Param("side") String side,

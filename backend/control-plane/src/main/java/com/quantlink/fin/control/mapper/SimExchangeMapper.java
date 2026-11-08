@@ -14,6 +14,8 @@ public interface SimExchangeMapper {
                       @Param("clientOrderId") long clientOrderId);
 
     int insertTradeIfAbsent(@Param("tradeId") String tradeId,
+                            @Param("accountId") String accountId,
+                            @Param("tradingDay") String tradingDay,
                             @Param("clientOrderId") long clientOrderId,
                             @Param("instrumentId") String instrumentId,
                             @Param("side") String side,

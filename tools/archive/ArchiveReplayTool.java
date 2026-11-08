@@ -2,6 +2,15 @@ import io.aeron.Aeron;
 import io.aeron.archive.client.AeronArchive;
 import io.aeron.archive.client.RecordingDescriptorConsumer;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+
 /**
  * Lists archived recordings and replays one into a local Aeron channel.
  * The control-plane consumers are idempotent (orders by client_order_id,
@@ -10,6 +19,31 @@ import io.aeron.archive.client.RecordingDescriptorConsumer;
  */
 public final class ArchiveReplayTool {
     private ArchiveReplayTool() {
+    }
+
+    private static Map<Integer, Long> checkpointPositions(String url, String user,
+                                                          String password) {
+        Map<Integer, Long> out = new HashMap<>();
+        if (url == null || url.isBlank()) return out;
+        try {
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url)).GET();
+            if (!user.isBlank()) {
+                String auth = Base64.getEncoder().encodeToString(
+                    (user + ":" + password).getBytes(StandardCharsets.UTF_8));
+                request.header("Authorization", "Basic " + auth);
+            }
+            String body = HttpClient.newHttpClient().send(request.build(),
+                HttpResponse.BodyHandlers.ofString()).body();
+            java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "\"stream_id\"\\s*:\\s*(\\d+).*?\"position\"\\s*:\\s*(\\d+)",
+                java.util.regex.Pattern.DOTALL).matcher(body);
+            while (matcher.find()) {
+                out.put(Integer.parseInt(matcher.group(1)), Long.parseLong(matcher.group(2)));
+            }
+        } catch (Exception ex) {
+            System.err.println("[replay] checkpoint fetch failed: " + ex.getMessage());
+        }
+        return out;
     }
 
     public static void main(String[] args) throws Exception {
@@ -26,12 +60,18 @@ public final class ArchiveReplayTool {
         int replayStream = 0;
         boolean list = false;
         int durationSeconds = 30;
+        String checkpointUrl = "";
+        String checkpointUser = "";
+        String checkpointPassword = "";
         java.util.List<Integer> latestStreams = new java.util.ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--list" -> list = true;
                 case "--latest-for-stream" -> latestStreams.add(Integer.parseInt(args[++i]));
                 case "--duration-seconds" -> durationSeconds = Integer.parseInt(args[++i]);
+                case "--checkpoint-url" -> checkpointUrl = args[++i];
+                case "--checkpoint-user" -> checkpointUser = args[++i];
+                case "--checkpoint-password" -> checkpointPassword = args[++i];
                 case "--recording-id" -> recordingId = Long.parseLong(args[++i]);
                 case "--position" -> position = Long.parseLong(args[++i]);
                 case "--length" -> length = Long.parseLong(args[++i]);
@@ -57,6 +97,8 @@ public final class ArchiveReplayTool {
                  .recordingEventsChannel(events)
                  .recordingEventsStreamId(eventsStream))) {
             if (!latestStreams.isEmpty()) {
+                Map<Integer, Long> checkpoints = checkpointPositions(checkpointUrl,
+                    checkpointUser, checkpointPassword);
                 java.util.List<Long> replaySessions = new java.util.ArrayList<>();
                 for (int stream : latestStreams) {
                     long[] latest = {-1};
@@ -69,11 +111,21 @@ public final class ArchiveReplayTool {
                         System.out.println("[replay] no recording for stream=" + stream);
                         continue;
                     }
-                    long sessionId = archive.startReplay(latest[0], AeronArchive.NULL_POSITION,
-                        Long.MAX_VALUE, "aeron:ipc", stream);
+                    long checkpoint = checkpoints.getOrDefault(stream, AeronArchive.NULL_POSITION);
+                    long sessionId;
+                    try {
+                        sessionId = archive.startReplay(latest[0], checkpoint,
+                            Long.MAX_VALUE, "aeron:ipc", stream);
+                    } catch (RuntimeException ex) {
+                        System.err.println("[replay] checkpoint position rejected stream=" + stream
+                            + " position=" + checkpoint + ": " + ex.getMessage()
+                            + "; replaying from start");
+                        sessionId = archive.startReplay(latest[0], AeronArchive.NULL_POSITION,
+                            Long.MAX_VALUE, "aeron:ipc", stream);
+                    }
                     replaySessions.add(sessionId);
                     System.out.println("[replay] recordingId=" + latest[0]
-                        + " stream=" + stream + " session=" + sessionId);
+                        + " stream=" + stream + " from=" + checkpoint + " session=" + sessionId);
                 }
                 Thread.sleep(Math.max(1, durationSeconds) * 1000L);
                 for (long session : replaySessions) {

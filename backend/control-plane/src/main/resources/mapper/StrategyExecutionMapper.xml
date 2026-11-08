@@ -35,8 +35,10 @@
     </update>
 
     <insert id="insertTrade">
-        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
-        VALUES (#{tradeId}, #{clientOrderId}, #{instrumentId}, #{side}, #{price}, #{qty}, 0)
+        INSERT INTO trades (trade_id, account_id, trading_day, client_order_id,
+                            instrument_id, side, price, qty, fee)
+        VALUES (#{tradeId}, #{accountId}, #{tradingDay}::date, #{clientOrderId},
+                #{instrumentId}, #{side}, #{price}, #{qty}, 0)
     </insert>
 
     <insert id="upsertPositionNet">

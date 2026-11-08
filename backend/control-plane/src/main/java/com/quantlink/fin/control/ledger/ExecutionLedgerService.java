@@ -51,8 +51,8 @@ public class ExecutionLedgerService {
         String storageTradeId = accountId + "|" + tradingDay + "|" + tradeId;
         double fee = feeFor(accountId, instrumentId, side, tradePrice, tradeQty);
         int inserted = orders.insertTradeIfAbsent(
-            storageTradeId, clientOrderId, instrumentId, side, tradePrice, tradeQty, fee,
-            tradeRequestId);
+            storageTradeId, accountId, tradingDay, clientOrderId, instrumentId, side,
+            tradePrice, tradeQty, fee, tradeRequestId);
         if (inserted == 0) {
             // Replayed Aeron message: already committed atomically.
             return false;

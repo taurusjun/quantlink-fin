@@ -76,7 +76,8 @@ public class StrategyExecutionService {
         executions.updateOrderFill(result.status(), result.filledQty(), id);
         int fillIndex = 0;
         for (SimExchangeService.FillView fill : result.fills()) {
-            executions.insertTrade("STR-" + id + "-" + (++fillIndex), id, instrumentId,
+            executions.insertTrade("STR-" + id + "-" + (++fillIndex), accountId,
+                java.time.LocalDate.now().toString(), id, instrumentId,
                 fill.side(), fill.price(), fill.qty());
         }
         var position = simExchange.position(accountId, instrumentId);

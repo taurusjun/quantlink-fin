@@ -29,6 +29,8 @@ public interface StrategyExecutionMapper {
                         @Param("clientOrderId") long clientOrderId);
 
     int insertTrade(@Param("tradeId") String tradeId,
+                    @Param("accountId") String accountId,
+                    @Param("tradingDay") String tradingDay,
                     @Param("clientOrderId") long clientOrderId,
                     @Param("instrumentId") String instrumentId,
                     @Param("side") String side,

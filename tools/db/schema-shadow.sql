@@ -162,7 +162,9 @@ CREATE TABLE IF NOT EXISTS system_state (
 );
 
 CREATE TABLE IF NOT EXISTS trades (
-    trade_id        TEXT PRIMARY KEY,
+    trade_id        TEXT NOT NULL,
+    account_id      TEXT NOT NULL DEFAULT 'UNKNOWN',
+    trading_day     DATE NOT NULL DEFAULT CURRENT_DATE,
     client_order_id BIGINT NOT NULL,
     instrument_id   TEXT NOT NULL,
     side            TEXT NOT NULL,
@@ -645,3 +647,14 @@ ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_trade_id_ent
 ALTER TABLE ledger_entries
     ADD CONSTRAINT ledger_entries_account_trade_type_direction_key
     UNIQUE (account_id, trade_id, entry_type, direction);
+
+
+-- P0-07: tradeId is unique per account and trading day, not globally.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS account_id TEXT NOT NULL DEFAULT 'UNKNOWN';
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS trading_day DATE NOT NULL DEFAULT CURRENT_DATE;
+UPDATE trades t SET account_id = o.account_id,
+    trading_day = COALESCE(o.trading_day, t.created_at::date)
+FROM orders o WHERE o.client_order_id = t.client_order_id
+  AND (t.account_id = 'UNKNOWN' OR t.trading_day = CURRENT_DATE);
+ALTER TABLE trades DROP CONSTRAINT IF EXISTS trades_pkey;
+ALTER TABLE trades ADD PRIMARY KEY (account_id, trading_day, trade_id);

@@ -78,8 +78,8 @@ public class SimExchangeService {
         int index = 0;
         for (SimFill fill : result.fills()) {
             orders.insertTradeIfAbsent("SIM-" + clientOrderId + "-T" + (++index) + "-" + System.nanoTime(),
-                clientOrderId, instrumentId, fill.side() == SimSide.BUY ? "B" : "S",
-                fill.price(), fill.qty());
+                accountId, java.time.LocalDate.now().toString(), clientOrderId, instrumentId,
+                fill.side() == SimSide.BUY ? "B" : "S", fill.price(), fill.qty());
             applyPosition(accountId, instrumentId, side, offset, fill.qty());
         }
     }
