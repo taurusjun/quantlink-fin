@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.telemetry;
 
 import com.quantlink.fin.control.mapper.ApiMapper;
+import com.quantlink.fin.control.mapper.ExecutionMapper;
 import com.quantlink.fin.telemetry.TelemetryEvent;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -13,10 +14,13 @@ import java.util.Map;
 @Component
 public class TelemetrySnapshotScheduler {
     private final ApiMapper mapper;
+    private final ExecutionMapper executionMapper;
     private final TelemetryService telemetry;
 
-    public TelemetrySnapshotScheduler(ApiMapper mapper, TelemetryService telemetry) {
+    public TelemetrySnapshotScheduler(ApiMapper mapper, ExecutionMapper executionMapper,
+                                      TelemetryService telemetry) {
         this.mapper = mapper;
+        this.executionMapper = executionMapper;
         this.telemetry = telemetry;
     }
 
@@ -31,6 +35,19 @@ public class TelemetrySnapshotScheduler {
                 number(row.get("available")),
                 number(row.get("margin")),
                 0));
+        }
+        List<Map<String, Object>> orsRows = executionMapper.listOrsInstances();
+        for (Map<String, Object> row : orsRows) {
+            String status = String.valueOf(row.get("status"));
+            String state = "RUNNING".equals(status) ? "UP" : "DOWN";
+            long age = 0;
+            Object heartbeat = row.get("last_heartbeat");
+            if (heartbeat instanceof java.sql.Timestamp timestamp) {
+                age = Math.max(0, System.currentTimeMillis() - timestamp.getTime());
+            }
+            telemetry.write(new TelemetryEvent.GatewayHealth(Instant.now(),
+                String.valueOf(row.get("ors_id")), state, age, 0,
+                String.valueOf(row.get("venue_id"))));
         }
         List<Map<String, Object>> positions = mapper.listPositions();
         for (Map<String, Object> row : positions) {
