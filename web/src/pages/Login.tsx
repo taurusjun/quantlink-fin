@@ -314,25 +314,28 @@ export default function Login() {
               </Button>
             </Stack>
 
-            <Divider sx={{ borderColor: 'rgba(255,255,255,0.08)' }}>
-              <Typography variant="caption" sx={{ color: 'rgba(230,233,239,0.38)' }}>
-                或
-              </Typography>
-            </Divider>
-
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={() => { clearBasicCredentials(); setOfflineDemo(); navigate('/') }}
-              data-testid="login-offline"
-              sx={{
-                color: 'rgba(230,233,239,0.75)',
-                borderColor: 'rgba(255,255,255,0.12)',
-                '&:hover': { borderColor: 'rgba(245,166,35,0.5)', bgcolor: 'rgba(245,166,35,0.06)' },
-              }}
-            >
-              离线演示（不连控制面）
-            </Button>
+            {import.meta.env.DEV && (
+              <>
+                <Divider sx={{ borderColor: 'rgba(255,255,255,0.08)' }}>
+                  <Typography variant="caption" sx={{ color: 'rgba(230,233,239,0.38)' }}>
+                    或
+                  </Typography>
+                </Divider>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => { clearBasicCredentials(); setOfflineDemo(); navigate('/') }}
+                  data-testid="login-offline"
+                  sx={{
+                    color: 'rgba(230,233,239,0.75)',
+                    borderColor: 'rgba(255,255,255,0.12)',
+                    '&:hover': { borderColor: 'rgba(245,166,35,0.5)', bgcolor: 'rgba(245,166,35,0.06)' },
+                  }}
+                >
+                  离线演示（不连控制面）
+                </Button>
+              </>
+            )}
 
             <Stack direction="row" spacing={1} alignItems="center" justifyContent="center">
               <ShieldOutlinedIcon sx={{ fontSize: 15, color: 'rgba(230,233,239,0.38)' }} />

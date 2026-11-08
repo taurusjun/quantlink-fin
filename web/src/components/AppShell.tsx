@@ -456,7 +456,9 @@ export default function AppShell() {
             variant="contained"
             size="small"
             startIcon={<RefreshIcon />}
-            onClick={update.reload}
+            onClick={() => {
+              if (window.confirm('刷新会丢失未提交的表单或确认框，确认刷新？')) update.reload()
+            }}
             sx={{
               borderRadius: 999,
               bgcolor: '#5b4cff',
