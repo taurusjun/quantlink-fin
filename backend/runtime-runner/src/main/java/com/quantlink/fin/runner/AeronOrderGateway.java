@@ -48,7 +48,8 @@ public final class AeronOrderGateway implements OrderGateway {
     private record LocalPosition(int netQty, double avgPrice) {
     }
 
-    private record InstrumentRule(double tickSize, int lotSize, boolean active) {
+    private record InstrumentRule(double tickSize, int lotSize, boolean active,
+                                  boolean option, int expiry) {
     }
 
     private record SessionWindow(LocalTime start, LocalTime end) {
@@ -279,6 +280,16 @@ public final class AeronOrderGateway implements OrderGateway {
     }
 
     @Override
+    public double alignPrice(String instrumentId, Side side, double price) {
+        InstrumentRule rule = instruments.get(instrumentId);
+        if (rule == null || rule.tickSize() <= 0) return price;
+        double steps = price / rule.tickSize();
+        double aligned = side == Side.BUY
+            ? Math.ceil(steps - 1e-9) : Math.floor(steps + 1e-9);
+        return Math.max(rule.tickSize(), aligned * rule.tickSize());
+    }
+
+    @Override
     public boolean ready() {
         return riskLoaded && System.currentTimeMillis() - lastRiskRefreshMs <= riskMaxAgeMillis;
     }
@@ -337,6 +348,15 @@ public final class AeronOrderGateway implements OrderGateway {
         if (!sessionOpen(intent.instrumentId(), limits)) {
             throw new IllegalStateException("outside trading session or closeout window: "
                 + intent.instrumentId());
+        }
+        if (opening && rule.option() && rule.expiry() > 0) {
+            java.time.YearMonth expiryMonth = java.time.YearMonth.of(
+                rule.expiry() / 100, rule.expiry() % 100);
+            java.time.LocalDate expiry = expiryMonth.atEndOfMonth();
+            if (!LocalDate.now(ZONE).isBefore(expiry.minusDays(3))) {
+                throw new IllegalStateException("option near/after expiry: only CLOSE allowed: "
+                    + intent.instrumentId());
+            }
         }
         double maxDeviation = config.getDouble("maxPriceDeviationPct", 0);
         if (maxDeviation > 0) {
@@ -451,7 +471,9 @@ public final class AeronOrderGateway implements OrderGateway {
                 instruments.put(id, new InstrumentRule(
                     number(row.get("tick_size"), 0),
                     integer(row.get("lot_size"), 0),
-                    !Boolean.FALSE.equals(row.get("active"))));
+                    !Boolean.FALSE.equals(row.get("active")),
+                    "OPTION".equals(String.valueOf(row.get("instrument_type"))),
+                    integer(row.get("expiry"), 0)));
             }
         } catch (Exception ex) {
             throw new IllegalStateException("instrument metadata unavailable: " + ex.getMessage(), ex);

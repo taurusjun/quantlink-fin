@@ -17,6 +17,12 @@ public interface OrderGateway extends AutoCloseable {
 
     boolean ready();
 
+    default double alignPrice(String instrumentId,
+                              com.quantlink.fin.runtime.order.Side side,
+                              double price) {
+        return price;
+    }
+
     default long backpressureCount() {
         return 0;
     }

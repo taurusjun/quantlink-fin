@@ -80,6 +80,21 @@ QF_RECON_SIMLOCAL_ENABLED=true
 venueReconciliationPass=true
 ```
 
+### 1.8 本轮新增（P0/P1）
+
+```text
+期权链：真实 instruments + ticks，服务端计算 IV/Greeks；OI/成交量无源保持 null
+账本：ledger_entries 双分录（手续费/已实现盈亏）；SettlementService 按 CTP 公式结算
+保证金：instrument_margins 静态表 + import API；Fees 页面展示
+账户风控：account_risk_limits + 账户级 open/traded/gross 校验；策略入口同样校验
+Aeron：Archive 录制 1001/2001-2004/2120-2123；ArchiveReplayTool；consumer checkpoint
+Drain：Pair + generic runner；本地 kill file；Aeron 断线重连撤单；agent 180s
+配置：config_hash、history、rollback、ACK 超时 FAILED
+安全：WS Origin 白名单；Agent token 多值轮换；LIVE 激活四眼审批
+UI：单一行情 WS；Monitoring 三层状态；告警筛选/批量 ack；CSV 导出；⌘K 搜索；skip link
+CI：backend/web/SBE；备份：tools/db/backup.sh + PITR 文档
+```
+
 ## 2. 验证结果
 
 ```text
@@ -106,55 +121,61 @@ reconciliationPass=true
 ### 3.1 Aeron Archive
 
 ```text
-状态：IN PROGRESS
-已完成：安装 aeron-archive-1.54.0，启动 quantlink-fin-aeron-archive.service
-已完成：ArchiveRecorder 控制通道连接修复（aeron.archive.control.stream.id）
-已完成：quantlink-fin-archive-recorder.service 持续录制 1001/2001-2004/2120-2123
-未完成：replay 与消费位点
+状态：PARTIAL
+已完成：aeron-archive-1.54.0 + archive/recorder 服务
+已完成：1001/2001-2004/2120-2123 持续录制
+已完成：ArchiveReplayTool 可列 recording / 重放
+已完成：/api/v1/aeron/consumer-positions 持久化消费位点
+未完成：控制面启动时自动从位点恢复并回放
 ```
 
 ### 3.2 完整账本/保证金/结算
 
 ```text
 状态：部分完成 / 数据阻塞
-已完成：手续费计算、成交扣费、instrument_margins 静态表、import API
-未完成：margin_refresh CTP 生产者、double-entry、逐日盯市、today/yesterday 结算
-阻塞：非交易日无法查询 CTP 保证金率；margin_refresh 待接入 CTP ReqQryInstrumentMarginRate
+已完成：ledger_entries 双分录、手续费、已实现盈亏、账户限额
+已完成：instrument_margins 静态表 + import API + Fees 展示
+已完成：SettlementService（CTP逐日盯市/保证金/today-yesterday），价格必须由 CTP 提供
+未完成：margin_refresh CTP 生产者；CTP 实盘账户权益对账
+阻塞：非交易日无法查询 CTP 保证金率/结算价
 ```
 
 ### 3.3 R-P0-15
 
 ```text
-已完成：stop-all 暂停 deployments + cancel-all；flatten 允许 PAUSED
-已完成：Pair runner SIGTERM drain（cancel → flatten → flat 确认）
-已完成：agent 等待策略进程 drain，默认 180s 后才强杀
-已验证：kill -TERM pair runner 日志出现 drain start/complete，agent 自动拉起
-未完成：generic runner drain、本地 kill switch、cancel-on-disconnect
+状态：DONE
+已完成：Pair + generic runner SIGTERM drain（cancel → flatten → flat 确认）
+已完成：agent 等待 180s；本地 kill file；Aeron publication 断线重连撤单
+已验证：pair/opt runner 均出现 drain complete；kill file 停止后移除可恢复
 ```
 
 ### 3.4 R-P0-18 / R-P0-19
 
 ```text
-已完成：交易日历、行情龄
+状态：DONE
+已完成：交易日历、行情龄、价格笼子、可选开仓间隔、本地自成交防护
+已完成：account_risk_limits 账户级 open/traded/gross 限额；策略入口同步
 已完成：PAIR 两腿时段取交集；任一腿关闭则停止新开仓/对冲；closeout 按较早收盘
-已完成：价格笼子（maxPriceDeviationPct）、可选开仓间隔（minOpenOrderIntervalMillis）、本地自成交防护
-已完成：risk snapshot 下发 market.lastPrice/bid/ask，gateway 用实时参考价拒绝偏离单
-未完成：账户级聚合限额
 ```
 
 ### 3.5 R-P0-08
 
 ```text
-已完成：删除合成期权行；标的/到期从 instruments 绑定；行来自真实合约 + 实时 ticks
-已完成：ATM 按标的实时价计算；无真实报价显示 —；未启用合约禁止下单
-未完成：IV/Greeks/OI/成交量真实数据源；sticky strike/列布局细化
+状态：DONE
+已完成：删除合成期权行；/api/v1/option-chain 真实合约+实时 ticks
+已完成：服务端 IV/Greeks；ATM 实时；到期/标的绑定；无报价显示 —
+未完成：OI/成交量数据源（无源时 null，不造假）
 ```
 
 ### 3.6 P1/P2
 
 ```text
-信息架构重组、策略健康板、监控看板、通知收件箱、
-统一设计 token、可访问性、响应式、CI/HA 等仍未完成
+P1 已完成：CI、单一行情WS、通知收件箱筛选/批量ack、未保存保护、设计 token/format、
+            WS Origin、Agent token 轮换、PAIR/期权链真实指标、备份/PITR 脚本
+P1 部分：单一 OrderRouter、安全限流/CTP加密、告警自动闭环、交易日分区/保留、
+          期权行权换月、SimLocal ORS Agent 生命周期、StrategyView tabs、策略健康板
+P2 部分：CSV导出、tabular numbers、语义清理
+P2 BLOCKED：多主机 Aeron、Windows Electron、CTP 5日长稳/场所对账
 ```
 
 ## 4. 下一步

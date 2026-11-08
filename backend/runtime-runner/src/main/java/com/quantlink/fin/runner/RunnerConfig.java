@@ -100,6 +100,10 @@ public final class RunnerConfig {
         return getLong("maxTickAgeMillis", 5000);
     }
 
+    public long drainTimeoutMillis() {
+        return Math.max(1000, getLong("drainTimeoutMillis", 120_000));
+    }
+
     public String aeronDir() {
         return get("aeronDir", "");
     }

@@ -555,3 +555,17 @@ CREATE INDEX IF NOT EXISTS idx_trades_trading_day ON trades (trading_day);
 -- strategy_daily_state is per trading day, not just a single mutable row.
 ALTER TABLE strategy_daily_state DROP CONSTRAINT IF EXISTS strategy_daily_state_pkey;
 ALTER TABLE strategy_daily_state ADD PRIMARY KEY (strategy_id, trade_date);
+
+
+CREATE TABLE IF NOT EXISTS change_approvals (
+    approval_id   BIGSERIAL PRIMARY KEY,
+    action        TEXT NOT NULL,
+    target        TEXT NOT NULL,
+    payload_json  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status        TEXT NOT NULL DEFAULT 'PENDING'
+                  CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED')),
+    requested_by  TEXT NOT NULL,
+    approved_by   TEXT NOT NULL DEFAULT '',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    approved_at   TIMESTAMPTZ
+);

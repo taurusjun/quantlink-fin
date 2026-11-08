@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.config.AgentTokenVerifier;
+import com.quantlink.fin.control.config.ApprovalGuard;
 import com.quantlink.fin.control.mapper.StrategyDeploymentMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -43,11 +44,14 @@ public class StrategyDeploymentController {
 
     private final StrategyDeploymentMapper mapper;
     private final AgentTokenVerifier agentToken;
+    private final ApprovalGuard approvalGuard;
 
     public StrategyDeploymentController(StrategyDeploymentMapper mapper,
-                                        AgentTokenVerifier agentToken) {
+                                        AgentTokenVerifier agentToken,
+                                        ApprovalGuard approvalGuard) {
         this.mapper = mapper;
         this.agentToken = agentToken;
+        this.approvalGuard = approvalGuard;
     }
 
     @GetMapping
@@ -124,8 +128,11 @@ public class StrategyDeploymentController {
     }
 
     @PostMapping("/{id}/activate")
-    public Map<String, Object> activate(@PathVariable long id, Principal principal) {
-        int updated = mapper.activate(id, principal == null ? "system" : principal.getName());
+    public Map<String, Object> activate(@PathVariable long id, Principal principal,
+                                        jakarta.servlet.http.HttpServletRequest http) {
+        String operator = principal == null ? "system" : principal.getName();
+        approvalGuard.require("DEPLOY_ACTIVATE", String.valueOf(id), http, operator);
+        int updated = mapper.activate(id, operator);
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }

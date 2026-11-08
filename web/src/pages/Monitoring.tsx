@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiGet } from '../api/client'
 import { useVenues } from '../hooks/useVenues'
 import PageSkeleton from '../components/PageSkeleton'
@@ -43,6 +43,8 @@ export default function Monitoring() {
   const [health, setHealth] = useState<Health | null>(null)
   const [system, setSystem] = useState<SystemStatus | null>(null)
   const [apiError, setApiError] = useState('')
+  const [paused, setPaused] = useState(false)
+  const pausedRef = useRef(false)
   const [consistency, setConsistency] = useState<Consistency | null>(null)
   const [loading, setLoading] = useState(true)
   const { venues } = useVenues()
@@ -52,6 +54,7 @@ export default function Monitoring() {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(`${protocol}//${window.location.host}/ws/telemetry`)
     socket.onmessage = () => {
+      if (pausedRef.current) return
       apiGet<TelemetryStatus>('/api/v1/telemetry/status')
         .then((status) => { if (!cancelled) setTelemetry(status) })
         .catch(() => {})
@@ -81,6 +84,8 @@ export default function Monitoring() {
       socket.close()
     }
   }, [])
+
+  useEffect(() => { pausedRef.current = paused }, [paused])
 
   if (loading) return <PageSkeleton cards={6} />
 
@@ -119,6 +124,8 @@ export default function Monitoring() {
           </Typography>
           <Chip size="small" color={telemetry ? 'success' : 'default'} label={telemetry ? 'API' : 'DOWN'} />
           {telemetry && <Chip size="small" variant="outlined" label={`WS ${telemetry.sessions}`} />}
+          <Chip size="small" clickable variant="outlined" label={paused ? '继续刷新' : '暂停刷新'}
+            onClick={() => setPaused((value) => !value)} />
           {firing.length > 0 && <Chip size="small" color="error" label={`告警 ${firing.length}`} />}
         </Stack>
       </Box>

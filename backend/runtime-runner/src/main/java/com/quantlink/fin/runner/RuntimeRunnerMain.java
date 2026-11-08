@@ -3,6 +3,8 @@ package com.quantlink.fin.runner;
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.runtime.engine.RuntimeEngine;
 import com.quantlink.fin.runtime.order.OrderIntent;
+import com.quantlink.fin.runtime.order.Side;
+import com.quantlink.fin.runtime.order.TimeInForce;
 import com.quantlink.fin.runtime.portfolio.Portfolio;
 import com.quantlink.fin.runtime.strategy.OrderSink;
 import com.quantlink.fin.runtime.strategy.FuturesPairStrategy;
@@ -96,7 +98,13 @@ public final class RuntimeRunnerMain {
             + " controlPlane=" + config.controlPlaneUrl()
             + " deployment=" + initial.status());
 
-        Runtime.getRuntime().addShutdownHook(new Thread(engine::stop, "qf-runner-shutdown"));
+        Map<String, MarketDataMessage> lastTicks = new ConcurrentHashMap<>();
+        AtomicBoolean draining = new AtomicBoolean();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            draining.set(true);
+            drain(orderGateway, lastTicks, config);
+            engine.stop();
+        }, "qf-runner-drain"));
 
         Map<String, Long> lastTimestamp = new HashMap<>();
         long nextPositionRefresh = 0;
@@ -107,6 +115,8 @@ public final class RuntimeRunnerMain {
             try {
                 if (java.nio.file.Files.exists(killFile)) {
                     System.err.println("[runner] local kill switch engaged: " + killFile);
+                    draining.set(true);
+                    drain(orderGateway, lastTicks, config);
                     break;
                 }
                 long now = System.currentTimeMillis();
@@ -131,8 +141,10 @@ public final class RuntimeRunnerMain {
                         continue;
                     }
                     lastTimestamp.put(tick.instrumentId(), tick.timestampMs());
+                    MarketDataMessage message = toMessage(tick);
+                    lastTicks.put(tick.instrumentId(), message);
                     metrics.beginDecision();
-                    engine.onMarketData(toMessage(tick));
+                    engine.onMarketData(message);
                     metrics.recordTickToDecision(tick.timestampMs() * 1_000_000L);
                 }
                 metrics.recordQueueDepth(orderGateway.queueDepth());
@@ -162,6 +174,60 @@ public final class RuntimeRunnerMain {
         engine.stop();
         marketData.close();
         orderGateway.close();
+    }
+
+    /**
+     * Generic drain for strategies that use RuntimeRunnerMain: cancel working
+     * orders, flatten every net position at the last known bid/ask, and wait
+     * for flat before the agent force-kills the process.
+     */
+    private static void drain(OrderGateway orderGateway,
+                              Map<String, MarketDataMessage> lastTicks,
+                              RunnerConfig config) {
+        long deadline = System.currentTimeMillis() + config.drainTimeoutMillis();
+        long lastOrderAt = 0;
+        try {
+            while (System.currentTimeMillis() < deadline) {
+                List<Map<String, Object>> openOrders = orderGateway.openOrders();
+                if (!openOrders.isEmpty()) {
+                    for (Map<String, Object> order : openOrders) {
+                        Object id = order.get("client_order_id");
+                        if (id instanceof Number number) orderGateway.cancel(number.longValue());
+                    }
+                    Thread.sleep(200);
+                    continue;
+                }
+                List<ControlPlaneClient.Position> positions = orderGateway.positions();
+                boolean flat = positions.stream().allMatch(position -> position.netQty() == 0);
+                if (flat) {
+                    System.out.println("[runner] drain complete strategy=" + config.strategyId());
+                    return;
+                }
+                if (System.currentTimeMillis() - lastOrderAt < 1000) {
+                    Thread.sleep(200);
+                    continue;
+                }
+                for (ControlPlaneClient.Position position : positions) {
+                    if (position.netQty() == 0) continue;
+                    MarketDataMessage tick = lastTicks.get(position.instrumentId());
+                    if (tick == null || tick.bidPrices().length == 0 || tick.askPrices().length == 0) {
+                        continue;
+                    }
+                    boolean sell = position.netQty() > 0;
+                    double price = sell ? tick.bidPrices()[0] : tick.askPrices()[0];
+                    if (price <= 0) continue;
+                    Side side = sell ? Side.SELL : Side.BUY;
+                    orderGateway.submit(new OrderIntent(config.strategyId(), position.instrumentId(),
+                        side, orderGateway.alignPrice(position.instrumentId(), side, price),
+                        Math.abs(position.netQty()), false, TimeInForce.FAK, "CLOSE"));
+                }
+                lastOrderAt = System.currentTimeMillis();
+                Thread.sleep(250);
+            }
+            System.err.println("[runner] drain timeout strategy=" + config.strategyId());
+        } catch (Exception ex) {
+            System.err.println("[runner] drain failed: " + ex.getMessage());
+        }
     }
 
     private static void refreshPositions(Portfolio portfolio, OrderGateway orderGateway) {

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.ChangeApprovalMapper">
+    <select id="insert" resultType="long" flushCache="true">
+        INSERT INTO change_approvals (action, target, payload_json, requested_by)
+        VALUES (#{action}, #{target}, #{payloadJson}::jsonb, #{requestedBy})
+        RETURNING approval_id
+    </select>
+
+    <select id="find" resultType="java.util.Map">
+        SELECT approval_id, action, target, payload_json, status, requested_by,
+               approved_by, created_at, approved_at
+        FROM change_approvals WHERE approval_id = #{id}
+    </select>
+
+    <select id="findApproved" resultType="java.util.Map">
+        SELECT approval_id, action, target, status, requested_by, approved_by
+        FROM change_approvals
+        WHERE approval_id = #{id} AND action = #{action} AND target = #{target}
+          AND status = 'APPROVED' AND approved_by &lt;&gt; #{approver}
+    </select>
+
+    <update id="approve">
+        UPDATE change_approvals
+        SET status = 'APPROVED', approved_by = #{approvedBy}, approved_at = now()
+        WHERE approval_id = #{id} AND status = 'PENDING'
+    </update>
+
+    <select id="list" resultType="java.util.Map">
+        SELECT approval_id, action, target, payload_json, status, requested_by,
+               approved_by, created_at, approved_at
+        FROM change_approvals
+        WHERE (#{status} = 'ALL' OR status = #{status})
+        ORDER BY approval_id DESC LIMIT 200
+    </select>
+</mapper>

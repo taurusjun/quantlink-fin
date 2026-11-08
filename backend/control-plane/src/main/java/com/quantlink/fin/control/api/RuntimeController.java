@@ -68,8 +68,8 @@ public class RuntimeController {
         String status = request.status() == null ? "UP" : request.status();
         mapper.upsertInstance(id, request.strategyId(), request.version(),
             request.versionHash() == null ? "" : request.versionHash(), status, request.pid());
-        auditMapper.insert(principal == null ? "runtime-agent" : principal.getName(),
-            "RUNTIME_HEARTBEAT", id, "{\"status\":\"" + status + "\"}");
+        // Heartbeats are high-frequency liveness data, not operator actions.
+        // Keep them out of the append-only audit log.
         return Map.of("instanceId", id, "status", status);
     }
 
