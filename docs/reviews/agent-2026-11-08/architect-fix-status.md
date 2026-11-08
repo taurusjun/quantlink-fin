@@ -38,12 +38,13 @@
 | P1-09 SimLocal 语义 | 已修 | targetAgent/fencing 校验；账户/挂单/现金/手续费/已实现 PnL 快照恢复；today/yesterday 分桶并随快照恢复 |
 | P1-10 配置缺失 | 已修 | fee/multiplier 缺失拒绝成交/结算；available 缺失拒绝开仓；Runner/策略/手工单在账户限额缺失时拒绝开仓；已为全账户补限额 |
 | P1-11 备份/运维 | 部分 | db-backup service+timer 已启用并验证；replay 失败重启；Archive 磁盘/写入 lag 监控 timer；HA/PITR 演练仍受单机资源限制 |
-| P1-12 自动化测试 | 部分 | 增加交易日历、Agent token、SBE sequence、position avg、成交幂等、分方向结算、CTP 快照替换测试；Testcontainers/DB 故障注入未做 |
+| P1-12 自动化测试 | 部分 | 增加交易日历、Agent token、SBE sequence、position avg、成交幂等、分方向结算、CTP 快照替换、Postgres Testcontainers schema 约束测试；故障注入演练未做 |
 | P1-13 runbook | 已修 | 补配置真相、行情 provenance、stop-all、控制面宕机、Archive replay、Adapter 重启、证据清单 |
 | P2-05 SimExchange 状态 | 已修 | snapshot 增加 cash/fees/orders/realisedPnl，启动恢复 open orders/account/positions |
 | P2-07 模板默认 | 已修 | 模板改为 `QF_AERON_ENABLED=true`、`QF_RECON_GATE_ENABLED=true`、canary=false |
 | P2-06 结算/手工审批 | 已修 | 结算写入审计并接 LIVE 四眼；手工大单接 LIVE 四眼 |
 | P2-04 WS ticket/CORS | 已修 | WS ticket 改 HttpOnly SameSite cookie，不再放 URL；CORS 收敛到固定开发/生产源；审计 SHA-256 |
+| P2-03 Archive 保留 | 已修 | ArchiveRetentionTool + 周度 timer，默认保留 30 天，活跃 recording 跳过 |
 | P2-08 Aeron 背压 | 已修 | Sim/ORS/CTP publish 改为 5 秒有界等待，超时抛错而非无限自旋 |
 
 ## 验证

@@ -1,0 +1,14 @@
+[Unit]
+Description=quantlink-fin Archive recording retention
+After=network.target quantlink-fin-aeron-archive.service
+Requires=quantlink-fin-aeron-archive.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/quantlink-fin/archive
+User=quantlink
+Group=quantlink
+Environment=JAVA_OPTS=--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-exports=java.base/sun.nio.ch=ALL-UNNAMED
+ExecStart=/usr/lib/jvm/java-25-openjdk/bin/java ${JAVA_OPTS} -Daeron.dir=/var/lib/quantlink-fin/aeron -cp "/opt/quantlink-fin/archive:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" ArchiveRetentionTool --retain-days 30 --apply
+Nice=10
+IOSchedulingClass=idle
