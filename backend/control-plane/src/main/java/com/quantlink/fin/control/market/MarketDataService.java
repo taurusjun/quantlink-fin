@@ -121,6 +121,12 @@ public class MarketDataService {
         return List.copyOf(latest.values());
     }
 
+    public synchronized long latestAgeMs() {
+        long newest = 0;
+        for (Tick tick : latest.values()) newest = Math.max(newest, tick.timestampMs());
+        return newest <= 0 ? -1 : Math.max(0, System.currentTimeMillis() - newest);
+    }
+
     public synchronized Tick tick(String instrumentId) {
         return latest.get(instrumentId);
     }

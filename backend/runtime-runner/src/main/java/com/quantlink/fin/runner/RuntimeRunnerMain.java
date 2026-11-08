@@ -59,7 +59,10 @@ public final class RuntimeRunnerMain {
             long lastMetricsPost = System.currentTimeMillis();
             while (stateRunning.get() && !Thread.currentThread().isInterrupted()) {
                 try {
-                    deployment.set(controlPlane.deploymentState());
+                    ControlPlaneClient.DeploymentState next = controlPlane.deploymentState();
+                    if (!"UNKNOWN".equals(next.status())) {
+                        deployment.set(next);
+                    }
                     commonConfig.set(controlPlane.commonRuntimeConfig());
                     long now = System.currentTimeMillis();
                     if (now - lastMetricsPost > 30_000) {

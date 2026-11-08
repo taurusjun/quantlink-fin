@@ -1,0 +1,54 @@
+package com.quantlink.fin.control.api;
+
+import com.quantlink.fin.control.mapper.ExecutionMapper;
+import com.quantlink.fin.control.market.MarketDataService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Truthful runtime status for the shell: environment, control plane, ORS and market age. */
+@RestController
+@RequestMapping("/api/v1/system")
+public class SystemStatusController {
+    private final ExecutionMapper execution;
+    private final MarketDataService marketData;
+    private final String environment;
+
+    public SystemStatusController(ExecutionMapper execution, MarketDataService marketData,
+                                  @Value("${qf.environment:SHADOW}") String environment) {
+        this.execution = execution;
+        this.marketData = marketData;
+        this.environment = environment == null ? "SHADOW" : environment;
+    }
+
+    @GetMapping("/status")
+    public Map<String, Object> status() {
+        List<Map<String, Object>> agents = execution.listAgents();
+        List<Map<String, Object>> ors = execution.listOrsInstances();
+        long newest = 0;
+        for (MarketDataService.Tick tick : marketData.snapshot()) {
+            newest = Math.max(newest, tick.timestampMs());
+        }
+        long age = newest <= 0 ? Long.MAX_VALUE : Math.max(0, System.currentTimeMillis() - newest);
+        boolean marketFresh = age < 5000;
+        boolean orsRunning = ors.stream().anyMatch(row -> "RUNNING".equals(String.valueOf(row.get("status"))));
+        boolean agentOnline = agents.stream().anyMatch(row -> "ONLINE".equals(String.valueOf(row.get("status"))));
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("environment", environment.toUpperCase());
+        out.put("controlPlane", "UP");
+        out.put("agentOnline", agentOnline);
+        out.put("orsRunning", orsRunning);
+        out.put("marketFresh", marketFresh);
+        out.put("marketAgeMs", age == Long.MAX_VALUE ? -1 : age);
+        out.put("agents", agents);
+        out.put("ors", ors);
+        out.put("serverTime", System.currentTimeMillis());
+        return out;
+    }
+}

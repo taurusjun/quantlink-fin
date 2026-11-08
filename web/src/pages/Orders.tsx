@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { apiGet } from '../api/client'
+import { apiGet, apiPost } from '../api/client'
 import { useVenues } from '../hooks/useVenues'
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
 import type { Dayjs } from 'dayjs'
 import PageSkeleton from '../components/PageSkeleton'
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -25,16 +26,6 @@ import {
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50]
 
-const mockOrders: OrderRow[] = [
-  { id: 'QF000001', symbol: 'au2612C920', side: 'BUY', price: 15.82, qty: 2, filled: 2, status: 'FILLED', time: '09:29:58', venue: 'SIMLOCAL' },
-  { id: 'QF000002', symbol: 'au2612P900', side: 'SELL', price: 6.88, qty: 2, filled: 0, status: 'OPEN', time: '09:29:57', venue: 'SIMLOCAL' },
-]
-
-const mockTrades: TradeRow[] = [
-  { id: 'TR0001', orderId: 'QF000001', symbol: 'au2612C920', side: 'BUY', price: 15.82, qty: 2, time: '09:29:58' },
-  { id: 'TR0002', orderId: 'QF000003', symbol: 'au2612', side: 'SELL', price: 918.4, qty: 1, time: '09:29:57' },
-]
-
 const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> = {
   FILLED: 'success',
   OPEN: 'warning',
@@ -49,6 +40,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'default' | 'error'> =
 
 type OrderRow = {
   id: string
+  rawId: number
   symbol: string
   side: string
   price: number
@@ -141,7 +133,10 @@ export default function Orders() {
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([])
   const [accountFilter, setAccountFilter] = useState('')
   const { venues } = useVenues()
-  const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
+  const [source, setSource] = useState<'API' | 'OFFLINE' | 'ERROR'>('API')
+  const [dataError, setDataError] = useState('')
+  const [cancelBusy, setCancelBusy] = useState<number | null>(null)
+  const [cancelMessage, setCancelMessage] = useState('')
 
   const rangeQuery = `${range.start != null ? `&startMs=${range.start}` : ''}${range.end != null ? `&endMs=${range.end}` : ''}`
 
@@ -160,6 +155,7 @@ export default function Orders() {
         if (cancelled) return
         setOrders(result.items.map((row) => ({
           id: orderId(row.client_order_id),
+          rawId: row.client_order_id,
           symbol: row.instrument_id,
           side: row.side === 'B' ? 'BUY' : 'SELL',
           price: Number(row.price),
@@ -174,13 +170,15 @@ export default function Orders() {
         setOrderTotal(result.total)
         if (result.counts) setOrderCounts(result.counts)
         setSource('API')
+        setDataError('')
       })
       .catch(() => {
         if (cancelled) return
-        setOrders(mockOrders)
-        setOrderTotal(mockOrders.length)
-        setOrderCounts({ total: mockOrders.length, open: 1, filled: 1, canceled: 0 })
-        setSource('MOCK')
+        setOrders([])
+        setOrderTotal(0)
+        setOrderCounts({ total: 0, open: 0, filled: 0, canceled: 0 })
+        setSource('ERROR')
+        setDataError('订单数据不可用，禁止撤单或下单')
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -201,15 +199,37 @@ export default function Orders() {
           time: row.created_at ?? '-',
         })))
         setTradeTotal(result.total)
-        setSource((current) => current === 'MOCK' ? 'API' : current)
+        setSource((current) => current === 'ERROR' ? current : 'API')
       })
       .catch(() => {
         if (cancelled) return
-        setTrades(mockTrades)
-        setTradeTotal(mockTrades.length)
+        setTrades([])
+        setTradeTotal(0)
+        setDataError('成交数据不可用')
       })
     return () => { cancelled = true }
   }, [tradePage, tradeSize, rangeQuery])
+
+  const canCancel = (status: string) => source === 'API'
+    && ['NEW', 'OPEN', 'PARTIAL', 'SENT', 'CANCEL_FAILED'].includes(status)
+
+  const cancelOrder = async (row: OrderRow) => {
+    setCancelBusy(row.rawId)
+    setCancelMessage('')
+    setDataError('')
+    try {
+      const result = await apiPost<{ status?: string; canceled?: boolean }>(
+        `/api/v1/strategy/orders/${row.rawId}/cancel`, {})
+      setCancelMessage(`订单 ${row.id} 撤单请求：${result.status ?? (result.canceled ? '已提交' : '失败')}`)
+      setOrders((current) => current.map((item) => item.rawId === row.rawId
+        ? { ...item, status: result.status ?? item.status }
+        : item))
+    } catch (ex) {
+      setDataError(ex instanceof Error ? `撤单失败：${ex.message}` : '撤单失败')
+    } finally {
+      setCancelBusy(null)
+    }
+  }
 
   if (loading && orders.length === 0) return <PageSkeleton cards={4} />
 
@@ -283,6 +303,9 @@ export default function Orders() {
         </CardContent>
       </Card>
 
+      {dataError && <Alert severity="error">{dataError}</Alert>}
+      {cancelMessage && <Alert severity="info" onClose={() => setCancelMessage('')}>{cancelMessage}</Alert>}
+
       <Card variant="outlined">
         <CardContent>
           <Stack direction="row" spacing={1} sx={{ mb: 1, flexWrap: 'wrap' }}>
@@ -318,7 +341,7 @@ export default function Orders() {
               label={`CANCELED ${orderCounts.canceled}`}
               onClick={() => { setOrderFilter('CANCELED'); setOrderPage(0) }}
             />
-            <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
+            <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'error'} label={source} />
           </Stack>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
             <TextField size="small" select label="账户" value={accountFilter}
@@ -344,6 +367,7 @@ export default function Orders() {
                 <TableCell align="right">已成交</TableCell>
                 <TableCell>状态</TableCell>
                 <TableCell>场所</TableCell>
+                <TableCell align="right">操作</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -361,6 +385,14 @@ export default function Orders() {
                     <Chip size="small" color={statusColor[o.status] ?? 'default'} label={o.status} title={o.error || undefined} />
                   </TableCell>
                   <TableCell><Chip size="small" variant="outlined" label={venues.find((v) => v.id === o.venue)?.name ?? o.venue ?? '-'} /></TableCell>
+                  <TableCell align="right">
+                    {canCancel(o.status) ? (
+                      <Button size="small" color="warning" disabled={cancelBusy === o.rawId}
+                        onClick={() => void cancelOrder(o)}>
+                        {cancelBusy === o.rawId ? '提交中…' : '撤单'}
+                      </Button>
+                    ) : <Typography variant="caption" color="text.secondary">—</Typography>}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

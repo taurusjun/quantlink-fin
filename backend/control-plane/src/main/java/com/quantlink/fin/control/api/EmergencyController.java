@@ -68,10 +68,12 @@ public class EmergencyController {
     @PostMapping("/stop-all")
     public Map<String, Object> stopAll(Principal principal) {
         int strategies = mapper.pauseActiveStrategies();
+        int deployments = mapper.pauseActiveDeployments();
         int instances = mapper.requestStopActiveInstances();
-        audit(principal, "STOP_ALL", strategies + " strategies");
-        return Map.of("strategiesPaused", strategies, "instancesRequested", instances,
-            "note", "runtime-agent must apply STOP_REQUESTED");
+        audit(principal, "STOP_ALL", strategies + " strategies / " + deployments + " deployments");
+        return Map.of("strategiesPaused", strategies, "deploymentsPaused", deployments,
+            "instancesRequested", instances,
+            "note", "STOP_ALL pauses strategies and deployments; call flatten-strategy for closeout");
     }
 
     @PostMapping("/cancel-all")

@@ -16,6 +16,12 @@
         UPDATE strategies SET status = 'PAUSED' WHERE status = 'ACTIVE'
     </update>
 
+    <update id="pauseActiveDeployments">
+        UPDATE strategy_deployments
+        SET status = 'INACTIVE', desired_state = 'INACTIVE', updated_at = now()
+        WHERE status = 'ACTIVE'
+    </update>
+
     <update id="requestStopActiveInstances">
         UPDATE runtime_instances SET status = 'STOP_REQUESTED', updated_at = now()
         WHERE status IN ('UP', 'DEGRADED')

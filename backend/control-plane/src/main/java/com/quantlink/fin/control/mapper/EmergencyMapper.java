@@ -17,6 +17,8 @@ public interface EmergencyMapper {
 
     int requestStopActiveInstances();
 
+    int pauseActiveDeployments();
+
     List<Map<String, Object>> listCancelableOrders(@Param("scopeType") String scopeType,
                                                    @Param("scopeValue") String scopeValue);
 

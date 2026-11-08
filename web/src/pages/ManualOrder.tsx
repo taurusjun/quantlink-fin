@@ -71,7 +71,7 @@ export default function ManualOrder() {
   const [instrumentId, setInstrumentId] = useState('au2612')
   const [side, setSide] = useState('B')
   const [offset, setOffset] = useState('OPEN')
-  const [price, setPrice] = useState('918.42')
+  const [price, setPrice] = useState('')
   const [qty, setQty] = useState('1')
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const [ticks, setTicks] = useState<Record<string, number>>({})
@@ -102,10 +102,24 @@ export default function ManualOrder() {
     void apiGet<InstrumentOption[]>('/api/v1/instruments')
       .then((rows) => setInstruments(rows.filter((row) => row.active)))
       .catch(() => setInstruments([]))
-    void apiGet<TickOption[]>('/api/v1/market/ticks')
-      .then((rows) => setTicks(Object.fromEntries(rows.map((row) => [row.instrumentId, row.lastPrice]))))
-      .catch(() => setTicks({}))
+    const loadTicks = () => {
+      void apiGet<TickOption[]>('/api/v1/market/ticks')
+        .then((rows) => setTicks(Object.fromEntries(rows.map((row) => [row.instrumentId, row.lastPrice]))))
+        .catch(() => setTicks({}))
+    }
+    loadTicks()
+    const timer = window.setInterval(loadTicks, 2000)
+    return () => window.clearInterval(timer)
   }, [])
+
+  useEffect(() => {
+    if (lastPrice != null) setPrice(String(lastPrice))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [instrumentId])
+
+  useEffect(() => {
+    if (lastPrice != null) setPrice((current) => current || String(lastPrice))
+  }, [lastPrice])
 
   useEffect(() => {
     if (venueInfo?.accountId) setAccountId(venueInfo.accountId)
@@ -121,6 +135,10 @@ export default function ManualOrder() {
     exchange: venueInfo?.venueId ?? venue,
   }
 
+  const priceDeviation = lastPrice != null && Number(price) > 0
+    ? (Number(price) - lastPrice) / lastPrice
+    : 0
+
   const check = async () => {
     if (!online) {
       setError('离线只读，禁止下单')
@@ -134,11 +152,11 @@ export default function ManualOrder() {
       setPreview(response)
       if (!response.allowed) {
         setError(response.reasons.join('；'))
-      } else if (response.requiresConfirmation) {
+      } else {
+        // Always require a human confirmation. A preview must never place an order
+        // in one click, regardless of server-side thresholds.
         setConfirmText('')
         setConfirmOpen(true)
-      } else {
-        await submit(false)
       }
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '预检失败')
@@ -208,16 +226,22 @@ export default function ManualOrder() {
               </Stack>
               <Stack direction="row" spacing={1} alignItems="center">
                 <TextField size="small" label="价格" value={price} fullWidth
-                  onChange={(e) => setPrice(e.target.value)}
-                  inputProps={{ 'data-testid': 'manual-price' }} />
+                  type="number" onChange={(e) => setPrice(e.target.value)}
+                  helperText={lastPrice != null ? `最新价 ${lastPrice}` : '等待行情'}
+                  inputProps={{ 'data-testid': 'manual-price', step: 'any' }} />
                 <Button size="small" variant="outlined" disabled={lastPrice == null}
                   onClick={() => lastPrice != null && setPrice(String(lastPrice))}>
                   最新价 {lastPrice ?? '—'}
                 </Button>
               </Stack>
-              <TextField size="small" label="数量" value={qty}
+              <TextField size="small" label="数量" value={qty} type="number"
                 onChange={(e) => setQty(e.target.value)}
-                inputProps={{ 'data-testid': 'manual-qty' }} />
+                inputProps={{ 'data-testid': 'manual-qty', step: 1, min: 1 }} />
+              {Math.abs(priceDeviation) > 0.005 && (
+                <Alert severity="warning">
+                  价格偏离最新价 {(priceDeviation * 100).toFixed(2)}%，请确认不是过期价格。
+                </Alert>
+              )}
               <Button variant="contained" onClick={() => void check()}
                 disabled={busy || !online || !canTrade} data-testid="manual-submit">
                 {busy ? '校验中…' : '预检并提交'}

@@ -12,15 +12,9 @@ export type Venue = {
   agentId?: string
 }
 
-const FALLBACK: Venue[] = [
-  { id: 'ors-simlocal-001', name: 'SIMLOCAL-001 · SimLocal', type: 'SIM',
-    enabled: true, detail: '进程内 ORS', accountId: 'SIMLOCAL-001',
-    venueId: 'SIMLOCAL', orsId: 'ors-simlocal-001', agentId: 'agent-control-local' },
-]
-
 export function useVenues() {
-  const [venues, setVenues] = useState<Venue[]>(FALLBACK)
-  const [venue, setVenueState] = useState(() => localStorage.getItem('qf_venue') ?? 'ors-simlocal-001')
+  const [venues, setVenues] = useState<Venue[]>([])
+  const [venue, setVenueState] = useState(() => localStorage.getItem('qf_venue') ?? '')
 
   useEffect(() => {
     let cancelled = false
@@ -78,7 +72,9 @@ export function useVenues() {
               }
             })
         })
-        .catch(() => { /* fallback */ })
+        .catch(() => {
+          // Fail closed: no synthetic venue data when the API is unavailable.
+        })
     }
 
     const onVenueChanged = (event: Event) => {

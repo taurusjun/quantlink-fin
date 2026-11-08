@@ -21,20 +21,6 @@ import {
   Typography,
 } from '@mui/material'
 
-const metrics = [
-  { label: '组合 Delta', value: '+128.4', hint: '限额 ±200', tone: 'success' as const },
-  { label: '组合 Vega', value: '-3,240', hint: '限额 ±5,000', tone: 'success' as const },
-  { label: '组合浮动 PNL', value: '+12,840.00', hint: '已实现 +4,120 / 浮盈 +8,720', tone: 'success' as const },
-  { label: '保证金占用', value: '38.2%', hint: '可用 1,236,400', tone: 'warning' as const },
-]
-
-const mockPositions: PositionRow[] = [
-  { symbol: 'au2612', type: '期货', net: 2, avg: 918.42, pnl: 1820.0, delta: 2000, gamma: 0, vega: 0, theta: 0 },
-  { symbol: 'au2612C920', type: '期权', net: -6, avg: 8.12, pnl: -420.0, delta: -2700, gamma: -10, vega: -720, theta: 20 },
-  { symbol: 'au2612P900', type: '期权', net: 4, avg: 5.36, pnl: 680.0, delta: -1600, gamma: 8, vega: 480, theta: -12 },
-  { symbol: 'ag2612', type: '期货', net: -1, avg: 7821.0, pnl: -310.0, delta: -15, gamma: 0, vega: 0, theta: 0 },
-]
-
 type StrategyRow = {
   id: string
   name?: string
@@ -106,22 +92,6 @@ type IndicatorRow = {
   value_ts: string | null
 }
 
-const mockIndicators: IndicatorRow[] = [
-  { id: 'iv_atm_au', name: 'AU 平值 IV', unit: '%', value: 19.2, status: 'OK', color: '#f5a623', value_ts: new Date().toISOString() },
-  { id: 'iv_rank_au', name: 'AU IV Rank', unit: '0-100', value: 63.5, status: 'OK', color: '#4fc3f7', value_ts: new Date().toISOString() },
-  { id: 'rr25_au', name: 'AU 25Δ RR', unit: 'vol pt', value: 1.8, status: 'OK', color: '#ab47bc', value_ts: new Date().toISOString() },
-  { id: 'spread_au', name: 'AU 盘口价差', unit: 'tick', value: 1, status: 'OK', color: '#26a69a', value_ts: new Date().toISOString() },
-  { id: 'delta_pf', name: '组合 Delta', unit: '元', value: 128.4, status: 'OK', color: '#ffb74d', value_ts: new Date().toISOString() },
-  { id: 'vega_pf', name: '组合 Vega', unit: '元/vol', value: -3240, status: 'WARN', color: '#ef5350', value_ts: new Date().toISOString() },
-]
-
-type ApiPosition = {
-  instrument_id: string
-  long_qty: number
-  short_qty: number
-  avg_price: number
-}
-
 function effectiveStatus(status: string | null, ts: string | null) {
   if (!ts) return 'STALE'
   if (Date.now() - new Date(ts).getTime() > 10_000) return 'STALE'
@@ -133,8 +103,8 @@ export default function Dashboard() {
   const { alerts } = useStrategyAlerts(5000)
   const [calendar, setCalendar] = useState<CalendarStatus | null>(null)
   const [positions, setPositions] = useState<PositionRow[]>([])
-  const [positionsLoaded, setPositionsLoaded] = useState(false)
-  const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
+  const [source, setSource] = useState<'API' | 'OFFLINE' | 'ERROR'>('API')
+  const [dataError, setDataError] = useState('')
   const [indicators, setIndicators] = useState<IndicatorRow[]>([])
   const [indicatorsLoaded, setIndicatorsLoaded] = useState(false)
   const [portfolioLoaded, setPortfolioLoaded] = useState(false)
@@ -163,7 +133,12 @@ export default function Dashboard() {
           })))
           setSource(result.source === 'OFFLINE' ? 'OFFLINE' : 'API')
         })
-        .catch(() => { setPositions(mockPositions) })
+        .catch(() => {
+          if (cancelled) return
+          setPositions([])
+          setSource('ERROR')
+          setDataError('组合快照不可用，禁止基于此页面交易')
+        })
         .finally(() => setPortfolioLoaded(true))
     }
     void load()
@@ -173,33 +148,14 @@ export default function Dashboard() {
 
   useEffect(() => {
     let cancelled = false
-    apiGetOrCache<ApiPosition[]>('/api/v1/positions', 'positions')
-      .then((result) => {
-        const rows = result.data
-        if (cancelled || rows.length === 0) return
-        setPositions(rows.map((row) => ({
-          symbol: row.instrument_id,
-          type: /[CP]\d+$/.test(row.instrument_id) ? '期权' : '期货',
-          net: row.long_qty - row.short_qty,
-          avg: Number(row.avg_price),
-          pnl: 0,
-          delta: 0,
-          gamma: 0,
-          vega: 0,
-          theta: 0,
-        })))
-        setSource(result.source)
-      })
-      .catch(() => { setPositions(mockPositions); setSource('MOCK') })
-      .finally(() => setPositionsLoaded(true))
-    return () => { cancelled = true }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
     apiGetOrCache<IndicatorRow[]>('/api/v1/indicators', 'indicators')
       .then((result) => { if (!cancelled) setIndicators(result.data) })
-      .catch(() => { if (!cancelled) setIndicators(mockIndicators) })
+      .catch(() => {
+        if (!cancelled) {
+          setIndicators([])
+          setDataError('指标数据不可用')
+        }
+      })
       .finally(() => { if (!cancelled) setIndicatorsLoaded(true) })
     return () => { cancelled = true }
   }, [])
@@ -229,7 +185,7 @@ export default function Dashboard() {
     }))
   }, [liveIndicators])
 
-  if (!positionsLoaded || !indicatorsLoaded || !portfolioLoaded) {
+  if (!indicatorsLoaded || !portfolioLoaded) {
     return <PageSkeleton cards={4} />
   }
 
@@ -241,9 +197,11 @@ export default function Dashboard() {
           <Typography variant="caption" color="text.secondary">
             SIM · 数据源：Replay + SyntheticOptionChain
           </Typography>
-          <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
+          <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'error'} label={source} />
         </Stack>
       </Box>
+
+      {dataError && <Alert severity="error">{dataError}</Alert>}
 
       {calendar && (
         <Alert
@@ -262,7 +220,7 @@ export default function Dashboard() {
           { label: '组合 Vega', value: portfolio.vega.toFixed(1), hint: `Theta ${portfolio.theta.toFixed(1)}`, tone: Math.abs(portfolio.vega) < 5000 ? 'success' as const : 'warning' as const },
           { label: '组合浮动 PNL', value: portfolio.pnl.toLocaleString('zh-CN', { maximumFractionDigits: 2 }), hint: `权益 ${portfolio.balance.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: portfolio.pnl >= 0 ? 'success' as const : 'error' as const },
           { label: '保证金占用', value: `${(portfolio.margin / portfolio.balance * 100).toFixed(1)}%`, hint: `可用 ${portfolio.available.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`, tone: 'warning' as const },
-        ] : metrics).map((m) => (
+        ] : []).map((m) => (
           <Card key={m.label} variant="outlined">
             <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
               <Typography variant="caption" color="text.secondary">

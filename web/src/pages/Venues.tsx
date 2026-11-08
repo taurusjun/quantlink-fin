@@ -127,6 +127,7 @@ export default function Venues() {
   }
 
   const toggle = async (row: Venue) => {
+    if (!window.confirm(`${row.configured ? '停用' : '启用'}柜台 ${row.id}？可能影响该柜台全部策略。`)) return
     try {
       await apiPut(`/api/v1/exchanges/${row.id}`, { enabled: !row.configured })
       await reload()

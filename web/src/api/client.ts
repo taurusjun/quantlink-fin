@@ -1,4 +1,4 @@
-export type ApiSource = 'api' | 'mock' | 'offline'
+export type ApiSource = 'api' | 'offline'
 
 const BASIC_KEY = 'qf_basic_auth'
 const OFFLINE_KEY = 'qf_offline'

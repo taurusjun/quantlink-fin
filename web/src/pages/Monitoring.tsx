@@ -91,7 +91,7 @@ export default function Monitoring() {
           <Typography variant="caption" color="text.secondary">
             M1 · 影子环境 · 数据为模拟
           </Typography>
-          <Chip size="small" color={telemetry ? 'success' : 'default'} label={telemetry ? 'API' : 'MOCK'} />
+          <Chip size="small" color={telemetry ? 'success' : 'default'} label={telemetry ? 'API' : 'DOWN'} />
           {telemetry && <Chip size="small" variant="outlined" label={`WS ${telemetry.sessions}`} />}
           {firing.length > 0 && <Chip size="small" color="error" label={`告警 ${firing.length}`} />}
         </Stack>

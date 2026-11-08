@@ -2,6 +2,7 @@ package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.StrategyPnlService;
+import com.quantlink.fin.control.market.SimLocalVenueReconciler;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -19,6 +20,7 @@ public class StrategyRuntimeController {
     private final StrategyPnlService pnl;
     private final StrategyOrderMapper orders;
     private final ReconciliationController reconciliation;
+    private final SimLocalVenueReconciler venueReconciler;
     private final boolean reconciliationGateEnabled;
 
     public StrategyRuntimeController(CommonConfigStore commonConfigStore,
@@ -26,6 +28,7 @@ public class StrategyRuntimeController {
                                      StrategyPnlService pnl,
                                      StrategyOrderMapper orders,
                                      ReconciliationController reconciliation,
+                                     SimLocalVenueReconciler venueReconciler,
                                      @org.springframework.beans.factory.annotation.Value(
                                          "${qf.recon.gate.enabled:false}") boolean reconciliationGateEnabled) {
         this.commonConfigStore = commonConfigStore;
@@ -33,6 +36,7 @@ public class StrategyRuntimeController {
         this.pnl = pnl;
         this.orders = orders;
         this.reconciliation = reconciliation;
+        this.venueReconciler = venueReconciler;
         this.reconciliationGateEnabled = reconciliationGateEnabled;
     }
 
@@ -61,9 +65,14 @@ public class StrategyRuntimeController {
         out.put("accountId", account == null ? null : account.get("account_id"));
         out.put("available", account == null ? null : account.get("available"));
         out.put("reduceOnly", "true".equalsIgnoreCase(orders.findSystemState("reduce_only")));
+        boolean localPass = Boolean.TRUE.equals(reconciliation.consistency().get("passed"));
+        SimLocalVenueReconciler.Result venue = venueReconciler.check();
         out.put("reconciliationGateEnabled", reconciliationGateEnabled);
-        out.put("reconciliationPass", reconciliationGateEnabled
-            ? Boolean.TRUE.equals(reconciliation.consistency().get("passed")) : true);
+        out.put("reconciliationScope", venue.scope());
+        out.put("venueReconciliationAvailable", venue.available());
+        out.put("venueReconciliationPass", venue.passed());
+        out.put("venueDifferences", venue.differences());
+        out.put("reconciliationPass", !reconciliationGateEnabled || (localPass && venue.passed()));
         out.put("serverTime", System.currentTimeMillis());
         return out;
     }

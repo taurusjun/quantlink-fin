@@ -431,7 +431,6 @@ export default function StrategyView() {
   const [statusBusy, setStatusBusy] = useState(false)
   const { alerts, ack } = useStrategyAlerts(5000)
   const [historyAlerts, setHistoryAlerts] = useState<import('../hooks/useStrategyAlerts').StrategyAlert[]>([])
-  const autoReadRef = useRef('')
   const [orderPage, setOrderPage] = useState(0)
   const [tradePage, setTradePage] = useState(0)
   const [orderSize, setOrderSize] = useState(20)
@@ -589,19 +588,6 @@ export default function StrategyView() {
     : alerts.filter((alert) => alert.strategy_id === selected))
   const unreadAlerts = selectedAlerts.filter((alert) => alert.status === 'NEW')
   const latestAlert = unreadAlerts[0]
-
-  useEffect(() => {
-    if (!data || !selected || !latestAlert) return
-    const key = `${selected}:${latestAlert.alert_id}`
-    if (autoReadRef.current === key) return
-    autoReadRef.current = key
-    const pending = alerts.filter((alert) =>
-      alert.strategy_id === selected && alert.status === 'NEW')
-    if (pending.length === 0) return
-    void Promise.all(pending.map((alert) => ack(alert.alert_id)))
-      .then(loadHistory)
-      .catch(() => { /* next poll retries */ })
-  }, [data, selected, latestAlert, alerts, ack, loadHistory])
 
   const ackTriggered = async () => {
     setStatusBusy(true)

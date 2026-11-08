@@ -153,7 +153,13 @@ public final class PairSpreadRunner {
             long lastMetricsLog = System.currentTimeMillis();
             while (stateRunning && !Thread.currentThread().isInterrupted()) {
                 try {
-                    mode = client.deploymentState().status();
+                    ControlPlaneClient.DeploymentState next = client.deploymentState();
+                    // A control-plane failure is not a strategy stop signal. Keep
+                    // the last known-good deployment lease; the local risk
+                    // snapshot will fail closed after its own TTL.
+                    if (!"UNKNOWN".equals(next.status())) {
+                        mode = next.status();
+                    }
                     Map<String, Object> state = pendingState;
                     if (state != null && !state.isEmpty()) {
                         client.updatePairState(state);

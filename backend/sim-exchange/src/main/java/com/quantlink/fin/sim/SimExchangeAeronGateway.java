@@ -18,6 +18,7 @@ import org.agrona.concurrent.UnsafeBuffer;
 
 public final class SimExchangeAeronGateway implements AutoCloseable {
     private final SimExchange exchange;
+    private final String boundAccount;
     private final MarketDataSubscriber marketData;
     private final Subscription orderRequests;
     private final Subscription cancelRequests;
@@ -30,26 +31,35 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
 
     public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange) {
         this(aeron, exchange, AeronStreams.ORDER_REQUEST, AeronStreams.CANCEL_REQUEST,
-            AeronStreams.ORDER_UPDATE, AeronStreams.TRADE, null);
+            AeronStreams.ORDER_UPDATE, AeronStreams.TRADE, null, "");
     }
 
     public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange,
                                     int orderStream, int updateStream, int tradeStream) {
         this(aeron, exchange, orderStream, AeronStreams.CANCEL_REQUEST,
-            updateStream, tradeStream, null);
+            updateStream, tradeStream, null, "");
     }
 
     public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange,
                                     int orderStream, int cancelStream,
                                     int updateStream, int tradeStream) {
-        this(aeron, exchange, orderStream, cancelStream, updateStream, tradeStream, null);
+        this(aeron, exchange, orderStream, cancelStream, updateStream, tradeStream, null, "");
     }
 
     public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange,
                                     int orderStream, int cancelStream,
                                     int updateStream, int tradeStream,
                                     Path snapshotFile) {
+        this(aeron, exchange, orderStream, cancelStream, updateStream, tradeStream,
+            snapshotFile, "");
+    }
+
+    public SimExchangeAeronGateway(Aeron aeron, SimExchange exchange,
+                                    int orderStream, int cancelStream,
+                                    int updateStream, int tradeStream,
+                                    Path snapshotFile, String boundAccount) {
         this.snapshotFile = snapshotFile;
+        this.boundAccount = boundAccount == null ? "" : boundAccount;
         this.exchange = exchange;
         this.marketData = new MarketDataSubscriber(aeron);
         this.orderRequests = aeron.addSubscription(AeronStreams.CHANNEL, orderStream);
@@ -68,6 +78,16 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         int[] processed = {0};
         orderRequests.poll((b, offset, length, header) -> {
             SimOrderRequest request = SimOrderCodec.decodeRequest(b, offset, length);
+            if (!boundAccount.isBlank() && !request.accountId().isBlank()
+                && !boundAccount.equals(request.accountId())) {
+                SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(),
+                    request.instrumentId(), request.side(), SimOrderStatus.REJECTED,
+                    0, request.qty(), 0.0, "ACCOUNT_NOT_BOUND",
+                    request.requestId(), request.strategyKey());
+                publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected, buffer, 0));
+                processed[0]++;
+                return;
+            }
             SimExchange.SimResult result = exchange.submitOrder(request, System.nanoTime());
             publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), buffer, 0));
             for (SimFill fill : result.fills()) {
@@ -79,6 +99,8 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             CancelRequestDecoder request = new CancelRequestDecoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
             SimOrderUpdate update = exchange.cancel(request.clientOrderId());
+            System.out.println("[sim-exchange] cancel id=" + request.clientOrderId()
+                + " -> " + update.status());
             publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, buffer, 0));
             processed[0]++;
         }, fragmentLimit);

@@ -69,7 +69,7 @@ public final class SimMdPublisher {
                 }
                 publish(publisher, new MarketDataMessage(
                     instrument,
-                    System.nanoTime(),
+                    System.currentTimeMillis() * 1_000_000L,
                     Double.parseDouble(matcher.group("last")),
                     Long.parseLong(matcher.group("volume")),
                     0,
@@ -105,7 +105,8 @@ public final class SimMdPublisher {
                 bidQtys[level] = 5 + RANDOM.nextInt(20);
                 askQtys[level] = 5 + RANDOM.nextInt(20);
             }
-            publish(publisher, new MarketDataMessage(SYNTHETIC[index], System.nanoTime(),
+            publish(publisher, new MarketDataMessage(SYNTHETIC[index],
+                System.currentTimeMillis() * 1_000_000L,
                 last, 0, 0, bidPrices, bidQtys, askPrices, askQtys, true));
         }
     }

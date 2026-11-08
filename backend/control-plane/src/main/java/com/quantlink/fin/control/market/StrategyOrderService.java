@@ -91,7 +91,8 @@ public class StrategyOrderService {
         if (!"B".equals(side) && !"S".equals(side)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "side must be B or S");
         }
-        if (!mapper.strategyActive(request.strategyId())) {
+        boolean emergencyFlatten = "EMERGENCY_FLATTEN".equalsIgnoreCase(request.signal());
+        if (!mapper.strategyActive(request.strategyId()) && !emergencyFlatten) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "strategy is not ACTIVE: " + request.strategyId());
         }

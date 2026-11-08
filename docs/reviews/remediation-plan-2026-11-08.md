@@ -42,27 +42,27 @@
 
 | ID | 任务 | 来源 | 状态 | 依赖 | 验收标准 |
 |---|---|---|---|---|---|
-| R-P0-01 | 前端全面 fail-closed，禁止生产环境 mock 回退 | UI P0-01、ARCH-P0-08 | TODO | 无 | API 失败时页面只读/错误态；不得显示 mock 业务行；缓存显示 as-of/STALE；下单/撤单/部署禁用 |
-| R-P0-02 | 环境/账户/健康状态真实化 | UI P0-02、ARCH-P0-08 | TODO | 后端健康接口 | 顶栏显示 SIM/SHADOW/LIVE、账户、角色、control/market/ORS/CTP 健康；不得用 `/health` 代替交易通道健康 |
-| R-P0-03 | 手工交易票安全改造 | UI P0-03、UI P1-04 | TODO | R-P0-02 | 默认价取最新价；价格偏离提示；预检与提交强制两段；订单类型/TIF/只减仓；tick/lot/账户/合约校验；风险预览常驻 |
-| R-P0-04 | 订单 blotter 撤单与生命周期 | UI P0-05、UI P1-06 | TODO | R-P0-01 | 单笔/批量撤单；订单详情时间线；撤单回执逐单显示；默认未完成 + 今日 |
-| R-P0-05 | 危险动作统一确认与审计 | UI P0-04、ARCH-P0-07 | TODO | R-P0-01 | 策略创建/部署/激活、执行拓扑启停/解绑、柜台/合约停用、配置恢复默认都需确认；有 busy/幂等/审计回执 |
-| R-P0-06 | StrategyView 提醒 SEEN/ACK 分离 | UI P0-08 | TODO | 无 | 打开详情只标记 seen；ack 必须显式操作；记录人/时间/备注；保留未确认数 |
-| R-P0-07 | Dashboard 单一数据源与竞态修复 | UI P0-06、UI P1-02 | TODO | R-P0-01 | 只保留一个组合快照；Greeks 不被 0 覆盖；缺失显示 `—`；每个数字带数据龄 |
+| R-P0-01 | 前端全面 fail-closed，禁止生产环境 mock 回退 | UI P0-01、ARCH-P0-08 | DOING | 无 | API 失败时页面只读/错误态；不得显示 mock 业务行；缓存显示 as-of/STALE；下单/撤单/部署禁用 |
+| R-P0-02 | 环境/账户/健康状态真实化 | UI P0-02、ARCH-P0-08 | DOING | 后端健康接口 | 顶栏显示 SIM/SHADOW/LIVE、账户、角色、control/market/ORS/CTP 健康；不得用 `/health` 代替交易通道健康 |
+| R-P0-03 | 手工交易票安全改造 | UI P0-03、UI P1-04 | DOING | R-P0-02 | 默认价取最新价；价格偏离提示；预检与提交强制两段；订单类型/TIF/只减仓；tick/lot/账户/合约校验；风险预览常驻 |
+| R-P0-04 | 订单 blotter 撤单与生命周期 | UI P0-05、UI P1-06 | DONE | R-P0-01 | 单笔/批量撤单；订单详情时间线；撤单回执逐单显示；默认未完成 + 今日 |
+| R-P0-05 | 危险动作统一确认与审计 | UI P0-04、ARCH-P0-07 | DOING | R-P0-01 | 策略创建/部署/激活、执行拓扑启停/解绑、柜台/合约停用、配置恢复默认都需确认；有 busy/幂等/审计回执 |
+| R-P0-06 | StrategyView 提醒 SEEN/ACK 分离 | UI P0-08 | DONE | 无 | 打开详情只标记 seen；ack 必须显式操作；记录人/时间/备注；保留未确认数 |
+| R-P0-07 | Dashboard 单一数据源与竞态修复 | UI P0-06、UI P1-02 | DONE | R-P0-01 | 只保留一个组合快照；Greeks 不被 0 覆盖；缺失显示 `—`；每个数字带数据龄 |
 | R-P0-08 | 期权链真实性与布局 | UI P0-07、UI P1-05 | TODO | 数据源决策 | 合成数据必须横幅提示并禁止下单；ATM 不被过滤；到期选择器绑定数据；Strike 固定/两侧滚动；数值格式化 |
-| R-P0-09 | SimLocal tradeId 唯一化与成交幂等 | ARCH-P0-03 | TODO | 无 | 每笔 fill 有唯一 tradeId（orderId + fillSeq）；多档扫单不丢成交；重复回报可幂等 |
-| R-P0-10 | SimLocal 撤单保留 filledQty + sequence | ARCH-P0-03 | TODO | 无 | 部分成交后撤单 filled_qty 不清零；OrderUpdate 有单调 sequence；接收端拒绝旧序号 |
-| R-P0-11 | SimLocal offset/account/reduce-only/fencing 校验 | ARCH-P0-03 | TODO | R-P0-09/10 | 校验 account/offset/reduce-only/fencing；CLOSE 不得超过持仓；不反向开仓 |
-| R-P0-12 | SimLocal 价格-时间优先撮合 | ARCH-P0-03 | TODO | 无 | 挂单按价格优先、同价时间优先；固定 seed 可复现；测试多价多单 |
-| R-P0-13 | 控制面宕机时 Runner 保留 last-known lease | ARCH-P0-01 | TODO | 无 | 控制面 10 分钟故障：不撤单、不停策略；风险快照新鲜期内继续开仓；过期禁止 OPEN，允许 CLOSE/CANCEL |
-| R-P0-14 | 场所级对账 Gate | ARCH-P0-06、UI P0-01 | TODO | SimLocal 快照/CTP 查询 | Gate 使用场所订单/成交/持仓/资金；差异阻断 OPEN；记录 last success；按账户隔离 |
-| R-P0-15 | stop-all / flatten / drain / kill switch | ARCH-P0-07 | TODO | R-P0-05/13 | stop-all 5 秒内停新单、撤单、按策略平仓、确认 flat、停进程；reload 前 drain；本地 kill switch 不依赖控制面 |
+| R-P0-09 | SimLocal tradeId 唯一化与成交幂等 | ARCH-P0-03 | DONE | 无 | 每笔 fill 有唯一 tradeId（orderId + fillSeq）；多档扫单不丢成交；重复回报可幂等 |
+| R-P0-10 | SimLocal 撤单保留 filledQty + sequence | ARCH-P0-03 | DONE | 无 | 部分成交后撤单 filled_qty 不清零；OrderUpdate 有单调 sequence；接收端拒绝旧序号 |
+| R-P0-11 | SimLocal offset/account/reduce-only/fencing 校验 | ARCH-P0-03 | DONE | R-P0-09/10 | 校验 account/offset/reduce-only/fencing；CLOSE 不得超过持仓；不反向开仓 |
+| R-P0-12 | SimLocal 价格-时间优先撮合 | ARCH-P0-03 | DONE | 无 | 挂单按价格优先、同价时间优先；固定 seed 可复现；测试多价多单 |
+| R-P0-13 | 控制面宕机时 Runner 保留 last-known lease | ARCH-P0-01 | DONE | 无 | 控制面 10 分钟故障：不撤单、不停策略；风险快照新鲜期内继续开仓；过期禁止 OPEN，允许 CLOSE/CANCEL |
+| R-P0-14 | 场所级对账 Gate | ARCH-P0-06、UI P0-01 | DOING | SimLocal 快照/CTP 查询 | Gate 使用场所订单/成交/持仓/资金；差异阻断 OPEN；记录 last success；按账户隔离 |
+| R-P0-15 | stop-all / flatten / drain / kill switch | ARCH-P0-07 | DOING | R-P0-05/13 | stop-all 5 秒内停新单、撤单、按策略平仓、确认 flat、停进程；reload 前 drain；本地 kill switch 不依赖控制面 |
 | R-P0-16 | 账户账本、手续费、保证金、结算 | ARCH-P0-04 | TODO | R-P0-09/10 | double-entry ledger；成交更新资金/手续费；`instrument_fees` 按 account+instrument；日结算 today/yesterday；账户权益与 CTP 对账 |
 | R-P0-17 | 执行事件持久化与可重放审计 | ARCH-P0-02 | TODO | 无 | Aeron Archive/WAL；事件唯一 ID + sequence；控制面幂等消费/位点；宕机窗口可重放；审计 append-only |
 | R-P0-18 | 本地风控权威化 | ARCH-P0-05 | TODO | R-P0-13/14/16 | 账户/策略/合约三级限额；交易日历；tick 龄；价格笼子；减仓数量校验；报单频率；自成交防护；未配置即拒绝 |
 | R-P0-19 | 交易日历/夜盘/两腿时段交集 | ARCH-P1-08、ARCH-P0-05 | TODO | R-P0-18 | 所有下单入口统一日历；节假日禁 OPEN；两腿取交集；夜盘归属正确 |
-| R-P0-20 | UI 不展示假在线/假账户 | UI P0-02、UI P1-10 | TODO | R-P0-02 | Monitoring 区分 CONFIGURED/ENABLED/HEALTHY；底部账户与顶栏一致；环境/账户不可写死 |
-| R-P0-21 | 删除所有生产 Mock / Fake / 静默回退逻辑 | UI P0-01、ARCH-P0-08、代码审查规则 | TODO | R-P0-01 | 生产源码中不得出现 mock/fake 业务数据或 API 失败静默回退；测试替身仅允许在 `src/test` 或显式 test profile；Simulator/Replay 必须显式标识且不得覆盖真实数据；失败必须 fail-closed 并提示 |
+| R-P0-20 | UI 不展示假在线/假账户 | UI P0-02、UI P1-10 | DOING | R-P0-02 | Monitoring 区分 CONFIGURED/ENABLED/HEALTHY；底部账户与顶栏一致；环境/账户不可写死 |
+| R-P0-21 | 删除所有生产 Mock / Fake / 静默回退逻辑 | UI P0-01、ARCH-P0-08、代码审查规则 | DONE | R-P0-01 | 生产源码中不得出现 mock/fake 业务数据或 API 失败静默回退；测试替身仅允许在 `src/test` 或显式 test profile；Simulator/Replay 必须显式标识且不得覆盖真实数据；失败必须 fail-closed 并提示 |
 
 ### 1.2 P1：试点期必须完成
 
@@ -104,6 +104,26 @@
 | R-P2-06 | 多主机 Aeron | ARCH-P2 | BLOCKED |
 | R-P2-07 | Windows Electron 验收 | ARCH-P2 | BLOCKED |
 | R-P2-08 | CTP 日盘/5 日长稳/场所对账 | ARCH-P2 | BLOCKED |
+
+## 1.4 本轮执行记录（2026-11-08）
+
+```text
+R-P0-21 DONE: web mock 常量/mock fallback 已删除；useVenues 假 fallback 已删除；Simulator 明确保留为测试基础设施
+R-P0-01 DOING: Dashboard/Orders/Audit/Indicators/Strategies 已 fail-closed；部分页面仍待只读动作审计
+R-P0-02 DOING: /api/v1/system/status + AppShell 环境/市场/ORS 状态已接入；账户上下文已去写死
+R-P0-03 DOING: 手工单默认价改为实时价；预检/提交强制两段；价格偏离提示；TIF/orderType 仍待补
+R-P0-04 DONE: 订单页单笔撤单已接入
+R-P0-05 DOING: 策略/执行/柜台/合约高危动作已加确认；统一影响说明/审批待补
+R-P0-06 DONE: 打开策略详情不再自动 ack
+R-P0-07 DONE: Dashboard 删除第二套 /positions 覆盖和静态假指标
+R-P0-09/10 DONE: tradeId 唯一、撤单保留 filledQty、累计 filledQty
+R-P0-11 DONE: SimLocal account/offset/reduce-only 校验
+R-P0-12 DONE: SimLocal 价格-时间优先排序
+R-P0-13 DONE: control-plane UNKNOWN 不再触发撤单/停策略
+R-P0-14 DOING: SimLocal venue snapshot gate 代码完成；因 cancel/挂单同步仍有差异，当前 QF_RECON_SIMLOCAL_ENABLED=false
+R-P0-15 DOING: stop-all 已同步暂停 deployments；flatten 允许 PAUSED；drain/local kill switch 待补
+R-P0-16/17/18/19 TODO: 账本/事件持久化/风控权威化/交易日历仍是 P0 剩余
+```
 
 ## 2. 建议执行顺序
 

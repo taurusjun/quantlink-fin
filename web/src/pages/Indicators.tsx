@@ -52,15 +52,6 @@ type Indicator = {
   value_ts: string | null
 }
 
-const MOCK: Indicator[] = [
-  { id: 'iv_atm_au', name: 'AU 平值 IV', indicator_type: 'OPT_ATM_IV', symbol: 'au2612', timeframe: '1m', params_json: '{}', unit: '%', color: '#f5a623', warning_threshold: 22, critical_threshold: 28, enabled: true, value: 19.2, status: 'OK', message: '', value_ts: new Date().toISOString() },
-  { id: 'iv_rank_au', name: 'AU IV Rank', indicator_type: 'OPT_IV_RANK', symbol: 'au2612', timeframe: '1d', params_json: '{}', unit: '0-100', color: '#4fc3f7', warning_threshold: 70, critical_threshold: 85, enabled: true, value: 63.5, status: 'OK', message: '', value_ts: new Date().toISOString() },
-  { id: 'rr25_au', name: 'AU 25Δ RR', indicator_type: 'OPT_25D_RR', symbol: 'au2612', timeframe: '1m', params_json: '{}', unit: 'vol pt', color: '#ab47bc', warning_threshold: 3, critical_threshold: 5, enabled: true, value: 1.8, status: 'OK', message: '', value_ts: new Date().toISOString() },
-  { id: 'spread_au', name: 'AU 盘口价差', indicator_type: 'SPREAD_TICKS', symbol: 'au2612', timeframe: '1s', params_json: '{}', unit: 'tick', color: '#26a69a', warning_threshold: 2, critical_threshold: 4, enabled: true, value: 1, status: 'OK', message: '', value_ts: new Date().toISOString() },
-  { id: 'delta_pf', name: '组合 Delta', indicator_type: 'PORTFOLIO_GREEK', symbol: 'PORTFOLIO', timeframe: '1s', params_json: '{}', unit: '元', color: '#ffb74d', warning_threshold: 150, critical_threshold: 200, enabled: true, value: 128.4, status: 'OK', message: '', value_ts: new Date().toISOString() },
-  { id: 'vega_pf', name: '组合 Vega', indicator_type: 'PORTFOLIO_GREEK', symbol: 'PORTFOLIO', timeframe: '1s', params_json: '{}', unit: '元/vol', color: '#ef5350', warning_threshold: 3000, critical_threshold: 5000, enabled: true, value: -3240, status: 'WARN', message: '接近限额', value_ts: new Date().toISOString() },
-]
-
 const TYPES = [
   ['FUT_EMA', '双均线 EMA'],
   ['FUT_ATR', 'ATR'],
@@ -114,7 +105,8 @@ const EMPTY = {
 export default function Indicators() {
   const [rows, setRows] = useState<Indicator[]>([])
   const [loading, setLoading] = useState(true)
-  const [source, setSource] = useState<'MOCK' | 'API'>('MOCK')
+  const [source, setSource] = useState<'API' | 'ERROR'>('API')
+  const [dataError, setDataError] = useState('')
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState({ ...EMPTY })
@@ -131,10 +123,12 @@ export default function Indicators() {
       const data = await apiGet<Indicator[]>('/api/v1/indicators')
       setRows(data)
       setSource('API')
+      setDataError('')
       setLoading(false)
     } catch {
-      setRows(MOCK)
-      setSource('MOCK')
+      setRows([])
+      setSource('ERROR')
+      setDataError('指标数据不可用')
       setLoading(false)
     }
   }, [])
@@ -228,6 +222,7 @@ export default function Indicators() {
 
   return (
     <Stack spacing={2} data-testid="indicator-page">
+      {dataError && <Alert severity="error">{dataError}</Alert>}
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Box>
           <Typography variant="h5">指标中心</Typography>
@@ -236,7 +231,7 @@ export default function Indicators() {
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
-          <Chip size="small" color={source === 'API' ? 'success' : 'default'} label={source} />
+          <Chip size="small" color={source === 'API' ? 'success' : 'error'} label={source} />
           <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={openCreate}
             data-testid="create-indicator">
             新建指标

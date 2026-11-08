@@ -1,9 +1,13 @@
 package com.quantlink.fin.sim;
 
+import com.quantlink.fin.sbe.MessageHeaderDecoder;
+import com.quantlink.fin.sbe.TradeDecoder;
+import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SimExchangeTest {
@@ -87,6 +91,49 @@ class SimExchangeTest {
         assertEquals(SimOrderStatus.FILLED, update.status());
         assertEquals(-4, exchange.position("au2612").netQty());
         assertEquals(1_000_000 + 400.0, exchange.account().cash(), 1e-9);
+    }
+
+    @Test
+    void partialCancelPreservesFilledQty() {
+        exchange.updateMarketData(new SimMarketData(
+            "au2612", new double[]{100}, new int[]{1},
+            new double[]{101}, new int[]{2}
+        ));
+        SimOrderUpdate partial = exchange.submit(
+            order(8L, SimSide.BUY, 101.0, 5, false, SimTimeInForce.DAY), 8L);
+        assertEquals(SimOrderStatus.PARTIAL, partial.status());
+        assertEquals(2, partial.filledQty());
+
+        SimOrderUpdate cancel = exchange.cancel(8L);
+        assertEquals(SimOrderStatus.CANCELED, cancel.status());
+        assertEquals(2, cancel.filledQty());
+        assertEquals(3, cancel.remainingQty());
+    }
+
+    @Test
+    void closeCannotReversePosition() {
+        SimOrderUpdate rejected = exchange.submit(
+            new SimOrderRequest(9L, "au2612", SimSide.SELL, 100.0, 1,
+                false, SimTimeInForce.DAY, "", "", "SIMLOCAL-001", "CLOSE"), 9L);
+        assertEquals(SimOrderStatus.REJECTED, rejected.status());
+        assertEquals("CLOSE exceeds position", rejected.reason());
+        assertEquals(0, exchange.position("au2612").netQty());
+    }
+
+    @Test
+    void multiLevelFillsHaveUniqueTradeIds() {
+        UnsafeBuffer buffer = new UnsafeBuffer(new byte[512]);
+        SimOrderCodec.encodeTrade(new SimFill(10L, "au2612", SimSide.BUY, 101.0, 1, 1L),
+            buffer, 0);
+        TradeDecoder first = new TradeDecoder().wrapAndApplyHeader(buffer, 0,
+            new MessageHeaderDecoder());
+        String firstId = first.tradeId();
+
+        SimOrderCodec.encodeTrade(new SimFill(10L, "au2612", SimSide.BUY, 102.0, 1, 1L),
+            buffer, 0);
+        TradeDecoder second = new TradeDecoder().wrapAndApplyHeader(buffer, 0,
+            new MessageHeaderDecoder());
+        assertNotEquals(firstId, second.tradeId());
     }
 
     @Test

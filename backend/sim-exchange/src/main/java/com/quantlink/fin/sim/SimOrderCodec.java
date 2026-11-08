@@ -16,6 +16,9 @@ import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 
 public final class SimOrderCodec {
+    private static final java.util.concurrent.atomic.AtomicLong FILL_SEQ =
+        new java.util.concurrent.atomic.AtomicLong();
+
     private SimOrderCodec() {
     }
 
@@ -25,12 +28,13 @@ public final class SimOrderCodec {
             .clientOrderId(request.clientOrderId())
             .instrumentId(request.instrumentId())
             .side(request.side() == SimSide.BUY ? Side.BUY : Side.SELL)
-            .offsetFlag(Offset.OPEN)
+            .offsetFlag(offset(request.offset()))
             .orderType(request.market() ? OrderType.MARKET : OrderType.LIMIT)
             .timeInForce(tif(request.timeInForce()))
             .price(request.price())
             .qty(request.qty())
-            .accountId("SIM")
+            .accountId(request.accountId() == null || request.accountId().isBlank()
+                ? "SIM" : request.accountId())
             .strategyId(0)
             .timestamp(System.nanoTime())
             .requestId(request.requestId())
@@ -50,7 +54,9 @@ public final class SimOrderCodec {
             decoder.orderType() == OrderType.MARKET,
             toTif(decoder.timeInForce()),
             decoder.requestId(),
-            decoder.strategyKey()
+            decoder.strategyKey(),
+            decoder.accountId(),
+            offset(decoder.offsetFlag())
         );
     }
 
@@ -90,7 +96,9 @@ public final class SimOrderCodec {
     public static int encodeTrade(SimFill fill, MutableDirectBuffer buffer, int offset) {
         TradeEncoder encoder = new TradeEncoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
-            .tradeId("TR-" + fill.clientOrderId() + "-" + (fill.timestampNanos() % 1_000_000_000L))
+            .tradeId("TR-" + Long.toString(fill.clientOrderId(), 36) + "-"
+                + Long.toString(System.currentTimeMillis(), 36) + "-"
+                + Long.toString(FILL_SEQ.incrementAndGet(), 36))
             .clientOrderId(fill.clientOrderId())
             .instrumentId(fill.instrumentId())
             .side(fill.side() == SimSide.BUY ? Side.BUY : Side.SELL)
@@ -100,6 +108,22 @@ public final class SimOrderCodec {
             .requestId(fill.requestId())
             .strategyKey(fill.strategyKey());
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
+    }
+
+    private static Offset offset(String value) {
+        if ("CLOSE".equalsIgnoreCase(value)) return Offset.CLOSE;
+        if ("CLOSE_TODAY".equalsIgnoreCase(value)) return Offset.CLOSE_TODAY;
+        if ("CLOSE_YESTERDAY".equalsIgnoreCase(value)) return Offset.CLOSE_YESTERDAY;
+        return Offset.OPEN;
+    }
+
+    private static String offset(Offset value) {
+        return switch (value) {
+            case CLOSE -> "CLOSE";
+            case CLOSE_TODAY -> "CLOSE_TODAY";
+            case CLOSE_YESTERDAY -> "CLOSE_YESTERDAY";
+            default -> "OPEN";
+        };
     }
 
     private static TimeInForce tif(SimTimeInForce tif) {

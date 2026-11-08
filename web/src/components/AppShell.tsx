@@ -98,6 +98,15 @@ export default function AppShell() {
     nextGapDays: number | null
   }>(null)
   const [connected, setConnected] = useState(false)
+  type SystemStatus = {
+    environment?: string
+    controlPlane?: string
+    agentOnline?: boolean
+    orsRunning?: boolean
+    marketFresh?: boolean
+    marketAgeMs?: number
+  }
+  const [system, setSystem] = useState<SystemStatus | null>(null)
   const navigate = useNavigate()
   const [reduceOnly, setReduceOnly] = useState(false)
   const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
@@ -127,9 +136,13 @@ export default function AppShell() {
   useEffect(() => {
     let cancelled = false
     const ping = () => {
-      fetch('/api/v1/health')
-        .then((response) => { if (!cancelled) setConnected(response.ok) })
-        .catch(() => { if (!cancelled) setConnected(false) })
+      apiGet<SystemStatus>('/api/v1/system/status')
+        .then((status) => {
+          if (cancelled) return
+          setSystem(status)
+          setConnected(status.controlPlane === 'UP' && Boolean(status.orsRunning))
+        })
+        .catch(() => { if (!cancelled) { setSystem(null); setConnected(false) } })
     }
     void ping()
     const timer = window.setInterval(ping, 10000)
@@ -215,8 +228,18 @@ export default function AppShell() {
           </Box>
           <Chip
             size="small"
+            color={system?.environment === 'LIVE' ? 'error' : 'warning'}
+            variant="outlined"
+            label={system?.environment ?? 'UNKNOWN'}
+            sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
+          />
+          <Chip
+            size="small"
             color={!online ? 'warning' : connected ? 'success' : 'error'}
-            label={!online ? '离线只读' : connected ? '交易通道已连接' : '交易通道断开'}
+            label={!online ? '离线只读'
+              : !connected ? '交易通道断开'
+              : system && !system.marketFresh ? `行情延迟 ${system.marketAgeMs ?? '—'}ms`
+              : '交易通道已连接'}
             sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
           />
           {calendar && (
@@ -331,7 +354,9 @@ export default function AppShell() {
           <Typography variant="caption" color="text.secondary">
             账户
           </Typography>
-          <Typography variant="body2">TEST-001 · 模拟</Typography>
+          <Typography variant="body2">
+            {venues.find((item) => item.id === venue)?.accountId ?? '未选择账户'}
+          </Typography>
           <Typography variant="caption" color="text.secondary">
             版本 0.1.0 · M0
           </Typography>

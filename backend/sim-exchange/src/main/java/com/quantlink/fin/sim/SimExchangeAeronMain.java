@@ -26,6 +26,7 @@ public final class SimExchangeAeronMain {
         int tradeStream = 2123;
         double cash = 10_000_000;
         String snapshotFile = "";
+        String boundAccount = "";
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--aeron-dir" -> aeronDir = args[++i];
@@ -35,6 +36,7 @@ public final class SimExchangeAeronMain {
                 case "--trade-stream" -> tradeStream = Integer.parseInt(args[++i]);
                 case "--cash" -> cash = Double.parseDouble(args[++i]);
                 case "--snapshot-file" -> snapshotFile = args[++i];
+                case "--account" -> boundAccount = args[++i];
                 default -> throw new IllegalArgumentException("unknown argument: " + args[i]);
             }
         }

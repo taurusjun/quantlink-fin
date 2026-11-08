@@ -162,6 +162,7 @@ export default function Execution() {
 
   const activateDeployment = async (id: number) => {
     setError('')
+    if (!window.confirm(`激活部署 ${id}？策略可能立即产生订单。`)) return
     try {
       await apiPost(`/api/v1/strategy-deployments/${id}/activate`, {})
       await load()
@@ -172,6 +173,7 @@ export default function Execution() {
 
   const deactivateDeployment = async (id: number) => {
     setError('')
+    if (!window.confirm(`停止部署 ${id} 的自动交易？已有挂单不会自动撤销。`)) return
     try {
       await apiPost(`/api/v1/strategy-deployments/${id}/deactivate`, {})
       await load()
@@ -182,6 +184,7 @@ export default function Execution() {
 
   const unbind = async (agentId: string, strategyId: string) => {
     setBindError('')
+    if (!window.confirm(`解绑 ${strategyId} 与 ${agentId}？运行中的策略将失去执行归属。`)) return
     try {
       await apiDelete(`/api/v1/agents/${agentId}/strategies/${strategyId}`)
       await load()

@@ -81,12 +81,6 @@ type InstrumentOption = {
   active: boolean
 }
 
-const mockStrategies: StrategyRow[] = [
-  { id: 'TEST-STRAT-OPT-01', type: 'option_quoting', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', deploymentStatus: 'ACTIVE', mode: 'RUNNING' },
-  { id: 'TEST-STRAT-HEDGE-01', type: 'simple_hedging', target: 'au2612', version: 'v0.1.0', status: 'ACTIVE', deploymentStatus: 'ACTIVE', mode: 'RUNNING' },
-  { id: 'TEST-STRAT-PAIR-01', type: 'futures_pair', target: 'ag2612/ag2702', version: 'v0.1.0', status: 'SHADOW', deploymentStatus: 'UNDEPLOYED', mode: 'REPLAY' },
-]
-
 const TEMPLATES = [
   ['OPTION_QUOTING', '期权做市', '双边报价 + 库存偏置 + 期权链过滤'],
   ['SIMPLE_HEDGING', 'Delta 对冲', '组合 Delta 越限后期货对冲'],
@@ -148,7 +142,7 @@ const EMPTY_FORM = {
 export default function Strategies() {
   const [strategies, setStrategies] = useState<StrategyRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [source, setSource] = useState<'MOCK' | 'API' | 'OFFLINE'>('MOCK')
+  const [source, setSource] = useState<'API' | 'OFFLINE' | 'ERROR'>('API')
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(0)
   const [form, setForm] = useState({ ...EMPTY_FORM })
@@ -161,6 +155,7 @@ export default function Strategies() {
   const { signals } = useMarketData()
   const { canTrade } = useRole()
   const { venues } = useVenues()
+  const readOnly = source === 'ERROR' || source === 'OFFLINE'
   const [deployOrs, setDeployOrs] = useState('')
   const [pairTarget, setPairTarget] = useState<string | null>(null)
   const [overrideEnabled, setOverrideEnabled] = useState(false)
@@ -200,8 +195,9 @@ export default function Strategies() {
       setSource(result.source)
       setLoading(false)
     } catch {
-      setStrategies(mockStrategies)
-      setSource('MOCK')
+      setStrategies([])
+      setSource('ERROR')
+      setError('策略列表不可用，禁止部署或修改')
       setLoading(false)
     }
   }, [])
@@ -276,6 +272,8 @@ export default function Strategies() {
 
   const createStrategy = async () => {
     setError('')
+    if (form.mode !== 'DRAFT' && !window.confirm(
+      `将创建并部署 ${form.name}（${form.mode}），可能立即启动策略。确认继续？`)) return
     if (!form.name.trim()) {
       setError('策略 ID 必填')
       return
@@ -371,6 +369,7 @@ export default function Strategies() {
 
   const deploy = async (row: StrategyRow) => {
     setError('')
+    if (!window.confirm(`部署 ${row.id} 到当前 Agent/ORS？部署不会自动激活，但会产生新的 deployment generation。`)) return
     try {
       const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
       if (!target) throw new Error('没有可用的 ACTIVE ORS')
@@ -454,7 +453,8 @@ export default function Strategies() {
               <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>
             ))}
           </TextField>
-          <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard} disabled={!canTrade}>
+          <Button variant="contained" size="small" data-testid="create-strategy" onClick={openWizard}
+            disabled={!canTrade || readOnly}>
             新建策略
           </Button>
         </Stack>
@@ -470,7 +470,7 @@ export default function Strategies() {
             <Chip size="small" variant="outlined" label={`ACTIVE ${strategies.filter((s) => s.deploymentStatus === 'ACTIVE').length}`} />
             <Chip size="small" variant="outlined" label={`INACTIVE ${strategies.filter((s) => s.deploymentStatus === 'INACTIVE').length}`} />
             <Chip size="small" variant="outlined" label={`UNDEPLOYED ${strategies.filter((s) => s.deploymentStatus === 'UNDEPLOYED').length}`} />
-            <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'default'} label={source} />
+            <Chip size="small" color={source === 'API' ? 'success' : source === 'OFFLINE' ? 'warning' : 'error'} label={source} />
           </Stack>
           <Divider sx={{ mb: 1 }} />
           <Table size="small" data-testid="strategy-table">
@@ -510,17 +510,17 @@ export default function Strategies() {
                       详情
                     </Button>
                     {s.type === 'futures_pair' && (
-                      <Button size="small" onClick={() => setPairTarget(s.id)}>PAIR参数</Button>
+                      <Button size="small" onClick={() => setPairTarget(s.id)} disabled={readOnly}>PAIR参数</Button>
                     )}
-                    <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade}>部署</Button>
+                    <Button size="small" onClick={() => void deploy(s)} disabled={!canTrade || readOnly}>部署</Button>
                     {s.deploymentStatus === 'ACTIVE' ? (
                       <Button size="small" color="error"
-                        onClick={() => setStatusTarget({ row: s, status: 'INACTIVE' })} disabled={!canTrade}>
+                        onClick={() => setStatusTarget({ row: s, status: 'INACTIVE' })} disabled={!canTrade || readOnly}>
                         停止自动交易
                       </Button>
                     ) : s.deploymentStatus === 'INACTIVE' || s.deploymentStatus === 'FAILED' ? (
                       <Button size="small" color="success"
-                        onClick={() => setStatusTarget({ row: s, status: 'ACTIVE' })} disabled={!canTrade}>
+                        onClick={() => setStatusTarget({ row: s, status: 'ACTIVE' })} disabled={!canTrade || readOnly}>
                         激活
                       </Button>
                     ) : null}
