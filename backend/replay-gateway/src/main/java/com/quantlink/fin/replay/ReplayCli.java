@@ -5,6 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
+// CLI output: intentionally uses stdout/stderr, not application logging.
 public final class ReplayCli {
     private ReplayCli() {
     }

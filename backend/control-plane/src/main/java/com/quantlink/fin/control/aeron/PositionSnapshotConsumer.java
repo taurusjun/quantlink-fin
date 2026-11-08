@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.aeron;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.PositionSnapshotMapper;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
@@ -22,6 +25,8 @@ import java.util.Map;
  */
 @Component
 public class PositionSnapshotConsumer {
+    private static final Logger log = LoggerFactory.getLogger(PositionSnapshotConsumer.class);
+
     private final PositionSnapshotMapper positions;
     private final boolean enabled;
     private final String aeronDir;
@@ -77,7 +82,7 @@ public class PositionSnapshotConsumer {
                             decoder.yesterdayLong(), decoder.yesterdayShort(), decoder.avgPrice()));
                     }
                 } catch (RuntimeException ex) {
-                    System.err.println("[position-snapshot] " + ex.getMessage());
+                    log.error("[position-snapshot] failed", ex);
                 }
             }, 10);
             try {

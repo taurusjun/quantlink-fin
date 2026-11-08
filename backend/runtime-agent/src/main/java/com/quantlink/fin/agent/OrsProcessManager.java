@@ -1,5 +1,8 @@
 package com.quantlink.fin.agent;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -11,6 +14,8 @@ import java.util.concurrent.TimeUnit;
  * deliberately separate from strategy instances: one agent = one ORS.
  */
 public final class OrsProcessManager implements AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(OrsProcessManager.class);
+
     public record Snapshot(String orsId, String status, long pid, String startedAt, String error) {
     }
 
@@ -58,24 +63,24 @@ public final class OrsProcessManager implements AutoCloseable {
             Files.createDirectories(logDir);
             Path workDir = Path.of(config.workDir());
             Files.createDirectories(workDir);
-            Path log = logDir.resolve("ors-" + safe(config.orsId()) + ".log");
+            Path logFile = logDir.resolve("ors-" + safe(config.orsId()) + ".log");
             List<String> command = List.of(config.command().trim().split("\\s+"));
             ProcessBuilder builder = new ProcessBuilder(command)
                 .directory(workDir.toFile())
                 .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
             process = builder.start();
             startedAt = Instant.now();
             downHandled = false;
             status = "UP";
             error = "";
-            System.out.println("[agent] started ORS " + config.orsId() + " pid=" + process.pid());
+            log.info("[agent] started ORS " + config.orsId() + " pid=" + process.pid());
         } catch (Exception ex) {
             failures++;
             nextStartAt = Instant.now().plusSeconds(Math.min(300, 30L * failures));
             status = "ERROR";
             error = ex.getMessage() == null ? ex.toString() : ex.getMessage();
-            System.err.println("[agent] failed to start ORS " + config.orsId() + ": " + error);
+            log.error("[agent] failed to start ORS " + config.orsId() + ": " + error);
         }
         return snapshot();
     }
@@ -121,7 +126,7 @@ public final class OrsProcessManager implements AutoCloseable {
             nextStartAt = Instant.now().plusSeconds(backoff);
             status = "DOWN";
             error = "ORS exited; restart backoff " + backoff + "s";
-            System.err.println("[agent] ORS " + config.orsId() + " exited; backoff "
+            log.error("[agent] ORS " + config.orsId() + " exited; backoff "
                 + backoff + "s (" + failures + "/" + MAX_RESTARTS + ")");
         }
         return new Snapshot(config.orsId(), status,

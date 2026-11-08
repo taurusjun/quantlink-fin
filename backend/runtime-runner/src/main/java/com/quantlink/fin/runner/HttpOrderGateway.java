@@ -1,5 +1,8 @@
 package com.quantlink.fin.runner;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.runtime.order.OrderIntent;
 
 import java.util.List;
@@ -7,6 +10,8 @@ import java.util.Map;
 
 /** Compatibility transport for environments that have not enabled Aeron orders. */
 public final class HttpOrderGateway implements OrderGateway {
+    private static final Logger log = LoggerFactory.getLogger(HttpOrderGateway.class);
+
     private final ControlPlaneClient client;
     private final String strategyId;
 
@@ -29,7 +34,7 @@ public final class HttpOrderGateway implements OrderGateway {
             client.cancelOrder(clientOrderId);
             return true;
         } catch (Exception ex) {
-            System.err.println("[order] HTTP cancel failed " + clientOrderId + ": " + ex.getMessage());
+            log.error("[order] HTTP cancel failed {}", clientOrderId, ex);
             return false;
         }
     }
@@ -39,7 +44,7 @@ public final class HttpOrderGateway implements OrderGateway {
         try {
             return client.openOrders(strategyId);
         } catch (Exception ex) {
-            System.err.println("[order] HTTP open orders failed: " + ex.getMessage());
+            log.error("[order] HTTP open orders failed", ex);
             return List.of();
         }
     }
@@ -49,7 +54,7 @@ public final class HttpOrderGateway implements OrderGateway {
         try {
             return client.positions();
         } catch (Exception ex) {
-            System.err.println("[order] HTTP positions failed: " + ex.getMessage());
+            log.error("[order] HTTP positions failed", ex);
             return List.of();
         }
     }

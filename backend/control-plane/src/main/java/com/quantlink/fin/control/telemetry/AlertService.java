@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.telemetry;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.telemetry.AlertEngine;
 import com.quantlink.fin.control.mapper.SystemAlertMapper;
 import org.springframework.stereotype.Service;
@@ -10,6 +13,8 @@ import java.util.Map;
 
 @Service
 public class AlertService {
+    private static final Logger log = LoggerFactory.getLogger(AlertService.class);
+
     private record Meta(String severity, String runbook) {
     }
 
@@ -48,7 +53,7 @@ public class AlertService {
                     systemAlerts.resolve(alert.name());
                 }
             } catch (RuntimeException ex) {
-                System.err.println("[alert] persist failed: " + ex.getMessage());
+                log.error("[alert] persist failed", ex);
             }
             broadcaster.broadcast("{\"type\":\"alert\",\"name\":\"" + alert.name()
                 + "\",\"state\":\"" + alert.state() + "\",\"value\":" + alert.value()

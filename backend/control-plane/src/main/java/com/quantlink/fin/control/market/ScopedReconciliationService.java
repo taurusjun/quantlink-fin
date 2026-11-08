@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.market;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.mapper.ReconciliationMapper;
 import com.quantlink.fin.control.mapper.ReconciliationStatusMapper;
@@ -19,6 +22,8 @@ import java.util.Map;
  */
 @Service
 public class ScopedReconciliationService {
+    private static final Logger log = LoggerFactory.getLogger(ScopedReconciliationService.class);
+
     public record State(boolean passed, int issueCount, List<Map<String, Object>> issues,
                         Instant lastSuccessAt, int consecutiveFailures) {
     }
@@ -98,7 +103,7 @@ public class ScopedReconciliationService {
             statusMapper.upsert("STRATEGY", strategyId, issues.isEmpty(), issues.size(),
                 json.writeValueAsString(issues));
         } catch (Exception ex) {
-            System.err.println("[reconciliation] upsert failed for " + strategyId
+            log.error("[reconciliation] upsert failed for " + strategyId
                 + ": " + ex.getMessage());
         }
     }

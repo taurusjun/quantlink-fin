@@ -76,7 +76,7 @@ public class ManualOrderPublisher {
             log.info("manual order Aeron bridge enabled: channel={} stream={}",
                 AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST);
         } catch (Exception ex) {
-            log.warn("manual order Aeron bridge unavailable: {}", ex.getMessage());
+            log.warn("manual order Aeron bridge unavailable", ex);
         }
     }
 

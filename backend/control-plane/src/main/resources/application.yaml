@@ -21,6 +21,8 @@ logging:
   level:
     root: INFO
     com.quantlink.fin: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{36} requestId=%X{requestId} - %msg%n"
 
 qf:
   aeron:

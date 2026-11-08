@@ -1,4 +1,7 @@
 package com.quantlink.fin.runner;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,6 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * It is deliberately separate from the generic single-instrument RuntimeEngine.
  */
 public final class PairSpreadRunner {
+    private static final Logger log = LoggerFactory.getLogger(PairSpreadRunner.class);
+
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -190,11 +195,11 @@ public final class PairSpreadRunner {
             stateThread.interrupt();
         }
         long deadline = System.currentTimeMillis() + drainTimeoutMillis;
-        System.out.println("[pair] drain start strategy=" + config.strategyId());
+        log.info("[pair] drain start strategy=" + config.strategyId());
         try {
             while (System.currentTimeMillis() < deadline) {
                 if (drainStep()) {
-                    System.out.println("[pair] drain complete strategy=" + config.strategyId());
+                    log.info("[pair] drain complete strategy=" + config.strategyId());
                     return;
                 }
                 try {
@@ -204,9 +209,9 @@ public final class PairSpreadRunner {
                     return;
                 }
             }
-            System.err.println("[pair] drain timeout strategy=" + config.strategyId());
+            log.error("[pair] drain timeout strategy=" + config.strategyId());
         } catch (Exception ex) {
-            System.err.println("[pair] drain failed: " + ex.getMessage());
+            log.error("[pair] drain failed", ex);
         } finally {
             drainDone.countDown();
         }
@@ -238,10 +243,10 @@ public final class PairSpreadRunner {
             submitted |= flatten(leg2, leg2Net, t2);
         }
         if (leg1Net != 0 && t1 == null) {
-            System.err.println("[pair] drain cannot flatten " + leg1 + ": no tick");
+            log.error("[pair] drain cannot flatten " + leg1 + ": no tick");
         }
         if (leg2Net != 0 && t2 == null) {
-            System.err.println("[pair] drain cannot flatten " + leg2 + ": no tick");
+            log.error("[pair] drain cannot flatten " + leg2 + ": no tick");
         }
         if (submitted) {
             lastDrainOrderAt = now;
@@ -257,7 +262,7 @@ public final class PairSpreadRunner {
                 }
             }
         } catch (Exception ex) {
-            System.err.println("[pair] drain tick failed: " + ex.getMessage());
+            log.error("[pair] drain tick failed", ex);
         }
         return last;
     }
@@ -304,7 +309,7 @@ public final class PairSpreadRunner {
                         lastMetricsLog = now;
                     }
                 } catch (Exception ex) {
-                    System.err.println("[pair] state refresh failed: " + ex.getMessage());
+                    log.error("[pair] state refresh failed", ex);
                 }
                 try {
                     Thread.sleep(refreshMillis);
@@ -326,13 +331,13 @@ public final class PairSpreadRunner {
     }
 
     private void loop() throws Exception {
-        System.out.println("[pair] strategy=" + config.strategyId() + " leg1=" + leg1
+        log.info("[pair] strategy=" + config.strategyId() + " leg1=" + leg1
             + " leg2=" + leg2 + " ors=" + config.orsId());
         Path killFile = Path.of(config.localKillFile());
         while (!Thread.currentThread().isInterrupted() && !draining.get()) {
             try {
                 if (Files.exists(killFile)) {
-                    System.err.println("[pair] local kill switch engaged: " + killFile);
+                    log.error("[pair] local kill switch engaged: " + killFile);
                     drainOnShutdown();
                     Thread.currentThread().interrupt();
                     break;
@@ -348,7 +353,7 @@ public final class PairSpreadRunner {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception ex) {
-                System.err.println("[pair] " + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+                log.error("[pair]", ex);
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
         }
@@ -431,13 +436,11 @@ public final class PairSpreadRunner {
                 boolean leg2Fee = list.stream().anyMatch(row -> row instanceof Map<?, ?> map
                     && leg2.equals(String.valueOf(map.get("instrument_id"))));
                 if (!leg1Fee || !leg2Fee) {
-                    System.err.println("[pair] fee config missing for " + leg1 + " / " + leg2);
+                    log.error("[pair] fee config missing for " + leg1 + " / " + leg2);
                 }
             }
         } catch (Exception ex) {
-            System.err.println("[pair] runtime config refresh failed: "
-                + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
-            ex.printStackTrace(System.err);
+            log.error("[pair] runtime config refresh failed", ex);
         }
     }
 
@@ -769,7 +772,7 @@ public final class PairSpreadRunner {
             metrics.recordOrder(orderStart);
             return id;
         } catch (Exception ex) {
-            System.err.println("[pair] submit failed " + instrument + ": " + ex.getMessage());
+            log.error("[pair] submit failed {}", instrument, ex);
             String message = String.valueOf(ex.getMessage());
             if (message.contains("reconciliation gate")) {
                 long now = System.currentTimeMillis();
@@ -820,7 +823,7 @@ public final class PairSpreadRunner {
         try {
             orderGateway.cancel(id);
         } catch (Exception ex) {
-            System.err.println("[pair] cancel failed " + id + ": " + ex.getMessage());
+            log.error("[pair] cancel failed {}", id, ex);
         }
     }
 

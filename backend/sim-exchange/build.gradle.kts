@@ -16,6 +16,7 @@ application {
 description = "quantlink-fin-sim-exchange"
 
 dependencies {
+    runtimeOnly("ch.qos.logback:logback-classic:1.5.18")
     implementation(project(":backend:shared:aeron"))
     implementation(project(":backend:shared:sbe"))
     testImplementation(project(":backend:replay-gateway"))

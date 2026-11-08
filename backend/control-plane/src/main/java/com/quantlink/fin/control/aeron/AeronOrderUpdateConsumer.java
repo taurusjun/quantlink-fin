@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.aeron;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
@@ -30,6 +33,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  */
 @Component
 public class AeronOrderUpdateConsumer {
+    private static final Logger log = LoggerFactory.getLogger(AeronOrderUpdateConsumer.class);
+
     private final AeronOrderMapper orders;
     private final AuditMapper auditMapper;
     private final ExecutionLedgerService executionLedger;
@@ -119,8 +124,7 @@ public class AeronOrderUpdateConsumer {
                             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                         applyOrderRequest(decoder);
                     } catch (RuntimeException ex) {
-                        System.err.println("[order-request] failed: " + ex.getMessage());
-                        ex.printStackTrace(System.err);
+                        log.error("[order-request] failed", ex);
                     }
                 }, 10);
             }
@@ -148,8 +152,7 @@ public class AeronOrderUpdateConsumer {
                     emitOrder(decoder.clientOrderId(), status, reason);
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
                 } catch (RuntimeException ex) {
-                    System.err.println("[order-update] failed: " + ex.getMessage());
-                    ex.printStackTrace(System.err);
+                    log.error("[order-update] failed", ex);
                 }
             }, 10);
             }
@@ -163,8 +166,7 @@ public class AeronOrderUpdateConsumer {
                             ? "B" : "S",
                         decoder.price(), decoder.qty(), decoder.requestId());
                 } catch (RuntimeException ex) {
-                    System.err.println("[trade] failed: " + ex.getMessage());
-                    ex.printStackTrace(System.err);
+                    log.error("[trade] failed", ex);
                 }
             }, 10);
             }
@@ -202,7 +204,7 @@ public class AeronOrderUpdateConsumer {
                     subscription.streamId(), position);
             }
         } catch (Exception ex) {
-            System.err.println("[aeron] checkpoint failed: " + ex.getMessage());
+            log.error("[aeron] checkpoint failed", ex);
         }
     }
 
@@ -215,7 +217,7 @@ public class AeronOrderUpdateConsumer {
         String accountId = request.accountId();
         Map<String, Object> route = orders.findRunningRoute(accountId);
         if (route == null) {
-            System.err.println("[order-request] no RUNNING ORS for account " + accountId
+            log.error("[order-request] no RUNNING ORS for account " + accountId
                 + " clientOrderId=" + clientOrderId);
             return;
         }

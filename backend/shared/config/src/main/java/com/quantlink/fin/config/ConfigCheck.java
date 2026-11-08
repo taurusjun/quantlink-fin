@@ -3,6 +3,7 @@ package com.quantlink.fin.config;
 import java.nio.file.Path;
 
 /** CLI for CI/deployment config validation. */
+// CLI output: intentionally uses stdout/stderr, not application logging.
 public final class ConfigCheck {
     private ConfigCheck() {
     }

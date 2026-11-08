@@ -1,5 +1,6 @@
 package com.quantlink.fin.aeron;
 
+// CLI output: intentionally uses stdout/stderr, not application logging.
 public final class AeronEchoCli {
     private AeronEchoCli() {
     }
