@@ -43,7 +43,15 @@ public class TelemetryController {
     @PostMapping("/runner")
     public Map<String, Object> runner(@RequestBody RunnerMetrics request) {
         telemetry.runnerMetrics(request.strategyId(), request.metrics());
+        Map<String, Object> metrics = request.metrics() == null ? Map.of() : request.metrics();
+        alerts.onMetric("latency-p99-ms", number(metrics.get("tickToDecisionP99Ns")) / 1_000_000.0);
+        alerts.onMetric("queue-depth", number(metrics.get("runnerQueueDepth")));
+        alerts.onMetric("aeron-backpressure", number(metrics.get("aeronBackpressure")));
         return Map.of("accepted", true, "strategyId", request.strategyId());
+    }
+
+    private static double number(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
     }
 
     @PostMapping("/metrics")
