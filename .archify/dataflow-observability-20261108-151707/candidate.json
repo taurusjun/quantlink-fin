@@ -1,0 +1,338 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "quantlink-fin 监控与遥测链路",
+    "locale": "zh-CN",
+    "output": ".archify/dataflow-observability-20261108-151707/quantlink-fin-observability.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/taurusjun/quantlink-fin.git",
+      "provider": "github",
+      "revision": "901e366df85db96b5fb88f6c6afeb6c502539e94"
+    },
+    "views": [
+      {
+        "id": "runner",
+        "label": "Runner 指标",
+        "focus": [
+          "runner",
+          "control",
+          "ch",
+          "monitor"
+        ],
+        "note": "p99 / 队列 / 背压 / 控制面 lag"
+      },
+      {
+        "id": "state",
+        "label": "订单与对账",
+        "focus": [
+          "execbus",
+          "control",
+          "pg",
+          "web",
+          "reconcile"
+        ],
+        "note": "订单/成交落库，账本快照供对账"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "label": "指标与事件源"
+    },
+    {
+      "label": "控制面"
+    },
+    {
+      "label": "状态与消费"
+    },
+    {
+      "label": "风控对账"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Runner metrics",
+      "sublabel": "p99 / 队列 / 背压",
+      "tag": "hot path",
+      "stage": 0,
+      "row": 0,
+      "sources": [
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 60,
+          "end_line": 72
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 145,
+          "end_line": 155
+        }
+      ]
+    },
+    {
+      "id": "mdbus",
+      "type": "messagebus",
+      "label": "行情事件",
+      "sublabel": "stream 1001",
+      "tag": "aeron:ipc",
+      "stage": 0,
+      "row": 1,
+      "sources": [
+        {
+          "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java",
+          "line": 3,
+          "end_line": 26
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/MarketDataAeronConsumer.java",
+          "line": 40,
+          "end_line": 77
+        }
+      ]
+    },
+    {
+      "id": "execbus",
+      "type": "messagebus",
+      "label": "执行事件",
+      "sublabel": "订单 / 成交 / 持仓",
+      "tag": "2120-2123 / 2100-2113",
+      "stage": 0,
+      "row": 2,
+      "sources": [
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/AeronOrderUpdateConsumer.java",
+          "line": 123,
+          "end_line": 188
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/AeronOrderUpdateConsumer.java",
+          "line": 269,
+          "end_line": 345
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "type": "backend",
+      "label": "Control Plane",
+      "sublabel": "遥测 / 告警 / 查询",
+      "tag": "management",
+      "stage": 1,
+      "row": 1,
+      "sources": [
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/telemetry/TelemetryController.java",
+          "line": 36,
+          "end_line": 50
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/telemetry/TelemetryService.java",
+          "line": 30,
+          "end_line": 48
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/telemetry/TelemetrySnapshotScheduler.java",
+          "line": 27,
+          "end_line": 60
+        }
+      ]
+    },
+    {
+      "id": "ch",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "7 张遥测表 · TTL 366 天",
+      "tag": "telemetry",
+      "stage": 2,
+      "row": 0,
+      "sources": [
+        {
+          "path": "tools/db/clickhouse-init.sql",
+          "line": 1,
+          "end_line": 20
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/telemetry/TelemetryConfig.java",
+          "line": 15,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "订单 / 持仓 / 审计",
+      "tag": "state",
+      "stage": 2,
+      "row": 1,
+      "sources": [
+        {
+          "path": "tools/db/schema-shadow.sql",
+          "line": 1,
+          "end_line": 30
+        },
+        {
+          "path": "backend/control-plane/src/main/resources/application.yaml",
+          "line": 11,
+          "end_line": 17
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web / Desktop UI",
+      "sublabel": "交易 · 策略 · 监控",
+      "tag": "operator",
+      "stage": 2,
+      "row": 2,
+      "sources": [
+        {
+          "path": "web/src/hooks/useMarketData.tsx",
+          "line": 49,
+          "end_line": 85
+        },
+        {
+          "path": "web/src/pages/Monitoring.tsx",
+          "line": 41,
+          "end_line": 50
+        }
+      ]
+    },
+    {
+      "id": "monitor",
+      "type": "frontend",
+      "label": "Monitoring",
+      "sublabel": "p99 / 队列 / 告警",
+      "tag": "operator",
+      "stage": 2,
+      "row": 3,
+      "sources": [
+        {
+          "path": "web/src/pages/Monitoring.tsx",
+          "line": 41,
+          "end_line": 50
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/telemetry/TelemetryController.java",
+          "line": 36,
+          "end_line": 50
+        }
+      ]
+    },
+    {
+      "id": "reconcile",
+      "type": "security",
+      "label": "对账 Gate",
+      "sublabel": "本地 / 场所一致性",
+      "tag": "risk",
+      "stage": 3,
+      "row": 0,
+      "sources": [
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/api/ReconciliationController.java",
+          "line": 34,
+          "end_line": 92
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "from": "runner",
+      "to": "control",
+      "label": "Runner metrics",
+      "classification": "HTTP",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "from": "mdbus",
+      "to": "control",
+      "label": "行情采样",
+      "classification": "async",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "from": "execbus",
+      "to": "control",
+      "label": "订单 / 成交",
+      "classification": "async",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "bottom"
+    },
+    {
+      "from": "control",
+      "to": "ch",
+      "label": "遥测事件",
+      "classification": "async sink",
+      "variant": "dashed"
+    },
+    {
+      "from": "control",
+      "to": "pg",
+      "label": "订单 / 审计",
+      "classification": "JDBC",
+      "variant": "default"
+    },
+    {
+      "from": "control",
+      "to": "web",
+      "label": "REST / WS",
+      "classification": "query / push",
+      "variant": "default"
+    },
+    {
+      "from": "control",
+      "to": "monitor",
+      "label": "telemetry API",
+      "classification": "status / alerts",
+      "variant": "default"
+    },
+    {
+      "from": "pg",
+      "to": "reconcile",
+      "label": "账本快照",
+      "classification": "orders / positions",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "指标主路径",
+      "items": [
+        "Runner 每 30 秒上报 p50/p99、队列、背压、控制面 lag",
+        "Control Plane 将指标送入告警引擎，并异步写 ClickHouse",
+        "Monitoring 通过 telemetry API 读取状态"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "遥测与快照",
+      "items": [
+        "行情采样、订单、成交进入 ClickHouse 7 张表",
+        "Account / Position 快照每 30 秒写入",
+        "TTL 366 天，控制面只异步写"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "对账边界",
+      "items": [
+        "PostgreSQL 保存订单、成交、持仓和审计",
+        "对账 Gate 读取本地账本快照",
+        "场所级对账仍待 CTP 交易日验证"
+      ]
+    }
+  ]
+}

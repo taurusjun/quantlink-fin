@@ -1,0 +1,392 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "quantlink-fin 行情与订单执行链路",
+    "locale": "zh-CN",
+    "output": ".archify/dataflow-order-path-20261108-151707/quantlink-fin-order-path.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/taurusjun/quantlink-fin.git",
+      "provider": "github",
+      "revision": "901e366df85db96b5fb88f6c6afeb6c502539e94"
+    },
+    "views": [
+      {
+        "id": "market",
+        "label": "行情链路",
+        "focus": [
+          "simfeed",
+          "ctpfeed",
+          "mdbus",
+          "runner"
+        ],
+        "note": "行情从 CTP/Sim 进入 Aeron 1001，直达 Runner"
+      },
+      {
+        "id": "order",
+        "label": "订单链路",
+        "focus": [
+          "runner",
+          "execbus",
+          "simlocal",
+          "ctp",
+          "venue",
+          "runnerbook",
+          "control",
+          "pg"
+        ],
+        "note": "本地风控通过后发 Aeron，执行回报进入本地账本与控制面"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "label": "行情与决策"
+    },
+    {
+      "label": "Aeron 传输"
+    },
+    {
+      "label": "执行与回报"
+    },
+    {
+      "label": "审计状态"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "simfeed",
+      "type": "backend",
+      "label": "Sim 行情",
+      "sublabel": "5 档合成 MD",
+      "tag": "SimLocal",
+      "stage": 0,
+      "row": 0,
+      "sources": [
+        {
+          "path": "deploy/quantlink-fin-sim-feed.service",
+          "line": 1,
+          "end_line": 12
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/SimMdPublisher.java",
+          "line": 18,
+          "end_line": 49
+        }
+      ]
+    },
+    {
+      "id": "ctpfeed",
+      "type": "backend",
+      "label": "CTP 行情",
+      "sublabel": "SimNow / 盛立",
+      "tag": "CTP",
+      "stage": 0,
+      "row": 1,
+      "sources": [
+        {
+          "path": "ctp-adapter/src/ctp_aeron_bridge.h",
+          "line": 195,
+          "end_line": 216
+        }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Strategy Runner",
+      "sublabel": "PAIR / OPT / HEDGE · 本地风控",
+      "tag": "hot path",
+      "stage": 0,
+      "row": 2,
+      "sources": [
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 50,
+          "end_line": 66
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 131,
+          "end_line": 148
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java",
+          "line": 163,
+          "end_line": 212
+        }
+      ]
+    },
+    {
+      "id": "mdbus",
+      "type": "messagebus",
+      "label": "Aeron 行情流",
+      "sublabel": "stream 1001",
+      "tag": "aeron:ipc",
+      "stage": 1,
+      "row": 0,
+      "sources": [
+        {
+          "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java",
+          "line": 3,
+          "end_line": 26
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronMarketData.java",
+          "line": 20,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "execbus",
+      "type": "messagebus",
+      "label": "Aeron 执行流",
+      "sublabel": "订单 / 撤单 / 回报 / 成交",
+      "tag": "2120-2123 / 2100-2113",
+      "stage": 1,
+      "row": 2,
+      "sources": [
+        {
+          "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java",
+          "line": 13,
+          "end_line": 26
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java",
+          "line": 127,
+          "end_line": 135
+        }
+      ]
+    },
+    {
+      "id": "simlocal",
+      "type": "backend",
+      "label": "SimLocal Gateway",
+      "sublabel": "撮合 · 账户绑定",
+      "tag": "SimLocal",
+      "stage": 2,
+      "row": 0,
+      "sources": [
+        {
+          "path": "backend/sim-exchange/src/main/java/com/quantlink/fin/sim/SimExchangeAeronMain.java",
+          "line": 21,
+          "end_line": 59
+        },
+        {
+          "path": "backend/sim-exchange/src/main/java/com/quantlink/fin/sim/SimExchangeAeronGateway.java",
+          "line": 57,
+          "end_line": 96
+        }
+      ]
+    },
+    {
+      "id": "ctp",
+      "type": "backend",
+      "label": "CTP Adapter",
+      "sublabel": "CTP SPI + Aeron 桥",
+      "tag": "CTP",
+      "stage": 2,
+      "row": 1,
+      "sources": [
+        {
+          "path": "ctp-adapter/src/ctp_aeron_bridge.h",
+          "line": 31,
+          "end_line": 53
+        },
+        {
+          "path": "ctp-adapter/src/ctp_aeron_bridge.h",
+          "line": 88,
+          "end_line": 145
+        }
+      ]
+    },
+    {
+      "id": "venue",
+      "type": "external",
+      "label": "CTP 柜台",
+      "sublabel": "SimNow / 盛立",
+      "tag": "external",
+      "stage": 2,
+      "row": 2,
+      "sources": [
+        {
+          "path": "ctp-adapter/src/ctp_trader_session.h",
+          "line": 100,
+          "end_line": 145
+        }
+      ]
+    },
+    {
+      "id": "runnerbook",
+      "type": "backend",
+      "label": "Runner 本地账本",
+      "sublabel": "OrderUpdate / Trade · 持仓",
+      "tag": "local state",
+      "stage": 2,
+      "row": 3,
+      "sources": [
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java",
+          "line": 551,
+          "end_line": 565
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java",
+          "line": 593,
+          "end_line": 650
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "type": "backend",
+      "label": "控制面消费者",
+      "sublabel": "异步落库 · 审计",
+      "tag": "management",
+      "stage": 2,
+      "row": 4,
+      "sources": [
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/AeronOrderUpdateConsumer.java",
+          "line": 123,
+          "end_line": 188
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/AeronOrderUpdateConsumer.java",
+          "line": 269,
+          "end_line": 345
+        }
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "订单 / 成交 / 持仓 / 审计",
+      "tag": "state",
+      "stage": 3,
+      "row": 0,
+      "sources": [
+        {
+          "path": "tools/db/schema-shadow.sql",
+          "line": 1,
+          "end_line": 30
+        },
+        {
+          "path": "backend/control-plane/src/main/resources/application.yaml",
+          "line": 11,
+          "end_line": 17
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "from": "simfeed",
+      "to": "mdbus",
+      "label": "5 档 MD",
+      "classification": "stream 1001",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "route": "straight"
+    },
+    {
+      "from": "ctpfeed",
+      "to": "mdbus",
+      "label": "CTP tick",
+      "classification": "5 档盘口",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "bottom",
+      "route": "auto"
+    },
+    {
+      "from": "mdbus",
+      "to": "runner",
+      "label": "行情 1001",
+      "classification": "direct",
+      "variant": "emphasis"
+    },
+    {
+      "from": "runner",
+      "to": "execbus",
+      "label": "OrderRequest",
+      "classification": "local risk first",
+      "variant": "emphasis"
+    },
+    {
+      "from": "execbus",
+      "to": "simlocal",
+      "label": "orders 2120",
+      "classification": "SimLocal",
+      "variant": "emphasis"
+    },
+    {
+      "from": "execbus",
+      "to": "ctp",
+      "label": "orders 2100",
+      "classification": "CTP",
+      "variant": "emphasis"
+    },
+    {
+      "from": "ctp",
+      "to": "venue",
+      "label": "CTP 报单",
+      "classification": "SPI",
+      "variant": "emphasis"
+    },
+    {
+      "from": "execbus",
+      "to": "runnerbook",
+      "label": "回报 / 成交",
+      "classification": "local book",
+      "variant": "emphasis"
+    },
+    {
+      "from": "execbus",
+      "to": "control",
+      "label": "异步镜像",
+      "classification": "order / trade",
+      "variant": "dashed"
+    },
+    {
+      "from": "control",
+      "to": "pg",
+      "label": "订单 / 审计",
+      "classification": "JDBC",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "行情主路径",
+      "items": [
+        "CTP/Sim 行情发布到 Aeron 1001",
+        "Runner 直接订阅，不经过控制面 HTTP",
+        "控制面仅异步镜像行情用于 UI 与遥测"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "订单主路径",
+      "items": [
+        "Runner 本地风控通过后发布 OrderRequest/Cancel",
+        "SimLocal 与 CTP Adapter 消费执行流",
+        "回报和成交回到 Runner 本地账本"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "审计边界",
+      "items": [
+        "控制面异步消费同一执行流",
+        "PostgreSQL 保存订单、成交、持仓和审计",
+        "控制面不在下单热路径上"
+      ]
+    }
+  ]
+}

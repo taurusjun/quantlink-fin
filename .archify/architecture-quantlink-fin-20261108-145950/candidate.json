@@ -1,0 +1,548 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "quantlink-fin 运行架构",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-quantlink-fin-20261108-145950/quantlink-fin-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/taurusjun/quantlink-fin.git",
+      "provider": "github",
+      "revision": "901e366df85db96b5fb88f6c6afeb6c502539e94"
+    },
+    "views": [
+      {
+        "id": "market",
+        "label": "行情链路",
+        "focus": [
+          "simfeed",
+          "aeron",
+          "runner",
+          "control",
+          "ch"
+        ],
+        "note": "行情由 Aeron 直达 Runner，控制面只做异步镜像"
+      },
+      {
+        "id": "order",
+        "label": "订单链路",
+        "focus": [
+          "runner",
+          "aeron",
+          "simlocal",
+          "ctp",
+          "venue",
+          "control",
+          "pg"
+        ],
+        "note": "本地风控通过后直发 Aeron，控制面异步落库"
+      },
+      {
+        "id": "ops",
+        "label": "监控与恢复",
+        "focus": [
+          "web",
+          "control",
+          "agent",
+          "archive",
+          "pg",
+          "ch"
+        ],
+        "note": "部署、审计、遥测与 Archive 回放"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web / Desktop UI",
+      "sublabel": "交易 · 策略 · 监控",
+      "tag": "operator",
+      "icon": "frontend",
+      "pos": [
+        40,
+        80
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "web/src/hooks/useMarketData.tsx",
+          "line": 49,
+          "end_line": 85
+        },
+        {
+          "path": "web/src/pages/Monitoring.tsx",
+          "line": 41,
+          "end_line": 50
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "type": "backend",
+      "label": "Control Plane",
+      "sublabel": "Spring Boot · API / 部署 / 消费者",
+      "tag": "management",
+      "icon": "backend",
+      "pos": [
+        230,
+        80
+      ],
+      "size": [
+        160,
+        68
+      ],
+      "sources": [
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/api/StrategyDeploymentController.java",
+          "line": 88,
+          "end_line": 127
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/AeronOrderUpdateConsumer.java",
+          "line": 123,
+          "end_line": 188
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/telemetry/TelemetryController.java",
+          "line": 36,
+          "end_line": 50
+        }
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Runtime Agent",
+      "sublabel": "进程监督 · 期望状态",
+      "tag": "management",
+      "icon": "backend",
+      "pos": [
+        620,
+        80
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "backend/runtime-agent/src/main/java/com/quantlink/fin/agent/RuntimeAgentMain.java",
+          "line": 13,
+          "end_line": 25
+        },
+        {
+          "path": "backend/runtime-agent/src/main/java/com/quantlink/fin/agent/HeartbeatClient.java",
+          "line": 62,
+          "end_line": 77
+        }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Strategy Runner",
+      "sublabel": "PAIR / OPT / HEDGE · 本地风控",
+      "tag": "trading",
+      "icon": "backend",
+      "pos": [
+        620,
+        256
+      ],
+      "size": [
+        160,
+        68
+      ],
+      "sources": [
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 50,
+          "end_line": 66
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 131,
+          "end_line": 148
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/PairSpreadRunner.java",
+          "line": 148,
+          "end_line": 171
+        }
+      ]
+    },
+    {
+      "id": "aeron",
+      "type": "messagebus",
+      "label": "Aeron IPC",
+      "sublabel": "aeron:ipc · SBE",
+      "tag": "data plane",
+      "icon": "messagebus",
+      "pos": [
+        940,
+        250
+      ],
+      "size": [
+        150,
+        70
+      ],
+      "sources": [
+        {
+          "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java",
+          "line": 3,
+          "end_line": 26
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java",
+          "line": 127,
+          "end_line": 135
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronMarketData.java",
+          "line": 20,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "simlocal",
+      "type": "backend",
+      "label": "SimLocal Gateway",
+      "sublabel": "撮合 · 账户绑定",
+      "tag": "SimLocal",
+      "icon": "backend",
+      "pos": [
+        1240,
+        256
+      ],
+      "size": [
+        160,
+        68
+      ],
+      "sources": [
+        {
+          "path": "backend/sim-exchange/src/main/java/com/quantlink/fin/sim/SimExchangeAeronMain.java",
+          "line": 21,
+          "end_line": 59
+        },
+        {
+          "path": "backend/sim-exchange/src/main/java/com/quantlink/fin/sim/SimExchangeAeronGateway.java",
+          "line": 57,
+          "end_line": 96
+        }
+      ]
+    },
+    {
+      "id": "ctp",
+      "type": "backend",
+      "label": "CTP Adapter",
+      "sublabel": "qf-ctp-aeron · CTP SPI",
+      "tag": "CTP",
+      "icon": "backend",
+      "pos": [
+        1240,
+        420
+      ],
+      "size": [
+        160,
+        68
+      ],
+      "sources": [
+        {
+          "path": "ctp-adapter/src/ctp_aeron_bridge.h",
+          "line": 31,
+          "end_line": 53
+        },
+        {
+          "path": "ctp-adapter/src/ctp_aeron_bridge.h",
+          "line": 88,
+          "end_line": 145
+        }
+      ]
+    },
+    {
+      "id": "venue",
+      "type": "external",
+      "label": "CTP Venue",
+      "sublabel": "SimNow / SimShengli",
+      "tag": "external",
+      "icon": "external",
+      "pos": [
+        1450,
+        420
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "ctp-adapter/src/ctp_trader_session.h",
+          "line": 100,
+          "end_line": 145
+        }
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "配置 · 订单 · 持仓 · 审计",
+      "tag": "state",
+      "icon": "database",
+      "pos": [
+        230,
+        300
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tools/db/schema-shadow.sql",
+          "line": 1,
+          "end_line": 30
+        },
+        {
+          "path": "backend/control-plane/src/main/resources/application.yaml",
+          "line": 11,
+          "end_line": 17
+        }
+      ]
+    },
+    {
+      "id": "ch",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "7 张遥测表 · TTL 366 天",
+      "tag": "telemetry",
+      "icon": "database",
+      "pos": [
+        460,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tools/db/clickhouse-init.sql",
+          "line": 1,
+          "end_line": 20
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/telemetry/TelemetryConfig.java",
+          "line": 15,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "simfeed",
+      "type": "backend",
+      "label": "Sim Market Feed",
+      "sublabel": "5 档模拟行情",
+      "tag": "SimLocal",
+      "icon": "backend",
+      "pos": [
+        620,
+        430
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "deploy/quantlink-fin-sim-feed.service",
+          "line": 1,
+          "end_line": 12
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/SimMdPublisher.java",
+          "line": 18,
+          "end_line": 49
+        }
+      ]
+    },
+    {
+      "id": "archive",
+      "type": "database",
+      "label": "Aeron Archive",
+      "sublabel": "录制 1001 / 执行流 · 启动重放",
+      "tag": "recovery",
+      "icon": "database",
+      "pos": [
+        940,
+        450
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "sources": [
+        {
+          "path": "deploy/quantlink-fin-aeron-archive.service",
+          "line": 1,
+          "end_line": 14
+        },
+        {
+          "path": "deploy/quantlink-fin-archive-recorder.service",
+          "line": 1,
+          "end_line": 14
+        },
+        {
+          "path": "tools/archive/ArchiveRecorder.java",
+          "line": 39,
+          "end_line": 55
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "Aeron:ipc 共享内存数据面",
+      "wraps": [
+        "runner",
+        "aeron",
+        "simlocal",
+        "ctp",
+        "simfeed",
+        "archive"
+      ],
+      "pad": 18
+    }
+  ],
+  "connections": [
+    {
+      "from": "web",
+      "to": "control",
+      "label": "REST + WS",
+      "variant": "emphasis",
+      "route": "auto"
+    },
+    {
+      "from": "control",
+      "to": "agent",
+      "label": "deploy",
+      "route": "auto"
+    },
+    {
+      "from": "agent",
+      "to": "runner",
+      "label": "spawn",
+      "route": "auto"
+    },
+    {
+      "from": "aeron",
+      "to": "runner",
+      "label": "MD / orders",
+      "variant": "emphasis",
+      "route": "auto"
+    },
+    {
+      "from": "aeron",
+      "to": "simlocal",
+      "label": "orders",
+      "variant": "emphasis",
+      "route": "auto"
+    },
+    {
+      "from": "aeron",
+      "to": "ctp",
+      "label": "orders",
+      "variant": "emphasis",
+      "route": "auto"
+    },
+    {
+      "from": "ctp",
+      "to": "venue",
+      "label": "CTP",
+      "variant": "emphasis",
+      "route": "auto"
+    },
+    {
+      "from": "simfeed",
+      "to": "aeron",
+      "label": "MD 1001",
+      "variant": "emphasis",
+      "route": "auto"
+    },
+    {
+      "from": "aeron",
+      "to": "archive",
+      "label": "record / replay",
+      "variant": "dashed",
+      "route": "auto"
+    },
+    {
+      "from": "control",
+      "to": "pg",
+      "label": "config / orders / audit",
+      "route": "auto"
+    },
+    {
+      "from": "control",
+      "to": "ch",
+      "label": "telemetry events",
+      "variant": "dashed",
+      "route": "auto"
+    },
+    {
+      "from": "aeron",
+      "to": "control",
+      "label": "async mirror",
+      "variant": "dashed",
+      "route": "orthogonal-h",
+      "fromSide": "top",
+      "toSide": "top",
+      "via": [
+        [
+          1015,
+          20
+        ],
+        [
+          310,
+          20
+        ]
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "热路径",
+      "items": [
+        "行情：CTP/Sim → Aeron 1001 → Runner",
+        "订单：Runner 本地风控 → Aeron execution stream",
+        "控制面不在 tick 或订单同步路径上"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "执行所有权",
+      "items": [
+        "1 account = 1 agent = 1 ORS",
+        "SimLocal 使用 2120/2121/2122/2123",
+        "CTP SimNow 使用 2100/2101/2102/2103"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "审计与恢复",
+      "items": [
+        "Control Plane 异步消费订单/成交/行情",
+        "ClickHouse 保存 p99、背压、队列和遥测事件",
+        "Aeron Archive 录制执行流并在启动时重放"
+      ]
+    }
+  ]
+}
