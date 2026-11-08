@@ -144,6 +144,28 @@ public class TradingCalendarService {
         return tradingDayFor(java.time.LocalDateTime.now(ZONE));
     }
 
+    /** True while the current exchange session may open risk, including night. */
+    public boolean tradingDayAllowedNow() {
+        if (days.isEmpty()) return false;
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(ZONE);
+        LocalDate date = now.toLocalDate();
+        java.time.LocalTime time = now.toLocalTime();
+        if (time.isBefore(java.time.LocalTime.of(2, 30))) {
+            LocalDate previous = date.minusDays(1);
+            if (!days.contains(previous)) return false;
+            LocalDate next = days.stream().sorted().filter(day -> day.isAfter(previous))
+                .findFirst().orElse(null);
+            return next != null && ChronoUnit.DAYS.between(previous, next) <= 3;
+        }
+        if (!time.isBefore(java.time.LocalTime.of(20, 0))) {
+            if (!days.contains(date)) return false;
+            LocalDate next = days.stream().sorted().filter(day -> day.isAfter(date))
+                .findFirst().orElse(null);
+            return next != null && ChronoUnit.DAYS.between(date, next) <= 3;
+        }
+        return days.contains(date);
+    }
+
     public Month month(int year, int month) {
         YearMonth yearMonth = YearMonth.of(year, month);
         LocalDate today = LocalDate.now(ZONE);

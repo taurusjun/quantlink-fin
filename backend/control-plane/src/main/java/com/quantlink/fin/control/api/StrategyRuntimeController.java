@@ -145,7 +145,12 @@ public class StrategyRuntimeController {
             || (localPass && accountPass && venue.passed()));
         TradingCalendarService.Status calendar = tradingCalendar.status();
         out.put("calendarAvailable", calendar.available());
-        out.put("tradingDay", calendar.todayTradingDay());
+        out.put("tradingDay", tradingCalendar.tradingDayAllowedNow());
+        try {
+            out.put("tradingDayLabel", tradingCalendar.tradingDayForNow().toString());
+        } catch (RuntimeException ex) {
+            out.put("tradingDayLabel", "");
+        }
         out.put("nextTradingDay", calendar.nextTradingDay());
         Map<String, Object> market = new LinkedHashMap<>();
         for (MarketDataService.Tick tick : marketData.snapshot()) {

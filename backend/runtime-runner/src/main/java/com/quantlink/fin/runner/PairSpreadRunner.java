@@ -270,12 +270,15 @@ public final class PairSpreadRunner {
     }
 
     private boolean flatten(String instrument, int net, ControlPlaneClient.Tick tick) {
-        if (net > 0) {
-            submit(instrument, Side.SELL, tick.bidPrice(), net, "CLOSE", TimeInForce.FAK);
-        } else {
-            submit(instrument, Side.BUY, tick.askPrice(), -net, "CLOSE", TimeInForce.FAK);
+        double price = net > 0 ? tick.bidPrice() : tick.askPrice();
+        if (price <= 0) {
+            log.error("[pair] drain skipped " + instrument + ": no executable "
+                + (net > 0 ? "bid" : "ask"));
+            return false;
         }
-        return true;
+        Long id = submit(instrument, net > 0 ? Side.SELL : Side.BUY, price,
+            Math.abs(net), "CLOSE", TimeInForce.FAK);
+        return id != null;
     }
 
     private void startStatePoller() {
@@ -520,6 +523,7 @@ public final class PairSpreadRunner {
         int longPair = Math.max(0, Math.min(leg1Net, -leg2Net));
         int shortPair = Math.max(0, Math.min(-leg1Net, leg2Net));
         int pairPosition = pairPosition(leg1Net, leg2Net);
+        int unpairedQty = leg1Net + (int) Math.round(hedgeSizeRatio * leg2Net);
 
         double mid1 = (t1.bidPrice() + t1.askPrice()) / 2;
         double mid2 = (t2.bidPrice() + t2.askPrice()) / 2;
@@ -554,11 +558,24 @@ public final class PairSpreadRunner {
         }
 
         lastPairPosition = pairPosition;
-        publishState(t1, t2, leg1Net, leg2Net, pairPosition, spread, openOrders.size());
+        publishState(t1, t2, leg1Net, leg2Net, pairPosition, unpairedQty,
+            spread, openOrders.size());
 
         if (!"ACTIVE".equals(mode) && !"INACTIVE".equals(mode)) {
             cancelAll(openOrders);
             return;
+        }
+        if ("ACTIVE".equals(mode) && pairPosition == 0 && unpairedQty != 0
+            && System.currentTimeMillis() - lastActionAt >= cooldownMillis) {
+            boolean flattened = false;
+            if (leg1Net != 0) flattened |= flatten(leg1, leg1Net, t1);
+            if (leg2Net != 0) flattened |= flatten(leg2, leg2Net, t2);
+            if (flattened) {
+                lastActionAt = System.currentTimeMillis();
+                log.error("[pair] unpaired residual leg1=" + leg1Net + " leg2=" + leg2Net
+                    + "; sent flatten");
+                return;
+            }
         }
 
         LocalTime nowTime = LocalTime.now(ZONE);
@@ -863,7 +880,7 @@ public final class PairSpreadRunner {
     }
 
     private void publishState(ControlPlaneClient.Tick t1, ControlPlaneClient.Tick t2,
-                              int leg1Net, int leg2Net, int pairPosition,
+                              int leg1Net, int leg2Net, int pairPosition, int unpairedQty,
                               double spread, int openOrders) {
         Map<String, Object> state = new HashMap<>();
         state.put("leg1", leg1);
@@ -878,6 +895,7 @@ public final class PairSpreadRunner {
         state.put("leg1Net", leg1Net);
         state.put("leg2Net", leg2Net);
         state.put("pairPosition", pairPosition);
+        state.put("unpairedQty", unpairedQty);
         state.put("entrySpread", entrySpread);
         state.put("exitSpread", exitSpread);
         state.put("avgSpreadAway", avgSpreadAway);

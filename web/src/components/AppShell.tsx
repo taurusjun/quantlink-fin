@@ -56,6 +56,7 @@ const NAV_GROUPS = [
       { to: '/strategies', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
       { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
       { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
+      { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
       { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
     ],
@@ -169,7 +170,7 @@ export default function AppShell() {
         setMessage(`全撤：${result.total} 笔，已发 ${result.published}，失败 ${result.failed}`)
       } else if (emergency === 'stop') {
         await apiPost('/api/v1/emergency/stop-all', {})
-        setMessage('已请求停止全部策略，等待 runtime-agent 确认')
+        setMessage('已暂停全部策略、撤单并逐策略平仓；等待 runtime-agent 确认')
       } else {
         const next = !reduceOnly
         await apiPost('/api/v1/emergency/reduce-only', { enabled: next })
@@ -293,7 +294,7 @@ export default function AppShell() {
             </Button>
             <Button size="small" variant="outlined" color="error"
               onClick={() => setEmergency('stop')} data-testid="kill-stop-all">
-              停全部
+              停全部并平仓
             </Button>
             <Button size="small" variant={reduceOnly ? 'contained' : 'outlined'} color="warning"
               onClick={() => setEmergency('reduce')} data-testid="kill-reduce-only">
@@ -417,13 +418,13 @@ export default function AppShell() {
 
       <Dialog open={emergency !== null} onClose={() => !busy && setEmergency(null)} fullWidth maxWidth="xs">
         <DialogTitle>
-          {emergency === 'cancel' ? '全撤确认' : emergency === 'stop' ? '停止全部策略' : reduceOnly ? '恢复双边交易' : '切换只减仓'}
+          {emergency === 'cancel' ? '全撤确认' : emergency === 'stop' ? '停止全部并平仓' : reduceOnly ? '恢复双边交易' : '切换只减仓'}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2">
             {emergency === 'cancel' && '将向所有未完成订单发送撤单请求，并显示逐单回执。不会假装已撤。'}
-            {emergency === 'stop' && '将暂停所有 ACTIVE 策略，并请求 runtime-agent 停止实例。此操作会进入审计。'}
-            {emergency === 'reduce' && (reduceOnly ? '恢复后允许买入开仓。' : '只减仓模式禁止买入开仓，只允许平仓/卖出。')}
+            {emergency === 'stop' && '将暂停所有 ACTIVE 策略、撤单、逐策略平仓，再请求 runtime-agent 停止实例。此操作会进入审计；需要保留仓位请改用单个策略“停止报价”。'}
+            {emergency === 'reduce' && (reduceOnly ? '恢复后允许买入开仓。' : '只减仓模式禁止一切开仓（买/卖），只允许平仓；开启时自动撤开仓挂单。')}
           </Typography>
         </DialogContent>
         <DialogActions>

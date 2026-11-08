@@ -17,6 +17,10 @@
         SELECT count(*) FROM venue_configs WHERE id = #{venueId}
     </select>
 
+    <select id="findAccount" resultType="java.util.Map">
+        SELECT id, balance, available, margin FROM accounts WHERE id = #{id}
+    </select>
+
     <insert id="upsertAccount">
         INSERT INTO accounts
             (id, name, broker, balance, available, margin, account_type,

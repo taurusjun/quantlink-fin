@@ -8,11 +8,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
+import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
 import com.quantlink.fin.control.market.MarketDataService;
+import com.quantlink.fin.control.market.ReconciliationGateService;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.beans.factory.annotation.Value;
@@ -76,7 +78,9 @@ public class TradingController {
     private final AccountRiskLimitMapper accountRiskLimits;
     private final StrategyOrderMapper strategyOrders;
     private final InstrumentSessionMapper sessionMapper;
+    private final InstrumentMarginMapper instrumentMargins;
     private final MarketDataService marketData;
+    private final ReconciliationGateService reconciliationGate;
     private final ApprovalGuard approvalGuard;
     private final boolean requireAccountLimits;
 
@@ -86,7 +90,9 @@ public class TradingController {
                              AccountRiskLimitMapper accountRiskLimits,
                              StrategyOrderMapper strategyOrders,
                              InstrumentSessionMapper sessionMapper,
+                             InstrumentMarginMapper instrumentMargins,
                              MarketDataService marketData,
+                             ReconciliationGateService reconciliationGate,
                              ApprovalGuard approvalGuard,
                              @org.springframework.beans.factory.annotation.Value(
                                  "${qf.risk.require-account-limits:true}")
@@ -98,7 +104,9 @@ public class TradingController {
         this.accountRiskLimits = accountRiskLimits;
         this.strategyOrders = strategyOrders;
         this.sessionMapper = sessionMapper;
+        this.instrumentMargins = instrumentMargins;
         this.marketData = marketData;
+        this.reconciliationGate = reconciliationGate;
         this.approvalGuard = approvalGuard;
         this.requireAccountLimits = requireAccountLimits;
     }
@@ -173,7 +181,18 @@ public class TradingController {
     @PostMapping("/manual/orders")
     public Map<String, Object> manualOrder(@RequestBody ManualOrderRequest request,
                                            Principal principal,
+                                           @org.springframework.web.bind.annotation.RequestHeader(
+                                               value = "Idempotency-Key", required = false)
+                                           String idempotencyKey,
                                            jakarta.servlet.http.HttpServletRequest http) {
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            Map<String, Object> existing = mapper.findOrderByRequestId(idempotencyKey.trim());
+            if (existing != null) {
+                return Map.of("clientOrderId", existing.get("client_order_id"),
+                    "status", existing.get("status"), "filledQty", existing.get("filled_qty"),
+                    "duplicate", true, "source", "manual");
+            }
+        }
         Map<String, Object> preview = validateOrder(request);
         if (!Boolean.TRUE.equals(preview.get("allowed"))) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -211,9 +230,9 @@ public class TradingController {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "venue is disabled: " + venue);
         }
-        if ("CTP".equals(venueType) && !manualOrderPublisher.connected()) {
+        if (!manualOrderPublisher.connected()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "C++ CTP Adapter Aeron bridge not connected");
+                "order Aeron bridge is not connected for " + venue);
         }
         List<Map<String, Object>> instrumentRows = mapper.findInstrument(request.instrumentId());
         if ("OPEN".equals(resolvedOffset) && !instrumentRows.isEmpty()
@@ -222,12 +241,22 @@ public class TradingController {
                 "option near/after expiry: only CLOSE allowed: " + request.instrumentId());
         }
         Long nextId = mapper.nextClientOrderId();
-        String requestId = java.util.UUID.randomUUID().toString();
+        String requestId = idempotencyKey == null || idempotencyKey.isBlank()
+            ? java.util.UUID.randomUUID().toString() : idempotencyKey.trim();
         String timeInForce = normalizeTimeInForce(request.timeInForce());
-        mapper.insertManualOrder(nextId, request.accountId(), request.instrumentId(), side,
-            resolvedOffset, request.price(), request.qty(), venue, requestId,
-            timeInForce, "LIMIT", Boolean.TRUE.equals(request.reduceOnly()),
-            tradingCalendar.tradingDayForNow().toString());
+        try {
+            mapper.insertManualOrder(nextId, request.accountId(), request.instrumentId(), side,
+                resolvedOffset, request.price(), request.qty(), venue, requestId,
+                timeInForce, "LIMIT", Boolean.TRUE.equals(request.reduceOnly()),
+                tradingCalendar.tradingDayForNow().toString());
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            Map<String, Object> existing = mapper.findOrderByRequestId(requestId);
+            if (existing != null) {
+                return Map.of("clientOrderId", existing.get("client_order_id"),
+                    "status", existing.get("status"), "duplicate", true, "source", "manual");
+            }
+            throw ex;
+        }
         audit(principal, "MANUAL_ORDER", request.instrumentId(),
             Map.of("clientOrderId", nextId, "side", side, "requestedOffset", offset,
                 "resolvedOffset", resolvedOffset, "price", request.price(), "qty", request.qty()));
@@ -349,7 +378,7 @@ public class TradingController {
         }
         if ("OPEN".equals(offset) && !isSimulatedVenue(request.exchange())) {
             TradingCalendarService.Status calendar = tradingCalendar.status();
-            if (!calendar.available() || !calendar.todayTradingDay()) {
+            if (!calendar.available() || !tradingCalendar.tradingDayAllowedNow()) {
                 reasons.add("非交易日或交易日历不可用，禁止开仓");
             }
             if (!sessionOpen(request.instrumentId())) {
@@ -396,6 +425,24 @@ public class TradingController {
         String resolvedOffset = resolution.offset();
         if (!resolution.allowed()) {
             reasons.add(resolution.reason());
+        }
+        if ("OPEN".equals(resolvedOffset)) {
+            String venue = request.exchange() == null || request.exchange().isBlank()
+                ? "SIMLOCAL" : request.exchange().trim().toUpperCase();
+            String gateVenue = switch (venue) {
+                case "SIM", "SIMLOCAL", "REPLAY" -> "SIMLOCAL";
+                case "SIMNOW" -> "SIMNOW";
+                case "SHENGLI", "SIMSHENGLI" -> "SIMSHENGLI";
+                default -> venue;
+            };
+            List<Map<String, Object>> venueRows = mapper.findVenue(gateVenue);
+            String venueType = venueRows.isEmpty() ? "" :
+                String.valueOf(venueRows.get(0).get("venue_type"));
+            ReconciliationGateService.Result gate = reconciliationGate.check(
+                null, request.accountId(), gateVenue, venueType);
+            if (!gate.passed()) {
+                reasons.add("对账未通过，禁止开仓：" + gate.reason());
+            }
         }
         if (tick > 0 && request.price() > 0) {
             double remainder = Math.abs(request.price() - Math.round(request.price() / tick) * tick);
@@ -467,7 +514,22 @@ public class TradingController {
             }
         }
         double notional = request.price() * request.qty() * multiplier;
-        double margin = notional * 0.10;
+        double margin = 0;
+        if ("OPEN".equals(resolvedOffset) && !accounts.isEmpty()) {
+            Map<String, Object> rate = instrumentMargins.find(
+                request.accountId(), request.instrumentId(), "SPECULATION");
+            if (rate == null) {
+                reasons.add("保证金费率未配置: " + request.instrumentId());
+            } else {
+                boolean longSide = "B".equals(side);
+                double byMoney = number(rate.get(longSide
+                    ? "long_margin_ratio_by_money" : "short_margin_ratio_by_money"));
+                double byVolume = number(rate.get(longSide
+                    ? "long_margin_ratio_by_volume" : "short_margin_ratio_by_volume"));
+                margin = request.qty()
+                    * (request.price() * multiplier * byMoney + byVolume);
+            }
+        }
         if (margin > available) {
             reasons.add("可用资金不足: 需要保证金 " + margin + "，可用 " + available);
         }
@@ -495,6 +557,10 @@ public class TradingController {
         out.put("resolvedOffset", resolvedOffset);
         out.put("exchange", exchange);
         return out;
+    }
+
+    private static double number(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
     }
 
     private static int accountRiskLimitsValue(Object value) {

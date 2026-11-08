@@ -24,13 +24,14 @@ public class PortfolioController {
         String type,
         int netQty,
         double avgPrice,
-        double lastPrice,
+        Double lastPrice,
         double multiplier,
-        double pnl,
-        double delta,
-        double gamma,
-        double vega,
-        double theta
+        Double pnl,
+        Double delta,
+        Double gamma,
+        Double vega,
+        Double theta,
+        boolean stale
     ) {
     }
 
@@ -80,49 +81,61 @@ public class PortfolioController {
             String underlyingId = row.get("underlying_id") == null ? null
                 : String.valueOf(row.get("underlying_id"));
             MarketDataService.Tick underlying = underlyingId == null ? null : marketData.tick(underlyingId);
-            double last = tick == null ? avg : tick.lastPrice();
-            double delta;
-            double gamma = 0;
-            double vega = 0;
-            double theta = 0;
+            boolean hasTick = tick != null && tick.lastPrice() > 0;
+            double last = hasTick ? tick.lastPrice() : avg;
+            boolean stale = !hasTick;
+            Double delta = net * multiplier;
+            Double gamma = 0.0;
+            Double vega = 0.0;
+            Double theta = 0.0;
             if ("OPTION".equals(type)) {
                 double strike = row.get("strike") == null ? 0 : ((Number) row.get("strike")).doubleValue();
                 int expiry = row.get("expiry") == null ? 0 : ((Number) row.get("expiry")).intValue();
                 boolean call = "C".equals(String.valueOf(row.get("call_put")));
                 double years = yearsToExpiry(expiry);
-                double forward = underlying == null ? avg : underlying.lastPrice();
-                double iv = 0.18;
-                if (tick == null || tick.lastPrice() <= 0) {
-                    last = OptionPricing.price(forward, strike, years, 0.02, iv, call);
+                double forward = underlying == null ? 0 : underlying.lastPrice();
+                double iv = 0;
+                if (hasTick && forward > 0 && strike > 0) {
+                    iv = OptionPricing.impliedVol(last, forward, strike, years, 0.02, call);
                 }
-                OptionPricing.Greeks greeks = OptionPricing.greeks(forward, strike, years, 0.02, iv, call);
-                delta = net * multiplier * greeks.delta();
-                gamma = net * multiplier * greeks.gamma();
-                vega = net * multiplier * greeks.vega();
-                theta = net * multiplier * greeks.theta();
-            } else {
-                delta = net * multiplier;
+                if (iv > 0 && forward > 0) {
+                    OptionPricing.Greeks greeks = OptionPricing.greeks(
+                        forward, strike, years, 0.02, iv, call);
+                    delta = net * multiplier * greeks.delta();
+                    gamma = net * multiplier * greeks.gamma();
+                    vega = net * multiplier * greeks.vega();
+                    theta = net * multiplier * greeks.theta();
+                } else {
+                    delta = null;
+                    gamma = null;
+                    vega = null;
+                    theta = null;
+                    stale = true;
+                }
             }
-            double pnl = (last - avg) * net * multiplier;
-            totalPnl += pnl;
-            totalMargin += Math.abs(net) * last * multiplier * 0.10;
-            totalDelta += delta;
-            totalGamma += gamma;
-            totalVega += vega;
-            totalTheta += theta;
+            Double pnl = stale ? null : (last - avg) * net * multiplier;
+            if (pnl != null) totalPnl += pnl;
+            if (delta != null) totalDelta += delta;
+            if (gamma != null) totalGamma += gamma;
+            if (vega != null) totalVega += vega;
+            if (theta != null) totalTheta += theta;
             positions.add(new PositionView(
-                String.valueOf(row.get("account_id")), instrumentId, type, net, avg, last,
-                multiplier, pnl, delta, gamma, vega, theta));
+                String.valueOf(row.get("account_id")), instrumentId, type, net, avg,
+                hasTick ? last : null, multiplier, pnl, delta, gamma, vega, theta, stale));
         }
         Map<String, Object> accounts = mapper.accountSummary();
         if (accounts == null) {
             throw new EmptyResultDataAccessException(1);
         }
+        int accountCount = ((Number) accounts.getOrDefault("account_count", 0)).intValue();
+        if (accountCount == 0) {
+            throw new EmptyResultDataAccessException(1);
+        }
         double cash = ((Number) accounts.get("balance")).doubleValue();
         double accountAvailable = ((Number) accounts.get("available")).doubleValue();
+        double accountMargin = ((Number) accounts.get("margin")).doubleValue();
         double balance = cash + totalPnl;
-        double available = Math.max(0, accountAvailable - totalMargin);
-        return new PortfolioView(balance, available, totalMargin, totalPnl,
+        return new PortfolioView(balance, accountAvailable, accountMargin, totalPnl,
             totalDelta, totalGamma, totalVega, totalTheta,
             marketData.snapshot().isEmpty() ? "STATIC" : "LIVE", positions);
     }

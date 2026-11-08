@@ -90,6 +90,7 @@ export default function ManualOrder() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const submitLock = useRef(false)
+  const idempotencyKey = useRef('')
   const online = useOnline()
   const { venue, venues } = useVenues()
   const { canTrade, role } = useRole()
@@ -210,10 +211,13 @@ export default function ManualOrder() {
     setError('')
     setBusy(true)
     try {
-      const response = await apiPost<ManualOrderResult>('/api/v1/manual/orders', { ...body, confirm })
+      if (!idempotencyKey.current) idempotencyKey.current = crypto.randomUUID()
+      const response = await apiPost<ManualOrderResult>('/api/v1/manual/orders', { ...body, confirm },
+        { 'Idempotency-Key': idempotencyKey.current })
       setResult(response)
       setConfirmOpen(false)
       setPreview(null)
+      idempotencyKey.current = ''
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '下单失败')
     } finally {

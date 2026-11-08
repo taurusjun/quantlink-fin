@@ -55,6 +55,16 @@
         ORDER BY client_order_id
     </select>
 
+    <select id="listOpenOffsetOrders" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id
+        FROM orders
+        WHERE offset_flag = 'OPEN'
+          AND status IN ('NEW','OPEN','PARTIAL','SENT','CANCEL_REQUESTED','ACK_TIMEOUT','CANCEL_FAILED')
+          <if test="accountId != null and accountId != ''">AND account_id = #{accountId}</if>
+          <if test="instrumentId != null and instrumentId != ''">AND instrument_id = #{instrumentId}</if>
+        ORDER BY client_order_id
+    </select>
+
     <select id="listActiveStrategyIds" resultType="string">
         SELECT DISTINCT strategy_id FROM strategy_deployments WHERE status = 'ACTIVE'
     </select>

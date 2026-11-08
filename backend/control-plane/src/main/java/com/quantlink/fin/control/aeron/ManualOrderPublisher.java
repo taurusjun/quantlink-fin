@@ -188,8 +188,8 @@ public class ManualOrderPublisher {
         try {
             var row = routeMapper.findRunningRoute(accountId);
             if (row == null) {
-                return new RouteInfo(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST,
-                    AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST,
+                return new RouteInfo(AeronStreams.CHANNEL, 0,
+                    AeronStreams.CHANNEL, 0,
                     "legacy", "legacy", 0L, "SIM");
             }
             int order = ((Number) row.get("order_stream")).intValue();

@@ -113,6 +113,13 @@ type StrategyViewData = {
     fees: number
     netPositions: NetPosition[]
   }
+  reconciliation?: {
+    scope: string
+    passed: boolean
+    issues: Array<{ type: string; detail?: string }>
+    lastSuccessAt: string | null
+    consecutiveFailures: number
+  }
   indicators: Indicator[]
   orders: Order[]
   trades: Trade[]
@@ -150,6 +157,7 @@ type PairSnapshot = {
   leg1Net?: number
   leg2Net?: number
   pairPosition?: number
+  unpairedQty?: number
   entrySpread?: number
   exitSpread?: number
   avgSpreadAway?: number
@@ -222,7 +230,7 @@ function PairStrategyPage({
               <Chip size="small" color={wsConnected ? 'success' : 'warning'} variant="outlined"
                 label={`${wsConnected ? 'WS 实时' : 'WS 重连中'} · ${lastUpdated || '等待'}`} />
               <Button size="small" variant="outlined" onClick={onStatus} disabled={statusBusy}>
-                {data.strategy.deployment_status === 'ACTIVE' ? '停止自动交易' : '激活策略'}
+                {data.strategy.deployment_status === 'ACTIVE' ? '停止报价' : '激活策略'}
               </Button>
             </Stack>
           </Stack>
@@ -294,6 +302,7 @@ function PairStrategyPage({
       <Box id="sv-risk" sx={{ display: tab === 'risk' ? 'grid' : 'none', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(5, 1fr)' }, gap: 1.5 }}>
         {[
           ['价差持仓', String(pairPosition)],
+          ['未对冲', String(pair.unpairedQty ?? 0)],
           ['挂单数', String(pair.openOrders ?? 0)],
           ['成交/订单', `${data.stats.filledOrderCount}/${data.stats.orderCount}`],
           ['已实现盈亏', num(data.stats.realizedPnl)],
@@ -619,9 +628,9 @@ export default function StrategyView() {
   const pair = parsePairState(data?.pair?.state_json)
   const pairDeviation = (pair.spread ?? 0) - (pair.avgSpread ?? 0)
   const pairDeviationTicks = pairDeviation / (pair.tickSize || 1)
-  const selectedAlerts = (historyAlerts.length > 0
-    ? historyAlerts
-    : alerts.filter((alert) => alert.strategy_id === selected))
+  // The banner must always use the live NEW poll. historyAlerts is a
+  // point-in-time snapshot for the "today triggered" count only.
+  const selectedAlerts = alerts.filter((alert) => alert.strategy_id === selected)
   const unreadAlerts = selectedAlerts.filter((alert) => alert.status === 'NEW')
   const latestAlert = unreadAlerts[0]
 
@@ -634,10 +643,6 @@ export default function StrategyView() {
       for (const id of ids) {
         await ack(id)
       }
-      // historyAlerts is the source for the banner; reload it so an ACKed
-      // alert disappears even though the global NEW poll already refreshed.
-      setHistoryAlerts((current) => current.map((alert) =>
-        ids.includes(alert.alert_id) ? { ...alert, status: 'ACK' } : alert))
       await loadHistory()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '确认提醒失败')
@@ -677,8 +682,8 @@ export default function StrategyView() {
         <Box>
           <Stack direction="row" spacing={1} alignItems="center">
             <Typography variant="h5">策略详情</Typography>
-            {selectedAlerts.length > 0 && (
-              <Chip size="small" variant="outlined" label={`今日已触发 ${selectedAlerts.length}`} />
+            {historyAlerts.length > 0 && (
+              <Chip size="small" variant="outlined" label={`今日已触发 ${historyAlerts.length}`} />
             )}
           </Stack>
           <Stack direction="row" spacing={1} alignItems="center">
@@ -717,6 +722,14 @@ export default function StrategyView() {
       </Stack>
 
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
+      {data?.reconciliation && !data.reconciliation.passed && (
+        <Alert severity="error" data-testid="strategy-reconciliation-failure">
+          本地对账失败：{data.reconciliation.issues.map((issue) => issue.detail ?? issue.type).join('；')}
+          {data.reconciliation.lastSuccessAt
+            ? ` · 最近成功 ${formatDateTime(data.reconciliation.lastSuccessAt)}` : ''}
+          {' · 连续失败 '}{data.reconciliation.consecutiveFailures} 次
+        </Alert>
+      )}
 
       {unreadAlerts.length > 0 && (
         <Alert
@@ -775,11 +788,12 @@ export default function StrategyView() {
                   )}
                 </Stack>
                 <Divider sx={{ my: 1.5 }} />
-                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.5 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 1.5 }}>
                   {[
                     ['当前价差', num(pair.spread, 2)],
                     ['价差均值', num(pair.avgSpread, 2)],
                     ['价差持仓', String(pair.pairPosition ?? 0)],
+                    ['未对冲', String(pair.unpairedQty ?? 0)],
                     ['AVG_SPREAD_AWAY', num(pair.avgSpreadAway, 0)],
                   ].map(([label, value]) => (
                     <Box key={label} sx={{ p: 1.25, borderRadius: 1, bgcolor: 'action.hover' }}>
@@ -850,7 +864,7 @@ export default function StrategyView() {
                 <Box sx={{ flex: 1 }} />
                 {data.strategy.deployment_status === 'ACTIVE' ? (
                   <Button size="small" variant="outlined" color="error" onClick={() => setStatusOpen(true)}>
-                    停止自动交易
+                    停止报价
                   </Button>
                 ) : (
                   <Button size="small" variant="contained" color="success" onClick={() => setStatusOpen(true)}>
@@ -1055,13 +1069,13 @@ export default function StrategyView() {
 
       <Dialog open={statusOpen} onClose={() => !statusBusy && setStatusOpen(false)} fullWidth maxWidth="xs">
         <DialogTitle>
-          {data?.strategy.deployment_status === 'ACTIVE' ? '停止自动交易' : '激活策略'}
+          {data?.strategy.deployment_status === 'ACTIVE' ? '停止报价' : '激活策略'}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mt: 1 }}>
             {data?.strategy.deployment_status === 'ACTIVE'
-              ? `停止 ${data?.strategy.id} 后不再产生新订单；已有订单不会自动撤销，需要单独处理。`
-              : `激活 ${data?.strategy.id} 后策略可能开始产生订单。请确认部署、限额和账户都正确。`}
+              ? `停止 ${data?.strategy.id} 报价：不再产生新订单，保留现有仓位，不自动平仓。`
+              : `激活 ${data?.strategy.id} 后从下一 tick 恢复报价；不会先平仓。请确认部署、限额和账户正确。`}
           </Typography>
           {data?.strategy.deployment_status !== 'ACTIVE' && approvedChanges.length > 0 && (
             <TextField select fullWidth size="small" label="LIVE 审批" value={approvalId}
@@ -1083,7 +1097,7 @@ export default function StrategyView() {
             onClick={() => void changeStatus()}
             disabled={statusBusy}
           >
-            {data?.strategy.deployment_status === 'ACTIVE' ? '确认停止自动交易' : '确认激活'}
+            {data?.strategy.deployment_status === 'ACTIVE' ? '确认停止报价' : '确认激活'}
           </Button>
         </DialogActions>
       </Dialog>

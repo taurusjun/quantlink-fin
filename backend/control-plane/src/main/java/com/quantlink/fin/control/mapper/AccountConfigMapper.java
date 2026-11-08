@@ -12,6 +12,8 @@ public interface AccountConfigMapper {
 
     Integer countVenue(@Param("venueId") String venueId);
 
+    Map<String, Object> findAccount(@Param("id") String id);
+
     int upsertAccount(@Param("id") String id,
                       @Param("name") String name,
                       @Param("broker") String broker,

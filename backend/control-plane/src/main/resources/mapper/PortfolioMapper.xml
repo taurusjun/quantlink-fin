@@ -5,15 +5,18 @@
 
     <select id="listPositionRows" resultType="java.util.Map">
         SELECT p.account_id, p.instrument_id, p.long_qty, p.short_qty, p.avg_price,
+               p.long_avg_price, p.short_avg_price,
                i.instrument_type, i.multiplier, i.strike, i.expiry, i.call_put, i.underlying_id
         FROM positions p
         LEFT JOIN instruments i ON i.id = p.instrument_id
-        ORDER BY p.instrument_id
+        ORDER BY p.account_id, p.instrument_id
     </select>
 
     <select id="accountSummary" resultType="java.util.Map">
-        SELECT COALESCE(SUM(balance), 1000000) AS balance,
-               COALESCE(SUM(available), 1000000) AS available
+        SELECT COALESCE(SUM(balance), 0) AS balance,
+               COALESCE(SUM(available), 0) AS available,
+               COALESCE(SUM(margin), 0) AS margin,
+               COUNT(*) AS account_count
         FROM accounts WHERE active = TRUE AND account_type = 'TRADING'
     </select>
 </mapper>

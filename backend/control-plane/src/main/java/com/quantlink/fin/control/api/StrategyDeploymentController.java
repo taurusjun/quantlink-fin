@@ -2,6 +2,7 @@ package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.config.AgentTokenVerifier;
 import com.quantlink.fin.control.config.ApprovalGuard;
+import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.PairConfigMapper;
 import com.quantlink.fin.control.mapper.StrategyDeploymentMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -44,17 +45,20 @@ public class StrategyDeploymentController {
     };
 
     private final StrategyDeploymentMapper mapper;
+    private final AuditMapper auditMapper;
     private final PairConfigMapper pairConfigs;
     private final CommonConfigStore commonConfigs;
     private final AgentTokenVerifier agentToken;
     private final ApprovalGuard approvalGuard;
 
     public StrategyDeploymentController(StrategyDeploymentMapper mapper,
+                                        AuditMapper auditMapper,
                                         PairConfigMapper pairConfigs,
                                         CommonConfigStore commonConfigs,
                                         AgentTokenVerifier agentToken,
                                         ApprovalGuard approvalGuard) {
         this.mapper = mapper;
+        this.auditMapper = auditMapper;
         this.pairConfigs = pairConfigs;
         this.commonConfigs = commonConfigs;
         this.agentToken = agentToken;
@@ -120,6 +124,9 @@ public class StrategyDeploymentController {
             Long id = mapper.insert(request.strategyId(), version, configHash, agentId, accountId,
                 requestedBy, request.orsId());
             mapper.insertHistory(id, version, configHash, 1, requestedBy);
+            auditMapper.insert(requestedBy, "DEPLOY_CREATE", request.strategyId(),
+                "{\"deploymentId\":" + id + ",\"generation\":1,\"orsId\":\""
+                    + request.orsId() + "\"}");
             return Map.of("deploymentId", id, "generation", 1,
                 "status", "INACTIVE", "orsId", request.orsId(), "configHash", configHash);
         }
@@ -130,6 +137,8 @@ public class StrategyDeploymentController {
             String.valueOf(current.get("config_hash")), generation - 1, requestedBy);
         mapper.updateExisting(version, configHash, agentId, request.orsId(), accountId, generation,
             requestedBy, id);
+        auditMapper.insert(requestedBy, "DEPLOY_UPDATE", request.strategyId(),
+            "{\"deploymentId\":" + id + ",\"generation\":" + generation + "}");
         return Map.of("deploymentId", id, "generation", generation,
             "status", "INACTIVE", "orsId", request.orsId(), "configHash", configHash);
     }
@@ -144,6 +153,7 @@ public class StrategyDeploymentController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }
         mapper.markStrategyActive(id);
+        auditMapper.insert(operator, "DEPLOY_ACTIVATE", String.valueOf(id), "{}");
         return Map.of("deploymentId", id, "status", "ACTIVE");
     }
 
@@ -168,6 +178,9 @@ public class StrategyDeploymentController {
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }
+        auditMapper.insert(requestedBy, "DEPLOY_ROLLBACK", String.valueOf(id),
+            "{\"generation\":" + generation + ",\"version\":\""
+                + previous.get("strategy_version") + "\"}");
         return Map.of("deploymentId", id, "generation", generation, "status", "INACTIVE",
             "rolledBackTo", previous.get("strategy_version"),
             "configHash", previous.get("config_hash"));
@@ -180,6 +193,8 @@ public class StrategyDeploymentController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }
         mapper.pauseStrategyIfNoActiveDeployments(id);
+        auditMapper.insert(principal == null ? "system" : principal.getName(),
+            "DEPLOY_DEACTIVATE", String.valueOf(id), "{}");
         return Map.of("deploymentId", id, "status", "INACTIVE");
     }
 

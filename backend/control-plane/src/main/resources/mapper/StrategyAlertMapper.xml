@@ -33,7 +33,8 @@
 
     <select id="findLatest" resultType="java.util.Map">
         SELECT alert_id, status, acked_at, silenced_until FROM strategy_alerts
-        WHERE strategy_id = #{strategyId} AND instrument_id = #{instrumentId} AND side = #{side}
+        WHERE strategy_id = #{strategyId} AND instrument_id = #{instrumentId}
+          AND side = #{side} AND reason = #{reason}
         ORDER BY alert_id DESC LIMIT 1
     </select>
 

@@ -776,3 +776,8 @@ CREATE TABLE IF NOT EXISTS reconciliation_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_reconciliation_runs_scope
     ON reconciliation_runs (scope_type, scope_id, created_at DESC);
+
+
+-- TRD-P0-07: request id is idempotent for manual/HTTP order submission.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_request_id_unique
+    ON orders (request_id) WHERE request_id IS NOT NULL AND request_id <> '';

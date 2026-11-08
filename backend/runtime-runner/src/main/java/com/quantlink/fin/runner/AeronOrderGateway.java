@@ -15,6 +15,8 @@ import com.quantlink.fin.sbe.OrderRequestEncoder;
 import com.quantlink.fin.sbe.OrderType;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
 import com.quantlink.fin.sbe.TradeDecoder;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.aeron.Aeron;
 import io.aeron.Publication;
 import io.aeron.Subscription;
@@ -87,6 +89,13 @@ public final class AeronOrderGateway implements OrderGateway {
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private final Set<String> seenTrades = ConcurrentHashMap.newKeySet();
     private final Path tradeDedupFile;
+    private final Path cacheDir;
+    private final Path contextCache;
+    private final Path instrumentsCache;
+    private final Path sessionsCache;
+    private final Path riskCache;
+    private final Path idBlockCache;
+    private final ObjectMapper cacheJson = new ObjectMapper();
     private long idBlockBase;
     private long idBlockSize;
     private long idBlockNext;
@@ -108,11 +117,24 @@ public final class AeronOrderGateway implements OrderGateway {
         this.config = config;
         this.client = client;
         this.strategyId = config.strategyId();
+        this.cacheDir = Path.of(config.get("cacheDir",
+            "/var/lib/quantlink-fin/runner-cache/" + strategyId.replaceAll("[^A-Za-z0-9_.-]", "_")));
+        this.contextCache = cacheDir.resolve("execution-context.json");
+        this.instrumentsCache = cacheDir.resolve("instruments.json");
+        this.sessionsCache = cacheDir.resolve("sessions.json");
+        this.riskCache = cacheDir.resolve("risk.json");
+        this.idBlockCache = cacheDir.resolve("client-order-block.json");
         Map<String, Object> context;
         try {
             context = client.executionContext();
+            writeCache(contextCache, context);
         } catch (Exception ex) {
-            throw new IllegalStateException("execution context unavailable: " + ex.getMessage(), ex);
+            context = readMap(contextCache);
+            if (context.isEmpty()) {
+                throw new IllegalStateException("execution context unavailable and no cache: "
+                    + ex.getMessage(), ex);
+            }
+            log.warn("[order] execution context cache used; starting in close/cancel-only mode");
         }
         String configuredAccount = config.get("accountId", "");
         this.accountId = configuredAccount.isBlank()
@@ -148,7 +170,14 @@ public final class AeronOrderGateway implements OrderGateway {
                 + ".trades");
         this.tradeDedupFile = Path.of(dedup);
         loadSeenTrades();
-        allocateClientOrderIdBlock();
+        loadClientOrderIdBlock();
+        if (idBlockSize <= 0) {
+            try {
+                allocateClientOrderIdBlock();
+            } catch (Exception ex) {
+                log.warn("[order] client id block unavailable; cached block required for offline orders");
+            }
+        }
 
         Aeron.Context aeronContext = new Aeron.Context();
         if (!config.aeronDir().isBlank()) {
@@ -162,6 +191,7 @@ public final class AeronOrderGateway implements OrderGateway {
 
         loadInstruments();
         loadSessions();
+        loadCachedRisk();
         seedOpenOrders();
         pollThread = new Thread(this::poll, "qf-order-events");
         pollThread.setDaemon(true);
@@ -179,7 +209,7 @@ public final class AeronOrderGateway implements OrderGateway {
             }
         }
         if (!riskLoaded) {
-            throw new IllegalStateException("local risk snapshot unavailable; fail-closed");
+            log.warn("[order] local risk snapshot unavailable; starting close/cancel-only");
         }
         log.info("[order] direct Aeron enabled account=" + accountId
             + " order=" + orderChannel + ":" + orderStream
@@ -198,6 +228,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 && !"CANCEL_REQUESTED".equals(existing.status())
                 && existing.instrumentId().equals(intent.instrumentId())
                 && existing.side().equals(intent.side() == Side.BUY ? "B" : "S")
+                && existing.offset().equals(intent.offset())
                 && Math.abs(existing.price() - intent.price()) < 1e-9) {
                 return existing.id();
             }
@@ -517,19 +548,27 @@ public final class AeronOrderGateway implements OrderGateway {
     }
 
     private void loadInstruments() {
+        List<Map<String, Object>> rows;
         try {
-            for (Map<String, Object> row : client.instruments()) {
-                String id = string(row.get("id"));
-                if (id.isBlank()) continue;
-                instruments.put(id, new InstrumentRule(
-                    number(row.get("tick_size"), 0),
-                    integer(row.get("lot_size"), 0),
-                    !Boolean.FALSE.equals(row.get("active")),
-                    "OPTION".equals(String.valueOf(row.get("instrument_type"))),
-                    integer(row.get("expiry"), 0)));
-            }
+            rows = client.instruments();
+            writeCache(instrumentsCache, rows);
         } catch (Exception ex) {
-            throw new IllegalStateException("instrument metadata unavailable: " + ex.getMessage(), ex);
+            rows = readList(instrumentsCache);
+            if (rows.isEmpty()) {
+                throw new IllegalStateException("instrument metadata unavailable and no cache: "
+                    + ex.getMessage(), ex);
+            }
+            log.warn("[order] instrument cache used: " + instrumentsCache);
+        }
+        for (Map<String, Object> row : rows) {
+            String id = string(row.get("id"));
+            if (id.isBlank()) continue;
+            instruments.put(id, new InstrumentRule(
+                number(row.get("tick_size"), 0),
+                integer(row.get("lot_size"), 0),
+                !Boolean.FALSE.equals(row.get("active")),
+                "OPTION".equals(String.valueOf(row.get("instrument_type"))),
+                integer(row.get("expiry"), 0)));
         }
         if (instruments.isEmpty()) {
             throw new IllegalStateException("instrument metadata is empty");
@@ -537,17 +576,21 @@ public final class AeronOrderGateway implements OrderGateway {
     }
 
     private void loadSessions() {
+        List<Map<String, Object>> rows;
         try {
-            for (Map<String, Object> row : client.instrumentSessions()) {
-                String instrument = string(row.get("instrument_id"));
-                LocalTime start = parseTime(row.get("start_time"));
-                LocalTime end = parseTime(row.get("end_time"));
-                if (instrument.isBlank() || start == null || end == null) continue;
-                sessions.computeIfAbsent(instrument, ignored -> new ArrayList<>())
-                    .add(new SessionWindow(start, end));
-            }
+            rows = client.instrumentSessions();
+            writeCache(sessionsCache, rows);
         } catch (Exception ex) {
-            throw new IllegalStateException("instrument sessions unavailable: " + ex.getMessage(), ex);
+            rows = readList(sessionsCache);
+            log.warn("[order] session cache used: " + sessionsCache);
+        }
+        for (Map<String, Object> row : rows) {
+            String instrument = string(row.get("instrument_id"));
+            LocalTime start = parseTime(row.get("start_time"));
+            LocalTime end = parseTime(row.get("end_time"));
+            if (instrument.isBlank() || start == null || end == null) continue;
+            sessions.computeIfAbsent(instrument, ignored -> new ArrayList<>())
+                .add(new SessionWindow(start, end));
         }
     }
 
@@ -730,30 +773,8 @@ public final class AeronOrderGateway implements OrderGateway {
         while (running && !Thread.currentThread().isInterrupted()) {
             try {
                 Map<String, Object> snapshot = client.riskSnapshot();
-                risk = snapshot;
-                tradedQtyAtSnapshot = longValue(snapshot.get("tradedQty"), 0);
-                tradedQtySinceSnapshot = 0;
-                long serverTime = longValue(snapshot.get("serverTime"), 0);
-                if (serverTime > 0) {
-                    controlPlaneLagMs = Math.max(0, System.currentTimeMillis() - serverTime);
-                }
-                Object rows = snapshot.get("positions");
-                if (rows instanceof List<?> list) {
-                    // Reconcile local risk positions to the authoritative
-                    // control-plane snapshot every refresh, not just at boot.
-                    Map<String, LocalPosition> next = new LinkedHashMap<>();
-                    for (Object item : list) {
-                        if (!(item instanceof Map<?, ?> row)) continue;
-                        String instrument = string(row.get("instrument_id"));
-                        if (instrument.isBlank()) continue;
-                        int longQty = integer(row.get("long_qty"), 0);
-                        int shortQty = integer(row.get("short_qty"), 0);
-                        next.put(instrument, new LocalPosition(longQty - shortQty,
-                            number(row.get("avg_price"), 0)));
-                    }
-                    positions.clear();
-                    positions.putAll(next);
-                }
+                applyRiskSnapshot(snapshot);
+                writeCache(riskCache, snapshot);
                 reconcileOpenOrders();
                 lastRiskRefreshMs = System.currentTimeMillis();
                 if (!riskLoaded) {
@@ -772,6 +793,44 @@ public final class AeronOrderGateway implements OrderGateway {
                 return;
             }
         }
+    }
+
+    private void applyRiskSnapshot(Map<String, Object> snapshot) {
+        risk = snapshot;
+        tradedQtyAtSnapshot = longValue(snapshot.get("tradedQty"), 0);
+        tradedQtySinceSnapshot = 0;
+        long serverTime = longValue(snapshot.get("serverTime"), 0);
+        if (serverTime > 0) {
+            controlPlaneLagMs = Math.max(0, System.currentTimeMillis() - serverTime);
+        }
+        Object rows = snapshot.get("positions");
+        if (rows instanceof List<?> list) {
+            Map<String, LocalPosition> next = new LinkedHashMap<>();
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> row)) continue;
+                String instrument = string(row.get("instrument_id"));
+                if (instrument.isBlank()) continue;
+                int longQty = integer(row.get("long_qty"), 0);
+                int shortQty = integer(row.get("short_qty"), 0);
+                next.put(instrument, new LocalPosition(longQty - shortQty,
+                    number(row.get("avg_price"), 0)));
+            }
+            positions.clear();
+            positions.putAll(next);
+        }
+    }
+
+    private void loadCachedRisk() {
+        Map<String, Object> snapshot = readMap(riskCache);
+        if (snapshot.isEmpty()) return;
+        applyRiskSnapshot(snapshot);
+        try {
+            lastRiskRefreshMs = Files.getLastModifiedTime(riskCache).toMillis();
+        } catch (Exception ignored) {
+            lastRiskRefreshMs = 0;
+        }
+        riskLoaded = true;
+        log.warn("[order] cached risk snapshot loaded; OPEN stays fail-closed until refresh");
     }
 
     private void reconcileOpenOrders() {
@@ -793,16 +852,66 @@ public final class AeronOrderGateway implements OrderGateway {
         }
     }
 
+    private void writeCache(Path path, Object value) {
+        try {
+            Files.createDirectories(path.toAbsolutePath().getParent());
+            Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+            Files.writeString(tmp, cacheJson.writeValueAsString(value),
+                java.nio.charset.StandardCharsets.UTF_8);
+            Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception ex) {
+            log.warn("[order] cache write failed " + path + ": " + ex.getMessage());
+        }
+    }
+
+    private Map<String, Object> readMap(Path path) {
+        if (!Files.isRegularFile(path)) return Map.of();
+        try {
+            return cacheJson.readValue(Files.readString(path), new TypeReference<>() { });
+        } catch (Exception ex) {
+            return Map.of();
+        }
+    }
+
+    private List<Map<String, Object>> readList(Path path) {
+        if (!Files.isRegularFile(path)) return List.of();
+        try {
+            return cacheJson.readValue(Files.readString(path), new TypeReference<>() { });
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
     private synchronized long nextClientOrderId() {
         if (idBlockSize <= 0 || idBlockNext < idBlockBase
             || idBlockNext >= idBlockBase + idBlockSize) {
             allocateClientOrderIdBlock();
         }
         long id = idBlockNext++;
+        saveClientOrderIdBlock();
         if (id > 999_999_999_999L) {
             throw new IllegalStateException("client order id space exhausted");
         }
         return id;
+    }
+
+    private void loadClientOrderIdBlock() {
+        if (!Files.isRegularFile(idBlockCache)) return;
+        try {
+            Map<String, Object> row = readMap(idBlockCache);
+            idBlockBase = longValue(row.get("base"), 0);
+            idBlockSize = longValue(row.get("size"), 0);
+            idBlockNext = longValue(row.get("next"), 0);
+        } catch (Exception ex) {
+            log.warn("[order] client id block cache load failed: " + ex.getMessage());
+        }
+    }
+
+    private void saveClientOrderIdBlock() {
+        if (idBlockSize <= 0) return;
+        writeCache(idBlockCache, Map.of(
+            "base", idBlockBase, "size", idBlockSize, "next", idBlockNext));
     }
 
     private synchronized void allocateClientOrderIdBlock() {
@@ -816,6 +925,7 @@ public final class AeronOrderGateway implements OrderGateway {
             idBlockBase = block.base();
             idBlockSize = block.size();
             idBlockNext = block.base();
+            saveClientOrderIdBlock();
         } catch (Exception ex) {
             throw new IllegalStateException("client order id allocator unavailable: "
                 + ex.getMessage(), ex);

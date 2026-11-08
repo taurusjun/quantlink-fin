@@ -63,12 +63,16 @@ public class AccountConfigController {
                     "unknown venue: " + request.venueId());
             }
         }
+        Map<String, Object> existing = mapper.findAccount(request.id());
+        Double balance = existing == null ? request.balance() : number(existing.get("balance"));
+        Double available = existing == null ? request.available() : number(existing.get("available"));
+        Double margin = existing == null ? request.margin() : number(existing.get("margin"));
         mapper.upsertAccount(
             request.id(), request.name(),
             request.broker() == null ? "SIM" : request.broker(),
-            request.balance() == null ? 0 : request.balance(),
-            request.available() == null ? 0 : request.available(),
-            request.margin() == null ? 0 : request.margin(),
+            balance == null ? 0 : balance,
+            available == null ? 0 : available,
+            margin == null ? 0 : margin,
             request.accountType() == null ? "TRADING" : request.accountType(),
             request.venueId(), request.investorId() == null ? "" : request.investorId(),
             request.brokerId() == null ? "" : request.brokerId(),
@@ -84,6 +88,10 @@ public class AccountConfigController {
      * JDBC row mapping included them. Rebuild each row with the complete column set so
      * the JSON shape stays identical.
      */
+    private static double number(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
+    }
+
     private static List<Map<String, Object>> withResponseColumns(List<Map<String, Object>> rows,
                                                                  String... columns) {
         return rows.stream().map(row -> {

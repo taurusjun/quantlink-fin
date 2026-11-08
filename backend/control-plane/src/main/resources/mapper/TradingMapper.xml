@@ -52,6 +52,12 @@
         SELECT nextval('client_order_id_seq')
     </select>
 
+    <select id="findOrderByRequestId" resultType="java.util.Map">
+        SELECT client_order_id, status, filled_qty
+        FROM orders WHERE request_id = #{requestId}
+        ORDER BY id DESC LIMIT 1
+    </select>
+
     <insert id="insertManualOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                             price, qty, filled_qty, status, source, venue, request_id,

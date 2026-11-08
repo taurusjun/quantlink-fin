@@ -38,6 +38,8 @@ public interface TradingMapper {
 
     Long nextClientOrderId();
 
+    Map<String, Object> findOrderByRequestId(@Param("requestId") String requestId);
+
     int insertManualOrder(@Param("clientOrderId") Long clientOrderId,
                           @Param("accountId") String accountId,
                           @Param("instrumentId") String instrumentId,

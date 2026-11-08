@@ -96,6 +96,15 @@ type VenueRecon = {
   simVenue: VenueReconResult
 }
 
+function parseReconIssues(json: string) {
+  try {
+    const rows = JSON.parse(json)
+    return Array.isArray(rows) ? rows : []
+  } catch {
+    return []
+  }
+}
+
 function Sparkline({ values }: { values: number[] }) {
   if (values.length === 0) return <Typography variant="caption" color="text.secondary">—</Typography>
   const max = Math.max(...values, 1)
@@ -388,6 +397,12 @@ export default function Monitoring() {
             ))}
             {scoped.length === 0 && <Typography variant="body2" color="text.secondary">无策略级对账状态</Typography>}
           </Stack>
+          {scoped.filter((row) => !row.passed).flatMap((row) =>
+            parseReconIssues(row.issues_json).map((issue: { type?: string; detail?: string }, index: number) => (
+              <Typography key={`${row.scope_id}-${index}`} variant="caption" color="error" sx={{ display: 'block', mt: 0.75 }}>
+                {row.scope_id} · {issue.detail ?? issue.type}
+              </Typography>
+            )))}
         </CardContent>
       </Card>
 

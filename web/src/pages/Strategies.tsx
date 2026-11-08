@@ -165,6 +165,7 @@ export default function Strategies() {
   const [error, setError] = useState('')
   const [statusTarget, setStatusTarget] = useState<{ row: StrategyRow; status: string } | null>(null)
   const [statusBusy, setStatusBusy] = useState(false)
+  const [operationBusy, setOperationBusy] = useState(false)
   const [deployments, setDeployments] = useState<DeploymentRow[]>([])
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const { signals } = useMarketData()
@@ -426,8 +427,10 @@ export default function Strategies() {
   }
 
   const deploy = async (row: StrategyRow) => {
-    setError('')
+    if (operationBusy) return
     if (!window.confirm(`部署 ${row.id} 到当前 Agent/ORS？部署不会自动激活，但会产生新的 deployment generation。`)) return
+    setOperationBusy(true)
+    setError('')
     try {
       const target = venues.find((item) => item.id === deployOrs) ?? venues.find((item) => item.enabled)
       if (!target) throw new Error('没有可用的 ACTIVE ORS')
@@ -447,6 +450,8 @@ export default function Strategies() {
       setNotice(`已部署：${row.id} → ${target.name}（INACTIVE）`)
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '部署失败')
+    } finally {
+      setOperationBusy(false)
     }
   }
 
@@ -508,13 +513,16 @@ export default function Strategies() {
   }
 
   const rollback = async () => {
-    if (!historyTarget?.deploymentId) return
+    if (!historyTarget?.deploymentId || operationBusy) return
+    setOperationBusy(true)
     try {
       await apiPost(`/api/v1/strategy-deployments/${historyTarget.deploymentId}/rollback`, {})
       setHistoryTarget(null)
       await reload()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '回滚失败')
+    } finally {
+      setOperationBusy(false)
     }
   }
 
@@ -633,12 +641,12 @@ export default function Strategies() {
                     )}
                     {s.deploymentStatus === 'ACTIVE' ? (
                       <Button size="small" color="error"
-                        onClick={() => setStatusTarget({ row: s, status: 'INACTIVE' })} disabled={!canTrade || readOnly}>
-                        停止自动交易
+                        onClick={() => setStatusTarget({ row: s, status: 'INACTIVE' })} disabled={!canTrade || readOnly || operationBusy}>
+                        停止报价
                       </Button>
                     ) : s.deploymentStatus === 'INACTIVE' || s.deploymentStatus === 'FAILED' ? (
                       <Button size="small" color="success"
-                        onClick={() => setStatusTarget({ row: s, status: 'ACTIVE' })} disabled={!canTrade || readOnly}>
+                        onClick={() => setStatusTarget({ row: s, status: 'ACTIVE' })} disabled={!canTrade || readOnly || operationBusy}>
                         激活
                       </Button>
                     ) : null}
@@ -908,13 +916,13 @@ export default function Strategies() {
 
       <Dialog open={statusTarget !== null} onClose={() => !statusBusy && setStatusTarget(null)} fullWidth maxWidth="xs">
         <DialogTitle>
-          {statusTarget?.status === 'ACTIVE' ? '激活策略' : '停止自动交易'}
+          {statusTarget?.status === 'ACTIVE' ? '激活策略' : '停止报价'}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mt: 1 }}>
             {statusTarget?.status === 'ACTIVE'
-              ? `激活 ${statusTarget?.row.id} 后策略可能开始产生订单。请确认部署、限额和账户都正确。`
-              : `停止 ${statusTarget?.row.id} 后策略不再产生新订单；已有订单不会自动撤销，需要单独处理。`}
+              ? `激活 ${statusTarget?.row.id} 后从下一 tick 恢复报价；不会先平仓。请确认部署、限额和账户正确。`
+              : `停止 ${statusTarget?.row.id} 报价：不再产生新订单，保留现有仓位，不自动平仓。`}
           </Typography>
         </DialogContent>
         <DialogActions>
@@ -925,7 +933,7 @@ export default function Strategies() {
             onClick={() => void changeStatus()}
             disabled={statusBusy}
           >
-            {statusTarget?.status === 'ACTIVE' ? '确认激活' : '确认停止自动交易'}
+            {statusTarget?.status === 'ACTIVE' ? '确认激活' : '确认停止报价'}
           </Button>
         </DialogActions>
       </Dialog>

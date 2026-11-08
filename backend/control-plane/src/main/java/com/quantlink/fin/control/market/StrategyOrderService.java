@@ -56,6 +56,7 @@ public class StrategyOrderService {
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
     private final TradingCalendarService tradingCalendar;
+    private final ReconciliationGateService reconciliationGate;
     private final boolean requireAccountLimits;
 
     public StrategyOrderService(StrategyOrderMapper mapper,
@@ -66,6 +67,7 @@ public class StrategyOrderService {
                                 CommonConfigStore commonConfigStore,
                                 StrategyPnlService strategyPnlService,
                                 TradingCalendarService tradingCalendar,
+                                ReconciliationGateService reconciliationGate,
                                 @org.springframework.beans.factory.annotation.Value(
                                     "${qf.risk.require-account-limits:true}")
                                 boolean requireAccountLimits) {
@@ -77,6 +79,7 @@ public class StrategyOrderService {
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
         this.tradingCalendar = tradingCalendar;
+        this.reconciliationGate = reconciliationGate;
         this.requireAccountLimits = requireAccountLimits;
     }
 
@@ -135,6 +138,14 @@ public class StrategyOrderService {
             exchange, request.offset(), side, request.qty(),
             intValue(position.get("today_long")), intValue(position.get("today_short")),
             intValue(position.get("yesterday_long")), intValue(position.get("yesterday_short")));
+        if ("OPEN".equals(resolution.offset())) {
+            ReconciliationGateService.Result gate = reconciliationGate.check(
+                request.strategyId(), accountId, venueId, venueType);
+            if (!gate.passed()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "对账未通过，禁止开仓：" + gate.reason());
+            }
+        }
         if (!resolution.allowed()) {
             List<Map<String, Object>> legs = splitClose(request, side, exchange, position);
             if (legs.size() > 1) {
@@ -160,7 +171,7 @@ public class StrategyOrderService {
         Map<String, Object> common = commonConfigStore.effective(request.strategyId());
         if ("OPEN".equals(resolution.offset()) && !simulatedVenue) {
             TradingCalendarService.Status calendar = tradingCalendar.status();
-            if (!calendar.available() || !calendar.todayTradingDay()) {
+            if (!calendar.available() || !tradingCalendar.tradingDayAllowedNow()) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "not a trading day or trading calendar unavailable: " + calendar.error());
             }

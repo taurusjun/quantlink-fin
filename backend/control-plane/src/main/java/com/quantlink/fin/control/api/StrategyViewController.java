@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.StrategyViewMapper;
+import com.quantlink.fin.control.market.ScopedReconciliationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -45,9 +46,12 @@ public class StrategyViewController {
     };
 
     private final StrategyViewMapper mapper;
+    private final ScopedReconciliationService reconciliation;
 
-    public StrategyViewController(StrategyViewMapper mapper) {
+    public StrategyViewController(StrategyViewMapper mapper,
+                                  ScopedReconciliationService reconciliation) {
         this.mapper = mapper;
+        this.reconciliation = reconciliation;
     }
 
     @GetMapping("/{id}/view")
@@ -83,6 +87,14 @@ public class StrategyViewController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("strategy", strategy);
         result.put("stats", stats);
+        ScopedReconciliationService.State reconciliationState = reconciliation.check(id);
+        Map<String, Object> reconciliationView = new LinkedHashMap<>();
+        reconciliationView.put("scope", "STRATEGY");
+        reconciliationView.put("passed", reconciliationState.passed());
+        reconciliationView.put("issues", reconciliationState.issues());
+        reconciliationView.put("lastSuccessAt", reconciliationState.lastSuccessAt());
+        reconciliationView.put("consecutiveFailures", reconciliationState.consecutiveFailures());
+        result.put("reconciliation", reconciliationView);
         result.put("indicators", indicators);
         result.put("orders", orders);
         result.put("trades", trades);

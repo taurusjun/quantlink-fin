@@ -42,11 +42,12 @@ type PositionRow = {
   type: string
   net: number
   avg: number
-  pnl: number
-  delta: number
-  gamma: number
-  vega: number
-  theta: number
+  pnl: number | null
+  delta: number | null
+  gamma: number | null
+  vega: number | null
+  theta: number | null
+  stale: boolean
 }
 
 type ApiPortfolio = {
@@ -64,12 +65,13 @@ type ApiPortfolio = {
     type: string
     netQty: number
     avgPrice: number
-    lastPrice: number
-    pnl: number
-    delta: number
-    gamma: number
-    vega: number
-    theta: number
+    lastPrice: number | null
+    pnl: number | null
+    delta: number | null
+    gamma: number | null
+    vega: number | null
+    theta: number | null
+    stale: boolean
   }>
 }
 
@@ -127,6 +129,7 @@ export default function Dashboard() {
             gamma: row.gamma,
             vega: row.vega,
             theta: row.theta,
+            stale: row.stale,
           })))
           setSource(result.source === 'OFFLINE' ? 'OFFLINE' : 'API')
         })
@@ -281,11 +284,12 @@ export default function Dashboard() {
                     <TableCell>{p.type}</TableCell>
                     <TableCell align="right">{p.net}</TableCell>
                     <TableCell align="right">{p.avg.toFixed(2)}</TableCell>
-                    <TableCell align="right" sx={{ color: p.pnl >= 0 ? 'success.main' : 'error.main' }}>
-                      {p.pnl.toFixed(2)}
+                    <TableCell align="right" sx={{ color: p.pnl == null ? 'text.secondary'
+                    : p.pnl >= 0 ? 'success.main' : 'error.main' }}>
+                      {p.stale || p.pnl == null ? '—' : p.pnl.toFixed(2)}
                     </TableCell>
-                    <TableCell align="right">{p.delta.toFixed(1)}</TableCell>
-                    <TableCell align="right">{p.vega.toFixed(1)}</TableCell>
+                    <TableCell align="right">{p.stale || p.delta == null ? '—' : p.delta.toFixed(1)}</TableCell>
+                    <TableCell align="right">{p.stale || p.vega == null ? '—' : p.vega.toFixed(1)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

@@ -7,6 +7,7 @@ import Audit from './pages/Audit'
 import Calendar from './pages/Calendar'
 import CommonConfig from './pages/CommonConfig'
 import Dashboard from './pages/Dashboard'
+import Accounting from './pages/Accounting'
 import Execution from './pages/Execution'
 import Fees from './pages/Fees'
 import Login from './pages/Login'
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/" element={<Dashboard />} />
         <Route path="/options" element={<OptionChain />} />
         <Route path="/orders" element={<Orders />} />
+        <Route path="/accounting" element={<Accounting />} />
         <Route path="/manual" element={<ManualOrder />} />
         <Route path="/indicators" element={<Indicators />} />
         <Route path="/strategies" element={<Strategies />} />

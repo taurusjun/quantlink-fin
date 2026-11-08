@@ -63,6 +63,12 @@ public interface AeronOrderMapper {
     List<Map<String, Object>> listLedger(@Param("accountId") String accountId,
                                          @Param("limit") int limit);
 
+    List<Map<String, Object>> listTradesByAccount(@Param("accountId") String accountId,
+                                                  @Param("limit") int limit);
+
+    List<Map<String, Object>> listSettlements(@Param("accountId") String accountId,
+                                              @Param("limit") int limit);
+
     List<Map<String, Object>> listPositions(@Param("accountId") String accountId);
 
     int countOpenOrdersByAccount(@Param("accountId") String accountId);

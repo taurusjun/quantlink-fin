@@ -73,7 +73,7 @@
     <update id="activate">
         UPDATE strategy_deployments
         SET status = 'ACTIVE', desired_state = 'RUNNING', actual_state = 'UNKNOWN',
-            generation = generation + 1, error = '', requested_by = #{requestedBy}, updated_at = now()
+            error = '', requested_by = #{requestedBy}, updated_at = now()
         WHERE deployment_id = #{deploymentId}
     </update>
 
@@ -85,7 +85,7 @@
     <update id="deactivate">
         UPDATE strategy_deployments
         SET status = 'INACTIVE', desired_state = 'STOPPED', actual_state = 'UNKNOWN',
-            generation = generation + 1, error = '', requested_by = #{requestedBy}, updated_at = now()
+            error = '', requested_by = #{requestedBy}, updated_at = now()
         WHERE deployment_id = #{deploymentId}
     </update>
 

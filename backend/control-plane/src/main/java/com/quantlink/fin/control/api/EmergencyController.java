@@ -24,7 +24,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/emergency")
 public class EmergencyController {
-    public record ReduceOnlyRequest(boolean enabled) {
+    public record ReduceOnlyRequest(boolean enabled, String accountId, String instrumentId) {
     }
 
     public record CancelAllRequest(String scope) {
@@ -65,8 +65,26 @@ public class EmergencyController {
     @PostMapping("/reduce-only")
     public Map<String, Object> reduceOnly(@RequestBody ReduceOnlyRequest request, Principal principal) {
         mapper.upsertState("reduce_only", request.enabled() ? "true" : "false");
+        List<Map<String, Object>> canceled = new ArrayList<>();
+        if (request.enabled()) {
+            for (Map<String, Object> row : mapper.listOpenOffsetOrders(
+                request.accountId(), request.instrumentId())) {
+                long clientOrderId = ((Number) row.get("client_order_id")).longValue();
+                String accountId = String.valueOf(row.get("account_id"));
+                String instrumentId = String.valueOf(row.get("instrument_id"));
+                ManualOrderPublisher.Result result = publisher.publishCancel(
+                    clientOrderId, accountId, instrumentId);
+                String status = result.published() ? "CANCEL_REQUESTED" : "CANCEL_FAILED";
+                mapper.updateOrderStatus(status, clientOrderId);
+                canceled.add(Map.of("clientOrderId", clientOrderId,
+                    "status", status, "published", result.published()));
+            }
+        }
         audit(principal, "REDUCE_ONLY", request.enabled() ? "ON" : "OFF");
-        return Map.of("reduceOnly", request.enabled());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("reduceOnly", request.enabled());
+        out.put("canceled", canceled);
+        return out;
     }
 
     @PostMapping("/stop-all")
