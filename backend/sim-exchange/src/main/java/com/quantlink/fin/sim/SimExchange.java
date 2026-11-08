@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 public final class SimExchange {
-    public record SimPosition(String instrumentId, int netQty, double avgPrice) {
+    public record SimPosition(String instrumentId, int netQty, double avgPrice,
+                              int todayLong, int todayShort,
+                              int yesterdayLong, int yesterdayShort) {
     }
 
     public record SimAccount(double cash, double fees, double realisedPnl) {
@@ -302,9 +304,10 @@ public final class SimExchange {
     public SimPosition position(String instrumentId) {
         PositionState p = positions.get(instrumentId);
         if (p == null) {
-            return new SimPosition(instrumentId, 0, 0.0);
+            return new SimPosition(instrumentId, 0, 0.0, 0, 0, 0, 0);
         }
-        return new SimPosition(instrumentId, p.netQty, p.avgPrice);
+        return new SimPosition(instrumentId, p.netQty, p.avgPrice,
+            p.todayLong, p.todayShort, p.yesterdayLong, p.yesterdayShort);
     }
 
     public synchronized void seedAccount(double cash, double fees) {
@@ -318,14 +321,22 @@ public final class SimExchange {
 
     public synchronized void seedPosition(String instrumentId, int netQty,
                                           double avgPrice, double realisedPnl) {
+        seedPosition(instrumentId, netQty, avgPrice, realisedPnl,
+            Math.max(0, netQty), Math.max(0, -netQty), 0, 0);
+    }
+
+    public synchronized void seedPosition(String instrumentId, int netQty,
+                                          double avgPrice, double realisedPnl,
+                                          int todayLong, int todayShort,
+                                          int yesterdayLong, int yesterdayShort) {
         PositionState state = positions.computeIfAbsent(instrumentId, ignored -> new PositionState());
         state.netQty = netQty;
         state.avgPrice = avgPrice;
         state.realisedPnl = realisedPnl;
-        state.todayLong = Math.max(0, netQty);
-        state.todayShort = Math.max(0, -netQty);
-        state.yesterdayLong = 0;
-        state.yesterdayShort = 0;
+        state.todayLong = todayLong;
+        state.todayShort = todayShort;
+        state.yesterdayLong = yesterdayLong;
+        state.yesterdayShort = yesterdayShort;
     }
 
     public synchronized void seedOrder(SimOrderRequest request, int remaining) {
@@ -363,7 +374,9 @@ public final class SimExchange {
     public synchronized List<SimPosition> positionsSnapshot() {
         List<SimPosition> out = new ArrayList<>();
         positions.forEach((instrument, position) ->
-            out.add(new SimPosition(instrument, position.netQty, position.avgPrice)));
+            out.add(new SimPosition(instrument, position.netQty, position.avgPrice,
+                position.todayLong, position.todayShort,
+                position.yesterdayLong, position.yesterdayShort)));
         return out;
     }
 

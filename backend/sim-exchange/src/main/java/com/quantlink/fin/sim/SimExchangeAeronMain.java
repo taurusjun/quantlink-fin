@@ -82,13 +82,21 @@ public final class SimExchangeAeronMain {
             }
             Matcher positions = Pattern.compile(
                 "\\{\"instrumentId\":\"([^\"]*)\",\"netQty\":(-?\\d+),"
-                    + "\"avgPrice\":([-0-9.eE]+)(?:,\"realisedPnl\":([-0-9.eE]+))?\\}")
+                    + "\"avgPrice\":([-0-9.eE]+)(?:,\"realisedPnl\":([-0-9.eE]+))?"
+                    + "(?:,\"todayLong\":(-?\\d+))?(?:,\"todayShort\":(-?\\d+))?"
+                    + "(?:,\"yesterdayLong\":(-?\\d+))?(?:,\"yesterdayShort\":(-?\\d+))?\\}")
                 .matcher(json);
             while (positions.find()) {
-                exchange.seedPosition(positions.group(1),
-                    Integer.parseInt(positions.group(2)),
+                int net = Integer.parseInt(positions.group(2));
+                exchange.seedPosition(positions.group(1), net,
                     Double.parseDouble(positions.group(3)),
-                    positions.group(4) == null ? 0 : Double.parseDouble(positions.group(4)));
+                    positions.group(4) == null ? 0 : Double.parseDouble(positions.group(4)),
+                    positions.group(5) == null ? Math.max(0, net)
+                        : Integer.parseInt(positions.group(5)),
+                    positions.group(6) == null ? Math.max(0, -net)
+                        : Integer.parseInt(positions.group(6)),
+                    positions.group(7) == null ? 0 : Integer.parseInt(positions.group(7)),
+                    positions.group(8) == null ? 0 : Integer.parseInt(positions.group(8)));
             }
             Matcher orders = Pattern.compile("\\{[^{}]*\"clientOrderId\"[^{}]*\\}")
                 .matcher(json);

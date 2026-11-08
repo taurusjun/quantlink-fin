@@ -220,6 +220,10 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
                 .append("\",\"netQty\":").append(position.netQty())
                 .append(",\"avgPrice\":").append(position.avgPrice())
                 .append(",\"realisedPnl\":").append(exchange.realisedPnl(position.instrumentId()))
+                .append(",\"todayLong\":").append(position.todayLong())
+                .append(",\"todayShort\":").append(position.todayShort())
+                .append(",\"yesterdayLong\":").append(position.yesterdayLong())
+                .append(",\"yesterdayShort\":").append(position.yesterdayShort())
                 .append('}');
         }
         json.append("]}");
