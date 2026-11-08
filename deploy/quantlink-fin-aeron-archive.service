@@ -1,0 +1,16 @@
+[Unit]
+Description=quantlink-fin Aeron Archive
+After=network.target quantlink-fin-aeron-driver.service
+Requires=quantlink-fin-aeron-driver.service
+
+[Service]
+Type=simple
+User=quantlink
+Group=quantlink
+ExecStart=/usr/lib/jvm/java-25-openjdk/bin/java --add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED -Daeron.dir=/var/lib/quantlink-fin/aeron -Daeron.archive.dir=/var/lib/quantlink-fin/archive -Daeron.archive.replication.channel=aeron:udp?endpoint=127.0.0.1:8012 -Daeron.archive.control.channel=aeron:udp?endpoint=127.0.0.1:8010 -Daeron.archive.control.stream=8010 -Daeron.archive.recording.events.channel=aeron:udp?endpoint=127.0.0.1:8011 -Daeron.archive.recording.events.stream=8011 -cp "/opt/quantlink-fin/runtime-runner/lib/*:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar" io.aeron.archive.Archive
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
