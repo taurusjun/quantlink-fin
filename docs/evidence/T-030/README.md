@@ -213,6 +213,16 @@ status=FILLED
 `AGENTS.md` 已记录：新产品，不做兼容分支、旧 producer fallback、双写或 backfill。
 契约变化时同步修改 producer、consumer、schema 和测试，删除旧路径。
 
+## 浏览器 E2E：未分配认领
+
+新增 `tools/e2e/t030-claim.mjs`，通过 Playwright 打开策略中心未分配页，
+认领 `T030-E2E-CLAIM`：
+
+```text
+seen=1
+claimed=true
+```
+
 ## 浏览器 E2E
 
 新增 `tools/e2e/t030-smoke.mjs`，通过 Playwright headless 访问
