@@ -272,6 +272,30 @@ built .tools/bin/qf-ctp-aeron
 
 仅有 `putInstrumentId` 的编译器 `-Wstringop-overread` 警告，二进制生成成功。
 
+## 共享账户策略平仓验证
+
+SimVenue 账户 `SIMVENUE-001` 同一合约：
+
+```text
+E2E-CLOSE-A = 2
+E2E-CLOSE-B = 8
+账户持仓   = 10
+```
+
+调用 A 平 5：
+
+```text
+HTTP 422 STRATEGY_POSITION_INSUFFICIENT: requested=5 closeable=2
+```
+
+调用 A 平 2：
+
+```text
+HTTP 200 CLOSE_TODAY accepted
+```
+
+说明策略平仓先受策略归属限制，不会被账户 10 手掩盖。
+
 ## 最终回归（2026-11-09）
 
 ```text
