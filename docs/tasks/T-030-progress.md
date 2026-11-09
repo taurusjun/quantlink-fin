@@ -27,7 +27,8 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] Fill account/environment in SimVenue and CTP update/trade producers; book/deployment remain control-plane enrichment
 - [x] Build V2 option chain / monitoring pages without top venue selector
 - [x] Version creation + carry deploy UI
-- [ ] Version stop/flatten/rollback lifecycle
+- [x] Non-carry version deploy stops/flattens before redeploy; carry path explicit
+- [ ] Deployment rollback UI
 - [x] Add ACCOUNT emergency UI
 - [x] ALL emergency via existing stop-all control
 - [ ] Restore archive replay after clearing stale order recordings

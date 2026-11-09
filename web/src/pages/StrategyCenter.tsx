@@ -831,6 +831,13 @@ function StrategyDetailPanel({ detail, onFork, onEmergency, onRefresh, busy }: {
           <Button variant="contained" disabled={versionBusy} onClick={async () => {
             setVersionBusy(true); setVersionMessage('')
             try {
+              const hasPosition = detail.positions.some((position) =>
+                Number(position.long_qty ?? 0) + Number(position.short_qty ?? 0) > 0)
+              if (!versionCarry && hasPosition) {
+                await apiPost('/api/v1/emergency/stop', {
+                  scope: 'STRATEGY', strategyId: strategy.id,
+                })
+              }
               await apiPut(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}/versions`, {
                 version: newVersion, config: versionConfig, changeNote: 'V2 version deploy',
               })

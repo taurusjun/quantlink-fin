@@ -199,6 +199,15 @@ status=FILLED
 - 账户详情：账户级“停止并平仓”应急
 - 验证：`/api/v1/option-chain` 200、`/api/v1/system/status` 200、`/api/v1/trades/page?accountId=SIMVENUE-001` 200
 
+## 版本更新操作流
+
+策略详情“保存并部署”：
+
+- 有持仓且未勾选 carry：先调用 `POST /api/v1/emergency/stop` 执行策略级停旧/撤单/平仓，再创建版本并提交部署
+- 勾选 carry：跳过停旧/平仓，直接提交版本部署
+- 跨绑定上下文仍由后端 409 拒绝
+- 无持仓可直接部署
+
 ## P0 原则
 
 `AGENTS.md` 已记录：新产品，不做兼容分支、旧 producer fallback、双写或 backfill。
