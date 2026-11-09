@@ -26,22 +26,30 @@ public class MarketDataBroadcaster {
         for (WebSocketSession session : sessions.values()) {
             try {
                 if (!session.isOpen()) continue;
-                if (session instanceof NativeWebSocketSession nativeSession) {
-                    // Tomcat's native async remote queues the write and returns
-                    // immediately. A slow browser must not stall tick ingestion.
-                    ((jakarta.websocket.Session) nativeSession.getNativeSession())
-                        .getAsyncRemote().sendText(json,
-                        new SendHandler() {
-                            @Override
-                            public void onResult(SendResult result) {
-                                if (!result.isOK()) sessions.remove(session.getId());
-                            }
-                        });
-                } else {
-                    session.sendMessage(new org.springframework.web.socket.TextMessage(json));
+                synchronized (session) {
+                    if (session instanceof NativeWebSocketSession nativeSession) {
+                        // Tomcat's native async remote queues the write and returns
+                        // immediately. A slow browser must not stall tick ingestion.
+                        ((jakarta.websocket.Session) nativeSession.getNativeSession())
+                            .getAsyncRemote().sendText(json,
+                            new SendHandler() {
+                                @Override
+                                public void onResult(SendResult result) {
+                                    // A single async write failure (usually browser
+                                    // backpressure) must not evict the session. The
+                                    // next event will retry; only a closed session is
+                                    // removed.
+                                    if (!session.isOpen()) sessions.remove(session.getId());
+                                }
+                            });
+                    } else {
+                        session.sendMessage(new org.springframework.web.socket.TextMessage(json));
+                    }
                 }
             } catch (Exception ex) {
-                sessions.remove(session.getId());
+                // TEXT_FULL_WRITING / transient container backpressure is not
+                // a closed session. Keep it and let a later event retry.
+                if (!session.isOpen()) sessions.remove(session.getId());
             }
         }
     }

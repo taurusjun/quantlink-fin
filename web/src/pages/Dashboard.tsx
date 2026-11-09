@@ -106,7 +106,7 @@ export default function Dashboard() {
   const [indicators, setIndicators] = useState<IndicatorRow[]>([])
   const [indicatorsLoaded, setIndicatorsLoaded] = useState(false)
   const [portfolioLoaded, setPortfolioLoaded] = useState(false)
-  const { indicators: liveIndicators } = useMarketData()
+  const { indicators: liveIndicators, accountSnapshots, accountPositions } = useMarketData()
   const [portfolio, setPortfolio] = useState<ApiPortfolio | null>(null)
   const [strategies, setStrategies] = useState<StrategyRow[]>([])
   const [events, setEvents] = useState<AuditRow[]>([])
@@ -148,8 +148,7 @@ export default function Dashboard() {
         .finally(() => setPortfolioLoaded(true))
     }
     void load()
-    const timer = window.setInterval(load, 2000)
-    return () => { cancelled = true; window.clearInterval(timer) }
+    return () => { cancelled = true }
   }, [])
 
   useEffect(() => {
@@ -184,6 +183,45 @@ export default function Dashboard() {
       return { ...row, value: live.value, status: live.status, value_ts: new Date(live.timestampMs).toISOString() }
     }))
   }, [liveIndicators])
+
+  useEffect(() => {
+    const snapshots = Object.values(accountSnapshots)
+    if (snapshots.length === 0) return
+    setPortfolio((current) => {
+      if (!current) return current
+      return {
+        ...current,
+        balance: snapshots.reduce((sum, row) => sum + row.equity, 0),
+        available: snapshots.reduce((sum, row) => sum + row.available, 0),
+        margin: snapshots.reduce((sum, row) => sum + row.margin, 0),
+        source: snapshots.length < (current.accountCount ?? 0) ? 'PARTIAL' : 'LIVE',
+        snapshotCount: snapshots.length,
+        snapshotAsOf: snapshots
+          .map((row) => row.asOf)
+          .filter(Boolean)
+          .sort()
+          .at(-1) ?? current.snapshotAsOf,
+      }
+    })
+  }, [accountSnapshots])
+
+  useEffect(() => {
+    const rows = Object.values(accountPositions)
+    if (rows.length === 0) return
+    setPositions(rows.map((row) => ({
+      accountId: row.accountId,
+      symbol: row.instrumentId,
+      type: '期货',
+      net: row.longQty - row.shortQty,
+      avg: row.avgPrice,
+      pnl: null,
+      delta: null,
+      gamma: null,
+      vega: null,
+      theta: null,
+      stale: false,
+    })))
+  }, [accountPositions])
 
   if (!indicatorsLoaded || !portfolioLoaded) {
     return <PageSkeleton cards={4} />
