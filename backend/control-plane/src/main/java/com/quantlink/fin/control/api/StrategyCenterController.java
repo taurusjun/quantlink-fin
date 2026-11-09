@@ -234,7 +234,8 @@ public class StrategyCenterController {
         if (mapper.findStrategy(newId) != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "strategy already exists: " + newId);
         }
-        mapper.forkStrategy(id, newId, name, version, "{}", actor);
+        mapper.forkStrategy(id, newId, name, version);
+        mapper.insertStrategyBook(newId);
         mapper.copyVersionForFork(id, newId, version, actor, "fork from " + id);
         audit.insert(actor, "STRATEGY_FORK", id,
             CommonConfigPayload.toJson(Map.of("newStrategyId", newId, "version", version)));

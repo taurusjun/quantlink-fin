@@ -7,7 +7,6 @@ import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.Map;
 
@@ -23,11 +22,6 @@ public class WsAuthInterceptor implements HandshakeInterceptor {
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {
         String ticket = cookieTicket(request);
-        if (ticket == null) {
-            // Backward-compatible query fallback for older clients.
-            ticket = UriComponentsBuilder.fromUri(request.getURI()).build()
-                .getQueryParams().getFirst("ticket");
-        }
         String username = tickets.consume(ticket);
         if (username == null) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);

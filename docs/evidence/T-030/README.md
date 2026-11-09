@@ -11,6 +11,7 @@
 ### Phase 0/1：数据、归属、权限、行情
 
 - `tools/db/migrate-t037-strategy-center-v2.sql`
+  - V2 clean bootstrap，直接清空 V1 执行/持仓/策略数据，不做回填
   - `books`、`book_positions`
   - `counterparty_exchange`
   - `strategies` 绑定四元组、版本、部署状态
@@ -20,9 +21,7 @@
   - `account_pnl_snapshot`
   - `user_account_permission`
   - `unassigned_trade`、`position_assignment`
-- `tools/db/migrate-t038-strategy-center-triggers.sql`
-  - 兼容旧写入：手工单落 MANUAL，策略单落 STRATEGY book，未知成交落 UNASSIGNED
-  - 账户/柜台/交易所上下文缺失时 fail-closed
+- 所有订单/成交写入显式填写 book/策略/账户/柜台/交易所，不使用旧数据兼容触发器
 - `tools/db/migrate-t039-simvenue-fees.sql`
   - SimVenue 阴影账户补齐零费率，避免成交因缺费率被丢弃
 - 默认拒绝的账户权限：`AccountAccessService`
@@ -100,6 +99,13 @@
   `counterparty_id=SIMVENUE`、`exchange=SHFE` 正确。
 - 通过 nginx `https://101.43.54.190:8443/strategy-center`：HTML 200，API 200。
 - 测试用户、临时 Fork、外部未分配测试成交已清理；审计记录保留。
+- 之后执行了 V2 clean bootstrap：`strategies=0`、`orders=0`、`trades=0`、`positions=0`，只剩 4 个 MANUAL/4 个 UNASSIGNED book；V1 执行数据不迁移。
+- 已确认数据库中不存在 `trg_t030_*` 兼容触发器。
+
+## P0 原则
+
+`AGENTS.md` 已记录：新产品，不做兼容分支、旧 producer fallback、双写或 backfill。
+契约变化时同步修改 producer、consumer、schema 和测试，删除旧路径。
 
 ## 未完成 / 后续
 

@@ -12,6 +12,7 @@ import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
+import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.ReconciliationGateService;
@@ -83,6 +84,7 @@ public class TradingController {
     private final ReconciliationGateService reconciliationGate;
     private final ApprovalGuard approvalGuard;
     private final AccountAccessService accountAccess;
+    private final StrategyCenterMapper strategyCenter;
     private final boolean requireAccountLimits;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
@@ -96,6 +98,7 @@ public class TradingController {
                              ReconciliationGateService reconciliationGate,
                              ApprovalGuard approvalGuard,
                              AccountAccessService accountAccess,
+                             StrategyCenterMapper strategyCenter,
                              @org.springframework.beans.factory.annotation.Value(
                                  "${qf.risk.require-account-limits:true}")
                              boolean requireAccountLimits) {
@@ -111,6 +114,7 @@ public class TradingController {
         this.reconciliationGate = reconciliationGate;
         this.approvalGuard = approvalGuard;
         this.accountAccess = accountAccess;
+        this.strategyCenter = strategyCenter;
         this.requireAccountLimits = requireAccountLimits;
     }
 
@@ -144,6 +148,11 @@ public class TradingController {
             request.status() == null ? "DRAFT" : request.status(),
             request.version() == null ? "v0.1.0" : request.version(),
             request.configJson() == null ? "{}" : request.configJson());
+        strategyCenter.insertStrategyBook(request.name());
+        strategyCenter.insertVersion(request.name(),
+            request.version() == null ? "v0.1.0" : request.version(),
+            request.configJson() == null ? "{}" : request.configJson(),
+            null, principal == null ? "system" : principal.getName(), "initial version");
         audit(principal, "CREATE_STRATEGY", request.name(), Map.of("type", String.valueOf(request.strategyType())));
         return Map.of("id", request.name(), "status", request.status() == null ? "DRAFT" : request.status());
     }

@@ -3,6 +3,21 @@
 This file is persistent project context for coding agents. Do not ask the user
 again for the venue/account facts below; they are already confirmed.
 
+## P0 product principle — no compatibility code
+
+`2026-11-09` user decision, applies to all future work:
+
+```text
+This is a NEW product, not a migration of a legacy deployment.
+Data may be deleted and rebuilt. Never add compatibility branches, legacy
+fallbacks, dual-write, old-schema shims, backfill-only paths, or "keep old
+producers working" code. If a contract changes, change the producer, consumer,
+schema and tests together; delete the obsolete path.
+```
+
+This is a P0 review gate. Reject any design or implementation whose primary
+justification is backward compatibility with the pre-V2 system.
+
 ## Authoritative venue / account mapping
 
 ```text

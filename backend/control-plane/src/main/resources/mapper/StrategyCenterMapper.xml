@@ -307,11 +307,27 @@
     </select>
 
     <insert id="insertBookForAccount">
-        INSERT INTO books (book_id, book_type, account_id, display_name)
-        SELECT #{bookId}::uuid, #{bookType}, a.id, #{displayName}
-        FROM accounts a WHERE a.id = #{accountId}
+        INSERT INTO books (book_id, book_type, account_id, counterparty_id, display_name)
+        SELECT #{bookId}::uuid, #{bookType}, a.id, a.venue_id, #{displayName}
+        FROM accounts a
+        WHERE a.id = #{accountId}
+          AND NOT EXISTS (
+              SELECT 1 FROM books b
+              WHERE b.account_id = a.id AND b.book_type = #{bookType}
+          )
+    </insert>
+
+    <insert id="insertStrategyBook">
+        INSERT INTO books (book_id, book_type, display_name)
+        VALUES (md5(#{strategyId})::uuid, 'STRATEGY', #{strategyId})
         ON CONFLICT (book_id) DO NOTHING
     </insert>
+
+    <update id="bindStrategyBook">
+        UPDATE books
+        SET account_id = #{accountId}, counterparty_id = #{counterpartyId}, updated_at = now()
+        WHERE book_type = 'STRATEGY' AND display_name = #{strategyId}
+    </update>
 
     <insert id="forkStrategy">
         INSERT INTO strategies

@@ -75,12 +75,16 @@ public interface StrategyCenterMapper {
                              @Param("accountId") String accountId,
                              @Param("displayName") String displayName);
 
+    int insertStrategyBook(@Param("strategyId") String strategyId);
+
+    int bindStrategyBook(@Param("strategyId") String strategyId,
+                         @Param("accountId") String accountId,
+                         @Param("counterpartyId") String counterpartyId);
+
     int forkStrategy(@Param("sourceId") String sourceId,
                      @Param("newId") String newId,
                      @Param("name") String name,
-                     @Param("version") String version,
-                     @Param("configJson") String configJson,
-                     @Param("createdBy") String createdBy);
+                     @Param("version") String version);
 
     int insertVersion(@Param("strategyId") String strategyId,
                       @Param("version") String version,

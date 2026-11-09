@@ -150,6 +150,7 @@ public class StrategyDeploymentController {
             mapper.insertHistory(id, version, configHash, 1, requestedBy);
             mapper.bindStrategy(request.strategyId(), agentId, counterpartyId, accountId,
                 request.orsId(), version);
+            strategyCenter.bindStrategyBook(request.strategyId(), accountId, counterpartyId);
             mapper.updateDeploymentStatus(request.strategyId(), "BOUND");
             auditMapper.insert(requestedBy, "DEPLOY_CREATE", request.strategyId(),
                 "{\"deploymentId\":" + id + ",\"generation\":1,\"orsId\":\""
@@ -166,6 +167,7 @@ public class StrategyDeploymentController {
             requestedBy, id);
         mapper.bindStrategy(request.strategyId(), agentId, counterpartyId, accountId,
             request.orsId(), version);
+        strategyCenter.bindStrategyBook(request.strategyId(), accountId, counterpartyId);
         mapper.updateDeploymentStatus(request.strategyId(), "BOUND");
         auditMapper.insert(requestedBy, "DEPLOY_UPDATE", request.strategyId(),
             "{\"deploymentId\":" + id + ",\"generation\":" + generation + "}");

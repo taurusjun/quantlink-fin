@@ -7,14 +7,20 @@
         SELECT EXISTS(SELECT 1 FROM strategies WHERE id = #{strategyId} AND status = 'ACTIVE')
     </select>
 
+    <select id="findStrategyBinding" resultType="java.util.Map">
+        SELECT bound_agent_id, bound_account_id, bound_counterparty_id, bound_ors_id,
+               deployment_status
+        FROM strategies WHERE id = #{strategyId}
+    </select>
+
     <select id="findRunningOrsById" resultType="java.util.Map">
-        SELECT o.ors_id, o.account_id, o.venue_id, v.venue_type
+        SELECT o.ors_id, o.agent_id, o.account_id, o.venue_id, v.venue_type
         FROM ors_instances o LEFT JOIN venue_configs v ON v.id = o.venue_id
         WHERE o.ors_id = #{orsId} AND o.status = 'RUNNING'
     </select>
 
     <select id="findRunningOrsByAccount" resultType="java.util.Map">
-        SELECT o.ors_id, o.account_id, o.venue_id, v.venue_type
+        SELECT o.ors_id, o.agent_id, o.account_id, o.venue_id, v.venue_type
         FROM ors_instances o LEFT JOIN venue_configs v ON v.id = o.venue_id
         WHERE o.account_id = #{accountId} AND o.status = 'RUNNING'
     </select>
@@ -96,11 +102,15 @@
     <insert id="insertOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                             price, qty, filled_qty, status, source, venue, strategy_id,
-                            request_id, trading_day)
-        VALUES (#{row.clientOrderId}, #{row.accountId}, #{row.instrumentId}, #{row.side},
-                #{row.offsetFlag}, #{row.price}, #{row.qty}, 0, 'NEW', 'strategy',
-                #{row.venue}, #{row.strategyId}, #{row.requestId},
-                #{row.tradingDay}::date)
+                            request_id, trading_day, book_id, counterparty_id, exchange,
+                            environment)
+        SELECT #{row.clientOrderId}, #{row.accountId}, #{row.instrumentId}, #{row.side},
+               #{row.offsetFlag}, #{row.price}, #{row.qty}, 0, 'NEW', 'strategy',
+               #{row.venue}, #{row.strategyId}, #{row.requestId}, #{row.tradingDay}::date,
+               b.book_id, #{row.venue}, i.exchange, 'SHADOW'
+        FROM books b, instruments i
+        WHERE b.book_type = 'STRATEGY' AND b.display_name = #{row.strategyId}
+          AND i.id = #{row.instrumentId}
     </insert>
 
     <update id="updateOrderStatus">
@@ -108,12 +118,6 @@
         <if test="filledQty != null">, filled_qty = #{filledQty}</if>
         WHERE client_order_id = #{clientOrderId}
     </update>
-
-    <insert id="insertTrade">
-        INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee, request_id)
-        VALUES (#{row.tradeId}, #{row.clientOrderId}, #{row.instrumentId},
-                #{row.side}, #{row.price}, #{row.qty}, 0, #{row.requestId})
-    </insert>
 
     <select id="listOpenOrders" resultType="java.util.Map">
         SELECT client_order_id, instrument_id, side, offset_flag, price, qty, filled_qty,

@@ -2,6 +2,7 @@ package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.AccountConfigMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
+import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -37,10 +38,13 @@ public class AccountConfigController {
 
     private final AccountConfigMapper mapper;
     private final AuditMapper auditMapper;
+    private final StrategyCenterMapper strategyCenter;
 
-    public AccountConfigController(AccountConfigMapper mapper, AuditMapper auditMapper) {
+    public AccountConfigController(AccountConfigMapper mapper, AuditMapper auditMapper,
+                                   StrategyCenterMapper strategyCenter) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
+        this.strategyCenter = strategyCenter;
     }
 
     @GetMapping
@@ -78,6 +82,10 @@ public class AccountConfigController {
             request.brokerId() == null ? "" : request.brokerId(),
             request.active() == null || request.active(),
             request.active() != null && request.active() ? "ACTIVE" : "DISABLED");
+        strategyCenter.insertBookForAccount(java.util.UUID.randomUUID().toString(),
+            "MANUAL", request.id(), "MANUAL-" + request.id());
+        strategyCenter.insertBookForAccount(java.util.UUID.randomUUID().toString(),
+            "UNASSIGNED", request.id(), "UNASSIGNED-" + request.id());
         auditMapper.insert(principal == null ? "system" : principal.getName(),
             "ACCOUNT_CONFIG", request.id(), "{}");
         return Map.of("id", request.id(), "saved", true);

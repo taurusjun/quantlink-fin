@@ -110,6 +110,10 @@ public class ManualOrderPublisher {
             return new Result(false, 0);
         }
         RouteInfo route = routeInfo(accountId);
+        if (route == null) {
+            log.error("no RUNNING ORS route for account={}", accountId);
+            return new Result(false, 0);
+        }
         OrderRequestEncoder encoder = new OrderRequestEncoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
             .clientOrderId(clientOrderId)
@@ -165,6 +169,10 @@ public class ManualOrderPublisher {
             .timestamp(System.nanoTime())
             .requestId(java.util.UUID.randomUUID().toString());
         RouteInfo cancelRoute = routeInfo(accountId);
+        if (cancelRoute == null) {
+            log.error("no RUNNING ORS route for cancel account={}", accountId);
+            return new Result(false, 0);
+        }
         Publication target = targetPublication(cancelRoute.cancelChannel(),
             cancelRoute.cancelStream(), false);
         if (target == null || !target.isConnected()) {
@@ -181,34 +189,24 @@ public class ManualOrderPublisher {
 
     private RouteInfo routeInfo(String accountId) {
         if (routeMapper == null || accountId == null || accountId.isBlank() || aeron == null) {
-            return new RouteInfo(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST,
-                AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST,
-                "legacy", "legacy", 0L, "SIM");
+            return null;
         }
         try {
             var row = routeMapper.findRunningRoute(accountId);
-            if (row == null) {
-                return new RouteInfo(AeronStreams.CHANNEL, 0,
-                    AeronStreams.CHANNEL, 0,
-                    "legacy", "legacy", 0L, "SIM");
-            }
+            if (row == null) return null;
             int order = ((Number) row.get("order_stream")).intValue();
             int cancel = ((Number) row.get("cancel_stream")).intValue();
-            String venue = row.get("venue_id") == null ? "SIM" : String.valueOf(row.get("venue_id"));
-            String orderChannel = row.get("order_channel") == null
-                ? AeronStreams.CHANNEL : String.valueOf(row.get("order_channel"));
-            String cancelChannel = row.get("cancel_channel") == null
-                ? AeronStreams.CHANNEL : String.valueOf(row.get("cancel_channel"));
-            return new RouteInfo(orderChannel,
-                order > 0 ? order : AeronStreams.ORDER_REQUEST,
-                cancelChannel,
-                cancel > 0 ? cancel : AeronStreams.CANCEL_REQUEST,
+            if (order <= 0 || cancel <= 0) return null;
+            String venue = String.valueOf(row.get("venue_id"));
+            String orderChannel = String.valueOf(row.get("order_channel"));
+            String cancelChannel = String.valueOf(row.get("cancel_channel"));
+            if (orderChannel.isBlank() || cancelChannel.isBlank()) return null;
+            return new RouteInfo(orderChannel, order, cancelChannel, cancel,
                 String.valueOf(row.get("agent_id")), String.valueOf(row.get("route_id")),
                 ((Number) row.get("fencing_token")).longValue(), venue);
         } catch (RuntimeException ex) {
-            return new RouteInfo(AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST,
-                AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST,
-                "legacy", "legacy", 0L, "SIM");
+            log.error("route lookup failed account={}", accountId, ex);
+            return null;
         }
     }
 
