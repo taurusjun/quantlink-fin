@@ -889,7 +889,7 @@ function StrategyDetailPanel({ detail, onFork, onEmergency, onRefresh, busy }: {
           <Box>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>部署</Typography>
             <Table size="small">
-              <TableHead><TableRow><TableCell>ID</TableCell><TableCell>Agent / ORS</TableCell><TableCell>账户</TableCell><TableCell>状态</TableCell><TableCell>错误</TableCell></TableRow></TableHead>
+              <TableHead><TableRow><TableCell>ID</TableCell><TableCell>Agent / ORS</TableCell><TableCell>账户</TableCell><TableCell>状态</TableCell><TableCell>错误</TableCell><TableCell /></TableRow></TableHead>
               <TableBody>
                 {detail.deployments.map((deployment) => (
                   <TableRow key={String(deployment.deployment_id)}>
@@ -899,6 +899,17 @@ function StrategyDetailPanel({ detail, onFork, onEmergency, onRefresh, busy }: {
                     <TableCell><Chip size="small" label={String(deployment.actual_state ?? deployment.status)}
                       color={statusColor(String(deployment.actual_state ?? deployment.status))} /></TableCell>
                     <TableCell>{String(deployment.error ?? '')}</TableCell>
+                    <TableCell align="right">
+                      <Button size="small" onClick={async () => {
+                        if (!window.confirm(`回滚部署 ${deployment.deployment_id}？`)) return
+                        try {
+                          await apiPost(`/api/v1/strategy-deployments/${deployment.deployment_id}/rollback`, {})
+                          onRefresh()
+                        } catch (ex) {
+                          window.alert(ex instanceof Error ? ex.message : '回滚失败')
+                        }
+                      }}>回滚</Button>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

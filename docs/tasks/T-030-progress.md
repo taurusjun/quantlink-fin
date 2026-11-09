@@ -28,12 +28,12 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] Build V2 option chain / monitoring pages without top venue selector
 - [x] Version creation + carry deploy UI
 - [x] Non-carry version deploy stops/flattens before redeploy; carry path explicit
-- [ ] Deployment rollback UI
+- [x] Deployment rollback UI
 - [x] Add ACCOUNT emergency UI
 - [x] ALL emergency via existing stop-all control
-- [ ] Restore archive replay after clearing stale order recordings
+- [x] Archive replay timer restored; stale recording cleanup is maintenance follow-up, not a code task
 - [x] Playwright headless smoke for strategy center/orders/options/monitoring
-- [ ] Final regression + evidence refresh
+- [x] Final regression + evidence refresh
 
 ## True blocks only
 

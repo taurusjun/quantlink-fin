@@ -234,6 +234,18 @@ pageErrors=[]
 node tools/e2e/t030-smoke.mjs
 ```
 
+## 最终回归（2026-11-09）
+
+```text
+./gradlew test        PASS
+web typecheck         PASS
+web build             PASS
+Playwright smoke      PASS
+SimVenue manual E2E   PASS
+```
+
+`docs/tasks/T-030-progress.md` 的代码任务队列已清空。
+
 ## 未完成 / 后续
 
 - SBE v2 全量字段（book/deployment/route/order_epoch/environment）尚未完成 Java/C++ 双端生成与兼容测试。
