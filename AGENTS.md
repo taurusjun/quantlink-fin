@@ -37,6 +37,27 @@ self-accept, use SimVenue for validation and extend it when needed, do not ask
 for confirmation, keep pushing, and put every unresolved issue at the end for
 the user's later review.
 
+## Anti-stop protocol
+
+A turn may end only for one of these reasons:
+
+1. The requested scope is exhausted and verified.
+2. A true external block exists that cannot be routed around.
+3. The user explicitly says stop.
+
+The following are **not** reasons to stop:
+
+- a phase/task is complete
+- a commit was made
+- an issue was discovered
+- a remaining task is not yet implemented
+- a test is pending
+- a UI page is missing
+- a non-blocking problem needs future work
+
+When a true block exists, record it, continue every independent task, and put
+the block at the end of the final report. Do not stop to ask whether to continue.
+
 ## Authoritative venue / account mapping
 
 ```text
