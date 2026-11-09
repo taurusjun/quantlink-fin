@@ -10,6 +10,8 @@ import java.util.Map;
 public interface IndicatorMapper {
     List<Map<String, Object>> listAll();
 
+    List<Map<String, Object>> listEnabled();
+
     Map<String, Object> findById(@Param("id") String id);
 
     List<Map<String, Object>> history(@Param("id") String id, @Param("limit") int limit);
@@ -22,4 +24,6 @@ public interface IndicatorMapper {
                     @Param("value") Double value,
                     @Param("status") String status,
                     @Param("message") String message);
+
+    Double latestFillLatency(@Param("strategyId") String strategyId);
 }

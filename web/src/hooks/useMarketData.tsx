@@ -32,10 +32,22 @@ export type StrategySignal = {
   updatedAt: number
 }
 
+export type StrategyPnl = {
+  strategyId: string
+  asOf: string
+  cashFlow: number
+  marketValue: number
+  fees: number
+  pnl: number
+  source: string
+  positions?: Array<Record<string, unknown>>
+}
+
 type MarketData = {
   ticks: Record<string, MarketTick>
   indicators: Record<string, MarketIndicator>
   signals: Record<string, StrategySignal>
+  strategyPnl: Record<string, StrategyPnl>
   connected: boolean
 }
 
@@ -50,6 +62,7 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
   const [ticks, setTicks] = useState<Record<string, MarketTick>>({})
   const [indicators, setIndicators] = useState<Record<string, MarketIndicator>>({})
   const [signals, setSignals] = useState<Record<string, StrategySignal>>({})
+  const [strategyPnl, setStrategyPnl] = useState<Record<string, StrategyPnl>>({})
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
@@ -109,6 +122,9 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
           } else if (payload.type === 'strategy' && payload.strategyId) {
             const signal = payload as never as StrategySignal
             setSignals((current) => ({ ...current, [signal.strategyId]: signal }))
+          } else if (payload.type === 'strategy_pnl' && payload.strategyId) {
+            const pnl = payload as never as StrategyPnl
+            setStrategyPnl((current) => ({ ...current, [pnl.strategyId]: pnl }))
           } else if (payload.type === 'tick' && payload.instrumentId) {
             const tick = payload as never as MarketTick
             setTicks((current) => ({ ...current, [tick.instrumentId]: tick }))
@@ -129,7 +145,7 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <MarketDataContext.Provider value={{ ticks, indicators, signals, connected }}>
+    <MarketDataContext.Provider value={{ ticks, indicators, signals, strategyPnl, connected }}>
       {children}
     </MarketDataContext.Provider>
   )

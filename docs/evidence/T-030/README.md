@@ -467,8 +467,105 @@ Pair 详情:
   价差 Z-Score 指标 = true
 ```
 
+## 指标与 PnL 数据闭环（2026-11-09）
+
+### 指标
+
+`IndicatorEngine` 已改为：
+
+```text
+行情线程 -> 有界队列 offer -> 单线程 worker
+  -> 按 indicator_defs 动态计算
+  -> 写 indicator_values（约 900ms 节流）
+  -> WebSocket 推送
+```
+
+实测：
+
+```text
+indicator_defs        16
+indicator_values      479+
+全局指标              Delta/Vega/IV/IV Rank/RR25/Spread
+策略指标              SIMNOW/SIMVENUE 各 3 个
+Pair 指标             Spread/ZScore/HedgeLatency
+状态                  OK
+驾驶舱“无数据”         false
+```
+
+### 策略 PnL
+
+新增 `strategy_pnl_snapshot`，后台每秒计算、每 5 秒落库，并通过
+`type=strategy_pnl` WebSocket 消息推送：
+
+```text
+PAIR-SIMVENUE-MW9C01BR  pnl=-335.00
+SIMNOW-NIGHT-OPT        pnl=0.00（策略无归属）
+SIMVENUE-OPT-01         pnl=0.00（策略无归属）
+```
+
+策略详情同时显示账户权威 PnL（`account_pnl_snapshot` 的 equity/cash/
+deposit/withdraw/unrealized/as_of），避免把“策略无归属”误判为数据未采集。
+
+### Pair 真实双腿 E2E
+
+SimVenue 账户 `SIMVENUE-001`，策略 `PAIR-SIMVENUE-MW9C01BR`：
+
+```text
+900000000024  ag2612 B OPEN   FILLED 1  @11800
+900000000025  au2612 S OPEN   FILLED 1  @873.62
+900000000026  ag2612 S CLOSE  FILLED 1
+900000000027  au2612 B CLOSE  CANCELED 0（未成交，已撤）
+900000000028  au2612 B CLOSE  FILLED 1  @900（可成交价）
+```
+
+结果：
+
+```text
+strategy_positions ag2612=0 au2612=0
+trades=4
+strategy PnL=-335.00
+account positions 增加/回退一致
+```
+
+### SimNow 定时查询状态
+
+- 账户信息：CTP adapter 每 30 秒查询，`account_pnl_snapshot` 持续更新（实测 105 行，最新 22:29）。
+- 费率/保证金：**未在跑**。`quantlink-fin-fee-refresh.service` 于 15:40 失败，
+  `fee_refresh` 在 `./ctp_flow/fee_refresh/` 打不开 CFlow 后段错误：
+  - `instrument_fees` 最新 14:05
+  - `instrument_margins` 最新 2026-11-08 23:34
+- 根因：systemd 未设置 `WorkingDirectory`，脚本从 `/` 启动，CTP flow 相对路径不存在。
+- 修复：unit 增加 `WorkingDirectory=/root/quantlink-trading` 与
+  `ExecStartPre=mkdir -p .../ctp_flow/fee_refresh`；已部署并 `daemon-reload`。
+  下一次 timer 为次日 15:40，未在夜盘抢占 ORS 的 CTP 会话。
+- 仍待验收：修复后的 fee/margin 刷新必须产生新的 `updated_at`，且费率/保证金不为空。
+
+### SimNow 出入金
+
+最新 `account_pnl_snapshot`：
+
+```text
+account=TEST-001
+equity=22672249.04
+cash=18986725.84
+deposit=0
+withdraw=0
+unrealized=39200.00
+source=COUNTER
+as_of=2026-11-09 22:19:17
+```
+
+结论：CTP `TradingAccount.Deposit/Withdraw` 字段链路已通，当前 SimNow
+账户当日没有出入金事件，因此为 0；这不是“没有取数”。若需要非零验收，
+必须触发一笔 SimNow 入金/出金，或补 `PreBalance`/银行流水字段。
+
 ## 当前未完成 / 真实阻塞
 
-- SimNow 非零 `deposit/withdraw` 事件尚未出现：字段已贯通并持久化 0，但没有实际出入金事件可用于非零验收。
-- Pair 策略已完成配置、编辑、复制、无归属平仓拒绝和运行时单测；尚未在 SimVenue 上用真实双腿成交做完整开仓/对冲/平仓 E2E。
-- 设计稿中的“更新到当前 Agent”产品动作已改名为交易员可见的“更新版本”；agent/ORS 仅保留在后端绑定，不在交易员页面展示。
+- T-030 原始 41 项：当前初判 29 项闭环，12 项部分/未闭环（见
+  `docs/tasks/T-030-progress.md`）。
+- 策略详情仍缺 PnL、风险、对账、日志 Tab。
+- 手工簿没有独立详情/应急动作。
+- “编辑策略”未生成草稿版本；部署 drain/审批/回滚未完整演练。
+- 驾驶舱组合层仍每 2 秒轮询 `/portfolio/live`；T-018 图表/数据龄未完整验收。
+- SimNow 非零 `deposit/withdraw` 事件尚未出现；`preBalance`/资金流水未展示。
+- 完整 TC 执行、性能/Chaos、交易员最终验收未完成。

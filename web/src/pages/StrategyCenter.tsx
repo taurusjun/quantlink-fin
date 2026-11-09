@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
+import { useMarketData } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -177,6 +178,19 @@ type Indicator = {
   critical_threshold?: number | null
 }
 
+type AccountPnl = {
+  as_of?: string
+  equity?: number
+  cash?: number
+  deposit?: number
+  withdraw?: number
+  realized?: number
+  unrealized?: number
+  fees?: number
+  source?: string
+  stale?: boolean
+}
+
 type PairConfig = {
   leg1: string
   leg2: string
@@ -214,6 +228,7 @@ type StrategyDetail = {
   versions: Array<Record<string, unknown>>
   deployments: Array<Record<string, unknown>>
   accountContext?: Account
+  accountPnl?: AccountPnl | null
   accountStrategies?: Array<Record<string, unknown>>
   reconciliation?: Record<string, unknown>
 }
@@ -260,6 +275,7 @@ function contextWarning(strategy: Strategy) {
 
 export default function StrategyCenter() {
   const navigate = useNavigate()
+  const { strategyPnl } = useMarketData()
   const [overview, setOverview] = useState<Overview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -577,7 +593,9 @@ export default function StrategyCenter() {
                   </TableCell>
                   <TableCell align="right">{strategy.positionQty ?? 0}</TableCell>
                   <TableCell align="right">
-                    <Typography variant="body2" color={pnlColor(strategy.pnl)}>{money(strategy.pnl)}</Typography>
+                    <Typography variant="body2" color={pnlColor(strategyPnl[strategy.id]?.pnl ?? strategy.pnl)}>
+                      {money(strategyPnl[strategy.id]?.pnl ?? strategy.pnl)}
+                    </Typography>
                   </TableCell>
                   <TableCell>
                     <Chip size="small" label={strategy.deploymentState ?? strategy.deploymentStatus}
@@ -872,6 +890,10 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const [versionBusy, setVersionBusy] = useState(false)
   const [versionMessage, setVersionMessage] = useState('')
   const strategy = detail.strategy
+  const { strategyPnl } = useMarketData()
+  const livePnl = strategyPnl[strategy.id]
+  const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
+  const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
   const warning = contextWarning(strategy)
   return (
     <Stack spacing={2}>
@@ -935,9 +957,12 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
         </CardContent></Card>
         <Card variant="outlined"><CardContent>
           <Typography variant="caption" color="text.secondary">策略 PnL（账本）</Typography>
-          <Typography variant="h5" color={pnlColor(detail.pnl.pnl)}>{money(detail.pnl.pnl)}</Typography>
+          <Typography variant="h5" color={pnlColor(displayedPnl)}>{money(displayedPnl)}</Typography>
           <Typography variant="caption" color="text.secondary">
-            现金流 {money(detail.pnl.cashFlow)} · 费用 {money(detail.pnl.fees)} · {detail.pnl.asOf}
+            现金流 {money(livePnl?.cashFlow ?? detail.pnl.cashFlow)} · 费用 {money(livePnl?.fees ?? detail.pnl.fees)}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" display="block">
+            {livePnl ? '实时推送' : '快照'} · {pnlAsOf ? new Date(pnlAsOf).toLocaleTimeString('zh-CN') : '-'}
           </Typography>
         </CardContent></Card>
       </Box>
@@ -995,6 +1020,19 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
             <Typography variant="body2">保证金 {money(detail.accountContext.margin)}</Typography>
             <Typography variant="body2">共享策略 {detail.accountStrategies?.length ?? 0}</Typography>
           </Stack>
+          {detail.accountPnl && (
+            <Stack direction="row" spacing={3} sx={{ mt: 0.8 }} flexWrap="wrap">
+              <Typography variant="caption" color="text.secondary">
+                账户权威 PnL {money(detail.accountPnl.unrealized)} · 已实现 {money(detail.accountPnl.realized)}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                入金 {money(detail.accountPnl.deposit)} · 出金 {money(detail.accountPnl.withdraw)}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {detail.accountPnl.source ?? '-'} · {detail.accountPnl.as_of ? new Date(detail.accountPnl.as_of).toLocaleString('zh-CN') : '无快照'}
+              </Typography>
+            </Stack>
+          )}
         </CardContent></Card>
       )}
 

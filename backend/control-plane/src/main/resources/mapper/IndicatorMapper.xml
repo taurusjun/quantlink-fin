@@ -22,6 +22,14 @@
         ORDER BY d.id
     </select>
 
+    <select id="listEnabled" resultType="java.util.Map">
+        SELECT id, indicator_type, symbol, strategy_id, params_json::text AS params_json,
+               unit, timeframe
+        FROM indicator_defs
+        WHERE enabled = TRUE
+        ORDER BY id
+    </select>
+
     <select id="findById" resultType="java.util.Map">
         <include refid="indicatorColumns"/>
         WHERE d.id = #{id}
@@ -59,6 +67,16 @@
             updated_at = now()
         WHERE id = #{row.id}
     </update>
+
+    <select id="latestFillLatency" resultType="java.lang.Double">
+        SELECT EXTRACT(EPOCH FROM (max(t.created_at) - o.created_at)) * 1000
+        FROM orders o
+        JOIN trades t ON t.client_order_id = o.client_order_id
+        WHERE o.strategy_id = #{strategyId}
+        GROUP BY o.client_order_id, o.created_at
+        ORDER BY o.client_order_id DESC
+        LIMIT 1
+    </select>
 
     <insert id="insertValue">
         INSERT INTO indicator_values (indicator_id, value, status, message)

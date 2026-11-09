@@ -117,6 +117,7 @@ public class StrategyCenterController {
             Map<String, Object> account = mapper.findAccount(accountId);
             if (account != null) {
                 result.put("accountContext", accountView(account));
+                result.put("accountPnl", mapper.latestAccountPnl(accountId));
                 result.put("accountStrategies", rows(mapper.accountStrategies(accountId)));
             }
         }

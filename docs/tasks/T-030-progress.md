@@ -60,6 +60,45 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] 新增 `TC-T030-062~067` 与 `tools/e2e/t030-pair.mjs`
 - [ ] Pair 策略真实双腿成交/对冲/平仓 SimVenue E2E（当前只验证配置、归属拒绝、复制和运行时单测）
 
+## 2026-11-09 真实数据闭环（本轮）
+
+- [x] `IndicatorEngine` 改为有界队列 + 单线程异步消费，行情线程只 `offer`，不查库不计算
+- [x] 指标按 `indicator_defs` 动态计算，不再只写硬编码 ID；`indicator_values` 从 0 增至 479+
+- [x] 16 个指标定义有实时值：组合 Delta/Vega、IV、IV Rank、RR25、Spread、Pair Spread/ZScore/HedgeLatency
+- [x] `strategy_pnl_snapshot` 表 + 5 秒落库；策略 PnL 后台每秒计算并通过 WebSocket 推送
+- [x] 策略详情显示账户权威 PnL（含 deposit/withdraw）
+- [x] Pair 真实双腿 E2E：ag2612 买 1、au2612 卖 1 均 FILLED；双腿平仓、无归属平仓拒绝、PnL 实时
+- [x] SimNow `Deposit/Withdraw` 字段确认已从 CTP 取到，当前值为 0（当日无出入金事件）
+
+### 仍未闭环（初判）
+
+原始 T-030-01 ~ T-030-41：**29 项可判定闭环，12 项部分/未闭环**。
+
+| 任务 | 状态 | 缺口 |
+|---|---|---|
+| T-030-16 策略 PnL | 部分 | 实时值和快照已有；FIFO/账户对账/历史曲线未完整验收 |
+| T-030-17 账户 PnL | 部分 | deposit/withdraw=0；无非零出入金；`preBalance`/资金流水未展示 |
+| T-030-22 策略详情 | 部分 | 缺 PnL、风险、对账、日志 Tab；当前是概览+指标+持仓/订单/成交/版本 |
+| T-030-29 手工簿页面 | 部分 | 只有策略中心内手工簿 Tab/手工单，无独立手工簿详情与动作 |
+| T-030-31 策略版本 | 部分 | “编辑策略”更新基础配置，未生成新草稿版本 |
+| T-030-33 部署状态机 | 部分 | drain/审批/失败回滚未完整演练 |
+| T-030-36 账户/全局应急 | 部分 | 顶栏动作存在，范围预览/审批验收不完整 |
+| T-030-37 手工簿应急 | 未完成 | 无手工簿撤单/平仓/只减仓的独立动作 |
+| T-030-38 LIVE/SHADOW | 部分 | 标签存在，LIVE 审批/红色确认未完整验收 |
+| T-030-39 柜台健康 | 部分 | 监控页存在，按柜台/交易所下钻与故障注入未验收 |
+| T-030-40 迁移与双跑 | N/A/部分 | 本次采用 clean bootstrap，不做 V1 回填；双跑/回滚未执行 |
+| T-030-41 回归与证据 | 未完成 | 尚缺完整 TC 执行、性能/Chaos、最终交易员验收 |
+
+新增跨领域任务：
+
+- [x] T-030-42 指标动态采集
+- [x] T-030-43 策略 PnL 快照与 WebSocket 推送
+- [x] T-030-46 Pair 真实双腿 E2E
+- [x] T-030-47 SimNow 账户定时查询（CTP adapter 30s，`account_pnl_snapshot` 持续更新）
+- [ ] T-030-48 费率/保证金定时刷新验收：服务已修 WorkingDirectory，需等 15:40 或维护窗执行并确认 `instrument_fees/instrument_margins.updated_at` 刷新
+- [ ] T-030-44 驾驶舱完全数据驱动（组合层仍 2 秒轮询；T-018 图表/数据龄未完整）
+- [ ] T-030-45 SimNow 资金流水/preBalance 与非零出入金验收
+
 ## Anti-stop hook
 
 `/Users/wangjun/.config/opencode/plugins/anti-stop/index.js` subscribes to `session.idle`, reads this
