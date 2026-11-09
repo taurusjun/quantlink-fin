@@ -18,6 +18,20 @@ schema and tests together; delete the obsolete path.
 This is a P0 review gate. Reject any design or implementation whose primary
 justification is backward compatibility with the pre-V2 system.
 
+## P0 execution principle — autonomous delivery
+
+`2026-11-09` user decision:
+
+```text
+Follow the task order, implement, self-test and accept the result. Use SimVenue
+for validation and extend it when needed. Do not ask for confirmation. Do not
+stop to summarize unless the requested work is exhausted. Put all unresolved
+problems at the end for later review.
+```
+
+The old V1 pages are intentionally deleted, not adapted with compatibility code:
+`Strategies`, `ManualOrder`, `Orders`, `Monitoring`, `OptionChain`, `useVenues`.
+
 ## Authoritative venue / account mapping
 
 ```text

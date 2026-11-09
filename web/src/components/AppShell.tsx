@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import MarketTicker from './MarketTicker'
-import { useVenues } from '../hooks/useVenues'
 import { useRole } from '../hooks/useRole'
 import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import { useAppUpdate } from '../hooks/useAppUpdate'
@@ -24,17 +23,13 @@ import {
   ListItemIcon,
   ListItemText,
   ListSubheader,
-  MenuItem,
-  Select,
   Snackbar,
   TextField,
   Toolbar,
   Typography,
 } from '@mui/material'
 import DashboardIcon from '@mui/icons-material/Dashboard'
-import CandlestickChartIcon from '@mui/icons-material/CandlestickChart'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
-import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
 import TuneIcon from '@mui/icons-material/Tune'
 import MonitorHeartIcon from '@mui/icons-material/MonitorHeart'
 import HistoryIcon from '@mui/icons-material/History'
@@ -52,13 +47,9 @@ const NAV_GROUPS = [
     label: '交易',
     items: [
       { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
-      { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
       { to: '/strategy-center', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
-      { to: '/strategies', label: '策略管理', icon: <TuneIcon fontSize="small" /> },
       { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
-      { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
-      { to: '/manual', label: '手工交易', icon: <SwapHorizIcon fontSize="small" /> },
       { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
     ],
   },
@@ -81,7 +72,6 @@ const NAV_GROUPS = [
   {
     label: '运维与审计',
     items: [
-      { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
       { to: '/system-alerts', label: '系统告警', icon: <WarningAmberIcon fontSize="small" /> },
       { to: '/audit', label: '审计日志', icon: <HistoryIcon fontSize="small" /> },
       { to: '/approvals', label: '变更审批', icon: <HistoryIcon fontSize="small" /> },
@@ -91,7 +81,6 @@ const NAV_GROUPS = [
 
 export default function AppShell() {
   const online = useOnline()
-  const { venues, venue, setVenue } = useVenues()
   const { canTrade } = useRole()
   const { alerts, count } = useStrategyAlerts(5000)
   const update = useAppUpdate(60_000)
@@ -206,7 +195,6 @@ export default function AppShell() {
   }
   const location = useLocation()
   const kiosk = new URLSearchParams(location.search).get('kiosk') === '1'
-  const hideVenueSelector = location.pathname.startsWith('/strategy-center')
 
   useEffect(() => {
     setMessage('')
@@ -264,19 +252,6 @@ export default function AppShell() {
             期权/期货交易平台
           </Typography>
           <Box sx={{ flex: 1 }} />
-          {!hideVenueSelector && <Select
-            size="small"
-            value={venue}
-            onChange={(event) => setVenue(event.target.value)}
-            sx={{ height: 26, fontSize: 11, minWidth: 112 }}
-            inputProps={{ 'data-testid': 'venue-selector' }}
-          >
-            {venues.map((item) => (
-              <MenuItem key={item.id} value={item.id} disabled={!item.enabled} title={item.detail}>
-                {item.name}
-              </MenuItem>
-            ))}
-          </Select>}
           <Box sx={{ display: { xs: 'none', lg: 'flex' }, flexShrink: 0 }}>
             <MarketTicker />
           </Box>
@@ -365,9 +340,7 @@ export default function AppShell() {
                   component={NavLink}
                   to={item.to}
                   end={item.to === '/'}
-                  className={item.to === '/strategies'
-                    && location.pathname === '/strategy-view' ? 'active' : undefined}
-                  sx={{
+                                    sx={{
                     borderRadius: 1,
                     mb: 0.5,
                     '&.active': { bgcolor: 'action.selected' },
@@ -389,10 +362,7 @@ export default function AppShell() {
         <Divider sx={{ my: 1 }} />
         <Box sx={{ px: 2, py: 1 }}>
           <Typography variant="caption" color="text.secondary">
-            账户
-          </Typography>
-          <Typography variant="body2">
-            {venues.find((item) => item.id === venue)?.accountId ?? '未选择账户'}
+            策略中心 V2
           </Typography>
           <Typography variant="caption" color="text.secondary">
             版本 0.1.0 · M0

@@ -102,6 +102,41 @@
 - 之后执行了 V2 clean bootstrap：`strategies=0`、`orders=0`、`trades=0`、`positions=0`，只剩 4 个 MANUAL/4 个 UNASSIGNED book；V1 执行数据不迁移。
 - 已确认数据库中不存在 `trg_t030_*` 兼容触发器。
 
+## 旧页面删除（2026-11-09）
+
+按用户确认的“不兼容旧页面，删除”执行：
+
+- 删除 `web/src/pages/Strategies.tsx`
+- 删除 `web/src/pages/ManualOrder.tsx`
+- 删除 `web/src/pages/Orders.tsx`
+- 删除 `web/src/pages/Monitoring.tsx`
+- 删除 `web/src/pages/OptionChain.tsx`
+- 删除 `web/src/hooks/useVenues.ts`
+- 删除旧页面专用组件 `PairConfigDialog`、`VolSmileChart`
+- 顶部柜台切换器从 `AppShell` 彻底移除
+- V2 策略中心新增手工下单和新建策略入口
+
+## SBE v2 合同
+
+已在 `abi/sbe/quantlink-fin-sbe.xml` 增加并重新生成 Java/C++：
+
+- `BookId`、`CounterpartyId`、`Environment`
+- `MarketData.counterpartyId/exchange`
+- `OrderRequest.bookId/counterpartyId/exchange/deploymentId/deploymentGeneration/orderEpoch/environment`
+- `OrderUpdate.accountId/bookId/deploymentId/deploymentGeneration/counterpartyId/exchange/routeId/orderEpoch/fencingToken/environment`
+- `Trade.accountId/bookId/deploymentId/deploymentGeneration/counterpartyId/exchange/routeId/orderEpoch/fencingToken/environment`
+- `PositionSnapshot.exchange/counterpartyId`
+- `SbeRoundTripTest` 已覆盖新增字段
+
+## 版本更新门禁
+
+`StrategyDeploymentController` 新增：
+
+- 版本变化且策略仍有持仓时，默认返回
+  `409 POSITION_CARRY_CONFIRMATION_REQUIRED`
+- 必须显式 `carry=true` 才允许带仓更新
+- 绑定四元组不一致仍返回 `409 STRATEGY_BOUND_TO_CONTEXT`
+
 ## P0 原则
 
 `AGENTS.md` 已记录：新产品，不做兼容分支、旧 producer fallback、双写或 backfill。

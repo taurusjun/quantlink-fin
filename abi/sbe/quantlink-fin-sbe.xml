@@ -29,6 +29,9 @@
         <type name="TradingDay" primitiveType="char" length="8" characterEncoding="US-ASCII"/>
         <type name="Reason" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
         <type name="GatewayId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
+        <type name="BookId" primitiveType="char" length="36" characterEncoding="US-ASCII"/>
+        <type name="CounterpartyId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
+        <type name="Environment" primitiveType="char" length="16" characterEncoding="US-ASCII"/>
         <type name="HealthMessage" primitiveType="char" length="128" characterEncoding="US-ASCII"/>
 
         <enum name="InstrumentType" encodingType="uint8">
@@ -103,6 +106,8 @@
         <field name="volume" id="4" type="int64"/>
         <field name="openInterest" id="5" type="double"/>
         <field name="synthetic" id="6" type="uint8"/>
+        <field name="counterpartyId" id="7" type="CounterpartyId"/>
+        <field name="exchange" id="8" type="Exchange"/>
         <group name="Bids" id="10" dimensionType="groupSizeEncoding">
             <field name="price" id="11" type="double"/>
             <field name="qty" id="12" type="int32"/>
@@ -130,6 +135,13 @@
         <field name="fencingToken" id="14" type="uint64"/>
         <field name="requestId" id="15" type="RequestId"/>
         <field name="strategyKey" id="16" type="StrategyKey"/>
+        <field name="bookId" id="17" type="BookId"/>
+        <field name="counterpartyId" id="18" type="CounterpartyId"/>
+        <field name="exchange" id="19" type="Exchange"/>
+        <field name="deploymentId" id="20" type="uint64"/>
+        <field name="deploymentGeneration" id="21" type="uint64"/>
+        <field name="orderEpoch" id="22" type="uint64"/>
+        <field name="environment" id="23" type="Environment"/>
     </sbe:message>
 
     <sbe:message name="OrderUpdate" id="4" description="Order status update">
@@ -145,6 +157,16 @@
         <field name="strategyKey" id="10" type="StrategyKey"/>
         <!-- Monotonic per-order update sequence, survived adapter restarts. -->
         <field name="sequence" id="11" type="uint64"/>
+        <field name="accountId" id="12" type="AccountId"/>
+        <field name="bookId" id="13" type="BookId"/>
+        <field name="deploymentId" id="14" type="uint64"/>
+        <field name="deploymentGeneration" id="15" type="uint64"/>
+        <field name="counterpartyId" id="16" type="CounterpartyId"/>
+        <field name="exchange" id="17" type="Exchange"/>
+        <field name="routeId" id="18" type="OrderId"/>
+        <field name="orderEpoch" id="19" type="uint64"/>
+        <field name="fencingToken" id="20" type="uint64"/>
+        <field name="environment" id="21" type="Environment"/>
     </sbe:message>
 
     <sbe:message name="Trade" id="5" description="Trade/fill event">
@@ -157,6 +179,16 @@
         <field name="timestamp" id="7" type="uint64"/>
         <field name="requestId" id="8" type="RequestId"/>
         <field name="strategyKey" id="9" type="StrategyKey"/>
+        <field name="accountId" id="10" type="AccountId"/>
+        <field name="bookId" id="11" type="BookId"/>
+        <field name="deploymentId" id="12" type="uint64"/>
+        <field name="deploymentGeneration" id="13" type="uint64"/>
+        <field name="counterpartyId" id="14" type="CounterpartyId"/>
+        <field name="exchange" id="15" type="Exchange"/>
+        <field name="routeId" id="16" type="OrderId"/>
+        <field name="orderEpoch" id="17" type="uint64"/>
+        <field name="fencingToken" id="18" type="uint64"/>
+        <field name="environment" id="19" type="Environment"/>
     </sbe:message>
 
     <sbe:message name="AccountSnapshot" id="6" description="Account funds snapshot">
@@ -184,6 +216,8 @@
         <field name="timestamp" id="10" type="uint64"/>
         <field name="longAvgPrice" id="11" type="double"/>
         <field name="shortAvgPrice" id="12" type="double"/>
+        <field name="exchange" id="13" type="Exchange"/>
+        <field name="counterpartyId" id="14" type="CounterpartyId"/>
     </sbe:message>
 
     <sbe:message name="CancelRequest" id="9" description="Cancel an existing order">

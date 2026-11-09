@@ -28,7 +28,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/strategy-deployments")
 public class StrategyDeploymentController {
-    public record CreateRequest(String strategyId, String version, String mode, String orsId) {
+    public record CreateRequest(String strategyId, String version, String mode, String orsId,
+                                Boolean carry) {
     }
 
     public record AckRequest(Long generation, String actualState, String error) {
@@ -120,6 +121,14 @@ public class StrategyDeploymentController {
         if (strategy == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                 "unknown strategy: " + request.strategyId());
+        }
+        boolean versionChange = strategy.get("current_version") != null
+            && !version.equals(String.valueOf(strategy.get("current_version")));
+        if (versionChange && strategyCenter.openPositionQty(request.strategyId()) > 0
+            && !Boolean.TRUE.equals(request.carry())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "POSITION_CARRY_CONFIRMATION_REQUIRED: flatten the strategy before changing version, "
+                    + "or explicitly set carry=true");
         }
         if (strategy.get("bound_agent_id") != null) {
             boolean same = agentId.equals(String.valueOf(strategy.get("bound_agent_id")))

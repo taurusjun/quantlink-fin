@@ -119,7 +119,7 @@ private:
     }
 
 public:
-    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(221);
+    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(393);
     static constexpr std::uint16_t SBE_TEMPLATE_ID = static_cast<std::uint16_t>(5);
     static constexpr std::uint16_t SBE_SCHEMA_ID = static_cast<std::uint16_t>(1);
     static constexpr std::uint16_t SBE_SCHEMA_VERSION = static_cast<std::uint16_t>(0);
@@ -177,7 +177,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint16_t sbeBlockLength() SBE_NOEXCEPT
     {
-        return static_cast<std::uint16_t>(221);
+        return static_cast<std::uint16_t>(393);
     }
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t sbeBlockAndHeaderLength() SBE_NOEXCEPT
@@ -1576,6 +1576,1680 @@ public:
     }
     #endif
 
+    SBE_NODISCARD static const char *accountIdMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t accountIdId() SBE_NOEXCEPT
+    {
+        return 10;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t accountIdSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool accountIdInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t accountIdEncodingOffset() SBE_NOEXCEPT
+    {
+        return 221;
+    }
+
+    static SBE_CONSTEXPR char accountIdNullValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(0);
+    }
+
+    static SBE_CONSTEXPR char accountIdMinValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(32);
+    }
+
+    static SBE_CONSTEXPR char accountIdMaxValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(126);
+    }
+
+    static SBE_CONSTEXPR std::size_t accountIdEncodingLength() SBE_NOEXCEPT
+    {
+        return 16;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t accountIdLength() SBE_NOEXCEPT
+    {
+        return 16;
+    }
+
+    SBE_NODISCARD const char *accountId() const SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 221;
+    }
+
+    SBE_NODISCARD char *accountId() SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 221;
+    }
+
+    SBE_NODISCARD char accountId(const std::uint64_t index) const
+    {
+        if (index >= 16)
+        {
+            throw std::runtime_error("index out of range for accountId [E104]");
+        }
+
+        char val;
+        std::memcpy(&val, m_buffer + m_offset + 221 + (index * 1), sizeof(char));
+        return (val);
+    }
+
+    Trade &accountId(const std::uint64_t index, const char value)
+    {
+        if (index >= 16)
+        {
+            throw std::runtime_error("index out of range for accountId [E105]");
+        }
+
+        char val = (value);
+        std::memcpy(m_buffer + m_offset + 221 + (index * 1), &val, sizeof(char));
+        return *this;
+    }
+
+    std::uint64_t getAccountId(char *const dst, const std::uint64_t length) const
+    {
+        if (length > 16)
+        {
+            throw std::runtime_error("length too large for getAccountId [E106]");
+        }
+
+        std::memcpy(dst, m_buffer + m_offset + 221, sizeof(char) * static_cast<std::size_t>(length));
+        return length;
+    }
+
+    #ifdef SBE_USE_SPAN
+    SBE_NODISCARD std::span<const char> getAccountIdAsSpan() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 221;
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 16);
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putAccountId(std::span<const char, N> src) SBE_NOEXCEPT
+    {
+        static_assert(N <= 16, "array too large for putAccountId");
+
+        std::memcpy(m_buffer + m_offset + 221, src.data(), sizeof(char) * N);
+        for (std::size_t start = N; start < 16; ++start)
+        {
+            m_buffer[m_offset + 221 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <typename T>
+    Trade &putAccountId(T&& src)  SBE_NOEXCEPT requires
+        (std::is_pointer_v<std::remove_reference_t<T>> &&
+         !std::is_array_v<std::remove_reference_t<T>>)
+    #else
+    Trade &putAccountId(const char *const src) SBE_NOEXCEPT
+    #endif
+    {
+        std::memcpy(m_buffer + m_offset + 221, src, sizeof(char) * 16);
+        return *this;
+    }
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putAccountId(const char (&src)[N]) SBE_NOEXCEPT
+    {
+        return putAccountId(std::span<const char, N>(src));
+    }
+    #endif
+
+    SBE_NODISCARD std::string getAccountIdAsString() const
+    {
+        const char *buffer = m_buffer + m_offset + 221;
+        std::size_t length = 0;
+
+        for (; length < 16 && *(buffer + length) != '\0'; ++length);
+        std::string result(buffer, length);
+
+        return result;
+    }
+
+    std::string getAccountIdAsJsonEscapedString()
+    {
+        std::ostringstream oss;
+        std::string s = getAccountIdAsString();
+
+        for (const auto c : s)
+        {
+            switch (c)
+            {
+                case '"': oss << "\\\""; break;
+                case '\\': oss << "\\\\"; break;
+                case '\b': oss << "\\b"; break;
+                case '\f': oss << "\\f"; break;
+                case '\n': oss << "\\n"; break;
+                case '\r': oss << "\\r"; break;
+                case '\t': oss << "\\t"; break;
+
+                default:
+                    if ('\x00' <= c && c <= '\x1f')
+                    {
+                        oss << "\\u" << std::hex << std::setw(4)
+                            << std::setfill('0') << (int)(c);
+                    }
+                    else
+                    {
+                        oss << c;
+                    }
+            }
+        }
+
+        return oss.str();
+    }
+
+    #ifdef SBE_USE_STRING_VIEW
+    SBE_NODISCARD std::string_view getAccountIdAsStringView() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 221;
+        std::size_t length = 0;
+
+        for (; length < 16 && *(buffer + length) != '\0'; ++length);
+        std::string_view result(buffer, length);
+
+        return result;
+    }
+    #endif
+
+    #ifdef SBE_USE_STRING_VIEW
+    Trade &putAccountId(const std::string_view str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 16)
+        {
+            throw std::runtime_error("string too large for putAccountId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 221, str.data(), srcLength);
+        for (std::size_t start = srcLength; start < 16; ++start)
+        {
+            m_buffer[m_offset + 221 + start] = 0;
+        }
+
+        return *this;
+    }
+    #else
+    Trade &putAccountId(const std::string &str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 16)
+        {
+            throw std::runtime_error("string too large for putAccountId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 221, str.c_str(), srcLength);
+        for (std::size_t start = srcLength; start < 16; ++start)
+        {
+            m_buffer[m_offset + 221 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    SBE_NODISCARD static const char *bookIdMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t bookIdId() SBE_NOEXCEPT
+    {
+        return 11;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t bookIdSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool bookIdInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t bookIdEncodingOffset() SBE_NOEXCEPT
+    {
+        return 237;
+    }
+
+    static SBE_CONSTEXPR char bookIdNullValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(0);
+    }
+
+    static SBE_CONSTEXPR char bookIdMinValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(32);
+    }
+
+    static SBE_CONSTEXPR char bookIdMaxValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(126);
+    }
+
+    static SBE_CONSTEXPR std::size_t bookIdEncodingLength() SBE_NOEXCEPT
+    {
+        return 36;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t bookIdLength() SBE_NOEXCEPT
+    {
+        return 36;
+    }
+
+    SBE_NODISCARD const char *bookId() const SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 237;
+    }
+
+    SBE_NODISCARD char *bookId() SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 237;
+    }
+
+    SBE_NODISCARD char bookId(const std::uint64_t index) const
+    {
+        if (index >= 36)
+        {
+            throw std::runtime_error("index out of range for bookId [E104]");
+        }
+
+        char val;
+        std::memcpy(&val, m_buffer + m_offset + 237 + (index * 1), sizeof(char));
+        return (val);
+    }
+
+    Trade &bookId(const std::uint64_t index, const char value)
+    {
+        if (index >= 36)
+        {
+            throw std::runtime_error("index out of range for bookId [E105]");
+        }
+
+        char val = (value);
+        std::memcpy(m_buffer + m_offset + 237 + (index * 1), &val, sizeof(char));
+        return *this;
+    }
+
+    std::uint64_t getBookId(char *const dst, const std::uint64_t length) const
+    {
+        if (length > 36)
+        {
+            throw std::runtime_error("length too large for getBookId [E106]");
+        }
+
+        std::memcpy(dst, m_buffer + m_offset + 237, sizeof(char) * static_cast<std::size_t>(length));
+        return length;
+    }
+
+    #ifdef SBE_USE_SPAN
+    SBE_NODISCARD std::span<const char> getBookIdAsSpan() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 237;
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 36);
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putBookId(std::span<const char, N> src) SBE_NOEXCEPT
+    {
+        static_assert(N <= 36, "array too large for putBookId");
+
+        std::memcpy(m_buffer + m_offset + 237, src.data(), sizeof(char) * N);
+        for (std::size_t start = N; start < 36; ++start)
+        {
+            m_buffer[m_offset + 237 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <typename T>
+    Trade &putBookId(T&& src)  SBE_NOEXCEPT requires
+        (std::is_pointer_v<std::remove_reference_t<T>> &&
+         !std::is_array_v<std::remove_reference_t<T>>)
+    #else
+    Trade &putBookId(const char *const src) SBE_NOEXCEPT
+    #endif
+    {
+        std::memcpy(m_buffer + m_offset + 237, src, sizeof(char) * 36);
+        return *this;
+    }
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putBookId(const char (&src)[N]) SBE_NOEXCEPT
+    {
+        return putBookId(std::span<const char, N>(src));
+    }
+    #endif
+
+    SBE_NODISCARD std::string getBookIdAsString() const
+    {
+        const char *buffer = m_buffer + m_offset + 237;
+        std::size_t length = 0;
+
+        for (; length < 36 && *(buffer + length) != '\0'; ++length);
+        std::string result(buffer, length);
+
+        return result;
+    }
+
+    std::string getBookIdAsJsonEscapedString()
+    {
+        std::ostringstream oss;
+        std::string s = getBookIdAsString();
+
+        for (const auto c : s)
+        {
+            switch (c)
+            {
+                case '"': oss << "\\\""; break;
+                case '\\': oss << "\\\\"; break;
+                case '\b': oss << "\\b"; break;
+                case '\f': oss << "\\f"; break;
+                case '\n': oss << "\\n"; break;
+                case '\r': oss << "\\r"; break;
+                case '\t': oss << "\\t"; break;
+
+                default:
+                    if ('\x00' <= c && c <= '\x1f')
+                    {
+                        oss << "\\u" << std::hex << std::setw(4)
+                            << std::setfill('0') << (int)(c);
+                    }
+                    else
+                    {
+                        oss << c;
+                    }
+            }
+        }
+
+        return oss.str();
+    }
+
+    #ifdef SBE_USE_STRING_VIEW
+    SBE_NODISCARD std::string_view getBookIdAsStringView() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 237;
+        std::size_t length = 0;
+
+        for (; length < 36 && *(buffer + length) != '\0'; ++length);
+        std::string_view result(buffer, length);
+
+        return result;
+    }
+    #endif
+
+    #ifdef SBE_USE_STRING_VIEW
+    Trade &putBookId(const std::string_view str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 36)
+        {
+            throw std::runtime_error("string too large for putBookId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 237, str.data(), srcLength);
+        for (std::size_t start = srcLength; start < 36; ++start)
+        {
+            m_buffer[m_offset + 237 + start] = 0;
+        }
+
+        return *this;
+    }
+    #else
+    Trade &putBookId(const std::string &str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 36)
+        {
+            throw std::runtime_error("string too large for putBookId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 237, str.c_str(), srcLength);
+        for (std::size_t start = srcLength; start < 36; ++start)
+        {
+            m_buffer[m_offset + 237 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    SBE_NODISCARD static const char *deploymentIdMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t deploymentIdId() SBE_NOEXCEPT
+    {
+        return 12;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t deploymentIdSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool deploymentIdInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t deploymentIdEncodingOffset() SBE_NOEXCEPT
+    {
+        return 273;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t deploymentIdNullValue() SBE_NOEXCEPT
+    {
+        return SBE_NULLVALUE_UINT64;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t deploymentIdMinValue() SBE_NOEXCEPT
+    {
+        return UINT64_C(0x0);
+    }
+
+    static SBE_CONSTEXPR std::uint64_t deploymentIdMaxValue() SBE_NOEXCEPT
+    {
+        return UINT64_C(0xfffffffffffffffe);
+    }
+
+    static SBE_CONSTEXPR std::size_t deploymentIdEncodingLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    SBE_NODISCARD std::uint64_t deploymentId() const SBE_NOEXCEPT
+    {
+        std::uint64_t val;
+        std::memcpy(&val, m_buffer + m_offset + 273, sizeof(std::uint64_t));
+        return SBE_LITTLE_ENDIAN_ENCODE_64(val);
+    }
+
+    Trade &deploymentId(const std::uint64_t value) SBE_NOEXCEPT
+    {
+        std::uint64_t val = SBE_LITTLE_ENDIAN_ENCODE_64(value);
+        std::memcpy(m_buffer + m_offset + 273, &val, sizeof(std::uint64_t));
+        return *this;
+    }
+
+    SBE_NODISCARD static const char *deploymentGenerationMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t deploymentGenerationId() SBE_NOEXCEPT
+    {
+        return 13;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t deploymentGenerationSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool deploymentGenerationInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t deploymentGenerationEncodingOffset() SBE_NOEXCEPT
+    {
+        return 281;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t deploymentGenerationNullValue() SBE_NOEXCEPT
+    {
+        return SBE_NULLVALUE_UINT64;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t deploymentGenerationMinValue() SBE_NOEXCEPT
+    {
+        return UINT64_C(0x0);
+    }
+
+    static SBE_CONSTEXPR std::uint64_t deploymentGenerationMaxValue() SBE_NOEXCEPT
+    {
+        return UINT64_C(0xfffffffffffffffe);
+    }
+
+    static SBE_CONSTEXPR std::size_t deploymentGenerationEncodingLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    SBE_NODISCARD std::uint64_t deploymentGeneration() const SBE_NOEXCEPT
+    {
+        std::uint64_t val;
+        std::memcpy(&val, m_buffer + m_offset + 281, sizeof(std::uint64_t));
+        return SBE_LITTLE_ENDIAN_ENCODE_64(val);
+    }
+
+    Trade &deploymentGeneration(const std::uint64_t value) SBE_NOEXCEPT
+    {
+        std::uint64_t val = SBE_LITTLE_ENDIAN_ENCODE_64(value);
+        std::memcpy(m_buffer + m_offset + 281, &val, sizeof(std::uint64_t));
+        return *this;
+    }
+
+    SBE_NODISCARD static const char *counterpartyIdMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t counterpartyIdId() SBE_NOEXCEPT
+    {
+        return 14;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t counterpartyIdSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool counterpartyIdInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t counterpartyIdEncodingOffset() SBE_NOEXCEPT
+    {
+        return 289;
+    }
+
+    static SBE_CONSTEXPR char counterpartyIdNullValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(0);
+    }
+
+    static SBE_CONSTEXPR char counterpartyIdMinValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(32);
+    }
+
+    static SBE_CONSTEXPR char counterpartyIdMaxValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(126);
+    }
+
+    static SBE_CONSTEXPR std::size_t counterpartyIdEncodingLength() SBE_NOEXCEPT
+    {
+        return 32;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t counterpartyIdLength() SBE_NOEXCEPT
+    {
+        return 32;
+    }
+
+    SBE_NODISCARD const char *counterpartyId() const SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 289;
+    }
+
+    SBE_NODISCARD char *counterpartyId() SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 289;
+    }
+
+    SBE_NODISCARD char counterpartyId(const std::uint64_t index) const
+    {
+        if (index >= 32)
+        {
+            throw std::runtime_error("index out of range for counterpartyId [E104]");
+        }
+
+        char val;
+        std::memcpy(&val, m_buffer + m_offset + 289 + (index * 1), sizeof(char));
+        return (val);
+    }
+
+    Trade &counterpartyId(const std::uint64_t index, const char value)
+    {
+        if (index >= 32)
+        {
+            throw std::runtime_error("index out of range for counterpartyId [E105]");
+        }
+
+        char val = (value);
+        std::memcpy(m_buffer + m_offset + 289 + (index * 1), &val, sizeof(char));
+        return *this;
+    }
+
+    std::uint64_t getCounterpartyId(char *const dst, const std::uint64_t length) const
+    {
+        if (length > 32)
+        {
+            throw std::runtime_error("length too large for getCounterpartyId [E106]");
+        }
+
+        std::memcpy(dst, m_buffer + m_offset + 289, sizeof(char) * static_cast<std::size_t>(length));
+        return length;
+    }
+
+    #ifdef SBE_USE_SPAN
+    SBE_NODISCARD std::span<const char> getCounterpartyIdAsSpan() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 289;
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 32);
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putCounterpartyId(std::span<const char, N> src) SBE_NOEXCEPT
+    {
+        static_assert(N <= 32, "array too large for putCounterpartyId");
+
+        std::memcpy(m_buffer + m_offset + 289, src.data(), sizeof(char) * N);
+        for (std::size_t start = N; start < 32; ++start)
+        {
+            m_buffer[m_offset + 289 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <typename T>
+    Trade &putCounterpartyId(T&& src)  SBE_NOEXCEPT requires
+        (std::is_pointer_v<std::remove_reference_t<T>> &&
+         !std::is_array_v<std::remove_reference_t<T>>)
+    #else
+    Trade &putCounterpartyId(const char *const src) SBE_NOEXCEPT
+    #endif
+    {
+        std::memcpy(m_buffer + m_offset + 289, src, sizeof(char) * 32);
+        return *this;
+    }
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putCounterpartyId(const char (&src)[N]) SBE_NOEXCEPT
+    {
+        return putCounterpartyId(std::span<const char, N>(src));
+    }
+    #endif
+
+    SBE_NODISCARD std::string getCounterpartyIdAsString() const
+    {
+        const char *buffer = m_buffer + m_offset + 289;
+        std::size_t length = 0;
+
+        for (; length < 32 && *(buffer + length) != '\0'; ++length);
+        std::string result(buffer, length);
+
+        return result;
+    }
+
+    std::string getCounterpartyIdAsJsonEscapedString()
+    {
+        std::ostringstream oss;
+        std::string s = getCounterpartyIdAsString();
+
+        for (const auto c : s)
+        {
+            switch (c)
+            {
+                case '"': oss << "\\\""; break;
+                case '\\': oss << "\\\\"; break;
+                case '\b': oss << "\\b"; break;
+                case '\f': oss << "\\f"; break;
+                case '\n': oss << "\\n"; break;
+                case '\r': oss << "\\r"; break;
+                case '\t': oss << "\\t"; break;
+
+                default:
+                    if ('\x00' <= c && c <= '\x1f')
+                    {
+                        oss << "\\u" << std::hex << std::setw(4)
+                            << std::setfill('0') << (int)(c);
+                    }
+                    else
+                    {
+                        oss << c;
+                    }
+            }
+        }
+
+        return oss.str();
+    }
+
+    #ifdef SBE_USE_STRING_VIEW
+    SBE_NODISCARD std::string_view getCounterpartyIdAsStringView() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 289;
+        std::size_t length = 0;
+
+        for (; length < 32 && *(buffer + length) != '\0'; ++length);
+        std::string_view result(buffer, length);
+
+        return result;
+    }
+    #endif
+
+    #ifdef SBE_USE_STRING_VIEW
+    Trade &putCounterpartyId(const std::string_view str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 32)
+        {
+            throw std::runtime_error("string too large for putCounterpartyId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 289, str.data(), srcLength);
+        for (std::size_t start = srcLength; start < 32; ++start)
+        {
+            m_buffer[m_offset + 289 + start] = 0;
+        }
+
+        return *this;
+    }
+    #else
+    Trade &putCounterpartyId(const std::string &str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 32)
+        {
+            throw std::runtime_error("string too large for putCounterpartyId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 289, str.c_str(), srcLength);
+        for (std::size_t start = srcLength; start < 32; ++start)
+        {
+            m_buffer[m_offset + 289 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    SBE_NODISCARD static const char *exchangeMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t exchangeId() SBE_NOEXCEPT
+    {
+        return 15;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t exchangeSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool exchangeInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t exchangeEncodingOffset() SBE_NOEXCEPT
+    {
+        return 321;
+    }
+
+    static SBE_CONSTEXPR char exchangeNullValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(0);
+    }
+
+    static SBE_CONSTEXPR char exchangeMinValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(32);
+    }
+
+    static SBE_CONSTEXPR char exchangeMaxValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(126);
+    }
+
+    static SBE_CONSTEXPR std::size_t exchangeEncodingLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t exchangeLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    SBE_NODISCARD const char *exchange() const SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 321;
+    }
+
+    SBE_NODISCARD char *exchange() SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 321;
+    }
+
+    SBE_NODISCARD char exchange(const std::uint64_t index) const
+    {
+        if (index >= 8)
+        {
+            throw std::runtime_error("index out of range for exchange [E104]");
+        }
+
+        char val;
+        std::memcpy(&val, m_buffer + m_offset + 321 + (index * 1), sizeof(char));
+        return (val);
+    }
+
+    Trade &exchange(const std::uint64_t index, const char value)
+    {
+        if (index >= 8)
+        {
+            throw std::runtime_error("index out of range for exchange [E105]");
+        }
+
+        char val = (value);
+        std::memcpy(m_buffer + m_offset + 321 + (index * 1), &val, sizeof(char));
+        return *this;
+    }
+
+    std::uint64_t getExchange(char *const dst, const std::uint64_t length) const
+    {
+        if (length > 8)
+        {
+            throw std::runtime_error("length too large for getExchange [E106]");
+        }
+
+        std::memcpy(dst, m_buffer + m_offset + 321, sizeof(char) * static_cast<std::size_t>(length));
+        return length;
+    }
+
+    #ifdef SBE_USE_SPAN
+    SBE_NODISCARD std::span<const char> getExchangeAsSpan() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 321;
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 8);
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putExchange(std::span<const char, N> src) SBE_NOEXCEPT
+    {
+        static_assert(N <= 8, "array too large for putExchange");
+
+        std::memcpy(m_buffer + m_offset + 321, src.data(), sizeof(char) * N);
+        for (std::size_t start = N; start < 8; ++start)
+        {
+            m_buffer[m_offset + 321 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <typename T>
+    Trade &putExchange(T&& src)  SBE_NOEXCEPT requires
+        (std::is_pointer_v<std::remove_reference_t<T>> &&
+         !std::is_array_v<std::remove_reference_t<T>>)
+    #else
+    Trade &putExchange(const char *const src) SBE_NOEXCEPT
+    #endif
+    {
+        std::memcpy(m_buffer + m_offset + 321, src, sizeof(char) * 8);
+        return *this;
+    }
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putExchange(const char (&src)[N]) SBE_NOEXCEPT
+    {
+        return putExchange(std::span<const char, N>(src));
+    }
+    #endif
+
+    SBE_NODISCARD std::string getExchangeAsString() const
+    {
+        const char *buffer = m_buffer + m_offset + 321;
+        std::size_t length = 0;
+
+        for (; length < 8 && *(buffer + length) != '\0'; ++length);
+        std::string result(buffer, length);
+
+        return result;
+    }
+
+    std::string getExchangeAsJsonEscapedString()
+    {
+        std::ostringstream oss;
+        std::string s = getExchangeAsString();
+
+        for (const auto c : s)
+        {
+            switch (c)
+            {
+                case '"': oss << "\\\""; break;
+                case '\\': oss << "\\\\"; break;
+                case '\b': oss << "\\b"; break;
+                case '\f': oss << "\\f"; break;
+                case '\n': oss << "\\n"; break;
+                case '\r': oss << "\\r"; break;
+                case '\t': oss << "\\t"; break;
+
+                default:
+                    if ('\x00' <= c && c <= '\x1f')
+                    {
+                        oss << "\\u" << std::hex << std::setw(4)
+                            << std::setfill('0') << (int)(c);
+                    }
+                    else
+                    {
+                        oss << c;
+                    }
+            }
+        }
+
+        return oss.str();
+    }
+
+    #ifdef SBE_USE_STRING_VIEW
+    SBE_NODISCARD std::string_view getExchangeAsStringView() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 321;
+        std::size_t length = 0;
+
+        for (; length < 8 && *(buffer + length) != '\0'; ++length);
+        std::string_view result(buffer, length);
+
+        return result;
+    }
+    #endif
+
+    #ifdef SBE_USE_STRING_VIEW
+    Trade &putExchange(const std::string_view str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 8)
+        {
+            throw std::runtime_error("string too large for putExchange [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 321, str.data(), srcLength);
+        for (std::size_t start = srcLength; start < 8; ++start)
+        {
+            m_buffer[m_offset + 321 + start] = 0;
+        }
+
+        return *this;
+    }
+    #else
+    Trade &putExchange(const std::string &str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 8)
+        {
+            throw std::runtime_error("string too large for putExchange [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 321, str.c_str(), srcLength);
+        for (std::size_t start = srcLength; start < 8; ++start)
+        {
+            m_buffer[m_offset + 321 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    SBE_NODISCARD static const char *routeIdMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t routeIdId() SBE_NOEXCEPT
+    {
+        return 16;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t routeIdSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool routeIdInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t routeIdEncodingOffset() SBE_NOEXCEPT
+    {
+        return 329;
+    }
+
+    static SBE_CONSTEXPR char routeIdNullValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(0);
+    }
+
+    static SBE_CONSTEXPR char routeIdMinValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(32);
+    }
+
+    static SBE_CONSTEXPR char routeIdMaxValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(126);
+    }
+
+    static SBE_CONSTEXPR std::size_t routeIdEncodingLength() SBE_NOEXCEPT
+    {
+        return 32;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t routeIdLength() SBE_NOEXCEPT
+    {
+        return 32;
+    }
+
+    SBE_NODISCARD const char *routeId() const SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 329;
+    }
+
+    SBE_NODISCARD char *routeId() SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 329;
+    }
+
+    SBE_NODISCARD char routeId(const std::uint64_t index) const
+    {
+        if (index >= 32)
+        {
+            throw std::runtime_error("index out of range for routeId [E104]");
+        }
+
+        char val;
+        std::memcpy(&val, m_buffer + m_offset + 329 + (index * 1), sizeof(char));
+        return (val);
+    }
+
+    Trade &routeId(const std::uint64_t index, const char value)
+    {
+        if (index >= 32)
+        {
+            throw std::runtime_error("index out of range for routeId [E105]");
+        }
+
+        char val = (value);
+        std::memcpy(m_buffer + m_offset + 329 + (index * 1), &val, sizeof(char));
+        return *this;
+    }
+
+    std::uint64_t getRouteId(char *const dst, const std::uint64_t length) const
+    {
+        if (length > 32)
+        {
+            throw std::runtime_error("length too large for getRouteId [E106]");
+        }
+
+        std::memcpy(dst, m_buffer + m_offset + 329, sizeof(char) * static_cast<std::size_t>(length));
+        return length;
+    }
+
+    #ifdef SBE_USE_SPAN
+    SBE_NODISCARD std::span<const char> getRouteIdAsSpan() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 329;
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 32);
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putRouteId(std::span<const char, N> src) SBE_NOEXCEPT
+    {
+        static_assert(N <= 32, "array too large for putRouteId");
+
+        std::memcpy(m_buffer + m_offset + 329, src.data(), sizeof(char) * N);
+        for (std::size_t start = N; start < 32; ++start)
+        {
+            m_buffer[m_offset + 329 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <typename T>
+    Trade &putRouteId(T&& src)  SBE_NOEXCEPT requires
+        (std::is_pointer_v<std::remove_reference_t<T>> &&
+         !std::is_array_v<std::remove_reference_t<T>>)
+    #else
+    Trade &putRouteId(const char *const src) SBE_NOEXCEPT
+    #endif
+    {
+        std::memcpy(m_buffer + m_offset + 329, src, sizeof(char) * 32);
+        return *this;
+    }
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putRouteId(const char (&src)[N]) SBE_NOEXCEPT
+    {
+        return putRouteId(std::span<const char, N>(src));
+    }
+    #endif
+
+    SBE_NODISCARD std::string getRouteIdAsString() const
+    {
+        const char *buffer = m_buffer + m_offset + 329;
+        std::size_t length = 0;
+
+        for (; length < 32 && *(buffer + length) != '\0'; ++length);
+        std::string result(buffer, length);
+
+        return result;
+    }
+
+    std::string getRouteIdAsJsonEscapedString()
+    {
+        std::ostringstream oss;
+        std::string s = getRouteIdAsString();
+
+        for (const auto c : s)
+        {
+            switch (c)
+            {
+                case '"': oss << "\\\""; break;
+                case '\\': oss << "\\\\"; break;
+                case '\b': oss << "\\b"; break;
+                case '\f': oss << "\\f"; break;
+                case '\n': oss << "\\n"; break;
+                case '\r': oss << "\\r"; break;
+                case '\t': oss << "\\t"; break;
+
+                default:
+                    if ('\x00' <= c && c <= '\x1f')
+                    {
+                        oss << "\\u" << std::hex << std::setw(4)
+                            << std::setfill('0') << (int)(c);
+                    }
+                    else
+                    {
+                        oss << c;
+                    }
+            }
+        }
+
+        return oss.str();
+    }
+
+    #ifdef SBE_USE_STRING_VIEW
+    SBE_NODISCARD std::string_view getRouteIdAsStringView() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 329;
+        std::size_t length = 0;
+
+        for (; length < 32 && *(buffer + length) != '\0'; ++length);
+        std::string_view result(buffer, length);
+
+        return result;
+    }
+    #endif
+
+    #ifdef SBE_USE_STRING_VIEW
+    Trade &putRouteId(const std::string_view str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 32)
+        {
+            throw std::runtime_error("string too large for putRouteId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 329, str.data(), srcLength);
+        for (std::size_t start = srcLength; start < 32; ++start)
+        {
+            m_buffer[m_offset + 329 + start] = 0;
+        }
+
+        return *this;
+    }
+    #else
+    Trade &putRouteId(const std::string &str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 32)
+        {
+            throw std::runtime_error("string too large for putRouteId [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 329, str.c_str(), srcLength);
+        for (std::size_t start = srcLength; start < 32; ++start)
+        {
+            m_buffer[m_offset + 329 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    SBE_NODISCARD static const char *orderEpochMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t orderEpochId() SBE_NOEXCEPT
+    {
+        return 17;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t orderEpochSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool orderEpochInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t orderEpochEncodingOffset() SBE_NOEXCEPT
+    {
+        return 361;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t orderEpochNullValue() SBE_NOEXCEPT
+    {
+        return SBE_NULLVALUE_UINT64;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t orderEpochMinValue() SBE_NOEXCEPT
+    {
+        return UINT64_C(0x0);
+    }
+
+    static SBE_CONSTEXPR std::uint64_t orderEpochMaxValue() SBE_NOEXCEPT
+    {
+        return UINT64_C(0xfffffffffffffffe);
+    }
+
+    static SBE_CONSTEXPR std::size_t orderEpochEncodingLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    SBE_NODISCARD std::uint64_t orderEpoch() const SBE_NOEXCEPT
+    {
+        std::uint64_t val;
+        std::memcpy(&val, m_buffer + m_offset + 361, sizeof(std::uint64_t));
+        return SBE_LITTLE_ENDIAN_ENCODE_64(val);
+    }
+
+    Trade &orderEpoch(const std::uint64_t value) SBE_NOEXCEPT
+    {
+        std::uint64_t val = SBE_LITTLE_ENDIAN_ENCODE_64(value);
+        std::memcpy(m_buffer + m_offset + 361, &val, sizeof(std::uint64_t));
+        return *this;
+    }
+
+    SBE_NODISCARD static const char *fencingTokenMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t fencingTokenId() SBE_NOEXCEPT
+    {
+        return 18;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t fencingTokenSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool fencingTokenInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t fencingTokenEncodingOffset() SBE_NOEXCEPT
+    {
+        return 369;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t fencingTokenNullValue() SBE_NOEXCEPT
+    {
+        return SBE_NULLVALUE_UINT64;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t fencingTokenMinValue() SBE_NOEXCEPT
+    {
+        return UINT64_C(0x0);
+    }
+
+    static SBE_CONSTEXPR std::uint64_t fencingTokenMaxValue() SBE_NOEXCEPT
+    {
+        return UINT64_C(0xfffffffffffffffe);
+    }
+
+    static SBE_CONSTEXPR std::size_t fencingTokenEncodingLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    SBE_NODISCARD std::uint64_t fencingToken() const SBE_NOEXCEPT
+    {
+        std::uint64_t val;
+        std::memcpy(&val, m_buffer + m_offset + 369, sizeof(std::uint64_t));
+        return SBE_LITTLE_ENDIAN_ENCODE_64(val);
+    }
+
+    Trade &fencingToken(const std::uint64_t value) SBE_NOEXCEPT
+    {
+        std::uint64_t val = SBE_LITTLE_ENDIAN_ENCODE_64(value);
+        std::memcpy(m_buffer + m_offset + 369, &val, sizeof(std::uint64_t));
+        return *this;
+    }
+
+    SBE_NODISCARD static const char *environmentMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t environmentId() SBE_NOEXCEPT
+    {
+        return 19;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t environmentSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool environmentInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t environmentEncodingOffset() SBE_NOEXCEPT
+    {
+        return 377;
+    }
+
+    static SBE_CONSTEXPR char environmentNullValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(0);
+    }
+
+    static SBE_CONSTEXPR char environmentMinValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(32);
+    }
+
+    static SBE_CONSTEXPR char environmentMaxValue() SBE_NOEXCEPT
+    {
+        return static_cast<char>(126);
+    }
+
+    static SBE_CONSTEXPR std::size_t environmentEncodingLength() SBE_NOEXCEPT
+    {
+        return 16;
+    }
+
+    static SBE_CONSTEXPR std::uint64_t environmentLength() SBE_NOEXCEPT
+    {
+        return 16;
+    }
+
+    SBE_NODISCARD const char *environment() const SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 377;
+    }
+
+    SBE_NODISCARD char *environment() SBE_NOEXCEPT
+    {
+        return m_buffer + m_offset + 377;
+    }
+
+    SBE_NODISCARD char environment(const std::uint64_t index) const
+    {
+        if (index >= 16)
+        {
+            throw std::runtime_error("index out of range for environment [E104]");
+        }
+
+        char val;
+        std::memcpy(&val, m_buffer + m_offset + 377 + (index * 1), sizeof(char));
+        return (val);
+    }
+
+    Trade &environment(const std::uint64_t index, const char value)
+    {
+        if (index >= 16)
+        {
+            throw std::runtime_error("index out of range for environment [E105]");
+        }
+
+        char val = (value);
+        std::memcpy(m_buffer + m_offset + 377 + (index * 1), &val, sizeof(char));
+        return *this;
+    }
+
+    std::uint64_t getEnvironment(char *const dst, const std::uint64_t length) const
+    {
+        if (length > 16)
+        {
+            throw std::runtime_error("length too large for getEnvironment [E106]");
+        }
+
+        std::memcpy(dst, m_buffer + m_offset + 377, sizeof(char) * static_cast<std::size_t>(length));
+        return length;
+    }
+
+    #ifdef SBE_USE_SPAN
+    SBE_NODISCARD std::span<const char> getEnvironmentAsSpan() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 377;
+        return std::span<const char>(reinterpret_cast<const char*>(buffer), 16);
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putEnvironment(std::span<const char, N> src) SBE_NOEXCEPT
+    {
+        static_assert(N <= 16, "array too large for putEnvironment");
+
+        std::memcpy(m_buffer + m_offset + 377, src.data(), sizeof(char) * N);
+        for (std::size_t start = N; start < 16; ++start)
+        {
+            m_buffer[m_offset + 377 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
+    #ifdef SBE_USE_SPAN
+    template <typename T>
+    Trade &putEnvironment(T&& src)  SBE_NOEXCEPT requires
+        (std::is_pointer_v<std::remove_reference_t<T>> &&
+         !std::is_array_v<std::remove_reference_t<T>>)
+    #else
+    Trade &putEnvironment(const char *const src) SBE_NOEXCEPT
+    #endif
+    {
+        std::memcpy(m_buffer + m_offset + 377, src, sizeof(char) * 16);
+        return *this;
+    }
+
+    #ifdef SBE_USE_SPAN
+    template <std::size_t N>
+    Trade &putEnvironment(const char (&src)[N]) SBE_NOEXCEPT
+    {
+        return putEnvironment(std::span<const char, N>(src));
+    }
+    #endif
+
+    SBE_NODISCARD std::string getEnvironmentAsString() const
+    {
+        const char *buffer = m_buffer + m_offset + 377;
+        std::size_t length = 0;
+
+        for (; length < 16 && *(buffer + length) != '\0'; ++length);
+        std::string result(buffer, length);
+
+        return result;
+    }
+
+    std::string getEnvironmentAsJsonEscapedString()
+    {
+        std::ostringstream oss;
+        std::string s = getEnvironmentAsString();
+
+        for (const auto c : s)
+        {
+            switch (c)
+            {
+                case '"': oss << "\\\""; break;
+                case '\\': oss << "\\\\"; break;
+                case '\b': oss << "\\b"; break;
+                case '\f': oss << "\\f"; break;
+                case '\n': oss << "\\n"; break;
+                case '\r': oss << "\\r"; break;
+                case '\t': oss << "\\t"; break;
+
+                default:
+                    if ('\x00' <= c && c <= '\x1f')
+                    {
+                        oss << "\\u" << std::hex << std::setw(4)
+                            << std::setfill('0') << (int)(c);
+                    }
+                    else
+                    {
+                        oss << c;
+                    }
+            }
+        }
+
+        return oss.str();
+    }
+
+    #ifdef SBE_USE_STRING_VIEW
+    SBE_NODISCARD std::string_view getEnvironmentAsStringView() const SBE_NOEXCEPT
+    {
+        const char *buffer = m_buffer + m_offset + 377;
+        std::size_t length = 0;
+
+        for (; length < 16 && *(buffer + length) != '\0'; ++length);
+        std::string_view result(buffer, length);
+
+        return result;
+    }
+    #endif
+
+    #ifdef SBE_USE_STRING_VIEW
+    Trade &putEnvironment(const std::string_view str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 16)
+        {
+            throw std::runtime_error("string too large for putEnvironment [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 377, str.data(), srcLength);
+        for (std::size_t start = srcLength; start < 16; ++start)
+        {
+            m_buffer[m_offset + 377 + start] = 0;
+        }
+
+        return *this;
+    }
+    #else
+    Trade &putEnvironment(const std::string &str)
+    {
+        const std::size_t srcLength = str.length();
+        if (srcLength > 16)
+        {
+            throw std::runtime_error("string too large for putEnvironment [E106]");
+        }
+
+        std::memcpy(m_buffer + m_offset + 377, str.c_str(), srcLength);
+        for (std::size_t start = srcLength; start < 16; ++start)
+        {
+            m_buffer[m_offset + 377 + start] = 0;
+        }
+
+        return *this;
+    }
+    #endif
+
 template<typename CharT, typename Traits>
 friend std::basic_ostream<CharT, Traits> & operator << (
     std::basic_ostream<CharT, Traits> &builder, const Trade &_writer)
@@ -1631,6 +3305,52 @@ friend std::basic_ostream<CharT, Traits> & operator << (
     builder << R"("strategyKey": )";
     builder << '"' <<
         writer.getStrategyKeyAsJsonEscapedString().c_str() << '"';
+
+    builder << ", ";
+    builder << R"("accountId": )";
+    builder << '"' <<
+        writer.getAccountIdAsJsonEscapedString().c_str() << '"';
+
+    builder << ", ";
+    builder << R"("bookId": )";
+    builder << '"' <<
+        writer.getBookIdAsJsonEscapedString().c_str() << '"';
+
+    builder << ", ";
+    builder << R"("deploymentId": )";
+    builder << +writer.deploymentId();
+
+    builder << ", ";
+    builder << R"("deploymentGeneration": )";
+    builder << +writer.deploymentGeneration();
+
+    builder << ", ";
+    builder << R"("counterpartyId": )";
+    builder << '"' <<
+        writer.getCounterpartyIdAsJsonEscapedString().c_str() << '"';
+
+    builder << ", ";
+    builder << R"("exchange": )";
+    builder << '"' <<
+        writer.getExchangeAsJsonEscapedString().c_str() << '"';
+
+    builder << ", ";
+    builder << R"("routeId": )";
+    builder << '"' <<
+        writer.getRouteIdAsJsonEscapedString().c_str() << '"';
+
+    builder << ", ";
+    builder << R"("orderEpoch": )";
+    builder << +writer.orderEpoch();
+
+    builder << ", ";
+    builder << R"("fencingToken": )";
+    builder << +writer.fencingToken();
+
+    builder << ", ";
+    builder << R"("environment": )";
+    builder << '"' <<
+        writer.getEnvironmentAsJsonEscapedString().c_str() << '"';
 
     builder << '}';
 

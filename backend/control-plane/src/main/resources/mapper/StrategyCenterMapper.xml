@@ -97,6 +97,12 @@
         ORDER BY p.exchange, p.instrument_id
     </select>
 
+    <select id="openPositionQty" resultType="int">
+        SELECT COALESCE(sum(long_qty + short_qty), 0)
+        FROM strategy_positions
+        WHERE strategy_id = #{strategyId}
+    </select>
+
     <select id="pageOrders" resultType="java.util.Map">
         SELECT o.client_order_id, o.book_id, o.strategy_id, o.account_id, o.counterparty_id,
                o.exchange, o.instrument_id, o.side, o.offset_flag, o.price, o.qty,

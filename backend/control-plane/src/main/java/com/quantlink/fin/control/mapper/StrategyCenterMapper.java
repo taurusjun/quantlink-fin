@@ -21,6 +21,8 @@ public interface StrategyCenterMapper {
 
     List<Map<String, Object>> listPositions(@Param("strategyId") String strategyId);
 
+    int openPositionQty(@Param("strategyId") String strategyId);
+
     List<Map<String, Object>> pageOrders(@Param("strategyId") String strategyId,
                                          @Param("limit") int limit,
                                          @Param("offset") int offset);

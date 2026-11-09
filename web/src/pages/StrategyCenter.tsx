@@ -236,9 +236,82 @@ export default function StrategyCenter() {
   const [accountDetail, setAccountDetail] = useState<AccountDetail | null>(null)
   const [accountLoading, setAccountLoading] = useState(false)
   const [claim, setClaim] = useState<Unassigned | null>(null)
+  const [newOpen, setNewOpen] = useState(false)
+  const [newId, setNewId] = useState('')
+  const [newName, setNewName] = useState('')
+  const [newType, setNewType] = useState('option_quoting')
+  const [newUnderlying, setNewUnderlying] = useState('au2612')
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manualAccount, setManualAccount] = useState('')
+  const [manualInstrument, setManualInstrument] = useState('ag2612')
+  const [manualSide, setManualSide] = useState('B')
+  const [manualOffset, setManualOffset] = useState('OPEN')
+  const [manualPrice, setManualPrice] = useState('0')
+  const [manualQty, setManualQty] = useState('1')
+  const [manualBusy, setManualBusy] = useState(false)
   const [claimBook, setClaimBook] = useState('')
   const [claimReason, setClaimReason] = useState('manual claim')
   const [busy, setBusy] = useState(false)
+
+  const submitNewStrategy = async () => {
+    if (!newId.trim()) return
+    setBusy(true)
+    try {
+      await apiPost('/api/v1/strategies', {
+        name: newId.trim(),
+        strategyType: newType,
+        status: 'DRAFT',
+        version: 'v0.1.0',
+        configJson: JSON.stringify({ underlying: newUnderlying }),
+      })
+      setNewOpen(false)
+      setError(`已创建策略 ${newId}；下一步绑定 Agent/ORS 后部署`)
+      load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '创建策略失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openManual = () => {
+    const first = overview?.accounts[0]
+    setManualAccount(first?.id ?? '')
+    setManualPrice('0')
+    setManualQty('1')
+    setManualSide('B')
+    setManualOffset('OPEN')
+    setManualOpen(true)
+  }
+
+  const submitManual = async () => {
+    const account = overview?.accounts.find((item) => item.id === manualAccount)
+    if (!account?.counterpartyId) {
+      setError('账户缺少柜台上下文')
+      return
+    }
+    setManualBusy(true)
+    try {
+      const result = await apiPost<{ clientOrderId: number; status: string }>('/api/v1/manual/orders', {
+        accountId: account.id,
+        instrumentId: manualInstrument,
+        side: manualSide,
+        price: Number(manualPrice),
+        qty: Number(manualQty),
+        exchange: account.counterpartyId,
+        offset: manualOffset,
+        timeInForce: 'DAY',
+        confirm: true,
+      })
+      setManualOpen(false)
+      setError(`手工单 ${result.clientOrderId} 已提交：${result.status}`)
+      load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '手工单提交失败')
+    } finally {
+      setManualBusy(false)
+    }
+  }
 
   const load = useCallback(() => {
     setLoading(true)
@@ -323,6 +396,11 @@ export default function StrategyCenter() {
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
           <Chip size="small" label={`快照 ${overview?.generatedAt?.slice(11, 19) ?? '-'}`} />
+          <Button size="small" variant="outlined" onClick={() => {
+            setNewId(''); setNewName(''); setNewType('option_quoting'); setNewUnderlying('au2612')
+            setNewOpen(true)
+          }}>新建策略</Button>
+          <Button size="small" variant="outlined" onClick={openManual}>手工下单</Button>
           <Button size="small" startIcon={<RefreshIcon />} onClick={load}>刷新</Button>
         </Stack>
       </Stack>
@@ -533,6 +611,67 @@ export default function StrategyCenter() {
           {accountDetail && <AccountDetailPanel detail={accountDetail} />}
         </Box>
       </Drawer>
+
+      <Dialog open={newOpen} onClose={() => setNewOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>新建策略</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField label="策略 ID" value={newId} onChange={(event) => setNewId(event.target.value)} />
+            <TextField label="名称" value={newName} onChange={(event) => setNewName(event.target.value)} />
+            <TextField select label="类型" value={newType} onChange={(event) => setNewType(event.target.value)}>
+              <MenuItem value="option_quoting">期权做市</MenuItem>
+              <MenuItem value="simple_hedging">Delta 对冲</MenuItem>
+              <MenuItem value="futures_pair">期货价差</MenuItem>
+              <MenuItem value="custom">自定义</MenuItem>
+            </TextField>
+            <TextField label="标的" value={newUnderlying} onChange={(event) => setNewUnderlying(event.target.value)} />
+            <Alert severity="info">创建后先绑定 Agent/ORS，再在同一绑定上下文部署；已部署策略不能迁移，只能 Fork。</Alert>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setNewOpen(false)}>取消</Button>
+          <Button variant="contained" disabled={busy || !newId.trim()} onClick={submitNewStrategy}>创建</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={manualOpen} onClose={() => setManualOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>V2 手工下单</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Alert severity="info">手工单进入 MANUAL book，不进入策略排名或策略自动收盘。</Alert>
+            <TextField select label="账户" value={manualAccount}
+              onChange={(event) => setManualAccount(event.target.value)}>
+              {(overview?.accounts ?? []).map((account) => (
+                <MenuItem key={account.id} value={account.id}>
+                  {account.name} · {account.counterpartyName ?? account.counterpartyId} · {account.id}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Stack direction="row" spacing={1}>
+              <TextField label="合约" value={manualInstrument} onChange={(event) => setManualInstrument(event.target.value)} fullWidth />
+              <TextField select label="方向" value={manualSide} onChange={(event) => setManualSide(event.target.value)} sx={{ width: 120 }}>
+                <MenuItem value="B">买</MenuItem><MenuItem value="S">卖</MenuItem>
+              </TextField>
+              <TextField select label="开平" value={manualOffset} onChange={(event) => setManualOffset(event.target.value)} sx={{ width: 140 }}>
+                <MenuItem value="OPEN">开仓</MenuItem><MenuItem value="CLOSE">平仓</MenuItem>
+                <MenuItem value="CLOSE_TODAY">平今</MenuItem><MenuItem value="CLOSE_YESTERDAY">平昨</MenuItem>
+              </TextField>
+            </Stack>
+            <Stack direction="row" spacing={1}>
+              <TextField label="价格" value={manualPrice} onChange={(event) => setManualPrice(event.target.value)} fullWidth />
+              <TextField label="数量" value={manualQty} onChange={(event) => setManualQty(event.target.value)} sx={{ width: 140 }} />
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              柜台：{overview?.accounts.find((item) => item.id === manualAccount)?.counterpartyId ?? '-'} · 交易簿：MANUAL
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setManualOpen(false)}>取消</Button>
+          <Button variant="contained" disabled={manualBusy || !manualAccount}
+            onClick={submitManual}>提交</Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={Boolean(claim)} onClose={() => setClaim(null)} fullWidth maxWidth="sm">
         <DialogTitle>认领未分配成交</DialogTitle>
