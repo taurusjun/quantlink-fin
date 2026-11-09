@@ -82,6 +82,7 @@ public class TradingController {
     private final MarketDataService marketData;
     private final ReconciliationGateService reconciliationGate;
     private final ApprovalGuard approvalGuard;
+    private final AccountAccessService accountAccess;
     private final boolean requireAccountLimits;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
@@ -94,6 +95,7 @@ public class TradingController {
                              MarketDataService marketData,
                              ReconciliationGateService reconciliationGate,
                              ApprovalGuard approvalGuard,
+                             AccountAccessService accountAccess,
                              @org.springframework.beans.factory.annotation.Value(
                                  "${qf.risk.require-account-limits:true}")
                              boolean requireAccountLimits) {
@@ -108,6 +110,7 @@ public class TradingController {
         this.marketData = marketData;
         this.reconciliationGate = reconciliationGate;
         this.approvalGuard = approvalGuard;
+        this.accountAccess = accountAccess;
         this.requireAccountLimits = requireAccountLimits;
     }
 
@@ -174,7 +177,9 @@ public class TradingController {
     }
 
     @PostMapping("/manual/orders/preview")
-    public Map<String, Object> previewOrder(@RequestBody ManualOrderRequest request) {
+    public Map<String, Object> previewOrder(@RequestBody ManualOrderRequest request,
+                                            Principal principal) {
+        accountAccess.requireRead(principal == null ? null : principal.getName(), request.accountId());
         return validateOrder(request);
     }
 
@@ -185,6 +190,7 @@ public class TradingController {
                                                value = "Idempotency-Key", required = false)
                                            String idempotencyKey,
                                            jakarta.servlet.http.HttpServletRequest http) {
+        accountAccess.requireTrade(principal == null ? null : principal.getName(), request.accountId());
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             Map<String, Object> existing = mapper.findOrderByRequestId(idempotencyKey.trim());
             if (existing != null) {

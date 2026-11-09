@@ -1,0 +1,346 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyCenterMapper">
+
+    <select id="allowedAccountIds" resultType="string">
+        SELECT a.id
+        FROM accounts a
+        JOIN user_account_permission p ON p.account_id = a.id
+        JOIN users u ON u.id = p.user_id
+        WHERE u.username = #{username}
+          AND u.active = TRUE
+          AND (p.expires_at IS NULL OR p.expires_at &gt; now())
+        ORDER BY a.id
+    </select>
+
+    <select id="userIsAdmin" resultType="int">
+        SELECT count(*) FROM users
+        WHERE username = #{username} AND active = TRUE
+          AND lower(role) IN ('admin', 'risk')
+    </select>
+
+    <select id="permissionRole" resultType="string">
+        SELECT p.role
+        FROM user_account_permission p
+        JOIN users u ON u.id = p.user_id
+        WHERE u.username = #{username} AND u.active = TRUE
+          AND p.account_id = #{accountId}
+          AND (p.expires_at IS NULL OR p.expires_at &gt; now())
+        LIMIT 1
+    </select>
+
+    <sql id="strategySelect">
+        SELECT s.id, s.name, s.strategy_type, s.status, s.version,
+               s.current_version, s.strategy_status, s.deployment_status,
+               s.parent_strategy_id, s.forked_from_version,
+               s.bound_agent_id, s.bound_account_id, s.bound_counterparty_id, s.bound_ors_id,
+               a.name AS account_name, v.name AS counterparty_name,
+               d.deployment_id, d.generation, d.status AS deployment_state,
+               d.actual_state, d.target_agent_id, d.target_ors_id,
+               COALESCE((
+                   SELECT sum(p.long_qty - p.short_qty) FROM strategy_positions p
+                   WHERE p.strategy_id = s.id
+               ), 0) AS position_qty,
+               COALESCE((
+                   SELECT count(*) FROM orders o
+                   WHERE o.strategy_id = s.id
+                     AND o.status IN ('NEW','OPEN','PARTIAL','CANCEL_REQUESTED','SENT')
+               ), 0) AS open_orders,
+               COALESCE((
+                   SELECT string_agg(DISTINCT p.exchange, ',' ORDER BY p.exchange)
+                   FROM strategy_positions p WHERE p.strategy_id = s.id
+               ), '') AS exchanges,
+               COALESCE((
+                   SELECT count(*) FROM unassigned_trade u
+                   WHERE u.account_id = s.bound_account_id AND u.status = 'OPEN'
+               ), 0) AS unassigned_count
+        FROM strategies s
+        LEFT JOIN accounts a ON a.id = s.bound_account_id
+        LEFT JOIN venue_configs v ON v.id = s.bound_counterparty_id
+        LEFT JOIN LATERAL (
+            SELECT deployment_id, generation, status, actual_state, target_agent_id, target_ors_id
+            FROM strategy_deployments
+            WHERE strategy_id = s.id
+            ORDER BY deployment_id DESC LIMIT 1
+        ) d ON TRUE
+    </sql>
+
+    <select id="listStrategies" resultType="java.util.Map">
+        <include refid="strategySelect"/>
+        <where>
+            <if test="accountIds != null and accountIds.size() > 0">
+                s.bound_account_id IN
+                <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY s.id
+    </select>
+
+    <select id="findStrategy" resultType="java.util.Map">
+        <include refid="strategySelect"/>
+        WHERE s.id = #{strategyId}
+    </select>
+
+    <select id="listPositions" resultType="java.util.Map">
+        SELECT p.book_id, p.position_epoch, p.account_id, p.counterparty_id, p.exchange,
+               p.instrument_id, p.source, p.stale,
+               p.today_long, p.today_short, p.yesterday_long, p.yesterday_short,
+               p.long_qty, p.short_qty, p.avg_price, p.realized_pnl, p.fees,
+               COALESCE(i.multiplier, 1) AS multiplier,
+               to_char(p.as_of AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS as_of
+        FROM strategy_positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        WHERE p.strategy_id = #{strategyId}
+        ORDER BY p.exchange, p.instrument_id
+    </select>
+
+    <select id="pageOrders" resultType="java.util.Map">
+        SELECT o.client_order_id, o.book_id, o.strategy_id, o.account_id, o.counterparty_id,
+               o.exchange, o.instrument_id, o.side, o.offset_flag, o.price, o.qty,
+               o.filled_qty, o.status, o.source, o.venue, o.ors_id, o.route_id,
+               o.order_epoch, o.environment,
+               to_char(o.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM orders o
+        WHERE o.strategy_id = #{strategyId}
+        ORDER BY o.created_at DESC, o.client_order_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countOrders" resultType="long">
+        SELECT count(*) FROM orders WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="pageTrades" resultType="java.util.Map">
+        SELECT btrim(t.trade_id) AS trade_id, t.client_order_id, t.book_id, t.strategy_id,
+               t.account_id, t.counterparty_id, t.exchange, t.instrument_id, t.side,
+               t.price, t.qty, t.fee, t.ors_id, t.fencing_token, t.route_id, t.order_epoch,
+               t.environment,
+               to_char(t.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM trades t
+        WHERE t.strategy_id = #{strategyId}
+        ORDER BY t.created_at DESC, t.trade_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countTrades" resultType="long">
+        SELECT count(*) FROM trades WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="listVersions" resultType="java.util.Map">
+        SELECT strategy_id, version, parent_version, created_by, change_note,
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM strategy_versions
+        WHERE strategy_id = #{strategyId}
+        ORDER BY created_at DESC, version DESC
+    </select>
+
+    <select id="listDeployments" resultType="java.util.Map">
+        SELECT deployment_id, strategy_id, strategy_version, target_agent_id, account_id,
+               target_ors_id, generation, desired_state, actual_state, status,
+               error, requested_by,
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM strategy_deployments
+        WHERE strategy_id = #{strategyId}
+        ORDER BY deployment_id DESC
+    </select>
+
+    <select id="listAccounts" resultType="java.util.Map">
+        SELECT a.id, a.name, a.broker, a.balance, a.available, a.margin, a.active,
+               a.venue_id AS counterparty_id, a.status, a.account_type,
+               v.name AS counterparty_name,
+               COALESCE((
+                   SELECT count(*) FROM positions p WHERE p.account_id = a.id
+               ), 0) AS position_rows,
+               COALESCE((
+                   SELECT count(*) FROM unassigned_trade u
+                   WHERE u.account_id = a.id AND u.status = 'OPEN'
+               ), 0) AS unassigned_count
+        FROM accounts a
+        LEFT JOIN venue_configs v ON v.id = a.venue_id
+        <where>
+            <if test="accountIds != null and accountIds.size() > 0">
+                a.id IN
+                <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY a.id
+    </select>
+
+    <select id="findAccount" resultType="java.util.Map">
+        SELECT a.id, a.name, a.broker, a.balance, a.available, a.margin, a.active,
+               a.venue_id AS counterparty_id, a.status, a.account_type,
+               v.name AS counterparty_name,
+               COALESCE((
+                   SELECT count(*) FROM strategy_positions p WHERE p.account_id = a.id
+               ), 0) AS position_rows,
+               COALESCE((
+                   SELECT count(*) FROM unassigned_trade u
+                   WHERE u.account_id = a.id AND u.status = 'OPEN'
+               ), 0) AS unassigned_count
+        FROM accounts a
+        LEFT JOIN venue_configs v ON v.id = a.venue_id
+        WHERE a.id = #{accountId}
+    </select>
+
+    <select id="accountPositions" resultType="java.util.Map">
+        SELECT p.account_id, p.instrument_id, i.exchange, i.multiplier,
+               p.long_qty, p.short_qty, p.today_long, p.today_short,
+               p.yesterday_long, p.yesterday_short, p.avg_price,
+               (p.long_qty - p.short_qty) AS account_net,
+               COALESCE((
+                   SELECT sum(sp.long_qty - sp.short_qty)
+                   FROM strategy_positions sp
+                   WHERE sp.account_id = p.account_id AND sp.instrument_id = p.instrument_id
+               ), 0) AS strategy_net,
+               COALESCE((
+                   SELECT sum(CASE WHEN t.side = 'B' THEN t.qty ELSE -t.qty END)
+                   FROM trades t
+                   JOIN books b ON b.book_id = t.book_id
+                   WHERE t.account_id = p.account_id AND t.instrument_id = p.instrument_id
+                     AND b.book_type = 'MANUAL'
+               ), 0) AS manual_net,
+               COALESCE((
+                   SELECT sum(CASE WHEN t.side = 'B' THEN t.qty ELSE -t.qty END)
+                   FROM trades t
+                   JOIN books b ON b.book_id = t.book_id
+                   WHERE t.account_id = p.account_id AND t.instrument_id = p.instrument_id
+                     AND b.book_type = 'UNASSIGNED'
+               ), 0) AS unassigned_net
+        FROM positions p
+        JOIN instruments i ON i.id = p.instrument_id
+        WHERE p.account_id = #{accountId}
+        ORDER BY i.exchange, p.instrument_id
+    </select>
+
+    <select id="latestAccountPnl" resultType="java.util.Map">
+        SELECT account_id, trading_day, as_of, equity, cash, deposit, withdraw,
+               realized, unrealized, fees, source, stale
+        FROM account_pnl_snapshot
+        WHERE account_id = #{accountId}
+        ORDER BY as_of DESC LIMIT 1
+    </select>
+
+    <select id="accountStrategies" resultType="java.util.Map">
+        SELECT s.id, s.name, s.strategy_type, s.status, s.deployment_status,
+               s.bound_agent_id, s.bound_ors_id, s.bound_counterparty_id,
+               COALESCE((
+                   SELECT sum(sp.long_qty - sp.short_qty) FROM strategy_positions sp
+                   WHERE sp.strategy_id = s.id AND sp.account_id = #{accountId}
+               ), 0) AS position_qty,
+               d.deployment_id, d.generation, d.actual_state
+        FROM strategies s
+        LEFT JOIN LATERAL (
+            SELECT deployment_id, generation, actual_state
+            FROM strategy_deployments
+            WHERE strategy_id = s.id AND account_id = #{accountId}
+            ORDER BY deployment_id DESC LIMIT 1
+        ) d ON TRUE
+        WHERE s.bound_account_id = #{accountId}
+        ORDER BY s.id
+    </select>
+
+    <select id="listUnassigned" resultType="java.util.Map">
+        SELECT u.unassigned_id, u.trade_id, u.client_order_id, u.account_id,
+               u.counterparty_id, u.exchange, u.instrument_id, u.side, u.price, u.qty,
+               u.source, u.status, u.assigned_to_book_id, u.assigned_by,
+               to_char(u.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
+               b.display_name AS book_name
+        FROM unassigned_trade u
+        LEFT JOIN books b ON b.book_id = u.assigned_to_book_id
+        WHERE u.status = 'OPEN'
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND u.account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                #{accountId}
+            </foreach>
+        </if>
+        ORDER BY u.unassigned_id DESC
+        LIMIT 500
+    </select>
+
+    <select id="findUnassigned" resultType="java.util.Map">
+        SELECT trade_id, account_id, qty, status FROM unassigned_trade WHERE trade_id = #{tradeId}
+    </select>
+
+    <update id="claimUnassigned">
+        UPDATE unassigned_trade
+        SET status = 'ASSIGNED', assigned_to_book_id = #{bookId}::uuid,
+            assigned_by = #{claimedBy}, assigned_at = now()
+        WHERE trade_id = #{tradeId} AND status = 'OPEN'
+    </update>
+
+    <update id="reassignTrade">
+        UPDATE trades
+        SET book_id = #{bookId}::uuid, strategy_id = #{strategyId}
+        WHERE trade_id = #{tradeId}
+    </update>
+
+    <insert id="insertAssignment">
+        INSERT INTO position_assignment (trade_id, to_book_id, qty, reason, approved_by)
+        VALUES (#{tradeId}, #{bookId}::uuid, #{qty}, #{reason}, #{approvedBy})
+    </insert>
+
+    <select id="listBooks" resultType="java.util.Map">
+        SELECT b.book_id, b.book_type, b.account_id, b.counterparty_id, b.display_name,
+               b.status, a.name AS account_name
+        FROM books b
+        LEFT JOIN accounts a ON a.id = b.account_id
+        <where>
+            <if test="accountIds != null and accountIds.size() > 0">
+                b.account_id IN
+                <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+        </where>
+        ORDER BY b.book_type, b.account_id, b.display_name
+    </select>
+
+    <select id="findBook" resultType="java.util.Map">
+        SELECT book_id, book_type, account_id, display_name, status
+        FROM books WHERE book_id = #{bookId}::uuid
+    </select>
+
+    <insert id="insertBookForAccount">
+        INSERT INTO books (book_id, book_type, account_id, display_name)
+        SELECT #{bookId}::uuid, #{bookType}, a.id, #{displayName}
+        FROM accounts a WHERE a.id = #{accountId}
+        ON CONFLICT (book_id) DO NOTHING
+    </insert>
+
+    <insert id="forkStrategy">
+        INSERT INTO strategies
+            (id, name, strategy_type, status, version, config_json, parent_strategy_id,
+             forked_from_version, strategy_status, deployment_status, current_version)
+        SELECT #{newId}, #{name}, strategy_type, 'DRAFT', #{version}, config_json,
+               #{sourceId}, version, 'DRAFT', 'UNBOUND', #{version}
+        FROM strategies WHERE id = #{sourceId}
+    </insert>
+
+    <update id="setCurrentVersion">
+        UPDATE strategies SET current_version = #{version} WHERE id = #{strategyId}
+    </update>
+
+    <insert id="copyVersionForFork">
+        INSERT INTO strategy_versions
+            (strategy_id, version, config_json, parent_version, created_by, change_note)
+        SELECT #{newId}, #{version}, config_json, version, #{createdBy}, #{changeNote}
+        FROM strategies WHERE id = #{sourceId}
+        ON CONFLICT (strategy_id, version) DO NOTHING
+    </insert>
+
+    <insert id="insertVersion">
+        INSERT INTO strategy_versions
+            (strategy_id, version, config_json, parent_version, created_by, change_note)
+        VALUES (#{strategyId}, #{version}, #{configJson}::jsonb, #{parentVersion},
+                #{createdBy}, #{changeNote})
+        ON CONFLICT (strategy_id, version) DO UPDATE SET
+            config_json = EXCLUDED.config_json,
+            change_note = EXCLUDED.change_note
+    </insert>
+</mapper>

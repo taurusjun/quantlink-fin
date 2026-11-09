@@ -19,6 +19,7 @@ import OptionChain from './pages/OptionChain'
 import { MarketDataProvider } from './hooks/useMarketData'
 import Orders from './pages/Orders'
 import Strategies from './pages/Strategies'
+import StrategyCenter from './pages/StrategyCenter'
 import SystemAlerts from './pages/SystemAlerts'
 import Runbook from './pages/Runbook'
 import StrategyView from './pages/StrategyView'
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/accounting" element={<Accounting />} />
         <Route path="/manual" element={<ManualOrder />} />
         <Route path="/indicators" element={<Indicators />} />
+        <Route path="/strategy-center" element={<StrategyCenter />} />
         <Route path="/strategies" element={<Strategies />} />
         <Route path="/common-config" element={<CommonConfig />} />
         <Route path="/strategy-view" element={<StrategyView />} />

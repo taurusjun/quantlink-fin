@@ -53,7 +53,8 @@ const NAV_GROUPS = [
     items: [
       { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
       { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
-      { to: '/strategies', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
+      { to: '/strategy-center', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
+      { to: '/strategies', label: '策略管理', icon: <TuneIcon fontSize="small" /> },
       { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
       { to: '/orders', label: '订单/成交', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
@@ -205,6 +206,7 @@ export default function AppShell() {
   }
   const location = useLocation()
   const kiosk = new URLSearchParams(location.search).get('kiosk') === '1'
+  const hideVenueSelector = location.pathname.startsWith('/strategy-center')
 
   useEffect(() => {
     setMessage('')
@@ -262,7 +264,7 @@ export default function AppShell() {
             期权/期货交易平台
           </Typography>
           <Box sx={{ flex: 1 }} />
-          <Select
+          {!hideVenueSelector && <Select
             size="small"
             value={venue}
             onChange={(event) => setVenue(event.target.value)}
@@ -274,7 +276,7 @@ export default function AppShell() {
                 {item.name}
               </MenuItem>
             ))}
-          </Select>
+          </Select>}
           <Box sx={{ display: { xs: 'none', lg: 'flex' }, flexShrink: 0 }}>
             <MarketTicker />
           </Box>

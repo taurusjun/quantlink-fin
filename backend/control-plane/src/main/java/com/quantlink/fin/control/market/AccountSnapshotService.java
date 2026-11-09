@@ -18,6 +18,7 @@ public class AccountSnapshotService {
                        double commission, long snapshotAtNanos) {
         if (accountId == null || accountId.isBlank() || snapshotAtNanos <= 0) return;
         mapper.insert(accountId, balance, available, margin, commission, snapshotAtNanos);
+        mapper.insertPnlSnapshot(accountId, balance, available, margin, commission, snapshotAtNanos);
     }
 
     public Map<String, Object> latest(String accountId) {

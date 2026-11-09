@@ -1,45 +1,53 @@
 package com.quantlink.fin.control.market;
 
+import jakarta.websocket.SendHandler;
+import jakarta.websocket.SendResult;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.adapter.NativeWebSocketSession;
 
-import java.io.IOException;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class MarketDataBroadcaster {
-    private final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
+    private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
     public void register(WebSocketSession session) {
-        sessions.add(session);
+        sessions.put(session.getId(), session);
     }
 
     public void unregister(WebSocketSession session) {
-        sessions.remove(session);
+        sessions.remove(session.getId());
     }
 
     public void broadcast(String json) {
-        sessions.removeIf(session -> !session.isOpen());
-        TextMessage message = new TextMessage(json);
-        for (WebSocketSession session : sessions) {
+        sessions.entrySet().removeIf(entry -> !entry.getValue().isOpen());
+        for (WebSocketSession session : sessions.values()) {
             try {
-                // WebSocketSession is not safe for concurrent sends. Telemetry
-                // and market ticks are published from different threads.
-                synchronized (session) {
-                    if (session.isOpen()) {
-                        session.sendMessage(message);
-                    }
+                if (!session.isOpen()) continue;
+                if (session instanceof NativeWebSocketSession nativeSession) {
+                    // Tomcat's native async remote queues the write and returns
+                    // immediately. A slow browser must not stall tick ingestion.
+                    ((jakarta.websocket.Session) nativeSession.getNativeSession())
+                        .getAsyncRemote().sendText(json,
+                        new SendHandler() {
+                            @Override
+                            public void onResult(SendResult result) {
+                                if (!result.isOK()) sessions.remove(session.getId());
+                            }
+                        });
+                } else {
+                    session.sendMessage(new org.springframework.web.socket.TextMessage(json));
                 }
             } catch (Exception ex) {
-                sessions.remove(session);
+                sessions.remove(session.getId());
             }
         }
     }
 
     public int sessions() {
-        sessions.removeIf(session -> !session.isOpen());
+        sessions.entrySet().removeIf(entry -> !entry.getValue().isOpen());
         return sessions.size();
     }
 }

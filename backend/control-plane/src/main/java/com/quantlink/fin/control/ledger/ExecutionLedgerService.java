@@ -2,6 +2,7 @@ package com.quantlink.fin.control.ledger;
 
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
+import com.quantlink.fin.control.market.BookPositionService;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import com.quantlink.fin.telemetry.TelemetryEvent;
@@ -21,17 +22,20 @@ public class ExecutionLedgerService {
     private final AeronOrderMapper orders;
     private final InstrumentMarginMapper margins;
     private final StrategyPositionService strategyPositions;
+    private final BookPositionService bookPositions;
     private final LedgerService ledger;
     private final TelemetryService telemetry;
 
     public ExecutionLedgerService(AeronOrderMapper orders,
                                   InstrumentMarginMapper margins,
                                   StrategyPositionService strategyPositions,
+                                  BookPositionService bookPositions,
                                   LedgerService ledger,
                                   TelemetryService telemetry) {
         this.orders = orders;
         this.margins = margins;
         this.strategyPositions = strategyPositions;
+        this.bookPositions = bookPositions;
         this.ledger = ledger;
         this.telemetry = telemetry;
     }
@@ -70,6 +74,13 @@ public class ExecutionLedgerService {
         if (strategyId != null && !strategyId.isBlank()) {
             strategyPositions.applyFill(strategyId, accountId, instrumentId,
                 side, offset, tradeQty, tradePrice);
+        }
+        String bookId = string(order.get("book_id"));
+        String bookType = string(order.get("book_type"));
+        if (bookId != null && !"STRATEGY".equalsIgnoreCase(bookType)) {
+            bookPositions.applyFill(bookId, bookType, accountId,
+                string(order.get("counterparty_id")), string(order.get("exchange")),
+                instrumentId, side, offset, tradeQty, tradePrice);
         }
         applyAccountPosition(accountId, instrumentId, side, offset, tradeQty, tradePrice);
         recalculateMargin(accountId, instrumentId, tradePrice);
@@ -253,6 +264,10 @@ public class ExecutionLedgerService {
             throw new IllegalStateException("instrument multiplier missing: " + instrumentId);
         }
         return (buy ? shortAvg - price : price - longAvg) * closed * multiplier;
+    }
+
+    private static String string(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
 
     private static int intValue(Object value) {

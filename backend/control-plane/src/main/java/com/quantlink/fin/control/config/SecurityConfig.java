@@ -46,7 +46,56 @@ public class SecurityConfig {
 
     @Bean
     PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        return new CachingPasswordEncoder(new BCryptPasswordEncoder());
+    }
+
+    /**
+     * Basic auth runs BCrypt on every request. On a loaded host that can add
+     * seconds to a click, making a fresh quote look stale. Correct matches are
+     * cached for a short bounded window; a changed password hash gets a new key.
+     */
+    private static final class CachingPasswordEncoder implements PasswordEncoder {
+        private final PasswordEncoder delegate;
+        private final Map<String, Boolean> matches = new java.util.concurrent.ConcurrentHashMap<>();
+
+        private CachingPasswordEncoder(PasswordEncoder delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public String encode(CharSequence rawPassword) {
+            return delegate.encode(rawPassword);
+        }
+
+        @Override
+        public boolean matches(CharSequence rawPassword, String encodedPassword) {
+            if (rawPassword == null || encodedPassword == null) return false;
+            String key = key(rawPassword.toString(), encodedPassword);
+            Boolean cached = matches.get(key);
+            if (cached != null) return cached;
+            boolean ok = delegate.matches(rawPassword, encodedPassword);
+            if (ok) {
+                if (matches.size() > 2_048) matches.clear();
+                matches.put(key, true);
+            }
+            return ok;
+        }
+
+        @Override
+        public boolean upgradeEncoding(String encodedPassword) {
+            return delegate.upgradeEncoding(encodedPassword);
+        }
+
+        private static String key(String raw, String encoded) {
+            try {
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] out = digest.digest((raw + "\0" + encoded)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                return java.util.Base64.getEncoder().encodeToString(out);
+            } catch (Exception ex) {
+                return raw + "\0" + encoded;
+            }
+        }
     }
 
     @Bean

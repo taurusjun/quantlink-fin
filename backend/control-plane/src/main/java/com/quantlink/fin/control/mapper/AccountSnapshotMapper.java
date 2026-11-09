@@ -14,5 +14,12 @@ public interface AccountSnapshotMapper {
                @Param("commission") double commission,
                @Param("snapshotAt") long snapshotAtNanos);
 
+    int insertPnlSnapshot(@Param("accountId") String accountId,
+                          @Param("balance") double balance,
+                          @Param("available") double available,
+                          @Param("margin") double margin,
+                          @Param("commission") double commission,
+                          @Param("snapshotAt") long snapshotAtNanos);
+
     Map<String, Object> latest(@Param("accountId") String accountId);
 }

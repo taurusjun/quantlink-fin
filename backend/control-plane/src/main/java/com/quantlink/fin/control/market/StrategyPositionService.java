@@ -22,7 +22,18 @@ public class StrategyPositionService {
 
     public void applyFill(String strategyId, String accountId, String instrumentId,
                           String side, String offset, int qty, double price) {
-        Map<String, Object> current = mapper.find(strategyId, accountId, instrumentId);
+        Map<String, Object> context = mapper.findContext(strategyId, accountId, instrumentId);
+        String exchange = context == null ? "SIM" : String.valueOf(context.get("exchange"));
+        long positionEpoch = context == null ? 0 : longValue(context, "position_epoch");
+        Map<String, Object> current = mapper.find(strategyId, accountId, exchange,
+            instrumentId, positionEpoch);
+        if (!"OPEN".equalsIgnoreCase(offset) && qty > 0) {
+            int available = closeable(strategyId, accountId, instrumentId, side, offset);
+            if (qty > available) {
+                throw new IllegalStateException("strategy close exceeds attributed position: "
+                    + "requested=" + qty + " available=" + available);
+            }
+        }
         int todayLong = intValue(current, "today_long");
         int todayShort = intValue(current, "today_short");
         int yesterdayLong = intValue(current, "yesterday_long");
@@ -64,8 +75,16 @@ public class StrategyPositionService {
         if (longQty == 0 && shortQty == 0) avg = 0;
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("strategyId", strategyId);
+        row.put("bookId", context == null ? null : context.get("book_id"));
+        row.put("positionEpoch", positionEpoch);
         row.put("accountId", accountId);
+        row.put("counterpartyId", context == null ? null : context.get("counterparty_id"));
+        row.put("exchange", exchange);
         row.put("instrumentId", instrumentId);
+        row.put("source", "LEDGER");
+        row.put("stale", false);
+        row.put("realizedPnl", number(current, "realized_pnl"));
+        row.put("fees", number(current, "fees"));
         row.put("todayLong", todayLong);
         row.put("todayShort", todayShort);
         row.put("yesterdayLong", yesterdayLong);
@@ -74,6 +93,39 @@ public class StrategyPositionService {
         row.put("shortQty", shortQty);
         row.put("avgPrice", avg);
         mapper.upsert(row);
+    }
+
+    /**
+     * Closeable quantity is the stricter of the strategy ledger and the
+     * counter-authoritative account position. Callers must reject when the
+     * requested quantity exceeds this value; this method never clamps.
+     */
+    public int closeable(String strategyId, String accountId, String instrumentId,
+                         String side, String offset) {
+        Map<String, Object> context = mapper.findContext(strategyId, accountId, instrumentId);
+        String exchange = context == null ? "SIM" : String.valueOf(context.get("exchange"));
+        long epoch = context == null ? 0 : longValue(context, "position_epoch");
+        Map<String, Object> strategy = mapper.find(strategyId, accountId, exchange,
+            instrumentId, epoch);
+        Map<String, Object> account = mapper.findAccountPosition(accountId, instrumentId);
+        return Math.min(closeable(strategy, side, offset), closeable(account, side, offset));
+    }
+
+    private static int closeable(Map<String, Object> row, String side, String offset) {
+        boolean sell = "S".equalsIgnoreCase(side);
+        int today = intValue(row, sell ? "today_long" : "today_short");
+        int yesterday = intValue(row, sell ? "yesterday_long" : "yesterday_short");
+        int total = intValue(row, sell ? "long_qty" : "short_qty");
+        if (total <= 0) total = today + yesterday;
+        if ("CLOSE_TODAY".equalsIgnoreCase(offset)) return Math.max(0, today);
+        if ("CLOSE_YESTERDAY".equalsIgnoreCase(offset)) return Math.max(0, yesterday);
+        return Math.max(0, total);
+    }
+
+    private static long longValue(Map<String, Object> row, String key) {
+        if (row == null) return 0;
+        Object value = row.get(key);
+        return value instanceof Number number ? number.longValue() : 0;
     }
 
     private static double weightedAverage(double oldAvg, int oldQty, double price, int qty) {

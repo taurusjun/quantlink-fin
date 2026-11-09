@@ -2,6 +2,7 @@ package com.quantlink.fin.control.ledger;
 
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
+import com.quantlink.fin.control.market.BookPositionService;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import org.junit.jupiter.api.Test;
@@ -25,10 +26,11 @@ class ExecutionLedgerServiceTest {
     private final AeronOrderMapper orders = mock(AeronOrderMapper.class);
     private final InstrumentMarginMapper margins = mock(InstrumentMarginMapper.class);
     private final StrategyPositionService strategyPositions = mock(StrategyPositionService.class);
+    private final BookPositionService bookPositions = mock(BookPositionService.class);
     private final LedgerService ledger = mock(LedgerService.class);
     private final TelemetryService telemetry = mock(TelemetryService.class);
     private final ExecutionLedgerService service = new ExecutionLedgerService(
-        orders, margins, strategyPositions, ledger, telemetry);
+        orders, margins, strategyPositions, bookPositions, ledger, telemetry);
 
     @Test
     void appliesOneTradeAtomicallyAndIgnoresDuplicate() {

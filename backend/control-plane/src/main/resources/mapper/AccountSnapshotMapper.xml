@@ -10,6 +10,15 @@
                 to_timestamp(#{snapshotAt} / 1000000000.0))
     </insert>
 
+    <insert id="insertPnlSnapshot">
+        INSERT INTO account_pnl_snapshot
+            (account_id, trading_day, as_of, equity, cash, deposit, withdraw,
+             realized, unrealized, fees, source, stale)
+        VALUES (#{accountId}, CURRENT_DATE, to_timestamp(#{snapshotAt} / 1000000000.0),
+                #{balance}, #{available}, 0, 0, 0, 0, #{commission}, 'COUNTER', FALSE)
+        ON CONFLICT (account_id, trading_day, as_of) DO NOTHING
+    </insert>
+
     <select id="latest" resultType="java.util.Map">
         SELECT account_id, balance, available, margin, commission, snapshot_at,
                EXTRACT(EPOCH FROM (now() - snapshot_at)) AS age_seconds

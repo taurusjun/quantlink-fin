@@ -64,9 +64,12 @@
     </update>
 
     <select id="findOrder" resultType="java.util.Map">
-        SELECT account_id, instrument_id, side, offset_flag, strategy_id, request_id,
-               price, qty, trading_day
-        FROM orders WHERE client_order_id = #{clientOrderId}
+        SELECT o.account_id, o.instrument_id, o.side, o.offset_flag, o.strategy_id, o.request_id,
+               o.price, o.qty, o.trading_day, o.book_id, o.counterparty_id, o.exchange,
+               b.book_type
+        FROM orders o
+        LEFT JOIN books b ON b.book_id = o.book_id
+        WHERE o.client_order_id = #{clientOrderId}
     </select>
 
     <insert id="insertTradeIfAbsent">

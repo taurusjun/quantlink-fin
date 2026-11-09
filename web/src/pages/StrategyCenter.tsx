@@ -1,0 +1,831 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { apiGet, apiPost } from '../api/client'
+import PageSkeleton from '../components/PageSkeleton'
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  Drawer,
+  MenuItem,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Typography,
+} from '@mui/material'
+import RefreshIcon from '@mui/icons-material/Refresh'
+import WarningAmberIcon from '@mui/icons-material/WarningAmber'
+
+type Strategy = {
+  id: string
+  name: string
+  strategyType: string
+  status: string
+  strategyStatus: string
+  version: string
+  currentVersion: string
+  deploymentStatus: string
+  deploymentState?: string | null
+  deploymentId?: number | null
+  generation?: number | null
+  actualState?: string | null
+  accountId?: string | null
+  accountName?: string | null
+  counterpartyId?: string | null
+  counterpartyName?: string | null
+  agentId?: string | null
+  orsId?: string | null
+  targetAgentId?: string | null
+  targetOrsId?: string | null
+  parentStrategyId?: string | null
+  forkedFromVersion?: string | null
+  positionQty?: number
+  openOrders?: number
+  unassignedCount?: number
+  exchanges: string[]
+  pnl?: number
+  realizedPnl?: number
+  fees?: number
+}
+
+type Account = {
+  id: string
+  name: string
+  counterpartyId?: string
+  counterpartyName?: string
+  balance?: number
+  equity?: number
+  available?: number
+  margin?: number
+  active?: boolean
+  status?: string
+  positionRows?: number
+  unassignedCount?: number
+}
+
+type Unassigned = {
+  unassigned_id: number
+  trade_id: string
+  client_order_id?: number
+  account_id: string
+  counterparty_id: string
+  exchange: string
+  instrument_id: string
+  side: string
+  price: number
+  qty: number
+  source: string
+  status: string
+  created_at: string
+}
+
+type Book = {
+  book_id: string
+  book_type: string
+  account_id?: string
+  display_name: string
+  account_name?: string
+}
+
+type Overview = {
+  generatedAt: string
+  strategies: Strategy[]
+  accounts: Account[]
+  unassigned: Unassigned[]
+  unassignedQty: number
+  books: Book[]
+  summary: {
+    strategyCount: number
+    accountCount: number
+    unassignedCount: number
+    unassignedQty: number
+  }
+}
+
+type Position = Record<string, unknown> & {
+  instrument_id: string
+  exchange?: string
+  long_qty?: number
+  short_qty?: number
+  today_long?: number
+  today_short?: number
+  yesterday_long?: number
+  yesterday_short?: number
+  avg_price?: number
+  multiplier?: number
+  position_epoch?: number
+  source?: string
+  as_of?: string
+}
+
+type Order = Record<string, unknown> & {
+  client_order_id: number
+  instrument_id: string
+  side: string
+  offset_flag?: string
+  price: number
+  qty: number
+  filled_qty: number
+  status: string
+  exchange?: string
+  book_id?: string
+  created_at?: string
+}
+
+type Trade = Record<string, unknown> & {
+  trade_id: string
+  client_order_id: number
+  instrument_id: string
+  side: string
+  price: number
+  qty: number
+  exchange?: string
+  book_id?: string
+  created_at?: string
+}
+
+type Pnl = {
+  cashFlow: number
+  marketValue: number
+  fees: number
+  pnl: number
+  source: string
+  asOf: string
+  positions: Array<Record<string, unknown>>
+}
+
+type StrategyDetail = {
+  strategy: Strategy
+  positions: Position[]
+  pnl: Pnl
+  orders: Order[]
+  orderPage: number
+  orderSize: number
+  orderCount: number
+  trades: Trade[]
+  tradePage: number
+  tradeSize: number
+  tradeCount: number
+  versions: Array<Record<string, unknown>>
+  deployments: Array<Record<string, unknown>>
+  accountContext?: Account
+  accountStrategies?: Array<Record<string, unknown>>
+  reconciliation?: Record<string, unknown>
+}
+
+type AccountDetail = {
+  account: Account
+  positions: Array<Record<string, unknown>>
+  strategies: Array<Record<string, unknown>>
+  books: Book[]
+  unassigned: Unassigned[]
+  summary: {
+    accountNet: number
+    strategyNet: number
+    manualNet: number
+    unassignedNet: number
+    difference: number
+  }
+}
+
+const statusColor = (status?: string | null): 'success' | 'warning' | 'error' | 'default' => {
+  const value = (status ?? '').toUpperCase()
+  if (['ACTIVE', 'RUNNING', 'VALIDATED', 'BOUND'].includes(value)) return 'success'
+  if (['FAILED', 'ERROR', 'MISMATCH', 'FENCED'].includes(value)) return 'error'
+  if (['PENDING', 'DEPLOYING', 'PARTIAL', 'NEW', 'OPEN', 'DRAFT'].includes(value)) return 'warning'
+  return 'default'
+}
+
+function money(value: unknown) {
+  const number = typeof value === 'number' ? value : Number(value ?? 0)
+  return Number.isFinite(number) ? number.toFixed(2) : '0.00'
+}
+
+function pnlColor(value: unknown) {
+  const number = typeof value === 'number' ? value : Number(value ?? 0)
+  return number > 0 ? 'success.main' : number < 0 ? 'error.main' : 'text.secondary'
+}
+
+function contextWarning(strategy: Strategy) {
+  return Boolean(strategy.deploymentId && strategy.targetAgentId
+    && strategy.agentId && strategy.targetAgentId !== strategy.agentId)
+    || Boolean(strategy.deploymentId && strategy.targetOrsId
+      && strategy.orsId && strategy.targetOrsId !== strategy.orsId)
+}
+
+export default function StrategyCenter() {
+  const [overview, setOverview] = useState<Overview | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [tab, setTab] = useState(0)
+  const [detail, setDetail] = useState<StrategyDetail | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [accountDetail, setAccountDetail] = useState<AccountDetail | null>(null)
+  const [accountLoading, setAccountLoading] = useState(false)
+  const [claim, setClaim] = useState<Unassigned | null>(null)
+  const [claimBook, setClaimBook] = useState('')
+  const [claimReason, setClaimReason] = useState('manual claim')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(() => {
+    setLoading(true)
+    setError('')
+    apiGet<Overview>('/api/v1/strategy-center/overview')
+      .then(setOverview)
+      .catch((ex) => setError(ex instanceof Error ? ex.message : '加载失败'))
+      .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const totalPnl = useMemo(
+    () => (overview?.strategies ?? []).reduce((sum, item) => sum + Number(item.pnl ?? 0), 0),
+    [overview],
+  )
+
+  const openStrategy = (id: string) => {
+    setDetailLoading(true)
+    apiGet<StrategyDetail>(`/api/v1/strategy-center/strategies/${encodeURIComponent(id)}`)
+      .then(setDetail)
+      .catch((ex) => setError(ex instanceof Error ? ex.message : '策略详情加载失败'))
+      .finally(() => setDetailLoading(false))
+  }
+
+  const openAccount = (id: string) => {
+    setAccountLoading(true)
+    apiGet<AccountDetail>(`/api/v1/strategy-center/accounts/${encodeURIComponent(id)}`)
+      .then(setAccountDetail)
+      .catch((ex) => setError(ex instanceof Error ? ex.message : '账户详情加载失败'))
+      .finally(() => setAccountLoading(false))
+  }
+
+  const submitClaim = async () => {
+    if (!claim || !claimBook) return
+    setBusy(true)
+    try {
+      await apiPost(`/api/v1/strategy-center/unassigned/${encodeURIComponent(claim.trade_id)}/claim`, {
+        bookId: claimBook,
+        reason: claimReason,
+      })
+      setClaim(null)
+      load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '认领失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const fork = async (id: string) => {
+    const name = window.prompt('新策略名称', `${id}-FORK`)
+    if (!name) return
+    setBusy(true)
+    try {
+      const result = await apiPost<{ strategyId: string }>(
+        `/api/v1/strategy-center/strategies/${encodeURIComponent(id)}/fork`, { name })
+      setDetail(null)
+      load()
+      setError(`已 Fork 为 ${result.strategyId}；新策略未绑定，持仓/成交从 0 开始`)
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : 'Fork 失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const manualBookFor = (accountId: string) => overview?.books.find(
+    (book) => book.account_id === accountId && book.book_type === 'MANUAL')?.book_id ?? ''
+
+  if (loading && !overview) return <PageSkeleton />
+
+  return (
+    <Box>
+      <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between"
+        alignItems={{ xs: 'stretch', md: 'center' }} spacing={2} sx={{ mb: 2 }}>
+        <Box>
+          <Typography variant="h5">策略中心</Typography>
+          <Typography variant="body2" color="text.secondary">
+            策略是持仓、PnL、订单和应急的主对象；账户持仓来自柜台快照权威数据。
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Chip size="small" label={`快照 ${overview?.generatedAt?.slice(11, 19) ?? '-'}`} />
+          <Button size="small" startIcon={<RefreshIcon />} onClick={load}>刷新</Button>
+        </Stack>
+      </Stack>
+
+      {error && <Alert severity="info" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+      {loading && <Typography variant="caption" color="text.secondary">刷新中…</Typography>}
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5, mb: 2 }}>
+        <Summary label="策略" value={overview?.summary.strategyCount ?? 0} />
+        <Summary label="账户" value={overview?.summary.accountCount ?? 0} />
+        <Summary label="未分配" value={`${overview?.summary.unassignedCount ?? 0} / ${overview?.summary.unassignedQty ?? 0} 手`}
+          tone={(overview?.summary.unassignedCount ?? 0) > 0 ? 'warning.main' : undefined} />
+        <Summary label="策略 PnL" value={money(totalPnl)} tone={pnlColor(totalPnl)} />
+      </Box>
+
+      <Card variant="outlined">
+        <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
+          <Tab label="策略" />
+          <Tab label={`账户${overview && overview.summary.accountCount ? ` (${overview.summary.accountCount})` : ''}`} />
+          <Tab label={`未分配${overview?.summary.unassignedCount ? ` (${overview.summary.unassignedCount})` : ''}`} />
+          <Tab label="交易簿" />
+        </Tabs>
+        <Divider />
+
+        {tab === 0 && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>策略</TableCell>
+                <TableCell>绑定上下文</TableCell>
+                <TableCell>交易所</TableCell>
+                <TableCell align="right">持仓</TableCell>
+                <TableCell align="right">PnL</TableCell>
+                <TableCell>部署</TableCell>
+                <TableCell>版本</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {(overview?.strategies ?? []).map((strategy) => (
+                <TableRow hover key={strategy.id} onClick={() => openStrategy(strategy.id)}
+                  sx={{ cursor: 'pointer' }}>
+                  <TableCell>
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Box>
+                        <Typography variant="body2" fontWeight={600}>{strategy.name}</Typography>
+                        <Typography variant="caption" color="text.secondary">{strategy.id}</Typography>
+                      </Box>
+                      {contextWarning(strategy) && <WarningAmberIcon color="warning" fontSize="small" />}
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{strategy.accountName ?? strategy.accountId ?? '未绑定'}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {strategy.counterpartyName ?? strategy.counterpartyId ?? '-'} · {strategy.agentId ?? '无 Agent'}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5} flexWrap="wrap">
+                      {(strategy.exchanges.length ? strategy.exchanges : ['-']).map((exchange) => (
+                        <Chip key={exchange} size="small" label={exchange} variant="outlined" />
+                      ))}
+                    </Stack>
+                  </TableCell>
+                  <TableCell align="right">{strategy.positionQty ?? 0}</TableCell>
+                  <TableCell align="right">
+                    <Typography variant="body2" color={pnlColor(strategy.pnl)}>{money(strategy.pnl)}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Chip size="small" label={strategy.deploymentState ?? strategy.deploymentStatus}
+                      color={statusColor(strategy.deploymentState ?? strategy.deploymentStatus)} />
+                    {strategy.openOrders ? <Chip size="small" sx={{ ml: 0.5 }} label={`挂单 ${strategy.openOrders}`} /> : null}
+                  </TableCell>
+                  <TableCell>{strategy.currentVersion ?? strategy.version}</TableCell>
+                </TableRow>
+              ))}
+              {!overview?.strategies.length && (
+                <TableRow><TableCell colSpan={7}>
+                  <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+                    没有可见策略。请检查账户权限或部署绑定。
+                  </Typography>
+                </TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        )}
+
+        {tab === 1 && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>账户</TableCell>
+                <TableCell>柜台</TableCell>
+                <TableCell align="right">权益</TableCell>
+                <TableCell align="right">可用</TableCell>
+                <TableCell align="right">保证金</TableCell>
+                <TableCell align="right">持仓行</TableCell>
+                <TableCell align="right">未分配</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {(overview?.accounts ?? []).map((account) => (
+                <TableRow hover key={account.id} onClick={() => openAccount(account.id)} sx={{ cursor: 'pointer' }}>
+                  <TableCell>
+                    <Typography variant="body2" fontWeight={600}>{account.name}</Typography>
+                    <Typography variant="caption" color="text.secondary">{account.id}</Typography>
+                  </TableCell>
+                  <TableCell>{account.counterpartyName ?? account.counterpartyId ?? '-'}</TableCell>
+                  <TableCell align="right">{money(account.equity ?? account.balance)}</TableCell>
+                  <TableCell align="right">{money(account.available)}</TableCell>
+                  <TableCell align="right">{money(account.margin)}</TableCell>
+                  <TableCell align="right">{account.positionRows ?? 0}</TableCell>
+                  <TableCell align="right">
+                    <Chip size="small" label={account.unassignedCount ?? 0}
+                      color={(account.unassignedCount ?? 0) > 0 ? 'warning' : 'default'} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+
+        {tab === 2 && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>成交</TableCell>
+                <TableCell>账户 / 柜台</TableCell>
+                <TableCell>合约</TableCell>
+                <TableCell>方向</TableCell>
+                <TableCell align="right">数量</TableCell>
+                <TableCell align="right">价格</TableCell>
+                <TableCell>来源</TableCell>
+                <TableCell />
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {(overview?.unassigned ?? []).map((item) => (
+                <TableRow key={item.unassigned_id}>
+                  <TableCell>
+                    <Typography variant="body2">{item.trade_id}</Typography>
+                    <Typography variant="caption" color="text.secondary">{item.created_at}</Typography>
+                  </TableCell>
+                  <TableCell>{item.account_id}<br /><Typography variant="caption">{item.counterparty_id}</Typography></TableCell>
+                  <TableCell>{item.instrument_id} · {item.exchange}</TableCell>
+                  <TableCell><Chip size="small" label={item.side === 'B' ? '买' : '卖'} /></TableCell>
+                  <TableCell align="right">{item.qty}</TableCell>
+                  <TableCell align="right">{money(item.price)}</TableCell>
+                  <TableCell>{item.source}</TableCell>
+                  <TableCell align="right">
+                    <Button size="small" onClick={() => {
+                      setClaim(item)
+                      setClaimBook(manualBookFor(item.account_id))
+                    }}>认领</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!overview?.unassigned.length && (
+                <TableRow><TableCell colSpan={8}>
+                  <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+                    未分配为 0。账户持仓与策略/手工归属一致。
+                  </Typography>
+                </TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        )}
+
+        {tab === 3 && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>交易簿</TableCell>
+                <TableCell>类型</TableCell>
+                <TableCell>账户</TableCell>
+                <TableCell>Book ID</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {(overview?.books ?? []).map((book) => (
+                <TableRow key={book.book_id}>
+                  <TableCell>{book.display_name}</TableCell>
+                  <TableCell><Chip size="small" label={book.book_type}
+                    color={book.book_type === 'MANUAL' ? 'warning' : book.book_type === 'UNASSIGNED' ? 'error' : 'success'} /></TableCell>
+                  <TableCell>{book.account_name ?? book.account_id ?? '-'}</TableCell>
+                  <TableCell><Typography variant="caption">{book.book_id}</Typography></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Card>
+
+      <Drawer anchor="right" open={Boolean(detail) || detailLoading}
+        onClose={() => setDetail(null)}
+        PaperProps={{ sx: { width: { xs: '100%', md: 760 }, p: 0 } }}>
+        <Box sx={{ p: 2.5 }}>
+          {detailLoading && !detail && <PageSkeleton />}
+          {detail && <StrategyDetailPanel detail={detail} onFork={() => fork(detail.strategy.id)}
+            onRefresh={() => openStrategy(detail.strategy.id)} busy={busy} />}
+        </Box>
+      </Drawer>
+
+      <Drawer anchor="right" open={Boolean(accountDetail) || accountLoading}
+        onClose={() => setAccountDetail(null)}
+        PaperProps={{ sx: { width: { xs: '100%', md: 700 }, p: 0 } }}>
+        <Box sx={{ p: 2.5 }}>
+          {accountLoading && !accountDetail && <PageSkeleton />}
+          {accountDetail && <AccountDetailPanel detail={accountDetail} />}
+        </Box>
+      </Drawer>
+
+      <Dialog open={Boolean(claim)} onClose={() => setClaim(null)} fullWidth maxWidth="sm">
+        <DialogTitle>认领未分配成交</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Typography variant="body2">
+              {claim?.trade_id} · {claim?.instrument_id} · {claim?.side} {claim?.qty} 手
+            </Typography>
+            <TextField select label="目标交易簿" value={claimBook}
+              onChange={(event) => setClaimBook(event.target.value)}>
+              {(overview?.books ?? [])
+                .filter((book) => book.account_id === claim?.account_id)
+                .map((book) => <MenuItem key={book.book_id} value={book.book_id}>{book.display_name} ({book.book_type})</MenuItem>)}
+            </TextField>
+            <TextField label="原因" value={claimReason} onChange={(event) => setClaimReason(event.target.value)} />
+            <Alert severity="warning">认领只改变归属，不修改柜台账户持仓；差异仍会显示。</Alert>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClaim(null)}>取消</Button>
+          <Button variant="contained" disabled={!claimBook || busy} onClick={submitClaim}>确认认领</Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  )
+}
+
+function Summary({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
+  return (
+    <Card variant="outlined">
+      <CardContent sx={{ py: 1.2, '&:last-child': { pb: 1.2 } }}>
+        <Typography variant="caption" color="text.secondary">{label}</Typography>
+        <Typography variant="h6" color={tone}>{value}</Typography>
+      </CardContent>
+    </Card>
+  )
+}
+
+function StrategyDetailPanel({ detail, onFork, onRefresh, busy }: {
+  detail: StrategyDetail
+  onFork: () => void
+  onRefresh: () => void
+  busy: boolean
+}) {
+  const [tab, setTab] = useState(0)
+  const strategy = detail.strategy
+  const warning = contextWarning(strategy)
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+        <Box>
+          <Typography variant="h6">{strategy.name}</Typography>
+          <Typography variant="caption" color="text.secondary">{strategy.id} · {strategy.strategyType}</Typography>
+        </Box>
+        <Stack direction="row" spacing={1}>
+          <Button size="small" onClick={onRefresh} disabled={busy}>刷新</Button>
+          <Button size="small" variant="outlined" onClick={onFork} disabled={busy}>Fork</Button>
+        </Stack>
+      </Stack>
+      <Stack direction="row" spacing={1} flexWrap="wrap">
+        <Chip size="small" label={`策略 ${strategy.status}`} color={statusColor(strategy.status)} />
+        <Chip size="small" label={`部署 ${strategy.deploymentState ?? strategy.deploymentStatus}`}
+          color={statusColor(strategy.deploymentState ?? strategy.deploymentStatus)} />
+        <Chip size="small" label={`版本 ${strategy.currentVersion ?? strategy.version}`} />
+        <Chip size="small" label={`代 ${strategy.generation ?? '-'}`} />
+        {strategy.parentStrategyId && <Chip size="small" label={`Fork: ${strategy.parentStrategyId}`} color="info" />}
+      </Stack>
+
+      {warning && <Alert severity="warning">
+        最新部署目标与不可变绑定上下文不一致。V2 只允许同 Agent/账户/柜台/ORS 版本更新；请使用 Fork。
+      </Alert>}
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
+        <Card variant="outlined"><CardContent>
+          <Typography variant="caption" color="text.secondary">绑定四元组</Typography>
+          <Stack spacing={0.4} sx={{ mt: 0.8 }}>
+            <Typography variant="body2">账户：{strategy.accountId ?? '未绑定'} {strategy.accountName ? `· ${strategy.accountName}` : ''}</Typography>
+            <Typography variant="body2">柜台：{strategy.counterpartyId ?? '-'} {strategy.counterpartyName ? `· ${strategy.counterpartyName}` : ''}</Typography>
+            <Typography variant="body2">Agent：{strategy.agentId ?? '-'}</Typography>
+            <Typography variant="body2">ORS：{strategy.orsId ?? '-'}</Typography>
+          </Stack>
+        </CardContent></Card>
+        <Card variant="outlined"><CardContent>
+          <Typography variant="caption" color="text.secondary">策略 PnL（账本）</Typography>
+          <Typography variant="h5" color={pnlColor(detail.pnl.pnl)}>{money(detail.pnl.pnl)}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            现金流 {money(detail.pnl.cashFlow)} · 费用 {money(detail.pnl.fees)} · {detail.pnl.asOf}
+          </Typography>
+        </CardContent></Card>
+      </Box>
+
+      {detail.accountContext && (
+        <Card variant="outlined"><CardContent>
+          <Stack direction="row" justifyContent="space-between">
+            <Typography variant="caption" color="text.secondary">账户上下文（柜台权威）</Typography>
+            <Typography variant="caption">{detail.accountContext.counterpartyName ?? detail.accountContext.counterpartyId}</Typography>
+          </Stack>
+          <Stack direction="row" spacing={3} sx={{ mt: 0.5 }} flexWrap="wrap">
+            <Typography variant="body2">权益 {money(detail.accountContext.equity)}</Typography>
+            <Typography variant="body2">可用 {money(detail.accountContext.available)}</Typography>
+            <Typography variant="body2">保证金 {money(detail.accountContext.margin)}</Typography>
+            <Typography variant="body2">共享策略 {detail.accountStrategies?.length ?? 0}</Typography>
+          </Stack>
+        </CardContent></Card>
+      )}
+
+      <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
+        <Tab label={`持仓 (${detail.positions.length})`} />
+        <Tab label={`订单 (${detail.orderCount})`} />
+        <Tab label={`成交 (${detail.tradeCount})`} />
+        <Tab label="版本 / 部署" />
+      </Tabs>
+
+      {tab === 0 && <PositionsTable positions={detail.positions} />}
+      {tab === 1 && <OrdersTable orders={detail.orders} />}
+      {tab === 2 && <TradesTable trades={detail.trades} />}
+      {tab === 3 && (
+        <Stack spacing={2}>
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>版本</Typography>
+            <Table size="small">
+              <TableHead><TableRow><TableCell>版本</TableCell><TableCell>父版本</TableCell><TableCell>说明</TableCell><TableCell>创建</TableCell></TableRow></TableHead>
+              <TableBody>
+                {detail.versions.map((version) => (
+                  <TableRow key={String(version.version)}>
+                    <TableCell>{String(version.version)}</TableCell>
+                    <TableCell>{String(version.parent_version ?? '-')}</TableCell>
+                    <TableCell>{String(version.change_note ?? '')}</TableCell>
+                    <TableCell>{String(version.created_at ?? '')}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Box>
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>部署</Typography>
+            <Table size="small">
+              <TableHead><TableRow><TableCell>ID</TableCell><TableCell>Agent / ORS</TableCell><TableCell>账户</TableCell><TableCell>状态</TableCell><TableCell>错误</TableCell></TableRow></TableHead>
+              <TableBody>
+                {detail.deployments.map((deployment) => (
+                  <TableRow key={String(deployment.deployment_id)}>
+                    <TableCell>{String(deployment.deployment_id)}</TableCell>
+                    <TableCell>{String(deployment.target_agent_id)}<br /><Typography variant="caption">{String(deployment.target_ors_id ?? '')}</Typography></TableCell>
+                    <TableCell>{String(deployment.account_id)}</TableCell>
+                    <TableCell><Chip size="small" label={String(deployment.actual_state ?? deployment.status)}
+                      color={statusColor(String(deployment.actual_state ?? deployment.status))} /></TableCell>
+                    <TableCell>{String(deployment.error ?? '')}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Box>
+        </Stack>
+      )}
+    </Stack>
+  )
+}
+
+function PositionsTable({ positions }: { positions: Position[] }) {
+  return (
+    <Table size="small">
+      <TableHead><TableRow>
+        <TableCell>合约</TableCell><TableCell>交易所</TableCell><TableCell align="right">多</TableCell>
+        <TableCell align="right">空</TableCell><TableCell align="right">均价</TableCell>
+        <TableCell>epoch</TableCell><TableCell>来源 / 时间</TableCell>
+      </TableRow></TableHead>
+      <TableBody>
+        {positions.map((position) => (
+          <TableRow key={`${position.exchange}-${position.instrument_id}-${position.position_epoch}`}>
+            <TableCell>{position.instrument_id}</TableCell>
+            <TableCell>{position.exchange}</TableCell>
+            <TableCell align="right">{position.long_qty ?? 0}<Typography variant="caption" display="block">今 {position.today_long ?? 0}</Typography></TableCell>
+            <TableCell align="right">{position.short_qty ?? 0}<Typography variant="caption" display="block">今 {position.today_short ?? 0}</Typography></TableCell>
+            <TableCell align="right">{money(position.avg_price)}</TableCell>
+            <TableCell>{position.position_epoch ?? 0}</TableCell>
+            <TableCell><Typography variant="caption">{position.source} · {position.as_of}</Typography></TableCell>
+          </TableRow>
+        ))}
+        {!positions.length && <TableRow><TableCell colSpan={7}>无策略持仓</TableCell></TableRow>}
+      </TableBody>
+    </Table>
+  )
+}
+
+function OrdersTable({ orders }: { orders: Order[] }) {
+  return (
+    <Table size="small">
+      <TableHead><TableRow>
+        <TableCell>订单</TableCell><TableCell>合约</TableCell><TableCell>方向</TableCell>
+        <TableCell align="right">价格</TableCell><TableCell align="right">数量/成交</TableCell>
+        <TableCell>状态</TableCell><TableCell>Book</TableCell><TableCell>时间</TableCell>
+      </TableRow></TableHead>
+      <TableBody>
+        {orders.map((order) => (
+          <TableRow key={order.client_order_id}>
+            <TableCell>{order.client_order_id}</TableCell>
+            <TableCell>{order.instrument_id}</TableCell>
+            <TableCell>{order.side} {order.offset_flag}</TableCell>
+            <TableCell align="right">{money(order.price)}</TableCell>
+            <TableCell align="right">{order.qty} / {order.filled_qty}</TableCell>
+            <TableCell><Chip size="small" label={order.status} color={statusColor(order.status)} /></TableCell>
+            <TableCell><Typography variant="caption">{order.book_id}</Typography></TableCell>
+            <TableCell>{order.created_at}</TableCell>
+          </TableRow>
+        ))}
+        {!orders.length && <TableRow><TableCell colSpan={8}>无订单</TableCell></TableRow>}
+      </TableBody>
+    </Table>
+  )
+}
+
+function TradesTable({ trades }: { trades: Trade[] }) {
+  return (
+    <Table size="small">
+      <TableHead><TableRow>
+        <TableCell>成交</TableCell><TableCell>订单</TableCell><TableCell>合约</TableCell>
+        <TableCell>方向</TableCell><TableCell align="right">价格</TableCell>
+        <TableCell align="right">数量</TableCell><TableCell>时间</TableCell>
+      </TableRow></TableHead>
+      <TableBody>
+        {trades.map((trade) => (
+          <TableRow key={trade.trade_id}>
+            <TableCell><Typography variant="caption">{trade.trade_id}</Typography></TableCell>
+            <TableCell>{trade.client_order_id}</TableCell>
+            <TableCell>{trade.instrument_id}</TableCell>
+            <TableCell>{trade.side}</TableCell>
+            <TableCell align="right">{money(trade.price)}</TableCell>
+            <TableCell align="right">{trade.qty}</TableCell>
+            <TableCell>{trade.created_at}</TableCell>
+          </TableRow>
+        ))}
+        {!trades.length && <TableRow><TableCell colSpan={7}>无成交</TableCell></TableRow>}
+      </TableBody>
+    </Table>
+  )
+}
+
+function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
+  const difference = detail.summary.difference
+  return (
+    <Stack spacing={2}>
+      <Box>
+        <Typography variant="h6">{detail.account.name}</Typography>
+        <Typography variant="caption" color="text.secondary">
+          {detail.account.id} · {detail.account.counterpartyName ?? detail.account.counterpartyId}
+        </Typography>
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1 }}>
+        <Summary label="权益" value={money(detail.account.equity ?? detail.account.balance)} />
+        <Summary label="可用" value={money(detail.account.available)} />
+        <Summary label="保证金" value={money(detail.account.margin)} />
+        <Summary label="账户净持仓" value={detail.summary.accountNet} />
+      </Box>
+      <Alert severity={difference === 0 ? 'success' : 'warning'}>
+        账户 {detail.summary.accountNet} = 策略 {detail.summary.strategyNet} + 手工 {detail.summary.manualNet}
+        {detail.summary.unassignedNet ? ` + 未分配 ${detail.summary.unassignedNet}` : ''}
+        ；差异 {difference}。账户快照是权威，差异不自动配平。
+      </Alert>
+      <Typography variant="subtitle2">账户持仓</Typography>
+      <Table size="small">
+        <TableHead><TableRow>
+          <TableCell>合约</TableCell><TableCell>交易所</TableCell><TableCell align="right">账户净</TableCell>
+          <TableCell align="right">策略</TableCell><TableCell align="right">手工</TableCell><TableCell align="right">未分配</TableCell>
+        </TableRow></TableHead>
+        <TableBody>
+          {detail.positions.map((position) => (
+            <TableRow key={`${position.account_id}-${position.instrument_id}`}>
+              <TableCell>{String(position.instrument_id)}</TableCell>
+              <TableCell>{String(position.exchange)}</TableCell>
+              <TableCell align="right">{String(position.account_net)}</TableCell>
+              <TableCell align="right">{String(position.strategy_net)}</TableCell>
+              <TableCell align="right">{String(position.manual_net)}</TableCell>
+              <TableCell align="right">{String(position.unassigned_net)}</TableCell>
+            </TableRow>
+          ))}
+          {!detail.positions.length && <TableRow><TableCell colSpan={6}>无账户持仓</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+      <Typography variant="subtitle2">共享账户策略</Typography>
+      <Table size="small">
+        <TableHead><TableRow><TableCell>策略</TableCell><TableCell>状态</TableCell><TableCell align="right">持仓</TableCell><TableCell>部署</TableCell></TableRow></TableHead>
+        <TableBody>
+          {detail.strategies.map((strategy) => (
+            <TableRow key={String(strategy.id)}>
+              <TableCell>{String(strategy.name)}<Typography variant="caption" display="block">{String(strategy.id)}</Typography></TableCell>
+              <TableCell>{String(strategy.status)}</TableCell>
+              <TableCell align="right">{String(strategy.position_qty ?? 0)}</TableCell>
+              <TableCell>{String(strategy.actual_state ?? strategy.deployment_status ?? '-')}</TableCell>
+            </TableRow>
+          ))}
+          {!detail.strategies.length && <TableRow><TableCell colSpan={4}>无策略</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+    </Stack>
+  )
+}

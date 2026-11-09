@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.BookPositionMapper">
+
+    <select id="find" resultType="java.util.Map">
+        SELECT book_id, account_id, counterparty_id, exchange, instrument_id,
+               today_long, today_short, yesterday_long, yesterday_short,
+               long_qty, short_qty, avg_price, realized_pnl, fees
+        FROM book_positions
+        WHERE book_id = #{bookId}::uuid
+          AND account_id = #{accountId}
+          AND exchange = #{exchange}
+          AND instrument_id = #{instrumentId}
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO book_positions
+            (book_id, book_type, account_id, counterparty_id, exchange, instrument_id,
+             today_long, today_short, yesterday_long, yesterday_short,
+             long_qty, short_qty, avg_price, realized_pnl, fees, updated_at)
+        VALUES (#{row.bookId}::uuid, #{row.bookType}, #{row.accountId}, #{row.counterpartyId},
+                #{row.exchange}, #{row.instrumentId},
+                #{row.todayLong}, #{row.todayShort}, #{row.yesterdayLong}, #{row.yesterdayShort},
+                #{row.longQty}, #{row.shortQty}, #{row.avgPrice},
+                #{row.realizedPnl}, #{row.fees}, now())
+        ON CONFLICT (book_id, account_id, exchange, instrument_id) DO UPDATE SET
+            book_type = EXCLUDED.book_type,
+            counterparty_id = EXCLUDED.counterparty_id,
+            today_long = EXCLUDED.today_long,
+            today_short = EXCLUDED.today_short,
+            yesterday_long = EXCLUDED.yesterday_long,
+            yesterday_short = EXCLUDED.yesterday_short,
+            long_qty = EXCLUDED.long_qty,
+            short_qty = EXCLUDED.short_qty,
+            avg_price = EXCLUDED.avg_price,
+            realized_pnl = EXCLUDED.realized_pnl,
+            fees = EXCLUDED.fees,
+            updated_at = now()
+    </insert>
+</mapper>

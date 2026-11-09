@@ -3,25 +3,50 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.quantlink.fin.control.mapper.StrategyPositionMapper">
 
+    <select id="findContext" resultType="java.util.Map">
+        SELECT md5(#{strategyId})::uuid AS book_id,
+               COALESCE(a.venue_id, o.venue_id) AS counterparty_id,
+               COALESCE(i.exchange, 'SIM') AS exchange,
+               0::bigint AS position_epoch,
+               COALESCE(s.current_version, s.version, 'v1') AS strategy_version
+        FROM accounts a
+        LEFT JOIN instruments i ON i.id = #{instrumentId}
+        LEFT JOIN strategies s ON s.id = #{strategyId}
+        LEFT JOIN LATERAL (
+            SELECT venue_id FROM ors_instances
+            WHERE account_id = a.id
+            ORDER BY CASE status WHEN 'RUNNING' THEN 0 ELSE 1 END, ors_id
+            LIMIT 1
+        ) o ON TRUE
+        WHERE a.id = #{accountId}
+    </select>
+
     <select id="find" resultType="java.util.Map">
-        SELECT strategy_id, account_id, instrument_id,
+        SELECT strategy_id, book_id, position_epoch, account_id, counterparty_id, exchange,
+               instrument_id, source, as_of, stale,
                today_long, today_short, yesterday_long, yesterday_short,
-               long_qty, short_qty, avg_price, updated_at
+               long_qty, short_qty, avg_price, realized_pnl, fees, updated_at
         FROM strategy_positions
-        WHERE strategy_id = #{strategyId}
+        WHERE book_id = md5(#{strategyId})::uuid
+          AND position_epoch = #{positionEpoch}
           AND account_id = #{accountId}
+          AND exchange = #{exchange}
           AND instrument_id = #{instrumentId}
     </select>
 
     <insert id="upsert">
         INSERT INTO strategy_positions
-            (strategy_id, account_id, instrument_id,
+            (strategy_id, book_id, position_epoch, account_id, counterparty_id, exchange,
+             instrument_id, source, as_of, stale,
              today_long, today_short, yesterday_long, yesterday_short,
-             long_qty, short_qty, avg_price, updated_at)
-        VALUES (#{row.strategyId}, #{row.accountId}, #{row.instrumentId},
+             long_qty, short_qty, avg_price, realized_pnl, fees, updated_at)
+        VALUES (#{row.strategyId}, #{row.bookId}::uuid, #{row.positionEpoch}, #{row.accountId},
+                #{row.counterpartyId}, #{row.exchange}, #{row.instrumentId},
+                #{row.source}, now(), #{row.stale},
                 #{row.todayLong}, #{row.todayShort}, #{row.yesterdayLong}, #{row.yesterdayShort},
-                #{row.longQty}, #{row.shortQty}, #{row.avgPrice}, now())
-        ON CONFLICT (strategy_id, account_id, instrument_id) DO UPDATE SET
+                #{row.longQty}, #{row.shortQty}, #{row.avgPrice},
+                #{row.realizedPnl}, #{row.fees}, now())
+        ON CONFLICT (book_id, position_epoch, account_id, exchange, instrument_id) DO UPDATE SET
             today_long = EXCLUDED.today_long,
             today_short = EXCLUDED.today_short,
             yesterday_long = EXCLUDED.yesterday_long,
@@ -29,6 +54,11 @@
             long_qty = EXCLUDED.long_qty,
             short_qty = EXCLUDED.short_qty,
             avg_price = EXCLUDED.avg_price,
+            realized_pnl = EXCLUDED.realized_pnl,
+            fees = EXCLUDED.fees,
+            source = EXCLUDED.source,
+            as_of = now(),
+            stale = EXCLUDED.stale,
             updated_at = now()
     </insert>
 
@@ -42,6 +72,17 @@
         FROM strategy_positions p
         JOIN strategies s ON s.id = p.strategy_id
         WHERE s.strategy_type NOT IN ('futures_pair')
+    </select>
+
+    <select id="findAccountPosition" resultType="java.util.Map">
+        SELECT COALESCE(today_long, 0) AS today_long,
+               COALESCE(today_short, 0) AS today_short,
+               COALESCE(yesterday_long, 0) AS yesterday_long,
+               COALESCE(yesterday_short, 0) AS yesterday_short,
+               COALESCE(long_qty, 0) AS long_qty,
+               COALESCE(short_qty, 0) AS short_qty
+        FROM positions
+        WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
     </select>
 
     <select id="listByStrategy" resultType="java.util.Map">

@@ -107,6 +107,11 @@ public class MarketDataService {
             // A simulated/replay tick must never overwrite a live venue source.
             return;
         }
+        if (existing != null && tick.timestampMs() > 0
+            && existing.timestampMs() > tick.timestampMs()) {
+            // Out-of-order/replayed tick. Keep the newer observation.
+            return;
+        }
         latest.put(tick.instrumentId(), tick);
         broadcaster.broadcast(toJson(tick));
         simExchange.onTick(tick);

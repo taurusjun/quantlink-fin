@@ -55,6 +55,7 @@ public class StrategyOrderService {
     private final ManualOrderPublisher orderPublisher;
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
+    private final StrategyPositionService strategyPositions;
     private final TradingCalendarService tradingCalendar;
     private final ReconciliationGateService reconciliationGate;
     private final boolean requireAccountLimits;
@@ -66,6 +67,7 @@ public class StrategyOrderService {
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore,
                                 StrategyPnlService strategyPnlService,
+                                StrategyPositionService strategyPositions,
                                 TradingCalendarService tradingCalendar,
                                 ReconciliationGateService reconciliationGate,
                                 @org.springframework.beans.factory.annotation.Value(
@@ -78,6 +80,7 @@ public class StrategyOrderService {
         this.orderPublisher = orderPublisher;
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
+        this.strategyPositions = strategyPositions;
         this.tradingCalendar = tradingCalendar;
         this.reconciliationGate = reconciliationGate;
         this.requireAccountLimits = requireAccountLimits;
@@ -166,6 +169,16 @@ public class StrategyOrderService {
                 return out;
             }
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, resolution.reason());
+        }
+
+        if (!"OPEN".equals(resolution.offset())) {
+            int closeable = strategyPositions.closeable(request.strategyId(), accountId,
+                request.instrumentId(), side, resolution.offset());
+            if (request.qty() > closeable) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "STRATEGY_POSITION_INSUFFICIENT: requested=" + request.qty()
+                        + " closeable=" + closeable);
+            }
         }
 
         Map<String, Object> common = commonConfigStore.effective(request.strategyId());

@@ -31,9 +31,30 @@
     </select>
 
     <select id="findRunningOrs" resultType="java.util.Map">
-        SELECT ors_id, agent_id, account_id FROM ors_instances
+        SELECT ors_id, agent_id, account_id, venue_id FROM ors_instances
         WHERE ors_id = #{orsId} AND status = 'RUNNING'
     </select>
+
+    <update id="bindStrategy">
+        UPDATE strategies
+        SET bound_agent_id = #{agentId},
+            bound_counterparty_id = #{counterpartyId},
+            bound_account_id = #{accountId},
+            bound_ors_id = #{orsId},
+            deployment_status = 'BOUND',
+            current_version = COALESCE(#{version}, current_version)
+        WHERE id = #{strategyId} AND bound_agent_id IS NULL
+    </update>
+
+    <update id="updateDeploymentStatus">
+        UPDATE strategies SET deployment_status = #{status} WHERE id = #{strategyId}
+    </update>
+
+    <update id="updateDeploymentStatusByDeployment">
+        UPDATE strategies SET deployment_status = #{status}
+        WHERE id = (SELECT strategy_id FROM strategy_deployments
+                    WHERE deployment_id = #{deploymentId})
+    </update>
 
     <select id="countBindings" resultType="int">
         SELECT count(*) FROM agent_strategy_bindings

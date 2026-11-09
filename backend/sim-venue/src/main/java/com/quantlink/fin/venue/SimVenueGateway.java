@@ -149,7 +149,15 @@ public final class SimVenueGateway implements AutoCloseable {
                 message.instrumentId(), message.bidPrices(), message.bidQtys(),
                 message.askPrices(), message.askQtys()));
         if (marketDataOut != null) {
-            marketDataOut.publish(message);
+            // Republish with the venue's receive time. Upstream replay feeds can
+            // carry an old exchange timestamp; copying it would make SHADOW/LIVE
+            // pre-trade freshness checks reject every order even though the
+            // venue itself is current.
+            marketDataOut.publish(new MarketDataMessage(
+                message.instrumentId(), System.nanoTime(), message.lastPrice(),
+                message.volume(), message.openInterest(),
+                message.bidPrices(), message.bidQtys(),
+                message.askPrices(), message.askQtys(), message.synthetic()));
         }
         for (SimExchange.SimResult result : results) {
             remember(result.update());

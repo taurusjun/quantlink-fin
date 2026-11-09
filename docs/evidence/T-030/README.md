@@ -1,0 +1,111 @@
+# T-030 策略中心 V2 实施与自测记录
+
+- 分支：`feature/strategy-center-v2`
+- 日期：2026-11-09
+- 设计：`docs/architecture/23-策略中心V2设计稿.md`
+- 任务：`docs/tasks/T-030-策略中心V2.md`
+- 用例：`docs/testing/T-030-策略中心V2测试用例.md`
+
+## 已完成
+
+### Phase 0/1：数据、归属、权限、行情
+
+- `tools/db/migrate-t037-strategy-center-v2.sql`
+  - `books`、`book_positions`
+  - `counterparty_exchange`
+  - `strategies` 绑定四元组、版本、部署状态
+  - `strategy_versions`
+  - `strategy_positions` 增加 `book_id/position_epoch/counterparty_id/exchange/source/as_of/stale/realized_pnl/fees`
+  - `orders/trades` 增加 `book_id/strategy_id/counterparty_id/exchange/deployment/environment/ors/fencing/route/order_epoch`
+  - `account_pnl_snapshot`
+  - `user_account_permission`
+  - `unassigned_trade`、`position_assignment`
+- `tools/db/migrate-t038-strategy-center-triggers.sql`
+  - 兼容旧写入：手工单落 MANUAL，策略单落 STRATEGY book，未知成交落 UNASSIGNED
+  - 账户/柜台/交易所上下文缺失时 fail-closed
+- `tools/db/migrate-t039-simvenue-fees.sql`
+  - SimVenue 阴影账户补齐零费率，避免成交因缺费率被丢弃
+- 默认拒绝的账户权限：`AccountAccessService`
+- 手动下单与预览接入账户权限；VIEWER 不能下单
+- 策略关闭校验接入策略持仓与账户可平量，取更严格值，拒绝负持仓
+- 账户 PnL 快照写入；未知合约持仓快照不再抛异常（跳过并在后续告警）
+- 市场行情拒绝乱序/旧 tick，避免慢 WebSocket 阻塞行情消费
+
+### Phase 2：归属、对账、Book、PnL
+
+- 策略中心只读 API：
+  - `GET /api/v1/strategy-center/overview`
+  - `GET /api/v1/strategy-center/strategies/{id}`
+  - `GET /api/v1/strategy-center/accounts/{id}`
+  - `GET /api/v1/strategy-center/unassigned`
+- 手工/未知成交归属与认领：
+  - `POST /api/v1/strategy-center/unassigned/{tradeId}/claim`
+  - 事务写入 `position_assignment`、审计、trades 归属
+- 策略 Fork / 版本：
+  - `POST /api/v1/strategy-center/strategies/{id}/fork`
+  - `PUT /api/v1/strategy-center/strategies/{id}/versions`
+- 绑定四元组不可迁移：
+  - 首次部署写入绑定
+  - 不同 Agent/账户/柜台/ORS 返回 `409 STRATEGY_BOUND_TO_CONTEXT`
+- 手工/未分配 book position 更新（`BookPositionService`）
+- 账户汇总与差异：
+  - 账户净持仓（柜台快照权威）
+  - 策略净持仓 + 手工净持仓 + 未分配
+  - 差异显式展示，不自动配平
+
+### Phase 3：策略中心 UI
+
+- 新增 `web/src/pages/StrategyCenter.tsx`，路由 `/strategy-center`
+- 侧边栏新增“策略中心”，旧策略管理保留
+- 策略中心页面不显示顶部柜台切换器
+- 页面包含：策略列表、账户、未分配、交易簿、策略详情抽屉、账户差异、认领对话框
+- 策略详情显示不可变绑定四元组、最新部署不一致告警、持仓/订单/成交/版本/部署
+- 账户页显示账户、策略、手工、未分配和差异
+
+## 自测结果
+
+| 测试 | 结果 |
+|---|---|
+| `./gradlew test` | PASS |
+| `web typecheck` | PASS |
+| `web build` | PASS |
+| 迁移执行（shadow） | PASS |
+| 迁移后 orders/trades/strategy_positions 无 book | PASS（0） |
+| 策略中心 overview/detail/account/unassigned API | PASS |
+| VIEWER 认领 POST 403 | PASS |
+| Fork 创建新策略、不继承持仓/PnL | PASS |
+| 未分配成交认领、审计、trades 归属 | PASS |
+| SimVenue 手工单归属：MANUAL book、strategy_id NULL、counterparty/exchange 正确 | PASS |
+| SimVenue 成交进入 trades、positions、book_positions | PASS |
+| 策略平仓 A=2/B=10 拒绝平 3；平 2 成功 | PASS（单元测试） |
+
+## SimVenue 补足
+
+- `SimVenueGateway` 转发行情时使用接收时间，避免上游 replay 的旧时间戳导致预检永远过期。
+- SimVenue 测试账户补齐 `instrument_fees`，否则 ExecutionLedger 会因缺费率丢弃成交。
+- 修复 `MarketDataBroadcaster`：慢 WebSocket 客户端不再阻塞 Aeron 行情消费线程。
+
+## 最终自测（2026-11-09 14:42）
+
+- `GET /api/v1/strategy-center/overview`：HTTP 200；策略 3、账户 4、未分配 0。
+- 第二次相同 Basic Auth 请求：403ms（密码匹配缓存生效；未缓存 UserDetails，避免 Spring 擦除密码导致下个请求 401）。
+- `GET /api/v1/strategy-center/accounts/SIMVENUE-001`：
+  - `accountNet=2`、`manualNet=2`、`strategyNet=0`、`unassignedNet=0`、`difference=0`。
+  - `au2612C920` 账户 2 手、手工簿 2 手。
+- `POST /api/v1/strategy-deployments` 用 SIMVENUE ORS 部署已绑定 SIMLOCAL 的策略：HTTP 409
+  `STRATEGY_BOUND_TO_CONTEXT`。
+- `t030_viewer`：GET 策略中心 200，认领 POST 403。
+- SimVenue 手工单 `900000000020`：FILLED；`trades` 写入；策略归属为空；manual
+  `book_positions` 与 `positions` 均为 2 手；成交归属字段
+  `counterparty_id=SIMVENUE`、`exchange=SHFE` 正确。
+- 通过 nginx `https://101.43.54.190:8443/strategy-center`：HTML 200，API 200。
+- 测试用户、临时 Fork、外部未分配测试成交已清理；审计记录保留。
+
+## 未完成 / 后续
+
+- SBE v2 全量字段（book/deployment/route/order_epoch/environment）尚未完成 Java/C++ 双端生成与兼容测试。
+- 策略版本更新后的实际停旧/平仓/carry 重新部署流程未接入部署 UI。
+- 顶部柜台切换器目前仅在策略中心隐藏，旧页仍保留；全局移除需先完成所有页面账户/策略过滤。
+- 账户/全账户应急范围、LIVE/SHADOW 红色门禁、柜台健康下钻仍待 Phase 5/6。
+- 策略 PnL 目前仍使用全局 instrument 行情回退；最严格的 `(counterparty, exchange, instrument)` 行情隔离仍需 SBE v2 端到端接入。
+- SimVenue 旧成交在补齐费率前丢失，已做测试数据修复；生产应在准入阶段先校验费率/保证金配置。
