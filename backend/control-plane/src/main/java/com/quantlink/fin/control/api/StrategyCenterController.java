@@ -3,7 +3,7 @@ package com.quantlink.fin.control.api;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import com.quantlink.fin.control.market.ScopedReconciliationService;
-import com.quantlink.fin.control.market.StrategyPnlService;
+import com.quantlink.fin.control.market.StrategyRuntimeCache;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
@@ -36,15 +36,15 @@ import java.util.UUID;
 @RequestMapping("/api/v1/strategy-center")
 public class StrategyCenterController {
     private final StrategyCenterMapper mapper;
-    private final StrategyPnlService pnl;
+    private final StrategyRuntimeCache runtime;
     private final ScopedReconciliationService reconciliation;
     private final AuditMapper audit;
 
-    public StrategyCenterController(StrategyCenterMapper mapper, StrategyPnlService pnl,
+    public StrategyCenterController(StrategyCenterMapper mapper, StrategyRuntimeCache runtime,
                                     ScopedReconciliationService reconciliation,
                                     AuditMapper audit) {
         this.mapper = mapper;
-        this.pnl = pnl;
+        this.runtime = runtime;
         this.reconciliation = reconciliation;
         this.audit = audit;
     }
@@ -307,28 +307,27 @@ public class StrategyCenterController {
         out.put("exchanges", split(row.get("exchanges")));
         Map<String, Object> snapshot = pnlView(id);
         out.put("pnl", snapshot.get("pnl"));
-        out.put("realizedPnl", snapshot.get("cashFlow"));
+        out.put("realizedPnl", snapshot.get("realized"));
         out.put("fees", snapshot.get("fees"));
         return out;
     }
 
     private Map<String, Object> pnlView(String strategyId) {
-        try {
-            StrategyPnlService.Snapshot snapshot = pnl.snapshot(strategyId);
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("cashFlow", round(snapshot.cashFlow()));
-            out.put("marketValue", round(snapshot.marketValue()));
-            out.put("fees", round(snapshot.fees()));
-            out.put("pnl", round(snapshot.pnl()));
-            out.put("positions", snapshot.positions());
-            out.put("source", "STRATEGY_LEDGER");
-            out.put("asOf", Instant.now().toString());
-            return out;
-        } catch (RuntimeException ex) {
-            return Map.of("cashFlow", 0, "marketValue", 0, "fees", 0, "pnl", 0,
-                "positions", List.of(), "source", "UNAVAILABLE",
-                "asOf", Instant.now().toString());
+        Map<String, Object> cached = runtime.pnl(strategyId);
+        if (cached == null) {
+            Map<String, Object> missing = new LinkedHashMap<>();
+            missing.put("cashFlow", 0);
+            missing.put("marketValue", 0);
+            missing.put("fees", 0);
+            missing.put("pnl", 0);
+            missing.put("realized", 0);
+            missing.put("unrealized", 0);
+            missing.put("positions", List.of());
+            missing.put("source", "NO_AGENT_DATA");
+            missing.put("asOf", Instant.now().toString());
+            return missing;
         }
+        return cached;
     }
 
     private Map<String, Object> accountView(Map<String, Object> row) {

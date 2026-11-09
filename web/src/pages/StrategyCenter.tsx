@@ -962,7 +962,8 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
             现金流 {money(livePnl?.cashFlow ?? detail.pnl.cashFlow)} · 费用 {money(livePnl?.fees ?? detail.pnl.fees)}
           </Typography>
           <Typography variant="caption" color="text.secondary" display="block">
-            {livePnl ? '实时推送' : '快照'} · {pnlAsOf ? new Date(pnlAsOf).toLocaleTimeString('zh-CN') : '-'}
+            {livePnl?.source === 'AGENT' ? 'Agent 实时' : livePnl ? '控制面估算' : '快照'}
+            {' · '}{pnlAsOf ? new Date(pnlAsOf).toLocaleTimeString('zh-CN') : '-'}
           </Typography>
         </CardContent></Card>
       </Box>

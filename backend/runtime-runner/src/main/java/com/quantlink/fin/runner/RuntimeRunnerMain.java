@@ -91,6 +91,8 @@ public final class RuntimeRunnerMain {
         statePoller.start();
 
         Portfolio portfolio = new Portfolio(config.initialCash());
+        StrategyPnlPublisher pnlPublisher = config.aeronDir() == null || config.aeronDir().isBlank()
+            ? null : new StrategyPnlPublisher(config.aeronDir());
         Strategy strategy = StrategyFactory.create(config);
         RuntimeEngine engine = new RuntimeEngine(portfolio, List.of(), List.of(strategy),
             new ModeAwareOrderSink(controlPlane, orderGateway, metrics, deployment,
@@ -115,6 +117,7 @@ public final class RuntimeRunnerMain {
         long nextPositionRefresh = 0;
         long nextPairState = 0;
         long nextMetricsLog = 0;
+        long nextPnlPublish = 0;
         Path killFile = Path.of(config.localKillFile());
         while (!Thread.currentThread().isInterrupted()) {
             try {
@@ -148,9 +151,16 @@ public final class RuntimeRunnerMain {
                     lastTimestamp.put(tick.instrumentId(), tick.timestampMs());
                     MarketDataMessage message = toMessage(tick);
                     lastTicks.put(tick.instrumentId(), message);
+                    portfolio.mark(tick.instrumentId(), tick.lastPrice());
                     metrics.beginDecision();
                     engine.onMarketData(message);
                     metrics.recordTickToDecision(tick.timestampMs() * 1_000_000L);
+                }
+                if (pnlPublisher != null && now >= nextPnlPublish) {
+                    ControlPlaneClient.DeploymentState state = deployment.get();
+                    pnlPublisher.publish(config.strategyId(), controlPlane.accountId(), "",
+                        state.deploymentId(), state.generation(), 0, portfolio);
+                    nextPnlPublish = now + 1000;
                 }
                 metrics.recordQueueDepth(orderGateway.queueDepth());
                 metrics.recordBackpressure(orderGateway.backpressureCount());
@@ -179,6 +189,7 @@ public final class RuntimeRunnerMain {
         engine.stop();
         marketData.close();
         orderGateway.close();
+        if (pnlPublisher != null) pnlPublisher.close();
     }
 
     /**

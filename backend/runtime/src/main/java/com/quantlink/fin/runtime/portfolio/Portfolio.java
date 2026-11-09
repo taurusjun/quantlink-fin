@@ -15,7 +15,12 @@ public final class Portfolio {
     }
 
     private final Map<String, State> positions = new HashMap<>();
+    private final Map<String, Double> lastPrices = new HashMap<>();
+    private final Map<String, Double> multipliers = new HashMap<>();
     private double cash;
+    private double cashFlow;
+    private double realized;
+    private double fees;
 
     public Portfolio(double initialCash) {
         this.cash = initialCash;
@@ -23,20 +28,75 @@ public final class Portfolio {
 
     public void applyFill(String instrumentId, Side side, double price, int qty, double fee) {
         State state = positions.computeIfAbsent(instrumentId, ignored -> new State());
+        double multiplier = multipliers.getOrDefault(instrumentId, 1.0);
+        int oldQty = state.netQty;
+        double oldAvg = state.avgPrice;
         double notional = price * qty;
         if (side == Side.BUY) {
-            if (state.netQty >= 0) {
-                state.avgPrice = (state.avgPrice * state.netQty + notional) / (state.netQty + qty);
+            if (oldQty < 0) {
+                int closed = Math.min(qty, -oldQty);
+                realized += (oldAvg - price) * closed * multiplier;
             }
-            state.netQty += qty;
+            if (oldQty >= 0) {
+                state.avgPrice = (oldAvg * oldQty + notional) / (oldQty + qty);
+            } else if (qty > -oldQty) {
+                state.avgPrice = price;
+            }
+            state.netQty = oldQty + qty;
             cash -= notional + fee;
+            cashFlow -= notional;
         } else {
-            if (state.netQty <= 0) {
-                state.avgPrice = (state.avgPrice * -state.netQty + notional) / (-state.netQty + qty);
+            if (oldQty > 0) {
+                int closed = Math.min(qty, oldQty);
+                realized += (price - oldAvg) * closed * multiplier;
             }
-            state.netQty -= qty;
+            if (oldQty <= 0) {
+                state.avgPrice = (oldAvg * -oldQty + notional) / (-oldQty + qty);
+            } else if (qty > oldQty) {
+                state.avgPrice = price;
+            }
+            state.netQty = oldQty - qty;
             cash += notional - fee;
+            cashFlow += notional;
         }
+        fees += fee;
+    }
+
+    public void setMultiplier(String instrumentId, double multiplier) {
+        multipliers.put(instrumentId, multiplier > 0 ? multiplier : 1);
+    }
+
+    public void mark(String instrumentId, double price) {
+        if (price > 0) lastPrices.put(instrumentId, price);
+    }
+
+    public double cashFlow() {
+        return cashFlow;
+    }
+
+    public double realized() {
+        return realized;
+    }
+
+    public double fees() {
+        return fees;
+    }
+
+    public double unrealized() {
+        double total = 0;
+        for (Map.Entry<String, State> entry : positions.entrySet()) {
+            State state = entry.getValue();
+            if (state.netQty == 0) continue;
+            Double mark = lastPrices.get(entry.getKey());
+            if (mark == null || mark <= 0) continue;
+            total += (mark - state.avgPrice) * state.netQty
+                * multipliers.getOrDefault(entry.getKey(), 1.0);
+        }
+        return total;
+    }
+
+    public double pnl() {
+        return realized + unrealized() - fees;
     }
 
     public Position position(String instrumentId) {
