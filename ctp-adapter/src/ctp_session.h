@@ -89,6 +89,8 @@ struct AccountSnapshot {
     double available{};
     double margin{};
     double commission{};
+    double deposit{};
+    double withdraw{};
 };
 
 struct PositionSnapshot {

@@ -18,7 +18,7 @@ public class AccountSnapshotService {
     }
 
     public void record(String accountId, double balance, double available, double margin,
-                       double commission, long snapshotAtNanos) {
+                       double commission, double deposit, double withdraw, long snapshotAtNanos) {
         if (accountId == null || accountId.isBlank() || snapshotAtNanos <= 0) return;
         mapper.insert(accountId, balance, available, margin, commission, snapshotAtNanos);
         Map<String, Object> pnl = mapper.pnlComponents(accountId, snapshotAtNanos);
@@ -26,7 +26,7 @@ public class AccountSnapshotService {
         double fees = pnl == null ? 0 : number(pnl.get("fees"));
         double unrealized = unrealized(accountId);
         mapper.insertPnlSnapshot(accountId, balance, available, margin, commission,
-            realized, unrealized, fees, snapshotAtNanos);
+            realized, unrealized, fees, deposit, withdraw, snapshotAtNanos);
     }
 
     public Map<String, Object> latest(String accountId) {

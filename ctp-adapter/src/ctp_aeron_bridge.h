@@ -122,7 +122,9 @@ public:
             .commission(account.commission)
             .closeProfit(0)
             .positionProfit(0)
-            .timestamp(epochNanos());
+            .timestamp(epochNanos())
+            .deposit(account.deposit)
+            .withdraw(account.withdraw);
         offer(*accountPub_, buffer, message.encodedLength() + 8);
     }
 
@@ -330,7 +332,10 @@ private:
         for (int i = 0; i < Tick::DEPTH; i++) {
             asks.next().price(tick.askPrices[i]).qty(tick.askQtys[i]);
         }
-        offer(*mdPub_, buffer, message.encodedLength() + 8);
+        // Market data is a loss-tolerant stream. If no subscriber is attached
+        // (for example the control plane is restarting), drop the tick instead
+        // of blocking the CTP callback and killing the ORS on backpressure.
+        mdPub_->offer(buffer, 0, message.encodedLength() + 8);
     }
 
     void publishOrder(const OrderReport& report) {

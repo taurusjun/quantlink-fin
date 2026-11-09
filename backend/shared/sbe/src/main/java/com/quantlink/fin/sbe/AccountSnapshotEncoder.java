@@ -10,7 +10,7 @@ import org.agrona.MutableDirectBuffer;
 @SuppressWarnings("all")
 public final class AccountSnapshotEncoder
 {
-    public static final int BLOCK_LENGTH = 80;
+    public static final int BLOCK_LENGTH = 96;
     public static final int TEMPLATE_ID = 6;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -629,6 +629,110 @@ public final class AccountSnapshotEncoder
     public AccountSnapshotEncoder timestamp(final long value)
     {
         buffer.putLong(offset + 72, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int depositId()
+    {
+        return 10;
+    }
+
+    public static int depositSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int depositEncodingOffset()
+    {
+        return 80;
+    }
+
+    public static int depositEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String depositMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static double depositNullValue()
+    {
+        return Double.NaN;
+    }
+
+    public static double depositMinValue()
+    {
+        return -1.7976931348623157E308d;
+    }
+
+    public static double depositMaxValue()
+    {
+        return 1.7976931348623157E308d;
+    }
+
+    public AccountSnapshotEncoder deposit(final double value)
+    {
+        buffer.putDouble(offset + 80, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int withdrawId()
+    {
+        return 11;
+    }
+
+    public static int withdrawSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int withdrawEncodingOffset()
+    {
+        return 88;
+    }
+
+    public static int withdrawEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String withdrawMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static double withdrawNullValue()
+    {
+        return Double.NaN;
+    }
+
+    public static double withdrawMinValue()
+    {
+        return -1.7976931348623157E308d;
+    }
+
+    public static double withdrawMaxValue()
+    {
+        return 1.7976931348623157E308d;
+    }
+
+    public AccountSnapshotEncoder withdraw(final double value)
+    {
+        buffer.putDouble(offset + 88, value, BYTE_ORDER);
         return this;
     }
 

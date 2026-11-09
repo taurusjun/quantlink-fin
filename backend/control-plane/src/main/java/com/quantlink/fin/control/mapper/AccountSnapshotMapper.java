@@ -23,6 +23,8 @@ public interface AccountSnapshotMapper {
                           @Param("realized") double realized,
                           @Param("unrealized") double unrealized,
                           @Param("fees") double fees,
+                          @Param("deposit") double deposit,
+                          @Param("withdraw") double withdraw,
                           @Param("snapshotAt") long snapshotAtNanos);
 
     Map<String, Object> pnlComponents(@Param("accountId") String accountId,

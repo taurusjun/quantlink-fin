@@ -201,6 +201,8 @@
         <field name="closeProfit" id="7" type="double"/>
         <field name="positionProfit" id="8" type="double"/>
         <field name="timestamp" id="9" type="uint64"/>
+        <field name="deposit" id="10" type="double"/>
+        <field name="withdraw" id="11" type="double"/>
     </sbe:message>
 
     <sbe:message name="PositionSnapshot" id="7" description="Position snapshot per instrument">

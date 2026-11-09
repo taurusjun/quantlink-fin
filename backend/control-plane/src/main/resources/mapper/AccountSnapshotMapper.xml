@@ -15,7 +15,7 @@
             (account_id, trading_day, as_of, equity, cash, deposit, withdraw,
              realized, unrealized, fees, source, stale)
         VALUES (#{accountId}, CURRENT_DATE, to_timestamp(#{snapshotAt} / 1000000000.0),
-                #{balance}, #{available}, 0, 0, #{realized}, #{unrealized}, #{fees}, 'COUNTER', FALSE)
+                #{balance}, #{available}, #{deposit}, #{withdraw}, #{realized}, #{unrealized}, #{fees}, 'COUNTER', FALSE)
         ON CONFLICT (account_id, trading_day, as_of) DO NOTHING
     </insert>
 

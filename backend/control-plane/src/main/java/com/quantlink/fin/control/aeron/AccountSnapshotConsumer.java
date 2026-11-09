@@ -55,7 +55,7 @@ public class AccountSnapshotConsumer {
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                     snapshots.record(trim(decoder.accountId()), decoder.balance(),
                         decoder.available(), decoder.margin(), decoder.commission(),
-                        decoder.timestamp());
+                        decoder.deposit(), decoder.withdraw(), decoder.timestamp());
                 } catch (RuntimeException ex) {
                     System.err.println("[account-snapshot] " + ex.getMessage());
                 }

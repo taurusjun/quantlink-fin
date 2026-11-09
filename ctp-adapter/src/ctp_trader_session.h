@@ -571,7 +571,9 @@ private:
                     account->Balance,
                     account->Available,
                     account->CurrMargin,
-                    account->Commission
+                    account->Commission,
+                    account->Deposit,
+                    account->Withdraw
                 };
                 owner_.accountReady_ = true;
             }
