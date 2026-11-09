@@ -71,6 +71,7 @@ public class MarketDataService {
     private final AtomicLong tickCounter = new AtomicLong();
     private final boolean autoSimulate;
     private final Map<String, Tick> latest = new LinkedHashMap<>();
+    private final Map<String, Tick> scoped = new LinkedHashMap<>();
     private final Map<String, Double> basePrices = new LinkedHashMap<>();
     private final Random random = new Random(42);
 
@@ -130,6 +131,29 @@ public class MarketDataService {
 
     public synchronized List<Tick> snapshot() {
         return List.copyOf(latest.values());
+    }
+
+    /** Scoped tick for a concrete counterparty/exchange/instrument triple. */
+    public synchronized Tick tick(String counterpartyId, String exchange, String instrumentId) {
+        if (counterpartyId == null || counterpartyId.isBlank()
+            || exchange == null || exchange.isBlank()) {
+            return null;
+        }
+        return scoped.get(scopedKey(counterpartyId, exchange, instrumentId));
+    }
+
+    public synchronized void accept(Tick tick, String counterpartyId, String exchange) {
+        if (counterpartyId == null || counterpartyId.isBlank()
+            || exchange == null || exchange.isBlank()) {
+            accept(tick);
+            return;
+        }
+        scoped.put(scopedKey(counterpartyId, exchange, tick.instrumentId()), tick);
+        accept(tick);
+    }
+
+    private static String scopedKey(String counterpartyId, String exchange, String instrumentId) {
+        return counterpartyId + "\u0000" + exchange + "\u0000" + instrumentId;
     }
 
     public synchronized long latestAgeMs() {

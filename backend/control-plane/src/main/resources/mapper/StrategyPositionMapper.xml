@@ -86,7 +86,7 @@
     </select>
 
     <select id="listByStrategy" resultType="java.util.Map">
-        SELECT p.strategy_id, p.account_id, p.instrument_id,
+        SELECT p.strategy_id, p.account_id, p.instrument_id, p.counterparty_id, p.exchange,
                p.today_long, p.today_short, p.yesterday_long, p.yesterday_short,
                p.long_qty, p.short_qty, p.avg_price,
                COALESCE(i.multiplier, 1) AS multiplier, p.updated_at

@@ -34,6 +34,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] Archive replay timer restored; stale recording cleanup is maintenance follow-up, not a code task
 - [x] Playwright headless smoke for strategy center/orders/options/monitoring
 - [x] Final regression + evidence refresh
+- [x] MarketDataService accepts scoped `(counterparty, exchange, instrument)` ticks; strategy PnL and option-chain API prefer scoped ticks
 
 ## Anti-stop hook
 

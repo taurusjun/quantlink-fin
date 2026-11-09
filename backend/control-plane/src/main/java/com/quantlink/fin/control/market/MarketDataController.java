@@ -21,6 +21,8 @@ public class MarketDataController {
         int bidQty,
         int askQty,
         String source,
+        String counterpartyId,
+        String exchange,
         double[] bidPrices,
         int[] bidQtys,
         double[] askPrices,
@@ -46,18 +48,13 @@ public class MarketDataController {
 
     @PostMapping("/ticks")
     public Map<String, Object> tick(@RequestBody TickRequest request) {
-        marketData.accept(new MarketDataService.Tick(
-            request.instrumentId(),
-            request.lastPrice(),
-            request.bidPrice(),
-            request.askPrice(),
-            request.bidQty(),
-            request.askQty(),
-            Instant.now().toEpochMilli(),
+        MarketDataService.Tick tick = new MarketDataService.Tick(
+            request.instrumentId(), request.lastPrice(), request.bidPrice(), request.askPrice(),
+            request.bidQty(), request.askQty(), Instant.now().toEpochMilli(),
             request.source() == null ? "external" : request.source(),
             0.0, request.bidPrices(), request.bidQtys(),
-            request.askPrices(), request.askQtys()
-        ));
+            request.askPrices(), request.askQtys());
+        marketData.accept(tick, request.counterpartyId(), request.exchange());
         return Map.of("accepted", true);
     }
 }

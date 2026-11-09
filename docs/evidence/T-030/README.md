@@ -234,6 +234,25 @@ pageErrors=[]
 node tools/e2e/t030-smoke.mjs
 ```
 
+## 行情键隔离验证
+
+`MarketDataService` 新增 scoped tick：
+
+```text
+(counterpartyId, exchange, instrumentId)
+```
+
+验证：
+
+```text
+POST /api/v1/market/ticks counterpartyId=SIMVENUE exchange=SHFE price=111
+POST /api/v1/market/ticks counterpartyId=SIMLOCAL exchange=SHFE price=222
+GET /api/v1/option-chain?...counterpartyId=SIMVENUE&exchange=SHFE -> callBid=111
+GET /api/v1/option-chain?...counterpartyId=SIMLOCAL&exchange=SHFE -> callBid=222
+```
+
+全局 instrument tick 仍保留给旧 UI；策略 PnL 和期权链接口优先使用 scoped tick。
+
 ## 最终回归（2026-11-09）
 
 ```text

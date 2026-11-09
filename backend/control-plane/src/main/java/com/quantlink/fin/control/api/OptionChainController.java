@@ -39,8 +39,10 @@ public class OptionChainController {
 
     @GetMapping
     public List<Map<String, Object>> chain(@RequestParam String underlying,
-                                           @RequestParam int expiry) {
-        MarketDataService.Tick spotTick = marketData.tick(underlying);
+                                           @RequestParam int expiry,
+                                           @RequestParam(required = false) String counterpartyId,
+                                           @RequestParam(required = false) String exchange) {
+        MarketDataService.Tick spotTick = tick(counterpartyId, exchange, underlying);
         double spot = spotTick == null ? 0 : spotTick.lastPrice();
         double years = yearsToExpiry(expiry);
         Map<Double, Map<String, Object>> byStrike = new TreeMap<>();
@@ -54,7 +56,7 @@ public class OptionChainController {
             double strike = ((Number) instrument.get("strike")).doubleValue();
             boolean call = String.valueOf(instrument.get("call_put")).toUpperCase().startsWith("C");
             String id = String.valueOf(instrument.get("id"));
-            MarketDataService.Tick tick = marketData.tick(id);
+            MarketDataService.Tick tick = tick(counterpartyId, exchange, id);
             double bid = tick == null ? 0 : tick.bidPrice();
             double ask = tick == null ? 0 : tick.askPrice();
             double mid = bid > 0 && ask > 0 ? (bid + ask) / 2
@@ -107,6 +109,11 @@ public class OptionChainController {
             row.put(prefix + "Vega", vega);
         }
         return new ArrayList<>(byStrike.values());
+    }
+
+    private MarketDataService.Tick tick(String counterpartyId, String exchange, String instrumentId) {
+        MarketDataService.Tick scoped = marketData.tick(counterpartyId, exchange, instrumentId);
+        return scoped == null ? marketData.tick(instrumentId) : scoped;
     }
 
     private static double yearsToExpiry(int expiry) {
