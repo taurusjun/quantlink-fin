@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { apiGet, apiPost } from '../api/client'
+import { apiGet, apiPost, apiPut } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -24,6 +24,8 @@ import {
   TableRow,
   Tabs,
   TextField,
+  FormControlLabel,
+  Switch,
   Typography,
 } from '@mui/material'
 import RefreshIcon from '@mui/icons-material/Refresh'
@@ -432,7 +434,7 @@ export default function StrategyCenter() {
       </Box>
 
       <Card variant="outlined">
-        <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
+      <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
           <Tab label="策略" />
           <Tab label={`账户${overview && overview.summary.accountCount ? ` (${overview.summary.accountCount})` : ''}`} />
           <Tab label={`未分配${overview?.summary.unassignedCount ? ` (${overview.summary.unassignedCount})` : ''}`} />
@@ -734,6 +736,12 @@ function StrategyDetailPanel({ detail, onFork, onEmergency, onRefresh, busy }: {
   busy: boolean
 }) {
   const [tab, setTab] = useState(0)
+  const [versionOpen, setVersionOpen] = useState(false)
+  const [newVersion, setNewVersion] = useState('v0.1.1')
+  const [versionConfig, setVersionConfig] = useState('{}')
+  const [versionCarry, setVersionCarry] = useState(false)
+  const [versionBusy, setVersionBusy] = useState(false)
+  const [versionMessage, setVersionMessage] = useState('')
   const strategy = detail.strategy
   const warning = contextWarning(strategy)
   return (
@@ -745,6 +753,8 @@ function StrategyDetailPanel({ detail, onFork, onEmergency, onRefresh, busy }: {
         </Box>
         <Stack direction="row" spacing={1}>
           <Button size="small" onClick={onRefresh} disabled={busy}>刷新</Button>
+          <Button size="small" variant="outlined" onClick={() => setVersionOpen(true)}
+            disabled={busy}>新版本</Button>
           <Button size="small" variant="outlined" onClick={onFork} disabled={busy}>Fork</Button>
           <Button size="small" color="error" variant="outlined" onClick={onEmergency}
             disabled={busy}>停止并平仓</Button>
@@ -796,6 +806,50 @@ function StrategyDetailPanel({ detail, onFork, onEmergency, onRefresh, busy }: {
           </Stack>
         </CardContent></Card>
       )}
+
+      <Dialog open={versionOpen} onClose={() => setVersionOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>创建并部署新版本</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            {versionMessage && <Alert severity="info">{versionMessage}</Alert>}
+            <TextField label="版本" value={newVersion}
+              onChange={(event) => setNewVersion(event.target.value)} />
+            <TextField label="配置 JSON" value={versionConfig} multiline minRows={5}
+              onChange={(event) => setVersionConfig(event.target.value)} />
+            <FormControlLabel control={<Switch checked={versionCarry}
+              onChange={(event) => setVersionCarry(event.target.checked)} />}
+              label="带仓升级（carry）：不先平仓，需明确确认" />
+            <Alert severity={versionCarry ? 'warning' : 'info'}>
+              {versionCarry
+                ? '带仓升级只允许同一 Agent/账户/柜台/ORS；旧部署仍需按状态机处理挂单。'
+                : '默认安全路径：已有持仓时后端会拒绝版本更新，需先平仓或显式 carry。'}
+            </Alert>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setVersionOpen(false)}>取消</Button>
+          <Button variant="contained" disabled={versionBusy} onClick={async () => {
+            setVersionBusy(true); setVersionMessage('')
+            try {
+              await apiPut(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}/versions`, {
+                version: newVersion, config: versionConfig, changeNote: 'V2 version deploy',
+              })
+              if (!strategy.orsId) throw new Error('策略未绑定 ORS')
+              await apiPost('/api/v1/strategy-deployments', {
+                strategyId: strategy.id, version: newVersion, mode: 'SHADOW',
+                orsId: strategy.orsId, carry: versionCarry,
+              })
+              setVersionMessage(`版本 ${newVersion} 已创建并提交部署（INACTIVE）`)
+              setVersionOpen(false)
+              onRefresh()
+            } catch (ex) {
+              setVersionMessage(ex instanceof Error ? ex.message : '版本部署失败')
+            } finally {
+              setVersionBusy(false)
+            }
+          }}>保存并部署</Button>
+        </DialogActions>
+      </Dialog>
 
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
         <Tab label={`持仓 (${detail.positions.length})`} />
@@ -930,14 +984,35 @@ function TradesTable({ trades }: { trades: Trade[] }) {
 
 function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
   const difference = detail.summary.difference
+  const [emergencyBusy, setEmergencyBusy] = useState(false)
+  const [emergencyMessage, setEmergencyMessage] = useState('')
+  const stopAccount = async () => {
+    if (!window.confirm(`确认暂停账户 ${detail.account.id} 全部策略、撤单并平仓？`)) return
+    setEmergencyBusy(true)
+    try {
+      await apiPost('/api/v1/emergency/stop', { scope: 'ACCOUNT', accountId: detail.account.id })
+      setEmergencyMessage('账户应急已提交：策略暂停、撤单、逐策略平仓')
+    } catch (ex) {
+      setEmergencyMessage(ex instanceof Error ? ex.message : '账户应急失败')
+    } finally {
+      setEmergencyBusy(false)
+    }
+  }
   return (
     <Stack spacing={2}>
       <Box>
-        <Typography variant="h6">{detail.account.name}</Typography>
-        <Typography variant="caption" color="text.secondary">
-          {detail.account.id} · {detail.account.counterpartyName ?? detail.account.counterpartyId}
-        </Typography>
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+          <Box>
+            <Typography variant="h6">{detail.account.name}</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {detail.account.id} · {detail.account.counterpartyName ?? detail.account.counterpartyId}
+            </Typography>
+          </Box>
+          <Button size="small" color="error" variant="outlined" onClick={stopAccount}
+            disabled={emergencyBusy}>账户应急：停止并平仓</Button>
+        </Stack>
       </Box>
+      {emergencyMessage && <Alert severity="info">{emergencyMessage}</Alert>}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1 }}>
         <Summary label="权益" value={money(detail.account.equity ?? detail.account.balance)} />
         <Summary label="可用" value={money(detail.account.available)} />

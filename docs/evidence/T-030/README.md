@@ -190,6 +190,15 @@ status=FILLED
 - 必须显式 `carry=true` 才允许带仓更新
 - 绑定四元组不一致仍返回 `409 STRATEGY_BOUND_TO_CONTEXT`
 
+## V2 补充页面
+
+- `OptionChainV2`：`/options`，无顶部柜台选择器，按标的/到期月查询
+- `MonitoringV2`：`/monitor`，系统状态、ORS、SimVenue 健康
+- `OrdersV2`：`/orders`，账户筛选订单、账户/策略筛选成交
+- 策略详情：新建版本并提交部署；默认拒绝带仓更新，勾选 carry 才允许
+- 账户详情：账户级“停止并平仓”应急
+- 验证：`/api/v1/option-chain` 200、`/api/v1/system/status` 200、`/api/v1/trades/page?accountId=SIMVENUE-001` 200
+
 ## P0 原则
 
 `AGENTS.md` 已记录：新产品，不做兼容分支、旧 producer fallback、双写或 backfill。
