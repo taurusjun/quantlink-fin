@@ -561,6 +561,90 @@ as_of=2026-11-09 22:19:17
 账户当日没有出入金事件，因此为 0；这不是“没有取数”。若需要非零验收，
 必须触发一笔 SimNow 入金/出金，或补 `PreBalance`/银行流水字段。
 
+## 运行面实时链路（2026-11-09 夜盘）
+
+### Agent 策略 PnL
+
+新增 SBE：
+
+```text
+StrategyPnl id=25
+StrategyPosition id=26
+stream 2010 / 2011
+```
+
+RuntimeRunner 已发布，control-plane 只消费缓存，不再请求时重算：
+
+```json
+{
+  "source": "AGENT",
+  "asOf": "2026-11-09T15:05:14.730Z",
+  "pnl": 0.0,
+  "markSource": "SCOPED_TICK"
+}
+```
+
+WS 实测收到 `strategy_pnl` 帧。
+
+### 账户/持仓 WS
+
+CTP Adapter 的 `AccountSnapshot`/`PositionSnapshot` 消费后广播：
+
+```text
+account_snapshot
+account_position
+```
+
+10 秒实测：
+
+```text
+tick=6606
+indicator=164
+account_snapshot=1
+account_position=2
+strategy=4
+```
+
+Dashboard 已删除 2 秒 `/portfolio/live` 轮询；8 秒内仅首屏请求 1 次：
+
+```text
+portfolioRequests=1
+```
+
+### WS 会话修复
+
+`MarketDataBroadcaster` 原来在一次异步发送失败时直接移除 session，导致只收到 1~2 帧就断流。
+现在：
+
+- 按 session 串行化发送
+- 发送失败不驱逐会话
+- 只有 session 真正关闭才移除
+
+修复后 tick 从 1~2 个/10 秒恢复到 6606 个/10 秒。
+
+### 期权 IV
+
+CTP Adapter 已订阅：
+
+```text
+au2612C900 / au2612C920 / au2612P900 / au2612P920
+```
+
+期权 tick 新鲜，ATM IV 取真实期权链最近报价：
+
+```text
+iv_atm_au=75.8%（实际期权 tick 计算）
+```
+
+无历史分位/25Δ 报价时：
+
+```text
+iv_rank_au=NO_HISTORY
+rr25_au=NO_QUOTE
+```
+
+不伪造 50 / 1.8。
+
 ## 当前未完成 / 真实阻塞
 
 - T-030 原始 41 项：当前初判 29 项闭环，12 项部分/未闭环（见
