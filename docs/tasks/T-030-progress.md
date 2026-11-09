@@ -35,6 +35,12 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] Playwright headless smoke for strategy center/orders/options/monitoring
 - [x] Final regression + evidence refresh
 
+## Anti-stop hook
+
+`.opencode/plugins/anti-stop/index.ts` subscribes to `session.idle`, reads this
+ledger, and injects a synthetic continuation prompt when unchecked items remain.
+It has a 60-second cooldown and a 20-nudge safety cap per session.
+
 ## True blocks only
 
 Record here only if a task cannot proceed without external action:
