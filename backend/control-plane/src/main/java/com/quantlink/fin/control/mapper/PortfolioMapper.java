@@ -10,4 +10,6 @@ public interface PortfolioMapper {
     List<Map<String, Object>> listPositionRows();
 
     Map<String, Object> accountSummary();
+
+    List<Map<String, Object>> latestAccountSnapshots();
 }

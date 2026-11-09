@@ -8,12 +8,19 @@ if ! echo "$STATUS" | grep -q '"todayTradingDay":true'; then
   exit 0
 fi
 
-BIN=/root/quantlink-trading/deploy_cpp/bin/fee_refresh
+BIN=/opt/quantlink-fin/bin/qf-fee-refresh
 IMPORT=/opt/quantlink-fin/tools/fee/import_fee_csv.py
 MARGIN_IMPORT=/opt/quantlink-fin/tools/margin/import_margin_csv.py
 LOG=/var/log/quantlink-fin/fee_refresh.log
 if [ ! -x "$BIN" ]; then
   logger -t quantlink-fin-fee-refresh "fee_refresh binary missing: $BIN"
+  exit 1
+fi
+INSTRUMENT_ARGS="$(curl -sk -u test_admin:test --max-time 10 \
+  http://127.0.0.1:18081/api/v1/instruments 2>/dev/null \
+  | python3 -c 'import json,sys; print(" ".join("--instrument "+x["id"] for x in json.load(sys.stdin) if x.get("active")))' 2>/dev/null || true)"
+if [ -z "$INSTRUMENT_ARGS" ]; then
+  logger -t quantlink-fin-fee-refresh "no active instruments from control plane"
   exit 1
 fi
 
@@ -28,7 +35,8 @@ refresh_account() {
     logger -t quantlink-fin-fee-refresh "$name config missing: $config"
     return 1
   fi
-  "$BIN" --config "$config" --out "$out" --margin-out "$margin_out" --timeout 600 >>"$LOG" 2>&1 || {
+  "$BIN" --config "$config" --out "$out" --margin-out "$margin_out" \
+    --timeout 600 $INSTRUMENT_ARGS >>"$LOG" 2>&1 || {
     logger -t quantlink-fin-fee-refresh "$name fee_refresh failed"
     return 1
   }

@@ -11,10 +11,13 @@ import java.util.Map;
 public class AccountSnapshotService {
     private final AccountSnapshotMapper mapper;
     private final MarketDataService marketData;
+    private final TradingCalendarService calendar;
 
-    public AccountSnapshotService(AccountSnapshotMapper mapper, MarketDataService marketData) {
+    public AccountSnapshotService(AccountSnapshotMapper mapper, MarketDataService marketData,
+                                  TradingCalendarService calendar) {
         this.mapper = mapper;
         this.marketData = marketData;
+        this.calendar = calendar;
     }
 
     public void record(String accountId, double balance, double available, double margin,
@@ -25,7 +28,8 @@ public class AccountSnapshotService {
         double realized = pnl == null ? 0 : number(pnl.get("realized"));
         double fees = pnl == null ? 0 : number(pnl.get("fees"));
         double unrealized = unrealized(accountId);
-        mapper.insertPnlSnapshot(accountId, balance, available, margin, commission,
+        String tradingDay = calendar.tradingDayForNow().toString();
+        mapper.insertPnlSnapshot(accountId, tradingDay, balance, available, margin, commission,
             realized, unrealized, fees, deposit, withdraw, snapshotAtNanos);
     }
 

@@ -7,13 +7,14 @@ ReqQryInstrumentCommissionRate → instrument_fees
 ReqQryInstrumentMarginRate     → instrument_margins
 ```
 
-`fee_refresh` 已扩展 CTP 保证金查询，生成 margin CSV：
+`qf-fee-refresh` 已扩展 CTP 保证金查询，生成 margin CSV：
 
 ```bash
-/root/quantlink-trading/deploy_cpp/bin/fee_refresh \
+/opt/quantlink-fin/bin/qf-fee-refresh \
   --config /etc/quantlink-fin/ctp/ors_server_simnow.cfg \
   --out /tmp/fee.csv \
-  --margin-out /tmp/margin.csv
+  --margin-out /tmp/margin.csv \
+  --instrument au2612 --instrument ag2612
 ```
 
 然后导入：

@@ -45,6 +45,9 @@ public class PortfolioController {
         double vega,
         double theta,
         String source,
+        int snapshotCount,
+        int accountCount,
+        String snapshotAsOf,
         List<PositionView> positions
     ) {
     }
@@ -123,21 +126,39 @@ public class PortfolioController {
                 String.valueOf(row.get("account_id")), instrumentId, type, net, avg,
                 hasTick ? last : null, multiplier, pnl, delta, gamma, vega, theta, stale));
         }
-        Map<String, Object> accounts = mapper.accountSummary();
-        if (accounts == null) {
+        List<Map<String, Object>> accountSnapshots = mapper.latestAccountSnapshots();
+        if (accountSnapshots == null || accountSnapshots.isEmpty()) {
             throw new EmptyResultDataAccessException(1);
         }
-        int accountCount = ((Number) accounts.getOrDefault("account_count", 0)).intValue();
-        if (accountCount == 0) {
-            throw new EmptyResultDataAccessException(1);
+        double balance = 0;
+        double accountAvailable = 0;
+        double accountMargin = 0;
+        int snapshotCount = 0;
+        String snapshotAsOf = null;
+        for (Map<String, Object> account : accountSnapshots) {
+            boolean missing = Boolean.TRUE.equals(account.get("missing"));
+            if (missing) continue;
+            snapshotCount++;
+            balance += number(account.get("equity"));
+            accountAvailable += number(account.get("available"));
+            accountMargin += number(account.get("margin"));
+            String asOf = account.get("as_of") == null ? null : String.valueOf(account.get("as_of"));
+            if (asOf != null && (snapshotAsOf == null || asOf.compareTo(snapshotAsOf) > 0)) {
+                snapshotAsOf = asOf;
+            }
         }
-        double cash = ((Number) accounts.get("balance")).doubleValue();
-        double accountAvailable = ((Number) accounts.get("available")).doubleValue();
-        double accountMargin = ((Number) accounts.get("margin")).doubleValue();
-        double balance = cash + totalPnl;
+        // Do not fall back to accounts.balance: a stale static balance is not
+        // an account snapshot. Missing accounts are explicit coverage gaps.
+        String source = marketData.snapshot().isEmpty()
+            ? "STATIC"
+            : snapshotCount < accountSnapshots.size() ? "PARTIAL" : "LIVE";
         return new PortfolioView(balance, accountAvailable, accountMargin, totalPnl,
-            totalDelta, totalGamma, totalVega, totalTheta,
-            marketData.snapshot().isEmpty() ? "STATIC" : "LIVE", positions);
+            totalDelta, totalGamma, totalVega, totalTheta, source,
+            snapshotCount, accountSnapshots.size(), snapshotAsOf, positions);
+    }
+
+    private static double number(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
     }
 
     private static double yearsToExpiry(int expiry) {

@@ -99,6 +99,28 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [ ] T-030-44 驾驶舱完全数据驱动（组合层仍 2 秒轮询；T-018 图表/数据龄未完整）
 - [ ] T-030-45 SimNow 资金流水/preBalance 与非零出入金验收
 
+## 2026-11-09 交易员 review 后修订
+
+独立交易员 review 报告：`docs/reviews/trader-review-2026-11-09-t030-truth-data.md`。
+结论：T-030 不能宣称完成；原 41 项仅 5 项完全闭环，36 项未闭环。
+P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 个。
+
+本轮已开始修复：
+
+- [x] P0-01 驾驶舱权益改为只读最新 `account_pnl_snapshot.equity`；
+  不再用 `accounts.balance + pnl`；覆盖不足显示 `PARTIAL`。
+  当前仍只有 TEST-001 有快照，因此显示 1/4，不伪装全量。
+- [x] P0-03 `account_pnl_snapshot.trading_day` 改用交易日历；
+  夜盘新快照已写 `2026-11-10`，不再是 `CURRENT_DATE`。
+- [x] P0-05 账户未分配按 `账户 - 策略 - 手工` 计算；
+  TEST-001 现在显示 ag2706 `-88`、au2612 `+4`，不再显示 0。
+- [x] OPS-01 fee/margin 工具收回本仓库：
+  `ctp-adapter/src/fee_refresh_main.cpp` + `tools/build_ctp_fee.sh`；
+  运行路径 `/opt/quantlink-fin/bin/qf-fee-refresh`，不再引用 quantlink-trading。
+- [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
+- [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
+- [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
+
 ## Anti-stop hook
 
 `/Users/wangjun/.config/opencode/plugins/anti-stop/index.js` subscribes to `session.idle`, reads this

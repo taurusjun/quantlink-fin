@@ -535,8 +535,10 @@ account positions 增加/回退一致
   - `instrument_fees` 最新 14:05
   - `instrument_margins` 最新 2026-11-08 23:34
 - 根因：systemd 未设置 `WorkingDirectory`，脚本从 `/` 启动，CTP flow 相对路径不存在。
-- 修复：unit 增加 `WorkingDirectory=/root/quantlink-trading` 与
-  `ExecStartPre=mkdir -p .../ctp_flow/fee_refresh`；已部署并 `daemon-reload`。
+- 修复：费率/保证金查询工具已收回本仓库
+  （`ctp-adapter/src/fee_refresh_main.cpp`、`tools/build_ctp_fee.sh`），
+  systemd 只使用 `/opt/quantlink-fin/bin/qf-fee-refresh` 和
+  `/opt/quantlink-fin/ctp_flow/fee_refresh`，不依赖外部目录。
   下一次 timer 为次日 15:40，未在夜盘抢占 ORS 的 CTP 会话。
 - 仍待验收：修复后的 fee/margin 刷新必须产生新的 `updated_at`，且费率/保证金不为空。
 

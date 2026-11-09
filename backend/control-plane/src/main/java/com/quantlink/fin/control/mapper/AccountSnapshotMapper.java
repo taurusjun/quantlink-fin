@@ -16,6 +16,7 @@ public interface AccountSnapshotMapper {
                @Param("snapshotAt") long snapshotAtNanos);
 
     int insertPnlSnapshot(@Param("accountId") String accountId,
+                          @Param("tradingDay") String tradingDay,
                           @Param("balance") double balance,
                           @Param("available") double available,
                           @Param("margin") double margin,

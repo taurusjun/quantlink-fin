@@ -93,6 +93,26 @@ struct AccountSnapshot {
     double withdraw{};
 };
 
+struct FeeRateSnapshot {
+    std::string instrumentId;
+    std::string exchangeId;
+    double openRatioByMoney{};
+    double openRatioByVolume{};
+    double closeRatioByMoney{};
+    double closeRatioByVolume{};
+};
+
+struct MarginRateSnapshot {
+    std::string instrumentId;
+    std::string exchangeId;
+    std::string hedgeFlag;
+    double longMarginRatioByMoney{};
+    double longMarginRatioByVolume{};
+    double shortMarginRatioByMoney{};
+    double shortMarginRatioByVolume{};
+    bool isRelative{};
+};
+
 struct PositionSnapshot {
     std::string instrumentId;
     int longQty{};

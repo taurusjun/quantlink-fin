@@ -206,6 +206,59 @@ public:
         return account_;
     }
 
+    std::vector<FeeRateSnapshot> queryFeeRates(const std::vector<std::string>& instruments) {
+        std::vector<FeeRateSnapshot> result;
+        if (state_ != SessionState::READY || trader_ == nullptr) return result;
+        for (const auto& instrument : instruments) {
+            CThostFtdcQryInstrumentCommissionRateField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.BrokerID, config_.brokerId);
+            copy(field.InvestorID, config_.investorId);
+            copy(field.InstrumentID, instrument);
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                feeRates_.clear();
+                feeReady_ = false;
+            }
+            if (trader_->ReqQryInstrumentCommissionRate(&field, nextRequestId()) != 0) {
+                continue;
+            }
+            std::unique_lock<std::mutex> lock(mutex_);
+            cv_.wait_for(lock, std::chrono::seconds(3), [this] { return feeReady_; });
+            if (feeReady_) {
+                result.insert(result.end(), feeRates_.begin(), feeRates_.end());
+            }
+        }
+        return result;
+    }
+
+    std::vector<MarginRateSnapshot> queryMarginRates(const std::vector<std::string>& instruments) {
+        std::vector<MarginRateSnapshot> result;
+        if (state_ != SessionState::READY || trader_ == nullptr) return result;
+        for (const auto& instrument : instruments) {
+            CThostFtdcQryInstrumentMarginRateField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.BrokerID, config_.brokerId);
+            copy(field.InvestorID, config_.investorId);
+            copy(field.InstrumentID, instrument);
+            field.HedgeFlag = THOST_FTDC_HF_Speculation;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                marginRates_.clear();
+                marginReady_ = false;
+            }
+            if (trader_->ReqQryInstrumentMarginRate(&field, nextRequestId()) != 0) {
+                continue;
+            }
+            std::unique_lock<std::mutex> lock(mutex_);
+            cv_.wait_for(lock, std::chrono::seconds(3), [this] { return marginReady_; });
+            if (marginReady_) {
+                result.insert(result.end(), marginRates_.begin(), marginRates_.end());
+            }
+        }
+        return result;
+    }
+
     std::vector<PositionSnapshot> queryPositions() override {
         if (state_ != SessionState::READY || trader_ == nullptr) {
             return positions_;
@@ -598,6 +651,46 @@ private:
             }
         }
 
+        void OnRspQryInstrumentCommissionRate(CThostFtdcInstrumentCommissionRateField* rate,
+                                              CThostFtdcRspInfoField* info, int, bool isLast) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] commission query failed: " << info->ErrorID
+                          << " " << info->ErrorMsg << "\n";
+            } else if (rate != nullptr) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.feeRates_.push_back(FeeRateSnapshot{
+                    rate->InstrumentID, rate->ExchangeID,
+                    rate->OpenRatioByMoney, rate->OpenRatioByVolume,
+                    rate->CloseRatioByMoney, rate->CloseRatioByVolume});
+            }
+            if (isLast) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.feeReady_ = true;
+                owner_.cv_.notify_all();
+            }
+        }
+
+        void OnRspQryInstrumentMarginRate(CThostFtdcInstrumentMarginRateField* rate,
+                                          CThostFtdcRspInfoField* info, int, bool isLast) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] margin query failed: " << info->ErrorID
+                          << " " << info->ErrorMsg << "\n";
+            } else if (rate != nullptr) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.marginRates_.push_back(MarginRateSnapshot{
+                    rate->InstrumentID, rate->ExchangeID,
+                    std::string(1, rate->HedgeFlag),
+                    rate->LongMarginRatioByMoney, rate->LongMarginRatioByVolume,
+                    rate->ShortMarginRatioByMoney, rate->ShortMarginRatioByVolume,
+                    rate->IsRelative != 0});
+            }
+            if (isLast) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.marginReady_ = true;
+                owner_.cv_.notify_all();
+            }
+        }
+
         void OnRspQryInvestorPosition(CThostFtdcInvestorPositionField* position,
                                       CThostFtdcRspInfoField* info, int, bool isLast) override {
             if (info != nullptr && info->ErrorID != 0) {
@@ -748,6 +841,10 @@ private:
     bool mdReady_{false};
     bool accountReady_{false};
     bool positionsReady_{false};
+    bool feeReady_{false};
+    bool marginReady_{false};
+    std::vector<FeeRateSnapshot> feeRates_;
+    std::vector<MarginRateSnapshot> marginRates_;
     bool ordersReady_{false};
     bool tradesReady_{false};
     AccountSnapshot account_;

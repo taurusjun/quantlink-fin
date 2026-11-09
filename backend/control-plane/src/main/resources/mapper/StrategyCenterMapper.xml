@@ -242,13 +242,21 @@
                    WHERE t.account_id = p.account_id AND t.instrument_id = p.instrument_id
                      AND b.book_type = 'MANUAL'
                ), 0) AS manual_net,
-               COALESCE((
-                   SELECT sum(CASE WHEN t.side = 'B' THEN t.qty ELSE -t.qty END)
-                   FROM trades t
-                   JOIN books b ON b.book_id = t.book_id
-                   WHERE t.account_id = p.account_id AND t.instrument_id = p.instrument_id
-                     AND b.book_type = 'UNASSIGNED'
-               ), 0) AS unassigned_net
+               (
+                   (p.long_qty - p.short_qty)
+                   - COALESCE((
+                       SELECT sum(sp.long_qty - sp.short_qty)
+                       FROM strategy_positions sp
+                       WHERE sp.account_id = p.account_id AND sp.instrument_id = p.instrument_id
+                   ), 0)
+                   - COALESCE((
+                       SELECT sum(CASE WHEN t.side = 'B' THEN t.qty ELSE -t.qty END)
+                       FROM trades t
+                       JOIN books b ON b.book_id = t.book_id
+                       WHERE t.account_id = p.account_id AND t.instrument_id = p.instrument_id
+                         AND b.book_type = 'MANUAL'
+                   ), 0)
+               ) AS unassigned_net
         FROM positions p
         JOIN instruments i ON i.id = p.instrument_id
         WHERE p.account_id = #{accountId}
