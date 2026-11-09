@@ -40,14 +40,13 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 
 - [x] Account PnL snapshot realized/fees from ledger entries
 - [x] Account PnL snapshot unrealized from positions
-- [ ] Account PnL snapshot deposits/withdrawals source
 - [x] CTP C++ adapter full build with Linux CTP SDK and Aeron source/lib
 - [x] Playwright manual/new-strategy dialog interaction
 - [x] Playwright claim interaction
 - [x] Playwright fork/version/emergency interaction
 - [x] Shared-account multi-strategy closeout E2E on SimVenue (A=2/B=8/account=10)
 - [x] Clean test data after evidence capture; clean bootstrap leaves 8 books and zero execution rows
-- [ ] SBE producer remaining book/deployment fields: decide final attribution boundary
+- [x] SBE attribution boundary decided: venue fills account/environment; control plane enriches book/deployment from order ownership
 
 ## Anti-stop hook
 
@@ -59,4 +58,4 @@ It has a 60-second cooldown and a 20-nudge safety cap per session.
 
 Record here only if a task cannot proceed without external action:
 
-- None.
+- [ ] Account PnL deposits/withdrawals source: SBE/CTP account snapshot has no cash-flow event; need a counter deposit/withdraw contract before this can be authoritative.
