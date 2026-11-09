@@ -296,6 +296,8 @@ public class StrategyCenterController {
         out.put("exchanges", split(row.get("exchanges")));
         Map<String, Object> snapshot = pnlView(id);
         out.put("pnl", snapshot.get("pnl"));
+        out.put("pnlSource", snapshot.get("source"));
+        out.put("pnlAsOf", snapshot.get("asOf"));
         out.put("realizedPnl", snapshot.get("realized"));
         out.put("fees", snapshot.get("fees"));
         return out;
