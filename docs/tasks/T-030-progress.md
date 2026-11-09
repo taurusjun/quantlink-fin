@@ -43,8 +43,8 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] CTP C++ adapter full build with Linux CTP SDK and Aeron source/lib
 - [x] Playwright manual/new-strategy dialog interaction
 - [ ] Playwright claim/fork/version/emergency interaction
-- [ ] Shared-account multi-strategy closeout E2E on SimVenue
-- [ ] Clean test data after evidence capture or provide reproducible seed
+- [x] Shared-account multi-strategy closeout E2E on SimVenue (A=2/B=8/account=10)
+- [x] Clean test data after evidence capture; clean bootstrap leaves 8 books and zero execution rows
 - [ ] SBE producer remaining book/deployment fields: decide final attribution boundary
 
 ## Anti-stop hook
