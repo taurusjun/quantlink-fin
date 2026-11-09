@@ -119,6 +119,13 @@
         WHERE strategy_id = #{strategyId}
     </select>
 
+    <select id="latestReconciliation" resultType="java.util.Map">
+        SELECT scope_type, scope_id, passed, issue_count, issues_json::text AS issues_json,
+               last_success_at, consecutive_failures, updated_at
+        FROM reconciliation_status
+        WHERE scope_type = #{scopeType} AND scope_id = #{scopeId}
+    </select>
+
     <select id="listIndicators" resultType="java.util.Map">
         SELECT d.id, d.name, d.indicator_type, d.symbol, d.unit, d.color,
                d.warning_threshold, d.critical_threshold,

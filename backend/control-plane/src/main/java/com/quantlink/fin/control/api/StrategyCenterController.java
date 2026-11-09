@@ -2,7 +2,6 @@ package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyCenterMapper;
-import com.quantlink.fin.control.market.ScopedReconciliationService;
 import com.quantlink.fin.control.market.StrategyRuntimeCache;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,15 +36,12 @@ import java.util.UUID;
 public class StrategyCenterController {
     private final StrategyCenterMapper mapper;
     private final StrategyRuntimeCache runtime;
-    private final ScopedReconciliationService reconciliation;
     private final AuditMapper audit;
 
     public StrategyCenterController(StrategyCenterMapper mapper, StrategyRuntimeCache runtime,
-                                    ScopedReconciliationService reconciliation,
                                     AuditMapper audit) {
         this.mapper = mapper;
         this.runtime = runtime;
-        this.reconciliation = reconciliation;
         this.audit = audit;
     }
 
@@ -98,7 +94,7 @@ public class StrategyCenterController {
         int ts = Math.max(1, Math.min(tradeSize, 100));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("strategy", strategyView(row));
-        result.put("positions", rows(mapper.listPositions(id)));
+        result.put("positions", runtime.positions(id));
         result.put("indicators", rows(mapper.listIndicators(id)));
         result.put("pairConfig", mapper.findPairConfig(id));
         result.put("pnl", pnlView(id));
@@ -121,19 +117,7 @@ public class StrategyCenterController {
                 result.put("accountStrategies", rows(mapper.accountStrategies(accountId)));
             }
         }
-        try {
-            ScopedReconciliationService.State state = reconciliation.check(id);
-            result.put("reconciliation", Map.of(
-                "scope", "STRATEGY",
-                "passed", state.passed(),
-                "issues", state.issues(),
-                "lastSuccessAt", state.lastSuccessAt() == null ? "" : state.lastSuccessAt(),
-                "consecutiveFailures", state.consecutiveFailures()
-            ));
-        } catch (RuntimeException ex) {
-            result.put("reconciliation", Map.of("scope", "STRATEGY", "passed", false,
-                "issues", List.of("reconciliation unavailable"), "consecutiveFailures", 0));
-        }
+        result.put("reconciliation", mapper.latestReconciliation("STRATEGY", id));
         return result;
     }
 
