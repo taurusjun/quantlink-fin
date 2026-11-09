@@ -36,6 +36,15 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] Final regression + evidence refresh
 - [x] MarketDataService accepts scoped `(counterparty, exchange, instrument)` ticks; strategy PnL and option-chain API prefer scoped ticks
 
+## Next queue (unfinished issues)
+
+- [ ] Account PnL snapshot: realized/fees from ledger, deposits/withdrawals, unrealized source
+- [ ] CTP C++ adapter full build with Linux CTP SDK and Aeron source/lib
+- [ ] Full Playwright interaction: manual submit, claim, fork, version deploy, emergency confirm
+- [ ] Shared-account multi-strategy closeout E2E on SimVenue
+- [ ] Clean test data after evidence capture or provide reproducible seed
+- [ ] SBE producer remaining book/deployment fields: decide final attribution boundary
+
 ## Anti-stop hook
 
 `/Users/wangjun/.config/opencode/plugins/anti-stop.js` subscribes to `session.idle`, reads this
