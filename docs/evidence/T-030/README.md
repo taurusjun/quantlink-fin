@@ -293,6 +293,23 @@ built .tools/bin/qf-ctp-aeron
 
 仅有 `putInstrumentId` 的编译器 `-Wstringop-overread` 警告，二进制生成成功。
 
+## 浏览器 E2E：版本/Fork/应急
+
+新增 `tools/e2e/t030-lifecycle.mjs`：
+
+```text
+detail=true
+version=true
+emergency=true
+forked=true
+```
+
+覆盖：
+- 打开策略详情
+- 创建并部署版本
+- 策略级停止并平仓
+- Fork 新策略
+
 ## 共享账户策略平仓验证
 
 SimVenue 账户 `SIMVENUE-001` 同一合约：

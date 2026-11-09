@@ -12,6 +12,7 @@
     "visual:update": "playwright test --update-snapshots",
     "e2e:t030": "node tools/e2e/t030-smoke.mjs",
     "e2e:t030:claim": "node tools/e2e/t030-claim.mjs",
+    "e2e:t030:lifecycle": "node tools/e2e/t030-lifecycle.mjs",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint"
   },
