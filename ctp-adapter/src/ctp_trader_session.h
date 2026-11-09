@@ -371,6 +371,22 @@ private:
             copy(field.BrokerID, owner_.config_.brokerId);
             copy(field.InvestorID, owner_.config_.investorId);
             owner_.trader_->ReqSettlementInfoConfirm(&field, owner_.nextRequestId());
+            for (const auto& instrument : owner_.instruments_) {
+                CThostFtdcQryInstrumentField query;
+                std::memset(&query, 0, sizeof(query));
+                copy(query.InstrumentID, instrument);
+                owner_.trader_->ReqQryInstrument(&query, owner_.nextRequestId());
+            }
+        }
+
+        void OnRspQryInstrument(CThostFtdcInstrumentField* instrument,
+                                CThostFtdcRspInfoField* info, int, bool) override {
+            if (info == nullptr || info->ErrorID == 0) {
+                if (instrument != nullptr && instrument->VolumeMultiple > 0) {
+                    owner_.multipliers_[instrument->InstrumentID] =
+                        static_cast<double>(instrument->VolumeMultiple);
+                }
+            }
         }
 
         void OnRspSettlementInfoConfirm(CThostFtdcSettlementInfoConfirmField*,
@@ -592,7 +608,11 @@ private:
                 snapshot.instrumentId = position->InstrumentID;
                 snapshot.longQty = position->PosiDirection == THOST_FTDC_PD_Long ? position->Position : 0;
                 snapshot.shortQty = position->PosiDirection == THOST_FTDC_PD_Short ? position->Position : 0;
-                snapshot.avgPrice = position->PositionCost / std::max(position->Position, 1);
+                double multiplier = 1.0;
+                auto found = owner_.multipliers_.find(position->InstrumentID);
+                if (found != owner_.multipliers_.end()) multiplier = found->second;
+                snapshot.avgPrice = position->PositionCost
+                    / (std::max(position->Position, 1) * multiplier);
                 if (position->PosiDirection == THOST_FTDC_PD_Long) {
                     snapshot.longAvgPrice = snapshot.avgPrice;
                 } else {
@@ -721,6 +741,7 @@ private:
     TraderSpi* traderSpi_{nullptr};
     MdSpi* mdSpi_{nullptr};
     std::vector<std::string> instruments_;
+    std::map<std::string, double> multipliers_;
     std::atomic<int> requestId_{0};
     int frontId_{0};
     int sessionId_{0};

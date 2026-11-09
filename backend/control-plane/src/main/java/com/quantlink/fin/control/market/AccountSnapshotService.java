@@ -40,6 +40,11 @@ public class AccountSnapshotService {
             String instrument = String.valueOf(position.get("instrument_id"));
             MarketDataService.Tick tick = marketData.tick(instrument);
             if (tick == null || tick.lastPrice() <= 0) continue;
+            String source = tick.source() == null ? "" : tick.source().toLowerCase();
+            if (source.contains("fixed") || source.contains("simulated")
+                || System.currentTimeMillis() - tick.timestampMs() > 5_000) {
+                continue;
+            }
             double last = tick.lastPrice();
             double multiplier = number(position.get("multiplier"));
             int longQty = intValue(position.get("long_qty"));

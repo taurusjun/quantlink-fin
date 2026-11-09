@@ -274,6 +274,56 @@ GET /api/v1/option-chain?...counterpartyId=SIMLOCAL&exchange=SHFE -> callBid=222
 - `unrealized`：账户持仓 × 当前行情
 - `deposit/withdraw` 仍为 0，缺少柜台出入金事件源
 
+## SimNow 夜盘与 CTP 权威账户
+
+SimNow 夜盘 ORS 已恢复，修复了行情流 1100 背压导致进程退出的问题。
+
+账户快照新增权威字段：
+
+```text
+deposit
+withdraw
+```
+
+并修正 CTP `PositionCost` 归一化：
+
+```text
+avgPrice = PositionCost / (Position * VolumeMultiple)
+```
+
+验证：
+
+```text
+au2612 avg_price 877.06 (原 877060)
+ag2706 avg_price 12712
+```
+
+当前 SimNow 账户出入金为 0，说明字段链路可用但还没有非零事件。
+
+为提高页面可见性，已创建并绑定：
+
+```text
+SIMNOW-NIGHT-OPT -> TEST-001 / SIMNOW / ors-simnow-test-001
+```
+
+策略中心页面可见该策略。
+
+## SimVenue 最终模拟验收
+
+2026-11-09 完成：
+
+```text
+SimVenue manual order 900000000023
+status=FILLED
+book=MANUAL
+strategy_id=NULL
+account=SIMVENUE-001
+counterparty=SIMVENUE
+exchange=SHFE
+```
+
+同时 SimNow 策略 `SIMNOW-NIGHT-OPT` 仍绑定在 `TEST-001`，页面可见。
+
 ## CTP C++ 构建验证（2026-11-09）
 
 在 Linux 服务器用 CTP SDK + Aeron C++ source/lib 完整构建：

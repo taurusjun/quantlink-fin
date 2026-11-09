@@ -3,6 +3,10 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.quantlink.fin.control.mapper.PositionSnapshotMapper">
 
+    <select id="findMultiplier" resultType="java.lang.Double">
+        SELECT multiplier FROM instruments WHERE id = #{instrumentId}
+    </select>
+
     <insert id="insertHistory">
         INSERT INTO position_history (account_id, ors_id, snapshot_json)
         SELECT #{accountId}, NULL, COALESCE(jsonb_agg(to_jsonb(p)), '[]'::jsonb)

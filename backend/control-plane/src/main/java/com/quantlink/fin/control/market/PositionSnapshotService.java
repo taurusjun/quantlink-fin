@@ -41,11 +41,14 @@ public class PositionSnapshotService {
                 rows.stream().map(Row::instrumentId).toList());
         }
         for (Row row : rows) {
+            Double multiplier = mapper.findMultiplier(row.instrumentId());
+            double m = multiplier == null || multiplier <= 0 ? 1 : multiplier;
+            double avg = row.avgPrice() / m;
+            double longAvg = row.longAvgPrice() > 0 ? row.longAvgPrice() / m : avg;
+            double shortAvg = row.shortAvgPrice() > 0 ? row.shortAvgPrice() / m : avg;
             mapper.upsertPosition(accountId, row.instrumentId(), row.longQty(), row.shortQty(),
                 row.todayLong(), row.todayShort(), row.yesterdayLong(), row.yesterdayShort(),
-                row.avgPrice(),
-                row.longAvgPrice() > 0 ? row.longAvgPrice() : row.avgPrice(),
-                row.shortAvgPrice() > 0 ? row.shortAvgPrice() : row.avgPrice());
+                avg, longAvg, shortAvg);
         }
     }
 }
