@@ -30,6 +30,8 @@ const num = (value: number | null, digits = 3) =>
 export default function OptionChainV2() {
   const [underlying, setUnderlying] = useState('au2612')
   const [expiry, setExpiry] = useState('202612')
+  const [counterpartyId, setCounterpartyId] = useState('SIMVENUE')
+  const [exchange, setExchange] = useState('SHFE')
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -39,13 +41,13 @@ export default function OptionChainV2() {
     setLoading(true)
     setError('')
     const timer = window.setTimeout(() => {
-      apiGet<Row[]>(`/api/v1/option-chain?underlying=${encodeURIComponent(underlying)}&expiry=${encodeURIComponent(expiry)}`)
+      apiGet<Row[]>(`/api/v1/option-chain?underlying=${encodeURIComponent(underlying)}&expiry=${encodeURIComponent(expiry)}&counterpartyId=${encodeURIComponent(counterpartyId)}&exchange=${encodeURIComponent(exchange)}`)
         .then((data) => { if (!cancelled) setRows(data) })
         .catch((ex) => { if (!cancelled) setError(ex instanceof Error ? ex.message : '期权链加载失败') })
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [underlying, expiry])
+  }, [underlying, expiry, counterpartyId, exchange])
 
   return (
     <Box>
@@ -60,6 +62,10 @@ export default function OptionChainV2() {
           onChange={(event) => setUnderlying(event.target.value)} sx={{ width: 160 }} />
         <TextField size="small" label="到期月" value={expiry}
           onChange={(event) => setExpiry(event.target.value)} sx={{ width: 140 }} />
+        <TextField size="small" label="柜台" value={counterpartyId}
+          onChange={(event) => setCounterpartyId(event.target.value)} sx={{ width: 150 }} />
+        <TextField size="small" label="交易所" value={exchange}
+          onChange={(event) => setExchange(event.target.value)} sx={{ width: 120 }} />
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading ? <PageSkeleton /> : (
