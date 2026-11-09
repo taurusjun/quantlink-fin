@@ -12,6 +12,8 @@ public final class AeronStreams {
     public static final int ACCOUNT_SNAPSHOT = 2007;
     public static final int CTP_ORDER_SNAPSHOT = 2008;
     public static final int CTP_TRADE_SNAPSHOT = 2009;
+    public static final int STRATEGY_PNL = 2010;
+    public static final int STRATEGY_POSITION = 2011;
 
     /**
      * Stream allocation plan:

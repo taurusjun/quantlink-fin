@@ -77,6 +77,13 @@
             <validValue name="REJECTED">6</validValue>
         </enum>
 
+        <enum name="MarkSource" encodingType="uint8">
+            <validValue name="NONE">0</validValue>
+            <validValue name="LAST">1</validValue>
+            <validValue name="SETTLEMENT">2</validValue>
+            <validValue name="SCOPED_TICK">3</validValue>
+        </enum>
+
         <enum name="GatewayState" encodingType="uint8">
             <validValue name="DOWN">0</validValue>
             <validValue name="CONNECTING">1</validValue>
@@ -220,6 +227,36 @@
         <field name="shortAvgPrice" id="12" type="double"/>
         <field name="exchange" id="13" type="Exchange"/>
         <field name="counterpartyId" id="14" type="CounterpartyId"/>
+    </sbe:message>
+
+    <sbe:message name="StrategyPnl" id="25" description="Agent-owned strategy PnL snapshot">
+        <field name="strategyId" id="1" type="StrategyKey"/>
+        <field name="deploymentId" id="2" type="uint64"/>
+        <field name="generation" id="3" type="uint64"/>
+        <field name="positionEpoch" id="4" type="uint64"/>
+        <field name="cashFlow" id="5" type="double"/>
+        <field name="realized" id="6" type="double"/>
+        <field name="unrealized" id="7" type="double"/>
+        <field name="fees" id="8" type="double"/>
+        <field name="pnl" id="9" type="double"/>
+        <field name="markSource" id="10" type="MarkSource"/>
+        <field name="stale" id="11" type="uint8"/>
+        <field name="timestamp" id="12" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="StrategyPosition" id="26" description="Agent-owned strategy position">
+        <field name="strategyId" id="1" type="StrategyKey"/>
+        <field name="accountId" id="2" type="AccountId"/>
+        <field name="counterpartyId" id="3" type="CounterpartyId"/>
+        <field name="exchange" id="4" type="Exchange"/>
+        <field name="instrumentId" id="5" type="InstrumentId"/>
+        <field name="longQty" id="6" type="int32"/>
+        <field name="shortQty" id="7" type="int32"/>
+        <field name="avgPrice" id="8" type="double"/>
+        <field name="realized" id="9" type="double"/>
+        <field name="fees" id="10" type="double"/>
+        <field name="positionEpoch" id="11" type="uint64"/>
+        <field name="timestamp" id="12" type="uint64"/>
     </sbe:message>
 
     <sbe:message name="CancelRequest" id="9" description="Cancel an existing order">
