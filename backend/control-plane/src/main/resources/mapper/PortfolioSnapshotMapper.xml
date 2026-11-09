@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.PortfolioSnapshotMapper">
+    <select id="latestAccountSnapshots" resultType="java.util.Map">
+        SELECT a.id AS account_id,
+               p.equity, p.cash AS available, s.margin,
+               p.as_of, p.source,
+               (p.account_id IS NULL) AS missing
+        FROM accounts a
+        LEFT JOIN LATERAL (
+            SELECT account_id, equity, cash, as_of, source
+            FROM account_pnl_snapshot
+            WHERE account_id = a.id
+            ORDER BY as_of DESC LIMIT 1
+        ) p ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT margin
+            FROM account_snapshots
+            WHERE account_id = a.id
+            ORDER BY snapshot_at DESC LIMIT 1
+        ) s ON TRUE
+        WHERE a.active = TRUE AND a.account_type = 'TRADING'
+        ORDER BY a.id
+    </select>
+
+    <insert id="insert">
+        INSERT INTO portfolio_snapshot
+            (as_of, equity, available, margin, account_count, snapshot_count, source, accounts_json)
+        VALUES (#{row.asOf}::timestamptz, #{row.equity}, #{row.available}, #{row.margin},
+                #{row.accountCount}, #{row.snapshotCount}, #{row.source}, #{row.accountsJson}::jsonb)
+        ON CONFLICT (as_of) DO NOTHING
+    </insert>
+</mapper>

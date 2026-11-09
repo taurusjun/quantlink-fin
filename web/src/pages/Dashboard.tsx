@@ -106,7 +106,7 @@ export default function Dashboard() {
   const [indicators, setIndicators] = useState<IndicatorRow[]>([])
   const [indicatorsLoaded, setIndicatorsLoaded] = useState(false)
   const [portfolioLoaded, setPortfolioLoaded] = useState(false)
-  const { indicators: liveIndicators, accountSnapshots, accountPositions } = useMarketData()
+  const { indicators: liveIndicators, accountPositions, portfolio: livePortfolio } = useMarketData()
   const [portfolio, setPortfolio] = useState<ApiPortfolio | null>(null)
   const [strategies, setStrategies] = useState<StrategyRow[]>([])
   const [events, setEvents] = useState<AuditRow[]>([])
@@ -156,24 +156,23 @@ export default function Dashboard() {
   }, [liveIndicators])
 
   useEffect(() => {
-    const snapshots = Object.values(accountSnapshots)
-    if (snapshots.length === 0) return
+    if (!livePortfolio) return
     setPortfolio((current) => ({
-      balance: snapshots.reduce((sum, row) => sum + row.equity, 0),
-      available: snapshots.reduce((sum, row) => sum + row.available, 0),
-      margin: snapshots.reduce((sum, row) => sum + row.margin, 0),
+      balance: livePortfolio.equity,
+      available: livePortfolio.available,
+      margin: livePortfolio.margin,
       pnl: current?.pnl ?? 0,
       delta: current?.delta ?? 0,
       gamma: current?.gamma ?? 0,
       vega: current?.vega ?? 0,
       theta: current?.theta ?? 0,
-      source: 'PARTIAL',
-      snapshotCount: snapshots.length,
-      accountCount: current?.accountCount ?? 4,
-      snapshotAsOf: snapshots.map((row) => row.asOf).filter(Boolean).sort().at(-1) ?? null,
+      source: livePortfolio.source,
+      snapshotCount: livePortfolio.snapshotCount,
+      accountCount: livePortfolio.accountCount,
+      snapshotAsOf: livePortfolio.asOf,
       positions: [],
     }))
-  }, [accountSnapshots])
+  }, [livePortfolio])
 
   useEffect(() => {
     const rows = Object.values(accountPositions)
