@@ -889,7 +889,11 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const [versionCarry, setVersionCarry] = useState(false)
   const [versionBusy, setVersionBusy] = useState(false)
   const [versionMessage, setVersionMessage] = useState('')
+  const [actionMessage, setActionMessage] = useState('')
+  const [actionBusy, setActionBusy] = useState(false)
   const strategy = detail.strategy
+  const deploymentActive = ['ACTIVE'].includes(
+    String(strategy.deploymentState ?? strategy.actualState ?? strategy.deploymentStatus ?? '').toUpperCase())
   const { strategyPnl, indicators: liveIndicators } = useMarketData()
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
@@ -907,6 +911,32 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
         <Stack direction="row" spacing={1} flexWrap="wrap" justifyContent="flex-end">
           <Button size="small" onClick={onRefresh} disabled={busy}>刷新</Button>
           <Button size="small" variant="contained" onClick={onEdit} disabled={busy}>编辑策略</Button>
+          <Button size="small" variant="contained" color="success"
+            disabled={busy || actionBusy || deploymentActive || !strategy.deploymentId}
+            onClick={async () => {
+              if (!strategy.deploymentId) return
+              setActionBusy(true); setActionMessage('')
+              try {
+                await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/activate`, {})
+                setActionMessage('策略已激活')
+                onRefresh()
+              } catch (ex) {
+                setActionMessage(ex instanceof Error ? ex.message : '激活失败')
+              } finally { setActionBusy(false) }
+            }}>激活策略</Button>
+          <Button size="small" variant="outlined" color="warning"
+            disabled={busy || actionBusy || !deploymentActive || !strategy.deploymentId}
+            onClick={async () => {
+              if (!strategy.deploymentId) return
+              setActionBusy(true); setActionMessage('')
+              try {
+                await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/deactivate`, {})
+                setActionMessage('策略已停用')
+                onRefresh()
+              } catch (ex) {
+                setActionMessage(ex instanceof Error ? ex.message : '停用失败')
+              } finally { setActionBusy(false) }
+            }}>停用策略</Button>
           <Button size="small" variant="outlined" onClick={() => setVersionOpen(true)}
             disabled={busy}>更新版本</Button>
           <Button size="small" variant="outlined" onClick={onCopy} disabled={busy}>复制策略</Button>
@@ -922,6 +952,9 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
         <Chip size="small" label={`代 ${strategy.generation ?? '-'}`} />
         {strategy.parentStrategyId && <Chip size="small" label={`Fork: ${strategy.parentStrategyId}`} color="info" />}
       </Stack>
+
+      {actionMessage && <Alert severity={actionMessage.includes('失败') ? 'error' : 'success'}
+        onClose={() => setActionMessage('')}>{actionMessage}</Alert>}
 
       {warning && <Alert severity="warning">
         最新部署目标与绑定规则/账户不一致。已部署策略不可迁移，请使用“复制策略”。
