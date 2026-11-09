@@ -645,6 +645,15 @@ rr25_au=NO_QUOTE
 
 不伪造 50 / 1.8。
 
+### P0-09 管理面轮询/组合计算清理
+
+- 删除 `PortfolioController` 与 `PortfolioMapper`
+- `/api/v1/portfolio/live` 返回 404
+- Dashboard 不再请求该接口：实测 8 秒内 `portfolioRequests=0`
+- Dashboard 使用 `account_snapshot` / `account_position` / `indicator` / `strategy_pnl` WS
+- 策略详情 PnL 只读 `StrategyRuntimeCache`；无 Agent 数据返回 `NO_AGENT_DATA`
+- 策略详情持仓只读 Agent `strategy_position` 缓存
+
 ## 当前未完成 / 真实阻塞
 
 - T-030 原始 41 项：当前初判 29 项闭环，12 项部分/未闭环（见
