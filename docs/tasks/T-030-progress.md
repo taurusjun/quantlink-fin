@@ -48,6 +48,18 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] Clean test data after evidence capture; clean bootstrap leaves 8 books and zero execution rows
 - [x] SBE attribution boundary decided: venue fills account/environment; control plane enriches book/deployment from order ownership
 
+## 2026-11-09 设计缺口补齐
+
+- [x] 策略详情显示“标的 / 合约”
+- [x] 策略详情显示“策略指标”（含未采集状态）
+- [x] Pair 详情显示第一腿/第二腿与 pair 配置
+- [x] Pair 向导写入 `strategy_pair_configs`，并生成价差指标
+- [x] Pair 编辑双腿、复制（Fork）复制 pair 配置和指标
+- [x] 策略列表/详情增加“编辑策略”“复制策略”入口
+- [x] 绑定展示只保留“规则 + 账户”，交易员页面隐藏 Agent/ORS
+- [x] 新增 `TC-T030-062~067` 与 `tools/e2e/t030-pair.mjs`
+- [ ] Pair 策略真实双腿成交/对冲/平仓 SimVenue E2E（当前只验证配置、归属拒绝、复制和运行时单测）
+
 ## Anti-stop hook
 
 `/Users/wangjun/.config/opencode/plugins/anti-stop/index.js` subscribes to `session.idle`, reads this

@@ -33,7 +33,11 @@
     <sql id="strategySelect">
         SELECT s.id, s.name, s.strategy_type, s.status, s.version,
                s.config_json::text AS config_json,
-               s.config_json->>'underlying' AS target,
+               CASE WHEN s.strategy_type = 'futures_pair'
+                    THEN COALESCE(NULLIF(s.config_json->>'leg1', ''), s.config_json->>'underlying')
+                         || ' / ' || COALESCE(s.config_json->>'leg2', '')
+                    ELSE s.config_json->>'underlying'
+               END AS target,
                s.current_version, s.strategy_status, s.deployment_status,
                s.parent_strategy_id, s.forked_from_version,
                s.bound_agent_id, s.bound_account_id, s.bound_counterparty_id, s.bound_ors_id,
@@ -103,6 +107,32 @@
         SELECT COALESCE(sum(long_qty + short_qty), 0)
         FROM strategy_positions
         WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="findPairConfig" resultType="java.util.Map">
+        SELECT strategy_id, leg1, leg2, price_ratio, tick_size, alpha,
+               avg_spread_away, entry_spread, exit_spread, remove_spread,
+               max_pair_position, hedge_timeout_millis, cooldown_millis,
+               advanced_json::text AS advanced_json,
+               to_char(updated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
+        FROM strategy_pair_configs
+        WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="listIndicators" resultType="java.util.Map">
+        SELECT d.id, d.name, d.indicator_type, d.symbol, d.unit, d.color,
+               d.warning_threshold, d.critical_threshold,
+               v.value, v.status, v.message,
+               to_char(v.ts AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS value_ts
+        FROM indicator_defs d
+        LEFT JOIN LATERAL (
+            SELECT value, status, message, ts
+            FROM indicator_values
+            WHERE indicator_id = d.id
+            ORDER BY ts DESC LIMIT 1
+        ) v ON TRUE
+        WHERE d.strategy_id = #{strategyId}
+        ORDER BY d.id
     </select>
 
     <select id="pageOrders" resultType="java.util.Map">
@@ -356,6 +386,31 @@
         SELECT #{newId}, #{version}, config_json, version, #{createdBy}, #{changeNote}
         FROM strategies WHERE id = #{sourceId}
         ON CONFLICT (strategy_id, version) DO NOTHING
+    </insert>
+
+    <insert id="copyPairConfigForFork">
+        INSERT INTO strategy_pair_configs
+            (strategy_id, leg1, leg2, price_ratio, tick_size, alpha, avg_spread_away,
+             entry_spread, exit_spread, remove_spread, max_pair_position,
+             hedge_timeout_millis, cooldown_millis, advanced_json)
+        SELECT #{newId}, leg1, leg2, price_ratio, tick_size, alpha, avg_spread_away,
+               entry_spread, exit_spread, remove_spread, max_pair_position,
+               hedge_timeout_millis, cooldown_millis, advanced_json
+        FROM strategy_pair_configs
+        WHERE strategy_id = #{sourceId}
+        ON CONFLICT (strategy_id) DO NOTHING
+    </insert>
+
+    <insert id="copyIndicatorsForFork">
+        INSERT INTO indicator_defs
+            (id, name, indicator_type, symbol, strategy_id, timeframe, params_json,
+             unit, color, warning_threshold, critical_threshold, enabled)
+        SELECT #{newId} || '-copy-' || d.indicator_type,
+               d.name, d.indicator_type, d.symbol, #{newId}, d.timeframe, d.params_json,
+               d.unit, d.color, d.warning_threshold, d.critical_threshold, d.enabled
+        FROM indicator_defs d
+        WHERE d.strategy_id = #{sourceId}
+        ON CONFLICT (id) DO NOTHING
     </insert>
 
     <insert id="insertVersion">

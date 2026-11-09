@@ -99,6 +99,8 @@ public class StrategyCenterController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("strategy", strategyView(row));
         result.put("positions", rows(mapper.listPositions(id)));
+        result.put("indicators", rows(mapper.listIndicators(id)));
+        result.put("pairConfig", mapper.findPairConfig(id));
         result.put("pnl", pnlView(id));
         result.put("orders", rows(mapper.pageOrders(id, os, (op - 1) * os)));
         result.put("orderPage", op);
@@ -237,6 +239,8 @@ public class StrategyCenterController {
         mapper.forkStrategy(id, newId, name, version);
         mapper.insertStrategyBook(newId);
         mapper.copyVersionForFork(id, newId, version, actor, "fork from " + id);
+        mapper.copyPairConfigForFork(id, newId);
+        mapper.copyIndicatorsForFork(id, newId);
         audit.insert(actor, "STRATEGY_FORK", id,
             CommonConfigPayload.toJson(Map.of("newStrategyId", newId, "version", version)));
         return Map.of("strategyId", newId, "parentStrategyId", id,

@@ -26,8 +26,10 @@ await page.waitForTimeout(300)
 const manualDialog = (await page.locator('body').innerText()).includes('V2 手工下单')
 await page.getByRole('button', { name: '取消' }).last().click()
 await page.getByRole('button', { name: '新建策略' }).click()
-await page.waitForTimeout(300)
-const newStrategyDialog = (await page.locator('body').innerText()).includes('新建策略')
+await page.waitForTimeout(500)
+const wizardBody = await page.locator('body').innerText()
+const newStrategyDialog = wizardBody.includes('策略 ID 由系统分配')
+  && wizardBody.includes('策略名称')
 await page.getByRole('button', { name: '取消' }).last().click()
 const result = {
   strategyCenter,

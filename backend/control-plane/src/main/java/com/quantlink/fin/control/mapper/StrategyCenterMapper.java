@@ -21,6 +21,10 @@ public interface StrategyCenterMapper {
 
     List<Map<String, Object>> listPositions(@Param("strategyId") String strategyId);
 
+    List<Map<String, Object>> listIndicators(@Param("strategyId") String strategyId);
+
+    Map<String, Object> findPairConfig(@Param("strategyId") String strategyId);
+
     int openPositionQty(@Param("strategyId") String strategyId);
 
     List<Map<String, Object>> pageOrders(@Param("strategyId") String strategyId,
@@ -103,4 +107,10 @@ public interface StrategyCenterMapper {
                            @Param("version") String version,
                            @Param("createdBy") String createdBy,
                            @Param("changeNote") String changeNote);
+
+    int copyPairConfigForFork(@Param("sourceId") String sourceId,
+                              @Param("newId") String newId);
+
+    int copyIndicatorsForFork(@Param("sourceId") String sourceId,
+                              @Param("newId") String newId);
 }

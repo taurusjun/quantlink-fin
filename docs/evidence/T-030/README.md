@@ -277,13 +277,51 @@ GET /api/v1/option-chain?...counterpartyId=SIMLOCAL&exchange=SHFE -> callBid=222
 ## 策略创建与可见性修复
 
 - 策略中心 API/UI 增加 `target`/`configJson`，列表显示标的（如 `au2612`）
+- 策略详情增加：
+  - “标的 / 合约”卡：Pair 策略显示 `第一腿 / 第二腿`
+  - “策略指标”区：指标名、合约、最新值、状态、更新时间
+  - `GET /api/v1/strategy-center/strategies/{id}` 返回 `indicators` 与 `pairConfig`
 - 新增 V2 引导式新建策略页 `/strategy-center/new`
   - 策略 ID 系统生成，用户只填名称
-  - 4 步：基本信息 → 标的与合约 → 风险与模式 → 部署上下文
-  - 创建时自动生成默认指标
+  - 4 步：基本信息 → 标的与合约 → 风险与模式 → 账户与规则
+  - 创建时自动生成默认指标；Pair 策略自动写入 `strategy_pair_configs`
+- 策略列表/详情增加“编辑策略”“复制策略”入口
+  - 编辑只改名称/标的/双腿，不改变绑定规则/账户
+  - 复制走 Fork：复制配置、版本、Pair 双腿、指标；不复制持仓/订单/成交/PnL/绑定
+- 交易员展示口径：
+  - 标的/双腿为主信息
+  - 绑定区只显示“规则 + 账户”
+  - 策略列表和详情不再显示 Agent/ORS
 - 已创建 SimVenue 策略：
   - `SIMVENUE-OPT-01` → `SIMVENUE-001` / `SIMVENUE` / `ors-simvenue-001`
-- 已创建 6 个指标（SIMNOW/SimVenue 各 3 个），指标中心不再为空
+- 已创建 6 个指标（SIMNOW/SimVenue 各 3 个）；Pair 策略另建 3 个价差指标
+
+### Pair 专项验收
+
+新增 `tools/e2e/t030-pair.mjs`，结果：
+
+```text
+pairConfigSaved=true
+targetShowsBothLegs=true
+detailHasPairConfig=true
+detailHasIndicators=true
+editUpdatesLegs=true
+overviewShowsRulesAndAccount=true
+overviewShowsPairTarget=true
+closeWithoutAttributionRejected=true
+copyHasPairConfig=true
+copyHasIndicators=true
+copyHasNoPositions=true
+copyIsUnbound=true
+copyHasParent=true
+```
+
+Pair 运行时单测也重新执行：
+
+```text
+FuturesPairStrategyTest   tests=1 failures=0
+PairSpreadRunnerTest      tests=9 failures=0
+```
 
 ## SimNow 夜盘与 CTP 权威账户
 
@@ -398,20 +436,39 @@ HTTP 200 CLOSE_TODAY accepted
 ## 最终回归（2026-11-09）
 
 ```text
-./gradlew test        PASS
-web typecheck         PASS
-web build             PASS
-Playwright smoke      PASS
-SimVenue manual E2E   PASS
+./gradlew test                          PASS
+FuturesPairStrategyTest                 PASS (1/1)
+PairSpreadRunnerTest                    PASS (9/9)
+web typecheck                           PASS
+web build                               PASS
+Playwright smoke                        PASS
+Playwright lifecycle (edit/copy/stop)   PASS
+t030-pair API E2E                       PASS
 ```
 
-`docs/tasks/T-030-progress.md` 的代码任务队列已清空。
+页面级验收：
 
-## 未完成 / 后续
+```text
+SIMNOW-NIGHT-OPT 详情:
+  标的 / 合约 = true
+  策略指标 = true
+  平值 IV = true
+  规则 / 账户 = true
+  展示 agent/ORS = false
 
-- SBE v2 全量字段（book/deployment/route/order_epoch/environment）尚未完成 Java/C++ 双端生成与兼容测试。
-- 策略版本更新后的实际停旧/平仓/carry 重新部署流程未接入部署 UI。
-- 顶部柜台切换器目前仅在策略中心隐藏，旧页仍保留；全局移除需先完成所有页面账户/策略过滤。
-- 账户/全账户应急范围、LIVE/SHADOW 红色门禁、柜台健康下钻仍待 Phase 5/6。
-- 策略 PnL 目前仍使用全局 instrument 行情回退；最严格的 `(counterparty, exchange, instrument)` 行情隔离仍需 SBE v2 端到端接入。
-- SimVenue 旧成交在补齐费率前丢失，已做测试数据修复；生产应在准入阶段先校验费率/保证金配置。
+列表:
+  规则 / 账户表头 = true
+  编辑/复制入口 = true
+  Pair 标的 = ag2612 / au2612
+
+Pair 详情:
+  第一腿 = ag2612
+  第二腿 = au2612
+  价差 Z-Score 指标 = true
+```
+
+## 当前未完成 / 真实阻塞
+
+- SimNow 非零 `deposit/withdraw` 事件尚未出现：字段已贯通并持久化 0，但没有实际出入金事件可用于非零验收。
+- Pair 策略已完成配置、编辑、复制、无归属平仓拒绝和运行时单测；尚未在 SimVenue 上用真实双腿成交做完整开仓/对冲/平仓 E2E。
+- 设计稿中的“更新到当前 Agent”产品动作已改名为交易员可见的“更新版本”；agent/ORS 仅保留在后端绑定，不在交易员页面展示。
