@@ -253,6 +253,17 @@ GET /api/v1/option-chain?...counterpartyId=SIMLOCAL&exchange=SHFE -> callBid=222
 
 全局 instrument tick 仍保留给旧 UI；策略 PnL 和期权链接口优先使用 scoped tick。
 
+## 账户 PnL 快照
+
+`AccountSnapshotService` 现在写入：
+
+- `equity = balance`
+- `cash = available`
+- `realized`：从 `ledger_entries` 的 `REALIZED_PNL` 汇总
+- `fees`：从 `ledger_entries` 的 `TRADE_FEE` 汇总
+- `unrealized`：账户持仓 × 当前行情
+- `deposit/withdraw` 仍为 0，缺少柜台出入金事件源
+
 ## CTP C++ 构建验证（2026-11-09）
 
 在 Linux 服务器用 CTP SDK + Aeron C++ source/lib 完整构建：

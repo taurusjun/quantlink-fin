@@ -15,7 +15,7 @@
             (account_id, trading_day, as_of, equity, cash, deposit, withdraw,
              realized, unrealized, fees, source, stale)
         VALUES (#{accountId}, CURRENT_DATE, to_timestamp(#{snapshotAt} / 1000000000.0),
-                #{balance}, #{available}, 0, 0, #{realized}, 0, #{fees}, 'COUNTER', FALSE)
+                #{balance}, #{available}, 0, 0, #{realized}, #{unrealized}, #{fees}, 'COUNTER', FALSE)
         ON CONFLICT (account_id, trading_day, as_of) DO NOTHING
     </insert>
 
@@ -29,6 +29,14 @@
         FROM ledger_entries
         WHERE account_id = #{accountId}
           AND created_at &lt;= to_timestamp(#{snapshotAt} / 1000000000.0)
+    </select>
+
+    <select id="listPositions" resultType="java.util.Map">
+        SELECT p.instrument_id, p.long_qty, p.short_qty, p.long_avg_price, p.short_avg_price,
+               COALESCE(i.multiplier, 1) AS multiplier
+        FROM positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        WHERE p.account_id = #{accountId}
     </select>
 
     <select id="latest" resultType="java.util.Map">

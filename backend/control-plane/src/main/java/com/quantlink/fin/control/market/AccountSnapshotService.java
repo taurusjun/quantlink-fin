@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.mapper.AccountSnapshotMapper;
+import java.util.List;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -9,9 +10,11 @@ import java.util.Map;
 @Service
 public class AccountSnapshotService {
     private final AccountSnapshotMapper mapper;
+    private final MarketDataService marketData;
 
-    public AccountSnapshotService(AccountSnapshotMapper mapper) {
+    public AccountSnapshotService(AccountSnapshotMapper mapper, MarketDataService marketData) {
         this.mapper = mapper;
+        this.marketData = marketData;
     }
 
     public void record(String accountId, double balance, double available, double margin,
@@ -21,12 +24,36 @@ public class AccountSnapshotService {
         Map<String, Object> pnl = mapper.pnlComponents(accountId, snapshotAtNanos);
         double realized = pnl == null ? 0 : number(pnl.get("realized"));
         double fees = pnl == null ? 0 : number(pnl.get("fees"));
+        double unrealized = unrealized(accountId);
         mapper.insertPnlSnapshot(accountId, balance, available, margin, commission,
-            realized, fees, snapshotAtNanos);
+            realized, unrealized, fees, snapshotAtNanos);
     }
 
     public Map<String, Object> latest(String accountId) {
         return mapper.latest(accountId);
+    }
+
+    private double unrealized(String accountId) {
+        List<Map<String, Object>> positions = mapper.listPositions(accountId);
+        double total = 0;
+        for (Map<String, Object> position : positions) {
+            String instrument = String.valueOf(position.get("instrument_id"));
+            MarketDataService.Tick tick = marketData.tick(instrument);
+            if (tick == null || tick.lastPrice() <= 0) continue;
+            double last = tick.lastPrice();
+            double multiplier = number(position.get("multiplier"));
+            int longQty = intValue(position.get("long_qty"));
+            int shortQty = intValue(position.get("short_qty"));
+            double longAvg = number(position.get("long_avg_price"));
+            double shortAvg = number(position.get("short_avg_price"));
+            total += (last - longAvg) * longQty * multiplier;
+            total += (shortAvg - last) * shortQty * multiplier;
+        }
+        return total;
+    }
+
+    private static int intValue(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     private static double number(Object value) {
