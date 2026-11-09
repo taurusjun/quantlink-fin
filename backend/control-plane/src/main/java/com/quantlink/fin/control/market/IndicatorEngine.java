@@ -1,10 +1,8 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.mapper.IndicatorMapper;
-import com.quantlink.fin.control.portfolio.PortfolioController;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
-import org.springframework.context.annotation.Lazy;
 import com.quantlink.fin.runtime.option.OptionPricing;
 import org.springframework.stereotype.Service;
 
@@ -34,8 +32,6 @@ public class IndicatorEngine {
     private final IndicatorMapper indicatorMapper;
     private final MarketDataBroadcaster broadcaster;
     private final StrategySignalService signals;
-    private final PortfolioController portfolio;
-    private long lastPortfolioWrite;
     private final Map<String, Long> lastWrite = new HashMap<>();
     private final Map<String, Double> emaFast = new HashMap<>();
     private final Map<String, Double> emaSlow = new HashMap<>();
@@ -64,11 +60,10 @@ public class IndicatorEngine {
     private static final Pattern OPTION = Pattern.compile("^au(\\d{4})([CP])([0-9.]+)$");
 
     public IndicatorEngine(IndicatorMapper indicatorMapper, MarketDataBroadcaster broadcaster,
-                           StrategySignalService signals, @Lazy PortfolioController portfolio) {
+                           StrategySignalService signals) {
         this.indicatorMapper = indicatorMapper;
         this.broadcaster = broadcaster;
         this.signals = signals;
-        this.portfolio = portfolio;
     }
 
     /** Hot-path call: bounded, non-blocking enqueue only. */
@@ -127,17 +122,6 @@ public class IndicatorEngine {
             emit("spread_au", spreadTicks, "tick", tick);
             emit("fut_ema_au", fast - slow, "元", tick);
 
-            long now = System.currentTimeMillis();
-            if (now - lastPortfolioWrite >= 1000) {
-                lastPortfolioWrite = now;
-                try {
-                    PortfolioController.PortfolioView view = portfolio.live();
-                    emit("delta_pf", view.delta(), "元", tick);
-                    emit("vega_pf", view.vega(), "元/vol", tick);
-                } catch (RuntimeException ignored) {
-                    // keep market indicators alive even if portfolio snapshot is unavailable
-                }
-            }
         }
         evaluateDefinitions(tick);
     }
