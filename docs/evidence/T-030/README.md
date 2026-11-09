@@ -253,6 +253,25 @@ GET /api/v1/option-chain?...counterpartyId=SIMLOCAL&exchange=SHFE -> callBid=222
 
 全局 instrument tick 仍保留给旧 UI；策略 PnL 和期权链接口优先使用 scoped tick。
 
+## CTP C++ 构建验证（2026-11-09）
+
+在 Linux 服务器用 CTP SDK + Aeron C++ source/lib 完整构建：
+
+```text
+CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux
+AERON_SRC=/tmp/qf-ctp-build/aeron-src
+AERON_RUNTIME=/opt/quantlink-fin/aeron-runtime
+bash tools/build_ctp_aeron.sh
+```
+
+结果：
+
+```text
+built .tools/bin/qf-ctp-aeron
+```
+
+仅有 `putInstrumentId` 的编译器 `-Wstringop-overread` 警告，二进制生成成功。
+
 ## 最终回归（2026-11-09）
 
 ```text
