@@ -102,6 +102,35 @@
 - 之后执行了 V2 clean bootstrap：`strategies=0`、`orders=0`、`trades=0`、`positions=0`，只剩 4 个 MANUAL/4 个 UNASSIGNED book；V1 执行数据不迁移。
 - 已确认数据库中不存在 `trg_t030_*` 兼容触发器。
 
+## SimVenue clean E2E（2026-11-09）
+
+先停止 `quantlink-fin-archive-replay`（它会把旧 order stream 重新回放到 SimVenue），清空 SimVenue recovery 文件后重启：
+
+```text
+orders=0 positions=0 tradesFilled=0 sequence=0
+```
+
+然后通过 V2 手工入口下单：
+
+```text
+clientOrderId=900000000021
+account=SIMVENUE-001
+book=MANUAL
+strategy_id=NULL
+counterparty=SIMVENUE
+exchange=SHFE
+status=FILLED
+```
+
+落库结果：
+
+- `orders` 1 条 FILLED
+- `trades` 1 条
+- `positions.au2612C920` 多 1 手
+- `book_positions MANUAL` 多 1 手
+- 策略中心账户汇总：
+  `accountNet=1, manualNet=1, strategyNet=0, difference=0`
+
 ## 旧页面删除（2026-11-09）
 
 按用户确认的“不兼容旧页面，删除”执行：
