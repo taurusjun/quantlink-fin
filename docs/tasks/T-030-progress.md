@@ -50,7 +50,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 
 ## Anti-stop hook
 
-`/Users/wangjun/.config/opencode/plugins/anti-stop.js` subscribes to `session.idle`, reads this
+`/Users/wangjun/.config/opencode/plugins/anti-stop/index.js` subscribes to `session.idle`, reads this
 ledger, and injects a synthetic continuation prompt when unchecked items remain.
 It has a 60-second cooldown and a 20-nudge safety cap per session.
 
