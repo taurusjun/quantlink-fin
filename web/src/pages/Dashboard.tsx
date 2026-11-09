@@ -118,37 +118,8 @@ export default function Dashboard() {
   }, [])
 
   useEffect(() => {
-    let cancelled = false
-    const load = () => {
-      apiGetOrCache<ApiPortfolio>('/api/v1/portfolio/live', 'portfolio')
-        .then((result) => {
-          if (cancelled) return
-          setPortfolio(result.data)
-          setPositions(result.data.positions.map((row) => ({
-            accountId: row.accountId,
-            symbol: row.instrumentId,
-            type: row.type === 'OPTION' ? '期权' : '期货',
-            net: row.netQty,
-            avg: row.avgPrice,
-            pnl: row.pnl,
-            delta: row.delta,
-            gamma: row.gamma,
-            vega: row.vega,
-            theta: row.theta,
-            stale: row.stale,
-          })))
-          setSource(result.source === 'OFFLINE' ? 'OFFLINE' : 'API')
-        })
-        .catch(() => {
-          if (cancelled) return
-          setPositions([])
-          setSource('ERROR')
-          setDataError('组合快照不可用，禁止基于此页面交易')
-        })
-        .finally(() => setPortfolioLoaded(true))
-    }
-    void load()
-    return () => { cancelled = true }
+    // No portfolio polling: account snapshots arrive over WebSocket.
+    setPortfolioLoaded(true)
   }, [])
 
   useEffect(() => {
@@ -187,22 +158,21 @@ export default function Dashboard() {
   useEffect(() => {
     const snapshots = Object.values(accountSnapshots)
     if (snapshots.length === 0) return
-    setPortfolio((current) => {
-      if (!current) return current
-      return {
-        ...current,
-        balance: snapshots.reduce((sum, row) => sum + row.equity, 0),
-        available: snapshots.reduce((sum, row) => sum + row.available, 0),
-        margin: snapshots.reduce((sum, row) => sum + row.margin, 0),
-        source: snapshots.length < (current.accountCount ?? 0) ? 'PARTIAL' : 'LIVE',
-        snapshotCount: snapshots.length,
-        snapshotAsOf: snapshots
-          .map((row) => row.asOf)
-          .filter(Boolean)
-          .sort()
-          .at(-1) ?? current.snapshotAsOf,
-      }
-    })
+    setPortfolio((current) => ({
+      balance: snapshots.reduce((sum, row) => sum + row.equity, 0),
+      available: snapshots.reduce((sum, row) => sum + row.available, 0),
+      margin: snapshots.reduce((sum, row) => sum + row.margin, 0),
+      pnl: current?.pnl ?? 0,
+      delta: current?.delta ?? 0,
+      gamma: current?.gamma ?? 0,
+      vega: current?.vega ?? 0,
+      theta: current?.theta ?? 0,
+      source: 'PARTIAL',
+      snapshotCount: snapshots.length,
+      accountCount: current?.accountCount ?? 4,
+      snapshotAsOf: snapshots.map((row) => row.asOf).filter(Boolean).sort().at(-1) ?? null,
+      positions: [],
+    }))
   }, [accountSnapshots])
 
   useEffect(() => {
@@ -221,6 +191,7 @@ export default function Dashboard() {
       theta: null,
       stale: false,
     })))
+    setSource('API')
   }, [accountPositions])
 
   if (!indicatorsLoaded || !portfolioLoaded) {
