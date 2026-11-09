@@ -32,6 +32,29 @@ export type StrategySignal = {
   updatedAt: number
 }
 
+export type AccountSnapshot = {
+  accountId: string
+  equity: number
+  available: number
+  margin: number
+  commission: number
+  deposit: number
+  withdraw: number
+  asOf: string
+  source: string
+}
+
+export type AccountPosition = {
+  accountId: string
+  instrumentId: string
+  exchange: string
+  counterpartyId: string
+  longQty: number
+  shortQty: number
+  avgPrice: number
+  source: string
+}
+
 export type StrategyPnl = {
   strategyId: string
   asOf: string
@@ -48,6 +71,8 @@ type MarketData = {
   indicators: Record<string, MarketIndicator>
   signals: Record<string, StrategySignal>
   strategyPnl: Record<string, StrategyPnl>
+  accountSnapshots: Record<string, AccountSnapshot>
+  accountPositions: Record<string, AccountPosition>
   connected: boolean
 }
 
@@ -63,6 +88,8 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
   const [indicators, setIndicators] = useState<Record<string, MarketIndicator>>({})
   const [signals, setSignals] = useState<Record<string, StrategySignal>>({})
   const [strategyPnl, setStrategyPnl] = useState<Record<string, StrategyPnl>>({})
+  const [accountSnapshots, setAccountSnapshots] = useState<Record<string, AccountSnapshot>>({})
+  const [accountPositions, setAccountPositions] = useState<Record<string, AccountPosition>>({})
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
@@ -125,6 +152,15 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
           } else if (payload.type === 'strategy_pnl' && payload.strategyId) {
             const pnl = payload as never as StrategyPnl
             setStrategyPnl((current) => ({ ...current, [pnl.strategyId]: pnl }))
+          } else if (payload.type === 'account_snapshot' && (payload as never as AccountSnapshot).accountId) {
+            const account = payload as never as AccountSnapshot
+            setAccountSnapshots((current) => ({ ...current, [account.accountId]: account }))
+          } else if (payload.type === 'account_position' && (payload as never as AccountPosition).accountId) {
+            const position = payload as never as AccountPosition
+            setAccountPositions((current) => ({
+              ...current,
+              [`${position.accountId}:${position.instrumentId}`]: position,
+            }))
           } else if (payload.type === 'tick' && payload.instrumentId) {
             const tick = payload as never as MarketTick
             setTicks((current) => ({ ...current, [tick.instrumentId]: tick }))
@@ -145,7 +181,8 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <MarketDataContext.Provider value={{ ticks, indicators, signals, strategyPnl, connected }}>
+    <MarketDataContext.Provider value={{ ticks, indicators, signals, strategyPnl,
+      accountSnapshots, accountPositions, connected }}>
       {children}
     </MarketDataContext.Provider>
   )

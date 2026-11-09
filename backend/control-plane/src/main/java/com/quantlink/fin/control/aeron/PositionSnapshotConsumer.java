@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.control.market.PositionSnapshotService;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.PositionSnapshotDecoder;
@@ -28,6 +29,7 @@ public class PositionSnapshotConsumer {
     private static final Logger log = LoggerFactory.getLogger(PositionSnapshotConsumer.class);
 
     private final PositionSnapshotService positionSnapshots;
+    private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
     private final String aeronDir;
     private final Map<String, List<PositionSnapshotService.Row>> buffers = new HashMap<>();
@@ -38,9 +40,11 @@ public class PositionSnapshotConsumer {
     private volatile boolean running;
 
     public PositionSnapshotConsumer(PositionSnapshotService positionSnapshots,
+                                    MarketDataBroadcaster broadcaster,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
         this.positionSnapshots = positionSnapshots;
+        this.broadcaster = broadcaster;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
     }
@@ -80,6 +84,16 @@ public class PositionSnapshotConsumer {
                                 decoder.yesterdayLong(), decoder.yesterdayShort(),
                                 decoder.avgPrice(), decoder.longAvgPrice(),
                                 decoder.shortAvgPrice(), decoder.timestamp()));
+                        broadcaster.broadcast("{\"type\":\"account_position\",\"accountId\":\""
+                            + account.replace("\"", "\\\"") + "\",\"instrumentId\":\""
+                            + instrument.replace("\"", "\\\"") + "\",\"exchange\":\""
+                            + trim(decoder.exchange()).replace("\"", "\\\"")
+                            + "\",\"counterpartyId\":\""
+                            + trim(decoder.counterpartyId()).replace("\"", "\\\"")
+                            + "\",\"longQty\":" + decoder.longQty()
+                            + ",\"shortQty\":" + decoder.shortQty()
+                            + ",\"avgPrice\":" + decoder.avgPrice()
+                            + ",\"source\":\"COUNTER\"}");
                     }
                 } catch (RuntimeException ex) {
                     log.error("[position-snapshot] failed", ex);

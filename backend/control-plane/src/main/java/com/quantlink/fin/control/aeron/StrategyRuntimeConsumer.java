@@ -86,8 +86,12 @@ public class StrategyRuntimeConsumer {
             StrategyPnlDecoder decoder = new StrategyPnlDecoder()
                 .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
             String strategyId = trim(decoder.strategyId());
-            String asOf = Instant.ofEpochSecond(decoder.timestamp() / 1_000_000_000L,
-                decoder.timestamp() % 1_000_000_000L).toString();
+            long epochNanos = decoder.timestamp();
+            if (epochNanos < 1_000_000_000_000L) {
+                epochNanos = System.currentTimeMillis() * 1_000_000L;
+            }
+            String asOf = Instant.ofEpochSecond(epochNanos / 1_000_000_000L,
+                epochNanos % 1_000_000_000L).toString();
             Map<String, Object> value = new LinkedHashMap<>();
             value.put("strategyId", strategyId);
             value.put("deploymentId", decoder.deploymentId());
@@ -104,7 +108,15 @@ public class StrategyRuntimeConsumer {
             value.put("asOf", asOf);
             value.put("positions", positions.getOrDefault(strategyId, List.of()));
             cache.putPnl(strategyId, value);
-            broadcaster.broadcast(JSON.writeValueAsString(withType("strategy_pnl", value)));
+            broadcaster.broadcast("{\"type\":\"strategy_pnl\",\"strategyId\":\""
+                + strategyId.replace("\"", "\\\"") + "\",\"cashFlow\":" + decoder.cashFlow()
+                + ",\"realized\":" + decoder.realized()
+                + ",\"unrealized\":" + decoder.unrealized()
+                + ",\"fees\":" + decoder.fees()
+                + ",\"pnl\":" + decoder.pnl()
+                + ",\"markSource\":\"" + decoder.markSource().name()
+                + "\",\"stale\":" + (decoder.stale() != 0)
+                + ",\"source\":\"AGENT\",\"asOf\":\"" + asOf + "\"}");
         } catch (Exception ex) {
             // malformed/duplicate message: keep the last cache value
         }

@@ -40,7 +40,7 @@ public final class StrategyPnlPublisher implements AutoCloseable {
     public void publish(String strategyId, String accountId, String counterpartyId,
                         long deploymentId, long generation, long positionEpoch,
                         Portfolio portfolio) {
-        long timestamp = System.nanoTime();
+        long timestamp = System.currentTimeMillis() * 1_000_000L;
         double unrealized = portfolio.unrealized();
         double realized = portfolio.realized();
         double fees = portfolio.fees();
