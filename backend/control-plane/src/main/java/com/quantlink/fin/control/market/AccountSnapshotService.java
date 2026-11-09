@@ -18,10 +18,18 @@ public class AccountSnapshotService {
                        double commission, long snapshotAtNanos) {
         if (accountId == null || accountId.isBlank() || snapshotAtNanos <= 0) return;
         mapper.insert(accountId, balance, available, margin, commission, snapshotAtNanos);
-        mapper.insertPnlSnapshot(accountId, balance, available, margin, commission, snapshotAtNanos);
+        Map<String, Object> pnl = mapper.pnlComponents(accountId, snapshotAtNanos);
+        double realized = pnl == null ? 0 : number(pnl.get("realized"));
+        double fees = pnl == null ? 0 : number(pnl.get("fees"));
+        mapper.insertPnlSnapshot(accountId, balance, available, margin, commission,
+            realized, fees, snapshotAtNanos);
     }
 
     public Map<String, Object> latest(String accountId) {
         return mapper.latest(accountId);
+    }
+
+    private static double number(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
     }
 }

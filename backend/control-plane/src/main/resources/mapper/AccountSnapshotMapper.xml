@@ -15,9 +15,21 @@
             (account_id, trading_day, as_of, equity, cash, deposit, withdraw,
              realized, unrealized, fees, source, stale)
         VALUES (#{accountId}, CURRENT_DATE, to_timestamp(#{snapshotAt} / 1000000000.0),
-                #{balance}, #{available}, 0, 0, 0, 0, #{commission}, 'COUNTER', FALSE)
+                #{balance}, #{available}, 0, 0, #{realized}, 0, #{fees}, 'COUNTER', FALSE)
         ON CONFLICT (account_id, trading_day, as_of) DO NOTHING
     </insert>
+
+    <select id="pnlComponents" resultType="java.util.Map">
+        SELECT
+            COALESCE(sum(CASE WHEN ledger_account = 'REALIZED_PNL'
+                              THEN CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END
+                         END), 0) AS realized,
+            COALESCE(sum(CASE WHEN entry_type = 'TRADE_FEE' AND direction = 'DEBIT'
+                              THEN amount END), 0) AS fees
+        FROM ledger_entries
+        WHERE account_id = #{accountId}
+          AND created_at &lt;= to_timestamp(#{snapshotAt} / 1000000000.0)
+    </select>
 
     <select id="latest" resultType="java.util.Map">
         SELECT account_id, balance, available, margin, commission, snapshot_at,

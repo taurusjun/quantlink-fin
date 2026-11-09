@@ -19,7 +19,12 @@ public interface AccountSnapshotMapper {
                           @Param("available") double available,
                           @Param("margin") double margin,
                           @Param("commission") double commission,
+                          @Param("realized") double realized,
+                          @Param("fees") double fees,
                           @Param("snapshotAt") long snapshotAtNanos);
+
+    Map<String, Object> pnlComponents(@Param("accountId") String accountId,
+                                      @Param("snapshotAt") long snapshotAtNanos);
 
     Map<String, Object> latest(@Param("accountId") String accountId);
 }
