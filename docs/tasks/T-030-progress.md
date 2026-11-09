@@ -25,7 +25,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 
 - [x] Runtime order gateway fills SBE v2 book/counterparty/exchange/environment fields
 - [ ] Fill SBE v2 fields in CTP/SimVenue update/trade producers and consume them
-- [ ] Build V2 option chain / monitoring pages without top venue selector
+- [x] Build V2 option chain / monitoring pages without top venue selector
 - [ ] Complete version update UI: create version, stop/flatten/carry, redeploy, rollback
 - [ ] Add ACCOUNT/ALL emergency UI with explicit scope preview and confirmation
 - [ ] Restore archive replay after clearing stale order recordings

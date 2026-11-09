@@ -29,6 +29,7 @@ import {
   Typography,
 } from '@mui/material'
 import DashboardIcon from '@mui/icons-material/Dashboard'
+import CandlestickChartIcon from '@mui/icons-material/CandlestickChart'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
 import TuneIcon from '@mui/icons-material/Tune'
 import MonitorHeartIcon from '@mui/icons-material/MonitorHeart'
@@ -49,6 +50,7 @@ const NAV_GROUPS = [
       { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
       { to: '/strategy-center', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
       { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
+      { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
       { to: '/orders', label: '订单与成交', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
@@ -73,6 +75,7 @@ const NAV_GROUPS = [
   {
     label: '运维与审计',
     items: [
+      { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
       { to: '/system-alerts', label: '系统告警', icon: <WarningAmberIcon fontSize="small" /> },
       { to: '/audit', label: '审计日志', icon: <HistoryIcon fontSize="small" /> },
       { to: '/approvals', label: '变更审批', icon: <HistoryIcon fontSize="small" /> },
