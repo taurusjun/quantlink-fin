@@ -64,6 +64,12 @@ public final class SimOrderCodec {
 
     public static int encodeUpdate(SimOrderUpdate update, long sequence,
                                    MutableDirectBuffer buffer, int offset) {
+        return encodeUpdate(update, sequence, buffer, offset, "", "", "SHADOW");
+    }
+
+    public static int encodeUpdate(SimOrderUpdate update, long sequence,
+                                   MutableDirectBuffer buffer, int offset,
+                                   String accountId, String counterpartyId, String environment) {
         OrderUpdateEncoder encoder = new OrderUpdateEncoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
             .clientOrderId(update.clientOrderId())
@@ -76,7 +82,10 @@ public final class SimOrderCodec {
             .timestamp(System.currentTimeMillis() * 1_000_000L)
             .requestId(update.requestId())
             .strategyKey(update.strategyKey())
-            .sequence(sequence);
+            .sequence(sequence)
+            .accountId(accountId == null ? "" : accountId)
+            .counterpartyId(counterpartyId == null ? "" : counterpartyId)
+            .environment(environment == null ? "SHADOW" : environment);
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
@@ -98,6 +107,11 @@ public final class SimOrderCodec {
     }
 
     public static int encodeTrade(SimFill fill, MutableDirectBuffer buffer, int offset) {
+        return encodeTrade(fill, buffer, offset, "", "", "SHADOW");
+    }
+
+    public static int encodeTrade(SimFill fill, MutableDirectBuffer buffer, int offset,
+                                  String accountId, String counterpartyId, String environment) {
         TradeEncoder encoder = new TradeEncoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
             .tradeId("TR-" + Long.toString(fill.clientOrderId(), 36) + "-"
@@ -110,7 +124,10 @@ public final class SimOrderCodec {
             .qty(fill.qty())
             .timestamp(fill.timestampNanos())
             .requestId(fill.requestId())
-            .strategyKey(fill.strategyKey());
+            .strategyKey(fill.strategyKey())
+            .accountId(accountId == null ? "" : accountId)
+            .counterpartyId(counterpartyId == null ? "" : counterpartyId)
+            .environment(environment == null ? "SHADOW" : environment);
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 

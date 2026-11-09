@@ -352,7 +352,9 @@ private:
             .timestamp(epochNanos())
             .putRequestId(report.requestId)
             .putStrategyKey(report.strategyKey)
-            .sequence(nextOrderSequence());
+            .sequence(nextOrderSequence())
+            .putAccountId(boundAccount_)
+            .putEnvironment("SHADOW");
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
 
@@ -374,7 +376,9 @@ private:
             .qty(trade.qty)
             .timestamp(trade.timestampNanos)
             .putRequestId(trade.requestId)
-            .putStrategyKey(trade.strategyKey);
+            .putStrategyKey(trade.strategyKey)
+            .putAccountId(boundAccount_)
+            .putEnvironment("SHADOW");
         offer(*tradePub_, buffer, message.encodedLength() + 8);
     }
 

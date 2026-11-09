@@ -161,9 +161,11 @@ public final class SimVenueGateway implements AutoCloseable {
         }
         for (SimExchange.SimResult result : results) {
             remember(result.update());
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0));
+            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0,
+                config.accountId(), config.venueId(), "SHADOW"));
             for (SimFill fill : result.fills()) {
-                publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
+                publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0,
+                    config.accountId(), config.venueId(), "SHADOW"));
             }
         }
         if (!results.isEmpty()) {
@@ -201,9 +203,11 @@ public final class SimVenueGateway implements AutoCloseable {
         if (result.update().status() == SimOrderStatus.REJECTED) ordersRejected++;
         tradesFilled += result.fills().size();
         remember(result.update());
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0));
+        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0,
+            config.accountId(), config.venueId(), "SHADOW"));
         for (SimFill fill : result.fills()) {
-            publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
+            publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0,
+                config.accountId(), config.venueId(), "SHADOW"));
         }
         lastEventAt = System.currentTimeMillis();
         persist();

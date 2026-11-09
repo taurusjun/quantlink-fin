@@ -24,7 +24,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 ## Next queue
 
 - [x] Runtime order gateway fills SBE v2 book/counterparty/exchange/environment fields
-- [ ] Fill SBE v2 fields in CTP/SimVenue update/trade producers and consume them
+- [x] Fill account/environment in SimVenue and CTP update/trade producers; book/deployment remain control-plane enrichment
 - [x] Build V2 option chain / monitoring pages without top venue selector
 - [x] Version creation + carry deploy UI
 - [ ] Version stop/flatten/rollback lifecycle
