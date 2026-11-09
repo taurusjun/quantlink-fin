@@ -128,6 +128,19 @@
 - `PositionSnapshot.exchange/counterpartyId`
 - `SbeRoundTripTest` 已覆盖新增字段
 
+## 应急范围
+
+新增：
+
+- `POST /api/v1/emergency/stop`
+  - `scope=STRATEGY`：暂停当前策略、撤单、平仓
+  - `scope=ACCOUNT`：暂停该账户策略/部署、撤单、逐策略平仓
+  - `scope=ALL`：复用原 stop-all
+- `POST /api/v1/emergency/flatten`
+  - `scope=STRATEGY/ACCOUNT/ALL`
+- `POST /api/v1/emergency/cancel-all` 支持 `strategy:<id>`
+- 策略详情新增“停止并平仓”入口
+
 ## 版本更新门禁
 
 `StrategyDeploymentController` 新增：

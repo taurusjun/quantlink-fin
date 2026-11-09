@@ -362,6 +362,21 @@ export default function StrategyCenter() {
     }
   }
 
+  const stopStrategy = async (id: string) => {
+    if (!window.confirm(`确认暂停策略 ${id}、撤单并平仓？`)) return
+    setBusy(true)
+    try {
+      await apiPost('/api/v1/emergency/stop', { scope: 'STRATEGY', strategyId: id })
+      setError(`策略 ${id} 已执行停止/撤单/平仓`)
+      openStrategy(id)
+      load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '策略应急失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const fork = async (id: string) => {
     const name = window.prompt('新策略名称', `${id}-FORK`)
     if (!name) return
@@ -599,6 +614,7 @@ export default function StrategyCenter() {
         <Box sx={{ p: 2.5 }}>
           {detailLoading && !detail && <PageSkeleton />}
           {detail && <StrategyDetailPanel detail={detail} onFork={() => fork(detail.strategy.id)}
+            onEmergency={() => stopStrategy(detail.strategy.id)}
             onRefresh={() => openStrategy(detail.strategy.id)} busy={busy} />}
         </Box>
       </Drawer>
@@ -710,9 +726,10 @@ function Summary({ label, value, tone }: { label: string; value: string | number
   )
 }
 
-function StrategyDetailPanel({ detail, onFork, onRefresh, busy }: {
+function StrategyDetailPanel({ detail, onFork, onEmergency, onRefresh, busy }: {
   detail: StrategyDetail
   onFork: () => void
+  onEmergency: () => void
   onRefresh: () => void
   busy: boolean
 }) {
@@ -729,6 +746,8 @@ function StrategyDetailPanel({ detail, onFork, onRefresh, busy }: {
         <Stack direction="row" spacing={1}>
           <Button size="small" onClick={onRefresh} disabled={busy}>刷新</Button>
           <Button size="small" variant="outlined" onClick={onFork} disabled={busy}>Fork</Button>
+          <Button size="small" color="error" variant="outlined" onClick={onEmergency}
+            disabled={busy}>停止并平仓</Button>
         </Stack>
       </Stack>
       <Stack direction="row" spacing={1} flexWrap="wrap">

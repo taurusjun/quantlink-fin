@@ -33,4 +33,18 @@ public interface EmergencyMapper {
     String findStrategyOrs(@Param("strategyId") String strategyId);
 
     List<String> listActiveStrategyIds();
+
+    List<String> listStrategyIdsByAccount(@Param("accountId") String accountId);
+
+    List<String> listAllStrategyIds();
+
+    String findStrategyAccount(@Param("strategyId") String strategyId);
+
+    int pauseStrategy(@Param("strategyId") String strategyId);
+
+    int pauseDeploymentsByStrategy(@Param("strategyId") String strategyId);
+
+    int pauseStrategiesForAccount(@Param("accountId") String accountId);
+
+    int pauseDeploymentsForAccount(@Param("accountId") String accountId);
 }

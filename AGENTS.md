@@ -32,6 +32,11 @@ problems at the end for later review.
 The old V1 pages are intentionally deleted, not adapted with compatibility code:
 `Strategies`, `ManualOrder`, `Orders`, `Monitoring`, `OptionChain`, `useVenues`.
 
+Exact standing instruction (2026-11-09): follow task order, implement and
+self-accept, use SimVenue for validation and extend it when needed, do not ask
+for confirmation, keep pushing, and put every unresolved issue at the end for
+the user's later review.
+
 ## Authoritative venue / account mapping
 
 ```text

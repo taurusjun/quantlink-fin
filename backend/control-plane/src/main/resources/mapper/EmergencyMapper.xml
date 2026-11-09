@@ -38,6 +38,9 @@
                 <when test="scopeType == 'instrument'">
                     <if test="scopeValue != null">AND instrument_id = #{scopeValue}</if>
                 </when>
+                <when test="scopeType == 'strategy'">
+                    <if test="scopeValue != null">AND strategy_id = #{scopeValue}</if>
+                </when>
                 <when test="scopeType != null">
                     AND 1 = 0
                 </when>
@@ -68,6 +71,40 @@
     <select id="listActiveStrategyIds" resultType="string">
         SELECT DISTINCT strategy_id FROM strategy_deployments WHERE status = 'ACTIVE'
     </select>
+
+    <select id="listAllStrategyIds" resultType="string">
+        SELECT id FROM strategies ORDER BY id
+    </select>
+
+    <select id="findStrategyAccount" resultType="string">
+        SELECT bound_account_id FROM strategies WHERE id = #{strategyId}
+    </select>
+
+    <update id="pauseStrategy">
+        UPDATE strategies SET status = 'PAUSED' WHERE id = #{strategyId}
+    </update>
+
+    <update id="pauseDeploymentsByStrategy">
+        UPDATE strategy_deployments
+        SET status = 'PAUSED', desired_state = 'STOPPED', updated_at = now()
+        WHERE strategy_id = #{strategyId} AND status = 'ACTIVE'
+    </update>
+
+    <select id="listStrategyIdsByAccount" resultType="string">
+        SELECT id FROM strategies WHERE bound_account_id = #{accountId}
+        ORDER BY id
+    </select>
+
+    <update id="pauseStrategiesForAccount">
+        UPDATE strategies SET status = 'PAUSED'
+        WHERE bound_account_id = #{accountId} AND status = 'ACTIVE'
+    </update>
+
+    <update id="pauseDeploymentsForAccount">
+        UPDATE strategy_deployments
+        SET status = 'PAUSED', desired_state = 'STOPPED', updated_at = now()
+        WHERE account_id = #{accountId} AND status = 'ACTIVE'
+    </update>
 
     <select id="findStrategyOrs" resultType="string">
         SELECT target_ors_id
