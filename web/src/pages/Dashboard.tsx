@@ -118,8 +118,31 @@ export default function Dashboard() {
   }, [])
 
   useEffect(() => {
-    // No portfolio polling: account snapshots arrive over WebSocket.
-    setPortfolioLoaded(true)
+    // One read-only first-paint snapshot. No polling after this request.
+    apiGet<Array<{
+      account_id: string
+      instrument_id: string
+      long_qty: number
+      short_qty: number
+      avg_price: number
+    }>>('/api/v1/positions')
+      .then((rows) => {
+        setPositions(rows.map((row) => ({
+          accountId: row.account_id,
+          symbol: row.instrument_id,
+          type: '期货',
+          net: row.long_qty - row.short_qty,
+          avg: row.avg_price,
+          pnl: null,
+          delta: null,
+          gamma: null,
+          vega: null,
+          theta: null,
+          stale: false,
+        })))
+      })
+      .catch(() => setPositions([]))
+      .finally(() => setPortfolioLoaded(true))
   }, [])
 
   useEffect(() => {

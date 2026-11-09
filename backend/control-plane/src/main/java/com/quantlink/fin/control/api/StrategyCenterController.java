@@ -94,7 +94,12 @@ public class StrategyCenterController {
         int ts = Math.max(1, Math.min(tradeSize, 100));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("strategy", strategyView(row));
-        result.put("positions", runtime.positions(id));
+        // Agent-published positions are authoritative for real-time. If the
+        // Agent has not published yet (e.g. undeployed strategy), read the
+        // persisted ledger; never recompute it in the management plane.
+        List<Map<String, Object>> livePositions = runtime.positions(id);
+        result.put("positions", livePositions.isEmpty()
+            ? rows(mapper.listPositions(id)) : livePositions);
         result.put("indicators", rows(mapper.listIndicators(id)));
         result.put("pairConfig", mapper.findPairConfig(id));
         result.put("pnl", pnlView(id));

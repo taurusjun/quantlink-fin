@@ -890,7 +890,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const [versionBusy, setVersionBusy] = useState(false)
   const [versionMessage, setVersionMessage] = useState('')
   const strategy = detail.strategy
-  const { strategyPnl } = useMarketData()
+  const { strategyPnl, indicators: liveIndicators } = useMarketData()
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
@@ -985,23 +985,31 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
               </TableRow>
             </TableHead>
             <TableBody>
-              {detail.indicators.map((indicator) => (
-                <TableRow key={indicator.id}>
-                  <TableCell>
-                    <Typography variant="body2">{indicator.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">{indicator.indicator_type}</Typography>
-                  </TableCell>
-                  <TableCell>{indicator.symbol ?? '-'}</TableCell>
-                  <TableCell align="right">
-                    {indicator.value == null ? '未采集' : `${indicator.value}${indicator.unit ?? ''}`}
-                  </TableCell>
-                  <TableCell>
-                    <Chip size="small" label={indicator.status ?? 'NO_DATA'}
-                      color={statusColor(indicator.status)} />
-                  </TableCell>
-                  <TableCell>{indicator.value_ts ?? '-'}</TableCell>
-                </TableRow>
-              ))}
+              {detail.indicators.map((indicator) => {
+                const live = liveIndicators[indicator.id]
+                const value = live?.value ?? indicator.value
+                const status = live?.status ?? indicator.status
+                const valueTs = live
+                  ? new Date(live.timestampMs).toLocaleString('zh-CN')
+                  : indicator.value_ts
+                return (
+                  <TableRow key={indicator.id}>
+                    <TableCell>
+                      <Typography variant="body2">{indicator.name}</Typography>
+                      <Typography variant="caption" color="text.secondary">{indicator.indicator_type}</Typography>
+                    </TableCell>
+                    <TableCell>{indicator.symbol ?? '-'}</TableCell>
+                    <TableCell align="right">
+                      {value == null ? '未采集' : `${value}${indicator.unit ?? ''}`}
+                    </TableCell>
+                    <TableCell>
+                      <Chip size="small" label={status ?? 'NO_DATA'}
+                        color={statusColor(status)} />
+                    </TableCell>
+                    <TableCell>{valueTs ?? '-'}</TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         ) : (
