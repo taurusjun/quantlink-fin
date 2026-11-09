@@ -369,9 +369,9 @@ export default function StrategyCenter() {
     setBusy(true)
     try {
       await apiPost('/api/v1/emergency/stop', { scope: 'STRATEGY', strategyId: id })
-      setError(`策略 ${id} 已执行停止/撤单/平仓`)
       openStrategy(id)
       load()
+      setError(`策略 ${id} 已执行停止/撤单/平仓`)
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '策略应急失败')
     } finally {
