@@ -18,6 +18,31 @@ schema and tests together; delete the obsolete path.
 This is a P0 review gate. Reject any design or implementation whose primary
 justification is backward compatibility with the pre-V2 system.
 
+## P0 system boundary — management never computes
+
+`2026-11-09` user decision, applies to all future work:
+
+```text
+Management (control-plane API/UI) does not produce derived data.
+All PnL, indicators, account equity, positions, Greeks, reconciliation,
+unassigned positions, risk utilization and portfolio aggregates MUST come
+from the runtime system (Agent/ORS/Adapter) or a scheduled data task.
+The management plane may only configure, authorize, command lifecycle,
+read already-computed data, forward WebSocket events and store/query history.
+```
+
+Hard rules:
+
+- No request-time PnL/indicator/portfolio computation in controllers.
+- No browser polling for strategy PnL, positions, indicators or portfolio.
+- No control-plane tick loop computing derived data.
+- A scheduled data task writes data tables/event streams only; it does not
+  expose management APIs.
+- If a value depends on market data, orders, trades, positions, account
+  balances or history, it does not belong to the management plane.
+
+This is a P0 review gate. Management-plane calculations are rejected.
+
 ## P0 execution principle — autonomous delivery
 
 `2026-11-09` user decision:

@@ -22,6 +22,52 @@ Agent / ORS 能算的 → Agent 计算 → SBE/Aeron → 控制面消费 → Web
 - 用全局行情 fallback 计算策略/账户 PnL。
 - 用公式 fallback 生成 IV/IV Rank/25Δ RR。
 
+## 1.1 管理与运行是硬边界
+
+管理面和运行面不是同一个东西：
+
+```text
+运行系统（Runtime / Agent / ORS / Adapter）
+  产生：
+    订单、成交、持仓、策略 PnL、风险、Greeks、账户快照、账户持仓、健康
+  传输：
+    SBE / Aeron / 数据库事件
+
+定时数据任务（Scheduler / Data Job）
+  产生：
+    指标值、PnL 快照、对账结果、日终结算、费率/保证金、告警评估
+  写入：
+    只写数据表 / 事件流，不提供管理 API
+
+管理面（Control Plane / Web）
+  只做：
+    配置、权限、审批、部署指令、读取已生成的数据、WS 转发、历史查询
+  禁止：
+    计算策略 PnL
+    计算指标
+    计算账户权益/PnL
+    计算组合 Greeks
+    请求时聚合派生数据
+```
+
+判定规则：
+
+> 如果一个值需要“根据行情/成交/持仓/账户算出来”，它就不属于管理面。
+> 管理面只能读取运行系统或定时任务已经算好并写入的数据。
+
+当前越界代码（必须移出管理面）：
+
+| 当前代码 | 越界内容 | 归属 |
+|---|---|---|
+| `StrategyPnlService` | 请求时从 trades/positions 算 PnL | Runtime Agent |
+| `StrategyPnlSnapshotService` | 控制面每秒重算 PnL | 运行数据任务，且生产者为 Agent |
+| `IndicatorEngine` | 控制面从行情算指标 | Runtime / 独立指标数据任务 |
+| `PortfolioController` | 控制面把账户余额和持仓 PnL 相加 | 运行数据任务，管理面只读 |
+| `AccountSnapshotService` | 控制面计算 realized/unrealized | 账户数据任务/Adapter |
+| `ScopedReconciliationService` | 控制面请求时算对账 | 定时对账任务 |
+| `StrategyCenterController.pnlView` | 请求时现算 | 管理面只读 |
+| `Dashboard` 2 秒轮询 | 管理面触发计算 | 删除，改 WS |
+
 ## 2. 数据所有权
 
 | 数据 | 权威计算方 | 传输 | 频率 | 持久化 |
