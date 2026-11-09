@@ -100,15 +100,20 @@
         SELECT count(*) FROM trades
         <where>
             <include refid="timeRange"/>
+            <if test="accountId != null">AND account_id = #{accountId}</if>
+            <if test="strategyId != null">AND strategy_id = #{strategyId}</if>
         </where>
     </select>
 
     <select id="pageTrades" resultType="java.util.Map">
-        SELECT btrim(trade_id) AS trade_id, client_order_id, instrument_id, side, price, qty, fee,
+        SELECT btrim(trade_id) AS trade_id, client_order_id, account_id, strategy_id, book_id,
+               instrument_id, side, price, qty, fee, counterparty_id, exchange,
                to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
         FROM trades
         <where>
             <include refid="timeRange"/>
+            <if test="accountId != null">AND account_id = #{accountId}</if>
+            <if test="strategyId != null">AND strategy_id = #{strategyId}</if>
         </where>
         ORDER BY created_at DESC, trade_id DESC LIMIT #{limit} OFFSET #{offset}
     </select>

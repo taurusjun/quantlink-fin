@@ -131,6 +131,17 @@ status=FILLED
 - 策略中心账户汇总：
   `accountNet=1, manualNet=1, strategyNet=0, difference=0`
 
+## V2 订单与成交页
+
+新增 `web/src/pages/OrdersV2.tsx`：
+
+- 路由 `/orders`
+- 无顶部柜台选择器
+- 按账户筛选订单
+- 按账户/策略筛选成交
+- 显示 account/strategy/book/counterparty/exchange
+- 后端 `trades/page` 增加 `accountId`、`strategyId` 过滤
+
 ## 旧页面删除（2026-11-09）
 
 按用户确认的“不兼容旧页面，删除”执行：

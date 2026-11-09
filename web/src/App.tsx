@@ -15,6 +15,7 @@ import Indicators from './pages/Indicators'
 import MetaConfig from './pages/MetaConfig'
 import { MarketDataProvider } from './hooks/useMarketData'
 import StrategyCenter from './pages/StrategyCenter'
+import OrdersV2 from './pages/OrdersV2'
 import SystemAlerts from './pages/SystemAlerts'
 import Runbook from './pages/Runbook'
 import Venues from './pages/Venues'
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/accounting" element={<Accounting />} />
         <Route path="/indicators" element={<Indicators />} />
         <Route path="/strategy-center" element={<StrategyCenter />} />
+        <Route path="/orders" element={<OrdersV2 />} />
         <Route path="/common-config" element={<CommonConfig />} />
         <Route path="/meta" element={<MetaConfig />} />
         <Route path="/fees" element={<Fees />} />

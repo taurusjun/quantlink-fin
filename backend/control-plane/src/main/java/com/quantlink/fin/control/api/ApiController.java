@@ -136,13 +136,17 @@ public class ApiController {
     public Map<String, Object> tradesPage(@RequestParam(defaultValue = "1") int page,
                                           @RequestParam(defaultValue = "20") int size,
                                           @RequestParam(required = false) Long startMs,
-                                          @RequestParam(required = false) Long endMs) {
+                                          @RequestParam(required = false) Long endMs,
+                                          @RequestParam(required = false) String accountId,
+                                          @RequestParam(required = false) String strategyId) {
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(1, page);
         Timestamp startTs = startMs == null ? null : new Timestamp(startMs);
         Timestamp endTs = endMs == null ? null : new Timestamp(endMs);
-        long total = mapper.countTrades(startTs, endTs);
-        List<Map<String, Object>> items = mapper.pageTrades(startTs, endTs,
+        String account = accountId == null || accountId.isBlank() ? null : accountId;
+        String strategy = strategyId == null || strategyId.isBlank() ? null : strategyId;
+        long total = mapper.countTrades(startTs, endTs, account, strategy);
+        List<Map<String, Object>> items = mapper.pageTrades(startTs, endTs, account, strategy,
             safeSize, (safePage - 1) * safeSize);
         return Map.of("items", items, "total", total, "page", safePage, "size", safeSize);
     }
