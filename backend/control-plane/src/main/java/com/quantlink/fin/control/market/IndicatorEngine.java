@@ -53,9 +53,11 @@ public class IndicatorEngine {
     private volatile boolean running;
     private Thread worker;
     private long definitionsAt;
-    private double lastIv = 18.0;
-    private double lastIvRank = 50.0;
-    private double lastRr25 = 1.8;
+    private Double lastIv;
+    private Double lastIvRank;
+    private Double lastRr25;
+    private long lastIvAt;
+    private long lastRrAt;
     private static final Set<String> LEGACY_IDS = Set.of(
         "spread_au", "fut_ema_au", "iv_atm_au", "iv_rank_au", "rr25_au",
         "delta_pf", "vega_pf");
@@ -125,16 +127,6 @@ public class IndicatorEngine {
             emit("spread_au", spreadTicks, "tick", tick);
             emit("fut_ema_au", fast - slow, "元", tick);
 
-            // Model-derived option indicators until real option ticks are subscribed.
-            double iv = 18.0 + (price - basePrice) * 0.2 + (spreadTicks - 2.0) * 0.1;
-            iv = Math.max(5, Math.min(80, iv));
-            lastIv = iv;
-            lastIvRank = Math.max(0, Math.min(100, 50 + (iv - 18) * 5));
-            lastRr25 = 1.8 + (iv - 18) * 0.4;
-            emit("iv_atm_au", lastIv, "%", tick);
-            emit("iv_rank_au", lastIvRank, "0-100", tick);
-            emit("rr25_au", lastRr25, "vol pt", tick);
-
             long now = System.currentTimeMillis();
             if (now - lastPortfolioWrite >= 1000) {
                 lastPortfolioWrite = now;
@@ -164,13 +156,70 @@ public class IndicatorEngine {
             return;
         }
         optionIv.put(tick.instrumentId(), iv);
-        if (Math.abs(strike - lastAuPrice) < 20) {
-            lastIv = iv * 100;
-            lastIvRank = Math.max(0, Math.min(100, (lastIv - 10) / 40 * 100));
-            lastRr25 = (iv - 0.18) * 100;
-            emit("iv_atm_au", lastIv, "%", tick);
-            emit("iv_rank_au", lastIvRank, "0-100", tick);
+        recomputeOptionIndicators(tick, expiry, years);
+    }
+
+    /**
+     * ATM IV is the nearest quoted strike, not a futures-price formula. 25Δ RR
+     * is only emitted when both wings actually contain a quote close to 25Δ.
+     */
+    private void recomputeOptionIndicators(MarketDataService.Tick tick, int expiry, double years) {
+        double bestDistance = Double.MAX_VALUE;
+        Double atmIv = null;
+        for (Map.Entry<String, Double> entry : optionIv.entrySet()) {
+            Matcher matcher = OPTION.matcher(entry.getKey());
+            if (!matcher.matches()) continue;
+            double strike = Double.parseDouble(matcher.group(3));
+            double distance = Math.abs(strike - lastAuPrice);
+            if (distance < bestDistance && entry.getValue() > 0.01 && entry.getValue() < 5) {
+                bestDistance = distance;
+                atmIv = entry.getValue();
+            }
+        }
+        if (atmIv == null) return;
+        lastIv = atmIv * 100;
+        lastIvAt = System.currentTimeMillis();
+        emit("iv_atm_au", lastIv, "%", tick);
+        // No N-day IV history is stored yet; do not fabricate a percentile.
+        lastIvRank = null;
+        emitDefinition("iv_rank_au", null, "0-100", "NO_HISTORY",
+            "requires N-day IV history", tick);
+        // Find the closest call/put delta pair to +25Δ/-25Δ.
+        Double callIv = null;
+        Double putIv = null;
+        double callDeltaDistance = Double.MAX_VALUE;
+        double putDeltaDistance = Double.MAX_VALUE;
+        for (Map.Entry<String, Double> entry : optionIv.entrySet()) {
+            Matcher matcher = OPTION.matcher(entry.getKey());
+            if (!matcher.matches()) continue;
+            double strike = Double.parseDouble(matcher.group(3));
+            boolean call = "C".equals(matcher.group(2));
+            OptionPricing.Greeks greeks = OptionPricing.greeks(
+                lastAuPrice, strike, years, 0.02, entry.getValue(), call);
+            double delta = greeks.delta();
+            if (call && delta > 0) {
+                double distance = Math.abs(delta - 0.25);
+                if (distance < callDeltaDistance) {
+                    callDeltaDistance = distance;
+                    callIv = entry.getValue();
+                }
+            } else if (!call && delta < 0) {
+                double distance = Math.abs(delta + 0.25);
+                if (distance < putDeltaDistance) {
+                    putDeltaDistance = distance;
+                    putIv = entry.getValue();
+                }
+            }
+        }
+        if (callIv != null && putIv != null
+            && callDeltaDistance <= 0.15 && putDeltaDistance <= 0.15) {
+            lastRr25 = (callIv - putIv) * 100;
+            lastRrAt = System.currentTimeMillis();
             emit("rr25_au", lastRr25, "vol pt", tick);
+        } else {
+            lastRr25 = null;
+            emitDefinition("rr25_au", null, "vol pt", "NO_QUOTE",
+                "no call/put near 25Δ", tick);
         }
     }
 
@@ -201,10 +250,22 @@ public class IndicatorEngine {
             String message = "";
             if ("OPT_ATM_IV".equals(type)) {
                 value = lastIv;
+                if (value == null || now - lastIvAt > 5_000) {
+                    status = "STALE";
+                    value = null;
+                    message = "no recent option quote";
+                }
             } else if ("OPT_IV_RANK".equals(type)) {
                 value = lastIvRank;
+                status = "NO_HISTORY";
+                message = "requires N-day IV history";
             } else if ("OPT_25D_RR".equals(type)) {
                 value = lastRr25;
+                if (value == null || now - lastRrAt > 5_000) {
+                    status = "NO_QUOTE";
+                    value = null;
+                    message = "no call/put near 25Δ";
+                }
             } else if ("PAIR_SPREAD".equals(type)) {
                 value = pairSpread(symbol);
                 if (value == null) status = "STALE";
