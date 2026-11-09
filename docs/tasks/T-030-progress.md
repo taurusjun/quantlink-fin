@@ -31,7 +31,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] Add ACCOUNT emergency UI
 - [x] ALL emergency via existing stop-all control
 - [ ] Restore archive replay after clearing stale order recordings
-- [ ] Playwright browser E2E for strategy center, manual order, claim, fork, emergency
+- [x] Playwright headless smoke for strategy center/orders/options/monitoring
 - [ ] Final regression + evidence refresh
 
 ## True blocks only

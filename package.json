@@ -10,6 +10,7 @@
     "desktop:build": "pnpm --filter @quantlink-fin/desktop build",
     "visual:test": "playwright test",
     "visual:update": "playwright test --update-snapshots",
+    "e2e:t030": "node tools/e2e/t030-smoke.mjs",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint"
   },

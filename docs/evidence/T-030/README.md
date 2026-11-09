@@ -204,6 +204,27 @@ status=FILLED
 `AGENTS.md` 已记录：新产品，不做兼容分支、旧 producer fallback、双写或 backfill。
 契约变化时同步修改 producer、consumer、schema 和测试，删除旧路径。
 
+## 浏览器 E2E
+
+新增 `tools/e2e/t030-smoke.mjs`，通过 Playwright headless 访问
+`https://101.43.54.190:8443`：
+
+```text
+strategyCenter=true
+manualOrderEntry=true
+venueSelectorCount=0
+orders=true
+options=true
+monitoring=true
+pageErrors=[]
+```
+
+运行：
+
+```bash
+node tools/e2e/t030-smoke.mjs
+```
+
 ## 未完成 / 后续
 
 - SBE v2 全量字段（book/deployment/route/order_epoch/environment）尚未完成 Java/C++ 双端生成与兼容测试。
