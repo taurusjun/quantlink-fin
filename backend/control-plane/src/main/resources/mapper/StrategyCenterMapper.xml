@@ -32,6 +32,8 @@
 
     <sql id="strategySelect">
         SELECT s.id, s.name, s.strategy_type, s.status, s.version,
+               s.config_json::text AS config_json,
+               s.config_json->>'underlying' AS target,
                s.current_version, s.strategy_status, s.deployment_status,
                s.parent_strategy_id, s.forked_from_version,
                s.bound_agent_id, s.bound_account_id, s.bound_counterparty_id, s.bound_ors_id,

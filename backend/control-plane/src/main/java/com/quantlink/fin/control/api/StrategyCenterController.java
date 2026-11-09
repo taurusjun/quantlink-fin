@@ -275,6 +275,8 @@ public class StrategyCenterController {
         out.put("id", id);
         out.put("name", row.get("name"));
         out.put("strategyType", row.get("strategy_type"));
+        out.put("target", row.get("target"));
+        out.put("configJson", row.get("config_json"));
         out.put("status", row.get("status"));
         out.put("strategyStatus", row.get("strategy_status"));
         out.put("version", row.get("version"));

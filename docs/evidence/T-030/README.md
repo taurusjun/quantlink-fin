@@ -274,6 +274,17 @@ GET /api/v1/option-chain?...counterpartyId=SIMLOCAL&exchange=SHFE -> callBid=222
 - `unrealized`：账户持仓 × 当前行情
 - `deposit/withdraw` 仍为 0，缺少柜台出入金事件源
 
+## 策略创建与可见性修复
+
+- 策略中心 API/UI 增加 `target`/`configJson`，列表显示标的（如 `au2612`）
+- 新增 V2 引导式新建策略页 `/strategy-center/new`
+  - 策略 ID 系统生成，用户只填名称
+  - 4 步：基本信息 → 标的与合约 → 风险与模式 → 部署上下文
+  - 创建时自动生成默认指标
+- 已创建 SimVenue 策略：
+  - `SIMVENUE-OPT-01` → `SIMVENUE-001` / `SIMVENUE` / `ors-simvenue-001`
+- 已创建 6 个指标（SIMNOW/SimVenue 各 3 个），指标中心不再为空
+
 ## SimNow 夜盘与 CTP 权威账户
 
 SimNow 夜盘 ORS 已恢复，修复了行情流 1100 背压导致进程退出的问题。

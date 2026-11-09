@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import {
@@ -35,6 +36,7 @@ type Strategy = {
   id: string
   name: string
   strategyType: string
+  target?: string | null
   status: string
   strategyStatus: string
   version: string
@@ -229,6 +231,7 @@ function contextWarning(strategy: Strategy) {
 }
 
 export default function StrategyCenter() {
+  const navigate = useNavigate()
   const [overview, setOverview] = useState<Overview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -413,10 +416,8 @@ export default function StrategyCenter() {
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
           <Chip size="small" label={`快照 ${overview?.generatedAt?.slice(11, 19) ?? '-'}`} />
-          <Button size="small" variant="outlined" onClick={() => {
-            setNewId(''); setNewName(''); setNewType('option_quoting'); setNewUnderlying('au2612')
-            setNewOpen(true)
-          }}>新建策略</Button>
+          <Button size="small" variant="outlined"
+            onClick={() => navigate('/strategy-center/new')}>新建策略</Button>
           <Button size="small" variant="outlined" onClick={openManual}>手工下单</Button>
           <Button size="small" startIcon={<RefreshIcon />} onClick={load}>刷新</Button>
         </Stack>
@@ -447,6 +448,7 @@ export default function StrategyCenter() {
             <TableHead>
               <TableRow>
                 <TableCell>策略</TableCell>
+                <TableCell>标的</TableCell>
                 <TableCell>绑定上下文</TableCell>
                 <TableCell>交易所</TableCell>
                 <TableCell align="right">持仓</TableCell>
@@ -468,6 +470,7 @@ export default function StrategyCenter() {
                       {contextWarning(strategy) && <WarningAmberIcon color="warning" fontSize="small" />}
                     </Stack>
                   </TableCell>
+                  <TableCell>{strategy.target ?? '-'}</TableCell>
                   <TableCell>
                     <Typography variant="body2">{strategy.accountName ?? strategy.accountId ?? '未绑定'}</Typography>
                     <Typography variant="caption" color="text.secondary">
@@ -494,7 +497,7 @@ export default function StrategyCenter() {
                 </TableRow>
               ))}
               {!overview?.strategies.length && (
-                <TableRow><TableCell colSpan={7}>
+                <TableRow><TableCell colSpan={8}>
                   <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
                     没有可见策略。请检查账户权限或部署绑定。
                   </Typography>
@@ -749,7 +752,9 @@ function StrategyDetailPanel({ detail, onFork, onEmergency, onRefresh, busy }: {
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
         <Box>
           <Typography variant="h6">{strategy.name}</Typography>
-          <Typography variant="caption" color="text.secondary">{strategy.id} · {strategy.strategyType}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {strategy.id} · {strategy.strategyType} · 标的 {strategy.target ?? '-'}
+          </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
           <Button size="small" onClick={onRefresh} disabled={busy}>刷新</Button>
