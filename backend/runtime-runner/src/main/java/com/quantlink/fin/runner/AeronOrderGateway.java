@@ -32,6 +32,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
@@ -60,7 +62,7 @@ public final class AeronOrderGateway implements OrderGateway {
     }
 
     private record InstrumentRule(double tickSize, int lotSize, boolean active,
-                                  boolean option, int expiry) {
+                                  boolean option, int expiry, String exchange) {
     }
 
     private record SessionWindow(LocalTime start, LocalTime end) {
@@ -72,6 +74,8 @@ public final class AeronOrderGateway implements OrderGateway {
     private final String accountId;
     private final String agentId;
     private final String routeId;
+    private final String counterpartyId;
+    private final String bookId;
     private final long fencingToken;
     private final long riskMaxAgeMillis;
     private final long riskRefreshMillis;
@@ -161,6 +165,9 @@ public final class AeronOrderGateway implements OrderGateway {
         this.agentId = firstNonBlank(config.get("agentId", ""),
             string(context.get("agent_id")), "legacy");
         this.routeId = firstNonBlank(config.get("routeId", ""), config.orsId(), "legacy");
+        this.counterpartyId = firstNonBlank(config.get("counterpartyId", ""),
+            string(context.get("venue_id")), "SIM");
+        this.bookId = bookId(strategyId);
         this.fencingToken = config.getLong("fencingToken",
             longValue(context.get("fencing_token"), 0));
         this.riskMaxAgeMillis = config.getLong("riskMaxAgeMillis", 15_000);
@@ -254,7 +261,14 @@ public final class AeronOrderGateway implements OrderGateway {
             .routeId(routeId)
             .fencingToken(fencingToken)
             .requestId(requestId)
-            .strategyKey(strategyId);
+            .strategyKey(strategyId)
+            .bookId(bookId)
+            .counterpartyId(counterpartyId)
+            .exchange(exchange(intent.instrumentId()))
+            .deploymentId(0)
+            .deploymentGeneration(0)
+            .orderEpoch(0)
+            .environment("SHADOW");
         long result = orderPublication.offer(buffer, 0,
             encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         if (result < 0) {
@@ -568,7 +582,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 integer(row.get("lot_size"), 0),
                 !Boolean.FALSE.equals(row.get("active")),
                 "OPTION".equals(String.valueOf(row.get("instrument_type"))),
-                integer(row.get("expiry"), 0)));
+                integer(row.get("expiry"), 0), string(row.get("exchange"))));
         }
         if (instruments.isEmpty()) {
             throw new IllegalStateException("instrument metadata is empty");
@@ -1007,6 +1021,25 @@ public final class AeronOrderGateway implements OrderGateway {
             if (value != null && !value.isBlank()) return value;
         }
         return "";
+    }
+
+    private String exchange(String instrumentId) {
+        InstrumentRule rule = instruments.get(instrumentId);
+        return rule == null || rule.exchange() == null ? "" : rule.exchange();
+    }
+
+    private static String bookId(String strategyId) {
+        try {
+            byte[] digest = MessageDigest.getInstance("MD5")
+                .digest(strategyId.getBytes(StandardCharsets.UTF_8));
+            long msb = 0;
+            long lsb = 0;
+            for (int i = 0; i < 8; i++) msb = (msb << 8) | (digest[i] & 0xffL);
+            for (int i = 8; i < 16; i++) lsb = (lsb << 8) | (digest[i] & 0xffL);
+            return new UUID(msb, lsb).toString();
+        } catch (Exception ex) {
+            throw new IllegalStateException("cannot derive book id for " + strategyId, ex);
+        }
     }
 
     private static int integer(Object value, int fallback) {
