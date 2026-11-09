@@ -41,7 +41,8 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] Account PnL snapshot realized/fees from ledger entries
 - [ ] Account PnL snapshot deposits/withdrawals and unrealized source
 - [x] CTP C++ adapter full build with Linux CTP SDK and Aeron source/lib
-- [ ] Full Playwright interaction: manual submit, claim, fork, version deploy, emergency confirm
+- [x] Playwright manual/new-strategy dialog interaction
+- [ ] Playwright claim/fork/version/emergency interaction
 - [ ] Shared-account multi-strategy closeout E2E on SimVenue
 - [ ] Clean test data after evidence capture or provide reproducible seed
 - [ ] SBE producer remaining book/deployment fields: decide final attribution boundary
