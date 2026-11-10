@@ -14,6 +14,7 @@ public final class AeronStreams {
     public static final int CTP_TRADE_SNAPSHOT = 2009;
     public static final int STRATEGY_PNL = 2010;
     public static final int STRATEGY_POSITION = 2011;
+    public static final int INDICATOR = 2012;
 
     /**
      * Stream allocation plan:

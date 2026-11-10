@@ -304,12 +304,11 @@ public class IndicatorEngine {
                     status = "NO_DATA";
                     message = "no filled pair order";
                 }
-            } else if ("SPREAD".equals(type)) {
-                value = pairSpread(symbol);
-                if (value == null) status = "STALE";
-            } else if ("EMA".equals(type)) {
-                value = emaFast.getOrDefault(symbol, 0.0) - emaSlow.getOrDefault(symbol, 0.0);
-                if (emaFast.get(symbol) == null) status = "STALE";
+            } else if ("SPREAD".equals(type) || "EMA".equals(type)) {
+                // P1-03 (option A): EMA and top-of-book spread are computed by
+                // the Agent and arrive on Aeron 2012. The management plane must
+                // not recompute them from ticks.
+                continue;
             } else {
                 continue;
             }
