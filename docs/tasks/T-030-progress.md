@@ -218,6 +218,11 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 新增账户持仓表：逐持仓 mark price + age（>1s 黄、>5s 红、无 tick N/A）
   - WS 断开显示整页红色告警“报价/PnL 可能过期”
   - 证据：`docs/evidence/T-030/p0-09-position-age.png`
+- [x] P0-10a 订单 fencing/generation/epoch：
+  - `orders` 写入 `deployment_id/deployment_generation/order_epoch`，保留 `route_id/fencing_token`
+  - OrderUpdate 消费校验：fencing 不一致 → `FENCED`；generation/orderEpoch 落后 → `STALE_UPDATE`
+  - v1 producer 未填字段（0）保持兼容
+  - 仍未做：新 SBE message id 20-24、v1 分流队列、FENCED/STALE_UPDATE 告警与重放演练
 - [x] P0-01 账户快照口径：
   - 账户列表/详情 `equity/available/margin` 只读最新 `account_pnl_snapshot`；无快照显示 N/A，不再用 `accounts.balance` 冒充
   - 显示 snapshot source/as_of/stale

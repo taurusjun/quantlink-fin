@@ -36,11 +36,13 @@
     <insert id="insertOrderFromAeron">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                             price, qty, filled_qty, status, source, venue, strategy_id,
-                            request_id, ors_id, trading_day, book_id, counterparty_id,
-                            exchange, environment)
+                            request_id, ors_id, route_id, fencing_token, deployment_id,
+                            deployment_generation, order_epoch, trading_day, book_id,
+                            counterparty_id, exchange, environment)
         SELECT #{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
                #{price}, #{qty}, 0, 'NEW', 'strategy', #{venue}, #{strategyId},
-               #{requestId}, #{orsId}, #{tradingDay}::date,
+               #{requestId}, #{orsId}, #{routeId}, #{fencingToken}, #{deploymentId},
+               #{deploymentGeneration}, #{orderEpoch}, #{tradingDay}::date,
                CASE WHEN #{strategyId} IS NULL
                     THEN manual.book_id ELSE strategy_book.book_id END,
                a.venue_id, i.exchange, 'SHADOW'
@@ -77,11 +79,19 @@
     <select id="findOrder" resultType="java.util.Map">
         SELECT o.account_id, o.instrument_id, o.side, o.offset_flag, o.strategy_id, o.request_id,
                o.price, o.qty, o.trading_day, o.book_id, o.counterparty_id, o.exchange,
-               b.book_type
+               o.status, o.fencing_token, o.deployment_id, o.deployment_generation,
+               o.order_epoch, b.book_type
         FROM orders o
         LEFT JOIN books b ON b.book_id = o.book_id
         WHERE o.client_order_id = #{clientOrderId}
     </select>
+
+    <update id="markRejectedUpdate">
+        UPDATE orders
+        SET status = #{status}, error_msg = #{reason}
+        WHERE client_order_id = #{clientOrderId}
+          AND status NOT IN ('FILLED', 'CANCELED', 'REJECTED', 'FAILED')
+    </update>
 
     <insert id="insertTradeIfAbsent">
         INSERT INTO trades (trade_id, account_id, trading_day, client_order_id,

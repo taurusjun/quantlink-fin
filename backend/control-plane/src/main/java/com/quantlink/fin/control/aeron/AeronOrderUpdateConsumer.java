@@ -155,6 +155,11 @@ public class AeronOrderUpdateConsumer {
                         status = "CANCEL_FAILED";
                         reason = reason.substring("CANCEL_FAILED:".length());
                     }
+                    if (rejectIfStale(decoder)) {
+                        emitOrder(decoder.clientOrderId(), "FENCED", "stale/fenced update");
+                        broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-fenced\"}");
+                        return;
+                    }
                     int updated = orders.applyOrderUpdate(status, decoder.filledQty(), reason,
                         decoder.clientOrderId(), decoder.requestId(), decoder.timestamp(),
                         decoder.sequence());
@@ -383,9 +388,13 @@ public class AeronOrderUpdateConsumer {
         };
         String venue = route.get("venue_id") == null ? "SIM" : String.valueOf(route.get("venue_id"));
         String orsId = route.get("route_id") == null ? null : String.valueOf(route.get("route_id"));
+        String routeId = request.routeId() == null || request.routeId().isBlank()
+            ? null : request.routeId();
         int inserted = orders.insertOrderFromAeron(clientOrderId, request.requestId(), strategyId,
             accountId, request.instrumentId(), side, offset, request.price(), request.qty(),
-            venue, orsId, tradingCalendar.tradingDayForNow().toString());
+            venue, orsId, routeId, request.fencingToken(), request.deploymentId(),
+            request.deploymentGeneration(), request.orderEpoch(),
+            tradingCalendar.tradingDayForNow().toString());
         if (inserted > 0 && request.requestId() != null && !request.requestId().isBlank()) {
             auditMapper.insertWithRequest("runtime-runner", "STRATEGY_ORDER",
                 strategyId == null ? "" : strategyId, "{}", request.requestId());
@@ -393,6 +402,42 @@ public class AeronOrderUpdateConsumer {
         replayPending(clientOrderId);
         emitOrder(clientOrderId, "NEW", "");
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-request\"}");
+    }
+
+    /**
+     * Reject updates from an old ORS instance or an older deployment generation.
+     * v1 producers that do not populate these fields send 0/0 and remain valid.
+     */
+    private boolean rejectIfStale(OrderUpdateDecoder decoder) {
+        Map<String, Object> order = orders.findOrder(decoder.clientOrderId());
+        if (order == null) return false;
+        long fencing = number(order.get("fencing_token"));
+        long incomingFencing = decoder.fencingToken();
+        if (fencing > 0 && incomingFencing > 0 && fencing != incomingFencing) {
+            orders.markRejectedUpdate(decoder.clientOrderId(), "FENCED",
+                "fencing token mismatch: expected=" + fencing + " got=" + incomingFencing);
+            return true;
+        }
+        long generation = number(order.get("deployment_generation"));
+        long incomingGeneration = decoder.deploymentGeneration();
+        if (generation > 0 && incomingGeneration > 0 && incomingGeneration < generation) {
+            orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE",
+                "deployment generation behind: expected=" + generation
+                    + " got=" + incomingGeneration);
+            return true;
+        }
+        long epoch = number(order.get("order_epoch"));
+        long incomingEpoch = decoder.orderEpoch();
+        if (epoch > 0 && incomingEpoch > 0 && incomingEpoch < epoch) {
+            orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE",
+                "order epoch behind: expected=" + epoch + " got=" + incomingEpoch);
+            return true;
+        }
+        return false;
+    }
+
+    private static long number(Object value) {
+        return value instanceof Number number ? number.longValue() : 0;
     }
 
     private void emitOrder(long clientOrderId, String status, String reason) {
