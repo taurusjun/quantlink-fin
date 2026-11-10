@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { alpha } from '@mui/material/styles'
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Card,
@@ -108,6 +110,8 @@ function statusColor(status: string): 'success' | 'warning' | 'error' | 'default
   if (['OFFLINE', 'FENCED', 'FAILED', 'REVOKED', 'RELEASED', 'HALTED', 'ERROR'].includes(status)) return 'error'
   return 'default'
 }
+
+const AGENT_ACCENTS = ['#4f8cff', '#38c98b', '#f2b84b', '#ef6b5b', '#9b7bf0', '#42b8d8']
 
 function age(value: string | null) {
   if (!value) return '无心跳'
@@ -329,20 +333,42 @@ export default function Execution() {
                 层级：Agent → 策略 → runner 实例。runner 是策略的运行时属性，不单独作为顶层 Agent。
               </Typography>
               <Stack spacing={1.5} sx={{ mt: 1.5 }}>
-                {data.agents.map((agent) => {
+                {data.agents.map((agent, agentIndex) => {
                   const rows = data.deployments.filter(
                     (deployment) => deployment.target_agent_id === agent.agent_id)
+                  const accent = AGENT_ACCENTS[agentIndex % AGENT_ACCENTS.length]
+                  const ors = data.orsInstances.find((item) => item.agent_id === agent.agent_id)
                   return (
-                    <Box key={agent.agent_id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5 }}>
+                    <Box key={agent.agent_id} sx={{
+                      border: 1,
+                      borderColor: alpha(accent, 0.55),
+                      borderLeft: `5px solid ${accent}`,
+                      borderRadius: 1.5,
+                      overflow: 'hidden',
+                      bgcolor: alpha(accent, 0.035),
+                    }}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center"
-                        sx={{ px: 1.5, py: 1, bgcolor: 'action.hover' }}>
-                        <Box>
-                          <Typography variant="subtitle2">{agent.agent_id}</Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {agent.hostname} · {agent.status} · {age(agent.last_heartbeat)}
-                          </Typography>
-                        </Box>
-                        <Chip size="small" color={rows.length ? 'primary' : 'default'}
+                        sx={{ px: 1.5, py: 1.1, bgcolor: alpha(accent, 0.12),
+                          borderBottom: 1, borderColor: alpha(accent, 0.3) }}>
+                        <Stack direction="row" spacing={1.2} alignItems="center">
+                          <Avatar sx={{ width: 34, height: 34, bgcolor: accent, fontSize: 14, fontWeight: 700 }}>
+                            {agent.agent_id.replace(/^agent-/, '').slice(0, 2).toUpperCase()}
+                          </Avatar>
+                          <Box>
+                            <Typography variant="subtitle2" sx={{ fontSize: 16, fontWeight: 700 }}>
+                              {agent.agent_id}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {agent.hostname} · {agent.status} · {age(agent.last_heartbeat)}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              ORS {ors?.ors_id ?? '未绑定'} · {ors?.venue_name ?? ors?.venue_id ?? '-'}
+                              {' · '}{ors?.account_name ?? ors?.account_id ?? '-'}
+                            </Typography>
+                          </Box>
+                        </Stack>
+                        <Chip size="small"
+                          sx={{ bgcolor: alpha(accent, 0.24), color: 'text.primary', fontWeight: 700 }}
                           label={`${rows.length} 条策略`} />
                       </Stack>
                       <Table size="small">
