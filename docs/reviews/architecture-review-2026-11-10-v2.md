@@ -346,3 +346,14 @@ sequence 改成“启动时读一次 + 内存自增 + 定期异步落盘”；or
 1. 现网 `books` 是否已有两套 book_id 并存（跑 `migrate-t051` 里的校验 SQL）。
 2. `instrument_fees` 覆盖率（现在缺失不再丢单，但会记 0 手续费，需要补数据）。
 3. 生产 systemd 实际 env 是否等于 `deploy/*.example`。
+
+### 第二批（同日）
+
+| 编号 | 修复内容 | 验证 |
+|---|---|---|
+| P1-04 | SimVenue 撤单校验 account + fencingToken，越权撤单回 REJECTED | 编译通过 |
+| P1-06 | 过期订单统一发 `CancelRequestV2`，删除 SIM/SIMLOCAL 的 DB-only 改状态 | 编译通过 |
+| P1-08 | 同一合约多柜台报价时，无作用域查询返回 null，避免串台 | 编译通过 |
+| P1-10 | PnL/持仓消息透传真实 counterparty、逐合约 exchange、orderEpoch | 编译通过 |
+| P2-04 | `qf.environment=LIVE` 且未配置 agent token 时拒绝启动 | 编译通过 |
+| P2-07 | 有持仓无 mark 时 PnL 标 `stale=1`、`markSource=NONE` | 编译通过 |
