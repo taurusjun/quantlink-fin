@@ -95,6 +95,16 @@ public final class Portfolio {
         return total;
     }
 
+    /** True when every open position has a positive mark price. */
+    public boolean allMarked() {
+        for (Map.Entry<String, State> entry : positions.entrySet()) {
+            if (entry.getValue().netQty == 0) continue;
+            Double mark = lastPrices.get(entry.getKey());
+            if (mark == null || mark <= 0) return false;
+        }
+        return true;
+    }
+
     public double pnl() {
         return realized + unrealized() - fees;
     }

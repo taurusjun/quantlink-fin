@@ -45,6 +45,9 @@ public final class StrategyPnlPublisher implements AutoCloseable {
         double realized = portfolio.realized();
         double fees = portfolio.fees();
         double pnl = portfolio.pnl();
+        // P2-07: a position without a scoped mark must be reported as stale,
+        // never as a valid zero.
+        boolean marked = portfolio.allMarked();
         StrategyPnlEncoder pnlEncoder = new StrategyPnlEncoder()
             .wrapAndApplyHeader(pnlBuffer, 0, new MessageHeaderEncoder())
             .strategyId(strategyId)
@@ -56,8 +59,8 @@ public final class StrategyPnlPublisher implements AutoCloseable {
             .unrealized(unrealized)
             .fees(fees)
             .pnl(pnl)
-            .markSource(MarkSource.SCOPED_TICK)
-            .stale((short) 0)
+            .markSource(marked ? MarkSource.SCOPED_TICK : MarkSource.NONE)
+            .stale((short) (marked ? 0 : 1))
             .timestamp(timestamp);
         offer(pnlPublication, pnlBuffer, pnlEncoder.encodedLength());
 
