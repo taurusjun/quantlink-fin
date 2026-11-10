@@ -93,11 +93,16 @@ public class MarketDataService {
     public MarketDataService(MarketDataBroadcaster broadcaster, IndicatorEngine indicatorEngine,
                              TelemetryService telemetry,
                              @Value("${qf.market.auto:false}") boolean autoSimulate,
+                             @Value("${qf.environment:SHADOW}") String environment,
                              @Value("${qf.telemetry.tick-sample:10}") int tickSample) {
         this.broadcaster = broadcaster;
         this.indicatorEngine = indicatorEngine;
         this.telemetry = telemetry;
         this.tickSample = Math.max(1, tickSample);
+        if (autoSimulate && "LIVE".equalsIgnoreCase(environment)) {
+            throw new IllegalStateException(
+                "qf.market.auto must stay false when qf.environment=LIVE");
+        }
         this.autoSimulate = autoSimulate;
         basePrices.put("au2612", 873.86);
         basePrices.put("ag2612", 11800.0);

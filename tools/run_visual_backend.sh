@@ -8,6 +8,11 @@ DB="quantlink_fin_visual_shadow"
 dropdb --if-exists "$DB" 2>/dev/null || true
 createdb "$DB"
 psql -d "$DB" -v ON_ERROR_STOP=1 -f tools/db/schema-shadow.sql >/dev/null
+# schema-shadow.sql is the baseline only; V2 tables (books, strategy_*, ...) come
+# from the migrations and must run in order on a fresh database.
+for migration in $(ls tools/db/migrate-t*.sql | sort); do
+  psql -d "$DB" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
+done
 psql -d "$DB" -v ON_ERROR_STOP=1 -f tests/seed/shadow-seed.sql >/dev/null
 ./gradlew :backend:control-plane:bootJar --no-daemon >/tmp/qf_visual_build.log 2>&1
 pkill -f 'control-plane-0.1.0-SNAPSHOT.jar' 2>/dev/null || true
