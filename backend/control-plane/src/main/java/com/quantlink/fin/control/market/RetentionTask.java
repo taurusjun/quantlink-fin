@@ -5,7 +5,6 @@ import com.quantlink.fin.control.mapper.SystemAlertMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +32,6 @@ public class RetentionTask {
         this.maxBytes = Math.max(1_048_576, maxBytes);
     }
 
-    @Scheduled(cron = "0 30 3 * * *", zone = "Asia/Shanghai")
     @Transactional
     public void prune() {
         int indicators = mapper.deleteIndicatorValues(indicatorDays);

@@ -2,7 +2,6 @@ package com.quantlink.fin.control.market;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.mapper.PortfolioSnapshotMapper;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -28,7 +27,6 @@ public class PortfolioSnapshotTask {
         this.broadcaster = broadcaster;
     }
 
-    @Scheduled(fixedDelay = 2_000, initialDelay = 2_000)
     public void collect() {
         List<Map<String, Object>> rows = mapper.latestAccountSnapshots();
         if (rows == null || rows.isEmpty()) return;

@@ -44,6 +44,7 @@ import RefreshIcon from '@mui/icons-material/Refresh'
 import NotificationsIcon from '@mui/icons-material/Notifications'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
+import ScheduleIcon from '@mui/icons-material/Schedule'
 
 const DRAWER_WIDTH = 220
 
@@ -69,6 +70,7 @@ const NAV_GROUPS = [
       { to: '/venues', label: '柜台与账户', icon: <SettingsIcon fontSize="small" /> },
       { to: '/fees', label: '费率配置', icon: <SettingsIcon fontSize="small" /> },
       { to: '/calendar', label: '交易日历', icon: <CalendarMonthIcon fontSize="small" /> },
+      { to: '/scheduler', label: '任务调度', icon: <ScheduleIcon fontSize="small" /> },
     ],
   },
   {

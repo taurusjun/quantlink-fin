@@ -22,6 +22,7 @@ import OrdersV2 from './pages/OrdersV2'
 import OptionChainV2 from './pages/OptionChainV2'
 import SystemAlerts from './pages/SystemAlerts'
 import Runbook from './pages/Runbook'
+import Scheduler from './pages/Scheduler'
 import Venues from './pages/Venues'
 
 function ProtectedShell() {
@@ -53,6 +54,7 @@ export default function App() {
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/calendar" element={<Calendar />} />
+        <Route path="/scheduler" element={<Scheduler />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
