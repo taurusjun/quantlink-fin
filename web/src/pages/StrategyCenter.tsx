@@ -284,6 +284,16 @@ type AccountDetail = {
   strategies: Array<Record<string, unknown>>
   books: Book[]
   unassigned: Unassigned[]
+  pnlAttribution?: {
+    strategyUnrealized: number
+    strategyRealized: number
+    strategyFees: number
+    accountUnrealized: number
+    difference: number
+    coveredStrategies: number
+    totalStrategies: number
+    note?: string
+  }
   summary: {
     accountNet: number
     strategyNet: number
@@ -1688,6 +1698,15 @@ function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
         {detail.summary.unassignedNet ? ` + 未分配 ${detail.summary.unassignedNet}` : ''}
         ；差异 {difference}。账户快照是权威，差异不自动配平。
       </Alert>
+      {detail.pnlAttribution && (
+        <Alert severity={Math.abs(detail.pnlAttribution.difference) < 1 ? 'success' : 'info'}>
+          策略浮动 {money(detail.pnlAttribution.strategyUnrealized)}
+          {' · '}账户快照浮动 {money(detail.pnlAttribution.accountUnrealized)}
+          {' · '}差额 {money(detail.pnlAttribution.difference)}
+          {' · '}Agent 覆盖 {detail.pnlAttribution.coveredStrategies}/{detail.pnlAttribution.totalStrategies}
+          <Typography variant="caption" display="block">{detail.pnlAttribution.note}</Typography>
+        </Alert>
+      )}
       <Typography variant="subtitle2">账户持仓</Typography>
       <Table size="small">
         <TableHead><TableRow>

@@ -161,6 +161,10 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 值 >= critical 置 `CRIT` 并 raise P1；>= warning 置 `WARN` 并 raise P2；恢复正常后 resolve
   - 指标中心原有 WARN/CRIT 颜色与计数生效
   - 仍未做：指标版本/引用/停用保护；阈值方向目前统一按“越高越差”
+- [x] P1-07 策略/账户 PnL 差异可见：
+  - 账户详情新增 `pnlAttribution`：已发布 Agent 策略浮动合计、账户快照浮动、差额、覆盖率
+  - 差额明确标注含手工/未分配/未发布策略，不自动配平、不伪造覆盖
+  - 仍未做：把差额阈值接入对账 Gate 阻断开仓；当前只读展示
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

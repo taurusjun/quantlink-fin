@@ -177,13 +177,39 @@ public class StrategyCenterController {
             manualNet += number(position.get("manual_net"));
             unassignedNet += number(position.get("unassigned_net"));
         }
+        List<Map<String, Object>> accountStrategies = rows(mapper.accountStrategies(id));
+        double strategyUnrealized = 0;
+        double strategyRealized = 0;
+        double strategyFees = 0;
+        int coveredStrategies = 0;
+        for (Map<String, Object> strategy : accountStrategies) {
+            Map<String, Object> agentPnl = runtime.pnl(string(strategy.get("id")));
+            if (agentPnl == null) continue;
+            strategyUnrealized += doubleNumber(agentPnl.get("unrealized"));
+            strategyRealized += doubleNumber(agentPnl.get("realized"));
+            strategyFees += doubleNumber(agentPnl.get("fees"));
+            coveredStrategies++;
+        }
+        Map<String, Object> accountPnl = mapper.latestAccountPnl(id);
+        double accountUnrealized = accountPnl == null ? 0
+            : doubleNumber(accountPnl.get("unrealized"));
+        Map<String, Object> attribution = new LinkedHashMap<>();
+        attribution.put("strategyUnrealized", round(strategyUnrealized));
+        attribution.put("strategyRealized", round(strategyRealized));
+        attribution.put("strategyFees", round(strategyFees));
+        attribution.put("accountUnrealized", round(accountUnrealized));
+        attribution.put("difference", round(accountUnrealized - strategyUnrealized));
+        attribution.put("coveredStrategies", coveredStrategies);
+        attribution.put("totalStrategies", accountStrategies.size());
+        attribution.put("note", "账户快照浮动 - 已发布 Agent 策略浮动；差额含手工/未分配/未发布策略");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("account", accountView(account));
         result.put("positions", positions);
-        result.put("strategies", rows(mapper.accountStrategies(id)));
+        result.put("strategies", accountStrategies);
         result.put("books", rows(mapper.listBooks(List.of(id))));
         result.put("unassigned", rows(mapper.listUnassigned(List.of(id))));
-        result.put("accountPnl", mapper.latestAccountPnl(id));
+        result.put("accountPnl", accountPnl);
+        result.put("pnlAttribution", attribution);
         result.put("summary", Map.of(
             "accountNet", accountNet,
             "strategyNet", strategyNet,
@@ -411,6 +437,10 @@ public class StrategyCenterController {
 
     private static long number(Object value) {
         return value instanceof Number n ? n.longValue() : 0;
+    }
+
+    private static double doubleNumber(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
     }
 
     private static double round(double value) {
