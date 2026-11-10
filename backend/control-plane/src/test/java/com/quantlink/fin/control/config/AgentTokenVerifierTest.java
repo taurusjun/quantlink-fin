@@ -11,7 +11,7 @@ class AgentTokenVerifierTest {
     @Test
     void tokenCannotBeReusedForAnotherAgent() {
         AgentTokenVerifier verifier = new AgentTokenVerifier(
-            "agent-a:token-a,agent-b:token-b,legacy-global");
+            "agent-a:token-a,agent-b:token-b,legacy-global", "SHADOW");
         assertDoesNotThrow(() -> verifier.verify(request("token-a"), "agent-a"));
         assertThrows(ResponseStatusException.class,
             () -> verifier.verify(request("token-a"), "agent-b"));

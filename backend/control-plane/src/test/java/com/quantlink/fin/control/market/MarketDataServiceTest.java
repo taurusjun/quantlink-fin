@@ -10,7 +10,7 @@ import static org.mockito.Mockito.mock;
 class MarketDataServiceTest {
     private final MarketDataService service = new MarketDataService(
         mock(MarketDataBroadcaster.class), mock(IndicatorEngine.class),
-        mock(TelemetryService.class), false, 10);
+        mock(TelemetryService.class), false, "SHADOW", 10);
 
     @Test
     void scopedTicksDoNotBleedAcrossCounterparties() {
