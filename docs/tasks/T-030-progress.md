@@ -361,6 +361,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - runner 上报 loaded/pending/configFingerprint/hotSwapAt
   - `/execution` 新增「Agent 内存策略」表，显示内存版本和等待加载版本
   - `runtime_instances` 新增 loaded_version/pending_version/loaded_config_hash/hot_swap_at
+- [x] 删除 control-plane 进程内 SimExchange canary：
+  - 删除 `SimExchangeService`、`SimExchangeMapper` 及其 mapper XML
+  - `StrategySignalService` 只记录 shadow order，不再提交 canary 委托
+  - `StrategyExecutionService` 改为 `StrategyOrderExpiryService`，仅保留策略挂单 TTL 撤单
+  - 移除 `QF_SIM_ENABLED` / `QF_STRATEGY_CANARY` 配置项
+  - `./gradlew test` 通过；control-plane 已部署，`/api/v1/health` 返回 200
 
 ## Anti-stop hook
 
