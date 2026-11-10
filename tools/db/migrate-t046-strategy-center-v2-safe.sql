@@ -12,8 +12,6 @@ CREATE TABLE IF NOT EXISTS counterparty_exchange (
 );
 
 INSERT INTO counterparty_exchange (counterparty_id, exchange) VALUES
-    ('SIMLOCAL', 'SIM'),
-    ('SIMLOCAL', 'SHFE'),
     ('SIMVENUE', 'SIM'),
     ('SIMVENUE', 'SHFE'),
     ('SIMNOW', 'SHFE'),

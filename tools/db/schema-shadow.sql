@@ -202,6 +202,15 @@ CREATE TABLE IF NOT EXISTS venue_configs (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Supported venues. SimLocal is retired; SimVenue is the simulated venue.
+INSERT INTO venue_configs (id, name, venue_type, broker_id, investor_id, sort_order)
+VALUES
+    ('SIMVENUE', 'SimVenue 模拟柜台', 'SIM', '', '', 10),
+    ('SIMNOW', 'SimNow 仿真', 'CTP', '9999', '142266', 20),
+    ('SIMSHENGLI', '国盛期货仿真', 'CTP', '88888', '99000943', 30)
+ON CONFLICT (id) DO NOTHING;
+
+
 CREATE TABLE IF NOT EXISTS runtime_agents (
     agent_id        TEXT PRIMARY KEY,
     display_name    TEXT NOT NULL,

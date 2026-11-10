@@ -357,3 +357,18 @@ sequence 改成“启动时读一次 + 内存自增 + 定期异步落盘”；or
 | P1-10 | PnL/持仓消息透传真实 counterparty、逐合约 exchange、orderEpoch | 编译通过 |
 | P2-04 | `qf.environment=LIVE` 且未配置 agent token 时拒绝启动 | 编译通过 |
 | P2-07 | 有持仓无 mark 时 PnL 标 `stale=1`、`markSource=NONE` | 编译通过 |
+
+### 回归验证（影子库，2026-11-10）
+
+在全新库 `qf_verify_v2c` 上按 `schema-shadow.sql` + `t046/t050/t051` 建库后验证：
+
+| 断言 | 结果 |
+|---|---|
+| 迁移后 V2 表齐全（books/strategy_deployments/strategy_positions/unassigned_trade/trade_dlq） | 5/5 |
+| 迁移旧规则 book（`md5('STRATEGY-'||id)`）存在时，`ensureStrategyBook` 不建重复行 | `book_rows=1` |
+| `findContext` 能解析旧规则 book（不再回退到 `md5(id)`） | `true` |
+| `unassigned_trade` / `trade_dlq` 可写入 | `1/1` |
+| `ExecutionLedgerServiceTest`（含缺手续费=0、缺订单进 UNASSIGNED） | 3 例通过 |
+| control-plane / runtime / runtime-runner / runtime-agent 模块测试 | 通过 |
+
+顺带修掉两个建库阻塞：`schema-shadow.sql` 现在 seed 三个受支持柜台（SIMVENUE/SIMNOW/SIMSHENGLI），`t037/t046` 删除了已退役的 SIMLOCAL 行（否则 `counterparty_exchange` 外键直接失败）。

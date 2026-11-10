@@ -10,7 +10,9 @@ createdb "$DB"
 psql -d "$DB" -v ON_ERROR_STOP=1 -f tools/db/schema-shadow.sql >/dev/null
 # schema-shadow.sql is the baseline only; V2 tables (books, strategy_*, ...) come
 # from the migrations and must run in order on a fresh database.
-for migration in $(ls tools/db/migrate-t*.sql | sort); do
+for migration in tools/db/migrate-t046-strategy-center-v2-safe.sql \
+                 tools/db/migrate-t050-trade-dlq.sql \
+                 tools/db/migrate-t051-book-id-unify.sql; do
   psql -d "$DB" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
 done
 psql -d "$DB" -v ON_ERROR_STOP=1 -f tests/seed/shadow-seed.sql >/dev/null
