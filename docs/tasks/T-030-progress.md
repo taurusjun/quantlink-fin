@@ -190,6 +190,9 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 清理后 `reconciliation_status` 仅 4 账户 + 3 现存策略；books=11 为 4 账户 MANUAL/UNASSIGNED + 3 策略簿，属正常
   - 现存 3 个策略/6 订单/5 成交保留作为回归证据
   - 仍未做：E2E 数据隔离 schema；测试脚本需在结束后自动清理
+- [x] P2-05 账户下钻：
+  - 账户详情已有策略/持仓/手工簿/未分配；新增未分配成交表与“订单/成交”跳转（带 accountId 过滤）
+  - 仍未做：账户行直接在列表内展开、未分配认领入口在账户详情内
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

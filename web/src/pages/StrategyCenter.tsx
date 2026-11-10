@@ -1663,6 +1663,7 @@ function TradesTable({ trades }: { trades: Trade[] }) {
 }
 
 function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
+  const navigate = useNavigate()
   const difference = detail.summary.difference
   const [emergencyBusy, setEmergencyBusy] = useState(false)
   const [emergencyMessage, setEmergencyMessage] = useState('')
@@ -1688,8 +1689,14 @@ function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
               {detail.account.id} · {detail.account.counterpartyName ?? detail.account.counterpartyId}
             </Typography>
           </Box>
-          <Button size="small" color="error" variant="outlined" onClick={stopAccount}
-            disabled={emergencyBusy}>账户应急：停止并平仓</Button>
+          <Stack direction="row" spacing={1}>
+            <Button size="small" variant="outlined"
+              onClick={() => navigate(`/orders?accountId=${encodeURIComponent(detail.account.id)}`)}>
+              订单 / 成交
+            </Button>
+            <Button size="small" color="error" variant="outlined" onClick={stopAccount}
+              disabled={emergencyBusy}>账户应急：停止并平仓</Button>
+          </Stack>
         </Stack>
       </Box>
       {emergencyMessage && <Alert severity="info">{emergencyMessage}</Alert>}
@@ -1731,6 +1738,28 @@ function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
             </TableRow>
           ))}
           {!detail.positions.length && <TableRow><TableCell colSpan={6}>无账户持仓</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+      <Typography variant="subtitle2">账户未分配成交</Typography>
+      <Table size="small">
+        <TableHead><TableRow>
+          <TableCell>成交</TableCell><TableCell>合约</TableCell><TableCell>方向</TableCell>
+          <TableCell align="right">数量</TableCell><TableCell align="right">价格</TableCell>
+          <TableCell>来源</TableCell><TableCell>时间</TableCell>
+        </TableRow></TableHead>
+        <TableBody>
+          {detail.unassigned.map((item) => (
+            <TableRow key={item.unassigned_id}>
+              <TableCell><Typography variant="caption">{item.trade_id}</Typography></TableCell>
+              <TableCell>{item.instrument_id} · {item.exchange}</TableCell>
+              <TableCell>{item.side === 'B' ? '买' : '卖'}</TableCell>
+              <TableCell align="right">{item.qty}</TableCell>
+              <TableCell align="right">{money(item.price)}</TableCell>
+              <TableCell>{item.source}</TableCell>
+              <TableCell>{item.created_at}</TableCell>
+            </TableRow>
+          ))}
+          {!detail.unassigned.length && <TableRow><TableCell colSpan={7}>无未分配成交</TableCell></TableRow>}
         </TableBody>
       </Table>
       <Typography variant="subtitle2">共享账户策略</Typography>
