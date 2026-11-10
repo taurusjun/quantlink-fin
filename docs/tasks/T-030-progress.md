@@ -193,6 +193,11 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] P2-05 账户下钻：
   - 账户详情已有策略/持仓/手工簿/未分配；新增未分配成交表与“订单/成交”跳转（带 accountId 过滤）
   - 仍未做：账户行直接在列表内展开、未分配认领入口在账户详情内
+- [x] P2-06 数据保留：
+  - `RetentionTask` 每日 03:30 清理 `indicator_values`(14d)、`strategy_pnl_snapshot`(30d)、`reconciliation_runs`(30d)
+  - 三表总大小超过预算（默认 4GB）raise `RETENTION_TABLE_SIZE` P2，恢复后 resolve
+  - 单测：`RetentionTaskTest`
+  - 仍未做：冷归档到对象存储/分区表；仅删除，不做降采样
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
