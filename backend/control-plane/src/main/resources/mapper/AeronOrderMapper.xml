@@ -96,10 +96,14 @@
     <insert id="insertTradeIfAbsent">
         INSERT INTO trades (trade_id, account_id, trading_day, client_order_id,
                             instrument_id, side, price, qty, fee, request_id,
-                            book_id, strategy_id, counterparty_id, exchange, environment)
+                            book_id, strategy_id, counterparty_id, exchange, environment,
+                            deployment_id, deployment_generation, ors_id, route_id,
+                            fencing_token, order_epoch)
         SELECT #{tradeId}, #{accountId}, #{tradingDay}::date, o.client_order_id,
                #{instrumentId}, #{side}, #{price}, #{qty}, #{fee}, #{requestId},
-               o.book_id, o.strategy_id, o.counterparty_id, o.exchange, o.environment
+               o.book_id, o.strategy_id, o.counterparty_id, o.exchange, o.environment,
+               o.deployment_id, o.deployment_generation, o.ors_id, o.route_id,
+               o.fencing_token, o.order_epoch
         FROM orders o
         WHERE o.client_order_id = #{clientOrderId}
         ON CONFLICT (account_id, trading_day, trade_id) DO NOTHING

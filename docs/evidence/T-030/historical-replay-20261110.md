@@ -92,6 +92,22 @@ call delta = 0.230046, put delta = -0.273272
 - `IndicatorEngine` 的期权到期时间改为使用 tick 时间戳，而不是只使用 `LocalDate.now()`。
 - `OptionChainController` 和 `AeronOrderGateway` 的到期月解析同步修正。
 
+## 最新字段复验（P0-05 后）
+
+用最新 runner/SimVenue 代码再回放 10 秒：
+
+```text
+订单 deployment_id=25
+deployment_generation=1
+route_id=ors-simvenue-001
+fencing_token=0（当前 route 配置即为 0）
+order_epoch=0
+```
+
+因此**订单侧字段链路已通过**。成交行仍显示 `deployment_id=null / route_id=null`；已补 `AeronOrderMapper.insertTradeIfAbsent` 从订单透传这些字段，但本次回放发生在补丁部署前，成交侧尚未重跑验证。
+
+另修复 Pair runner 不发布 Agent PnL 导致最新 P0-03 gate 拒绝所有开仓的问题：Pair 路径现在每秒发布 flat/持仓 PnL 快照。
+
 ## 验收后状态说明
 
 - 验收完成后已恢复 `quantlink-fin-sim-feed`；当前 `indicator_values` 的最新值会随 live feed 变化，可能显示 IV 44 / IV Rank 100 / RR `NO_QUOTE`（当前 SimVenue 只有 C920/P900 两个期权报价）。历史快照验收值以本文件上方记录为准，`indicator_daily_history` 的 20 行样本不受影响。

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
+import com.quantlink.fin.runtime.portfolio.Portfolio;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,6 +43,8 @@ public final class PairSpreadRunner {
     private final MarketDataProvider marketData;
     private final OrderGateway orderGateway;
     private final RunnerMetrics metrics;
+    private final StrategyPnlPublisher pnlPublisher;
+    private long nextPnlPublish;
     private String leg1;
     private String leg2;
     private double priceRatio;
@@ -125,6 +128,8 @@ public final class PairSpreadRunner {
         this.marketData = MarketDataProviderFactory.create(config, client);
         this.orderGateway = OrderGatewayFactory.create(config, client);
         this.metrics = new RunnerMetrics(config.strategyId());
+        this.pnlPublisher = config.aeronDir() == null || config.aeronDir().isBlank()
+            ? null : new StrategyPnlPublisher(config.aeronDir());
         this.leg1 = config.get("leg1", "");
         this.leg2 = config.get("leg2", "");
         this.priceRatio = config.getDouble("priceRatio", 1);
@@ -185,6 +190,7 @@ public final class PairSpreadRunner {
             runner.stopStatePoller();
             runner.marketData.close();
             runner.orderGateway.close();
+            if (runner.pnlPublisher != null) runner.pnlPublisher.close();
         }
     }
 
@@ -593,6 +599,7 @@ public final class PairSpreadRunner {
         lastPairPosition = pairPosition;
         publishState(t1, t2, leg1Net, leg2Net, pairPosition, unpairedQty,
             spread, openOrders.size());
+        publishPnl(positions, t1, t2);
 
         if (!"ACTIVE".equals(mode) && !"INACTIVE".equals(mode)) {
             cancelAll(openOrders);
@@ -914,6 +921,29 @@ public final class PairSpreadRunner {
             orderGateway.cancel(id);
         } catch (Exception ex) {
             log.error("[pair] cancel failed {}", id, ex);
+        }
+    }
+
+    private void publishPnl(List<ControlPlaneClient.Position> positions,
+                            ControlPlaneClient.Tick t1, ControlPlaneClient.Tick t2) {
+        if (pnlPublisher == null) return;
+        long now = System.currentTimeMillis();
+        if (now < nextPnlPublish) return;
+        try {
+            Portfolio portfolio = new Portfolio(0);
+            for (ControlPlaneClient.Position position : positions) {
+                portfolio.replacePosition(position.instrumentId(),
+                    position.netQty(), position.avgPrice());
+            }
+            portfolio.mark(leg1, t1.lastPrice());
+            portfolio.mark(leg2, t2.lastPrice());
+            ControlPlaneClient.DeploymentState state = client.deploymentState();
+            pnlPublisher.publish(config.strategyId(), client.accountId(),
+                orderGateway.counterpartyId(), state.deploymentId(), state.generation(),
+                config.getLong("orderEpoch", 0), portfolio, orderGateway::exchangeFor);
+            nextPnlPublish = now + 1000;
+        } catch (Exception ex) {
+            log.warn("[pair] PnL publish failed: " + ex.getMessage());
         }
     }
 

@@ -288,7 +288,7 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] 期权链在午休无 scoped tick 时显示 N/A，不伪造行情；开市时段 OI/Vol/理论价/数据龄证据见 `p1-10-option-chain.png`
 - [ ] 期权链 SimNow 回归：收盘后 CTP 登录失败导致 ORS HALTED；开市后需 activate 并复核 OI/Vol
 - [ ] P1-09 手工簿独立页面/撤单/平仓/只减仓未完成
-- [ ] P1-11 E2E 测试数据清理/隔离未完成
+- [x] P1-11 E2E 测试数据隔离：`tools/e2e/isolated-db.sh` 创建一次性 DB、schema-only 启动 control-plane、退出自动 drop；已实测 `true` 命令后无残留 DB
 - [ ] P2-01~07 体验项未全部完成
 
 ## 2026-11-10 交易员体验修复
@@ -390,7 +390,8 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 控制面 positions / strategy_positions / pair_state 均 flat；未归属成交 0
   - `reconciliation/venue` passed，`strategy-runtime/risk` reconciliationPass=true
   - 证据：`docs/evidence/T-030/historical-replay-20261110.md`
-  - 未通过：本次订单/成交的 deployment_id、route_id、fencing_token 仍为 0/null；最新 P0-05 修复已部署，但字段链路尚未在本轮重新下单一轮验证
+  - 最新 P0-05 字段复验：订单 deployment_id=25 / generation=1 / route_id=ors-simvenue-001 通过；fencing_token 当前 route 配置为 0。成交行尚未重跑验证（已补 SQL 透传）
+  - 修复 PairSpreadRunner 不发布 Agent PnL 导致 P0-03 gate 拒绝开仓，Pair 路径每秒发布 PnL 快照
 - [x] IV Rank / 25Δ 历史数据：
   - 上期所 2026 期权年度 XLSX，写入 `indicator_daily_history` 20 个交易日
   - `iv_atm_au=16.633419`、`iv_rank_au=35.000000 samples=20`、`rr25_au=0.023727 OK`
