@@ -17,7 +17,8 @@ public class AgentTokenVerifier {
     private final java.util.List<String> global;
     private final java.util.Map<String, java.util.List<String>> bound;
 
-    public AgentTokenVerifier(@Value("${qf.agent.token:}") String tokens) {
+    public AgentTokenVerifier(@Value("${qf.agent.token:}") String tokens,
+                              @Value("${qf.environment:SHADOW}") String environment) {
         java.util.List<String> globals = new java.util.ArrayList<>();
         java.util.Map<String, java.util.List<String>> perAgent = new java.util.HashMap<>();
         if (tokens != null && !tokens.isBlank()) {
@@ -39,6 +40,12 @@ public class AgentTokenVerifier {
         }
         this.global = java.util.List.copyOf(globals);
         this.bound = java.util.Map.copyOf(perAgent);
+        // P2-04: in LIVE the agent token is a required second factor. Refuse to
+        // start instead of silently accepting unauthenticated agent calls.
+        if ("LIVE".equalsIgnoreCase(environment) && global.isEmpty() && bound.isEmpty()) {
+            throw new IllegalStateException(
+                "qf.agent.token must be configured when qf.environment=LIVE");
+        }
     }
 
     public void verify(HttpServletRequest request) {
