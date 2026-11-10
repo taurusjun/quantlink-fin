@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useMarketEvent } from '../hooks/useMarketData'
 import { useNavigate } from 'react-router-dom'
 import { apiGet, apiPost } from '../api/client'
 import { formatDateTime } from '../utils/format'
@@ -61,20 +62,28 @@ export default function Alerts() {
     }
   }, [statusFilter, todayOnly])
 
+  // P1-07: alert changes arrive over the global WS; no periodic polling.
+  const [reloadTick, setReloadTick] = useState(0)
+  const reloadTimer = useRef<number | undefined>(undefined)
+  useMarketEvent((payload) => {
+    if (payload.type !== 'alert' && payload.type !== 'strategy-view') return
+    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+    reloadTimer.current = window.setTimeout(() => setReloadTick((n) => n + 1), 800)
+  })
+  useEffect(() => () => {
+    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+  }, [])
+
   useEffect(() => {
     const loadPending = () => apiGet<StrategyAlert[]>(
       `/api/v1/strategy/alerts?status=NEW&today=${todayOnly}&limit=200`)
       .then((rows) => setPendingCount(rows.length)).catch(() => setPendingCount(0))
     void loadPending()
-    const timer = window.setInterval(loadPending, 5000)
-    return () => window.clearInterval(timer)
-  }, [todayOnly])
+  }, [todayOnly, reloadTick])
 
   useEffect(() => {
     void load()
-    const timer = window.setInterval(() => { void load() }, 5000)
-    return () => window.clearInterval(timer)
-  }, [load])
+  }, [load, reloadTick])
 
   const visible = alerts.filter((alert) =>
     (!strategyFilter || alert.strategy_id.toLowerCase().includes(strategyFilter.toLowerCase()))

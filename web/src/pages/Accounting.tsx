@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMarketEvent } from '../hooks/useMarketData'
 import { apiGet } from '../api/client'
 import {
   Alert, Box, Card, CardContent, Chip, MenuItem, Stack, Table, TableBody,
@@ -70,6 +71,18 @@ export default function Accounting() {
       .catch((ex) => setError(ex instanceof Error ? ex.message : '加载账户失败'))
   }, [])
 
+  // P1-07: refresh on the global WS event instead of a 5s poll.
+  const [reloadTick, setReloadTick] = useState(0)
+  const reloadTimer = useRef<number | undefined>(undefined)
+  useMarketEvent((payload) => {
+    if (payload.type !== 'account_snapshot' && payload.type !== 'strategy-view') return
+    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+    reloadTimer.current = window.setTimeout(() => setReloadTick((n) => n + 1), 1000)
+  })
+  useEffect(() => () => {
+    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+  }, [])
+
   useEffect(() => {
     if (!accountId) return
     let cancelled = false
@@ -79,9 +92,8 @@ export default function Accounting() {
         .catch((ex) => { if (!cancelled) setError(ex instanceof Error ? ex.message : '加载账务失败') })
     }
     void load()
-    const timer = window.setInterval(load, 5000)
-    return () => { cancelled = true; window.clearInterval(timer) }
-  }, [accountId])
+    return () => { cancelled = true }
+  }, [accountId, reloadTick])
 
   const account = summary?.account
   const totals = useMemo(() => {

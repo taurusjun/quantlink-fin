@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useMarketEvent } from '../hooks/useMarketData'
 import { apiGet } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import {
@@ -25,6 +26,19 @@ export default function MonitoringV2() {
   const [status, setStatus] = useState<Status | null>(null)
   const [error, setError] = useState('')
 
+  // P1-07: system status refreshes on WS events, not on a 5s poll.
+  const [reloadTick, setReloadTick] = useState(0)
+  const reloadTimer = useRef<number | undefined>(undefined)
+  useMarketEvent((payload) => {
+    if (payload.type !== 'alert' && payload.type !== 'strategy-view'
+      && payload.type !== 'account_snapshot') return
+    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+    reloadTimer.current = window.setTimeout(() => setReloadTick((n) => n + 1), 1500)
+  })
+  useEffect(() => () => {
+    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     const load = () => {
@@ -33,9 +47,8 @@ export default function MonitoringV2() {
         .catch((ex) => { if (!cancelled) setError(ex instanceof Error ? ex.message : '状态加载失败') })
     }
     load()
-    const timer = window.setInterval(load, 5000)
-    return () => { cancelled = true; window.clearInterval(timer) }
-  }, [])
+    return () => { cancelled = true }
+  }, [reloadTick])
 
   if (!status) return error ? <Alert severity="error">{error}</Alert> : <PageSkeleton />
 

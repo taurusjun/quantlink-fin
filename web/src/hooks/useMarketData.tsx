@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { fetchWsTicket, isOfflineDemo } from '../api/client'
 
 export type MarketTick = {
@@ -98,6 +98,23 @@ const MarketDataContext = createContext<MarketData | null>(null)
  * of opening their own connections, so hidden tabs do not create duplicate
  * market subscriptions.
  */
+type WsListener = (payload: Record<string, unknown>) => void
+const wsListeners = new Set<WsListener>()
+
+/**
+ * P1-07: pages subscribe to the single global socket instead of polling.
+ * Handlers receive every decoded event; filter by `payload.type`.
+ */
+export function useMarketEvent(handler: WsListener) {
+  const ref = useRef(handler)
+  ref.current = handler
+  useEffect(() => {
+    const listener: WsListener = (payload) => ref.current(payload)
+    wsListeners.add(listener)
+    return () => { wsListeners.delete(listener) }
+  }, [])
+}
+
 export function MarketDataProvider({ children }: { children: ReactNode }) {
   const [ticks, setTicks] = useState<Record<string, MarketTick>>({})
   const [indicators, setIndicators] = useState<Record<string, MarketIndicator>>({})
@@ -159,6 +176,9 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
             id?: string
             strategyId?: string
           }
+          wsListeners.forEach((listener) => {
+            try { listener(payload as unknown as Record<string, unknown>) } catch { /* ignore */ }
+          })
           if (payload.type === 'indicator' && payload.id) {
             const indicator = payload as never as MarketIndicator
             setIndicators((current) => ({ ...current, [indicator.id]: indicator }))

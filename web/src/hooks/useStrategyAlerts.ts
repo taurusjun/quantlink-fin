@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
+import { useMarketEvent } from './useMarketData'
 
 export type StrategyAlert = {
   alert_id: number
@@ -34,15 +35,23 @@ export function useStrategyAlerts(pollMs = 5000) {
     }
   }, [])
 
+  // P1-07: alerts arrive over the global WS. `pollMs` is kept as the debounce
+  // window so existing callers keep compiling without a periodic fetch.
+  const debounce = useRef<number | undefined>(undefined)
+  useMarketEvent((payload) => {
+    if (payload.type !== 'alert' && payload.type !== 'strategy-view') return
+    if (debounce.current) window.clearTimeout(debounce.current)
+    debounce.current = window.setTimeout(() => { void reload() }, Math.min(pollMs, 1000))
+  })
+
   useEffect(() => {
     mounted.current = true
     void reload()
-    const timer = window.setInterval(() => { void reload() }, pollMs)
     return () => {
       mounted.current = false
-      window.clearInterval(timer)
+      if (debounce.current) window.clearTimeout(debounce.current)
     }
-  }, [reload, pollMs])
+  }, [reload])
 
   const ack = useCallback(async (id: number) => {
     await apiPost(`/api/v1/strategy/alerts/${id}/ack`, {})
