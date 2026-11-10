@@ -632,6 +632,28 @@ public final class AeronOrderGateway implements OrderGateway {
         }
     }
 
+    @Override
+    public boolean nearSessionEnd(String instrument, int minutesBefore, long nowMillis) {
+        List<SessionWindow> windows = sessions.get(instrument);
+        if (windows == null || windows.isEmpty() || minutesBefore <= 0) return false;
+        LocalDateTime now = LocalDateTime.ofInstant(
+            java.time.Instant.ofEpochMilli(nowMillis), ZONE);
+        LocalTime nowTime = now.toLocalTime();
+        for (SessionWindow window : windows) {
+            boolean overnight = !window.end().isAfter(window.start());
+            boolean active = overnight
+                ? (!nowTime.isBefore(window.start()) || !nowTime.isAfter(window.end()))
+                : (!nowTime.isBefore(window.start()) && !nowTime.isAfter(window.end()));
+            if (!active) continue;
+            LocalDate sessionDate = overnight && !nowTime.isAfter(window.end())
+                ? now.toLocalDate().minusDays(1) : now.toLocalDate();
+            LocalDateTime sessionEnd = LocalDateTime.of(
+                sessionDate.plusDays(overnight ? 1 : 0), window.end());
+            if (!now.isBefore(sessionEnd.minusMinutes(minutesBefore))) return true;
+        }
+        return false;
+    }
+
     private boolean sessionOpen(String instrument, Map<String, Object> limits) {
         List<SessionWindow> windows = sessions.get(instrument);
         if (windows == null || windows.isEmpty()) {

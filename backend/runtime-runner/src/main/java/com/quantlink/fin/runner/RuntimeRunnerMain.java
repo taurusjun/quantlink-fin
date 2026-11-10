@@ -129,6 +129,7 @@ public final class RuntimeRunnerMain {
         IndicatorPublisher indicators = config.aeronDir() == null || config.aeronDir().isBlank()
             ? null : new IndicatorPublisher(config.aeronDir(), config.strategyId());
         long nextIndicatorPublish = 0;
+        CloseoutGuard closeout = new CloseoutGuard(config.strategyId());
         Strategy strategy = StrategyFactory.create(config);
         RuntimeEngine engine = new RuntimeEngine(portfolio, List.of(), List.of(strategy),
             new ModeAwareOrderSink(controlPlane, orderGateway, metrics, deployment,
@@ -229,6 +230,21 @@ public final class RuntimeRunnerMain {
                     engine.onMarketData(message);
                     metrics.recordTickToDecision(receivedNanos);
                 }
+                // P0-06b: local closeout keeps working when the control plane
+                // or its database is unavailable.
+                Object closeoutSetting = commonConfig.get().get("closeout_before_end_minutes");
+                int closeoutMinutes = closeoutSetting instanceof Number number
+                    ? number.intValue() : 3;
+                closeout.check(System.currentTimeMillis(), portfolio, orderGateway,
+                    closeoutMinutes, id -> {
+                        MarketDataMessage message = lastTicks.get(id);
+                        if (message == null || message.bidPrices().length == 0
+                            || message.askPrices().length == 0) {
+                            return null;
+                        }
+                        return new CloseoutGuard.Quote(message.bidPrices()[0],
+                            message.askPrices()[0]);
+                    });
                 if (indicators != null && now >= nextIndicatorPublish) {
                     indicators.publish(System.nanoTime());
                     nextIndicatorPublish = now + 1000;

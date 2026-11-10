@@ -33,6 +33,11 @@ public interface OrderGateway extends AutoCloseable {
         return "";
     }
 
+    /** P0-06b: true when the instrument is inside its pre-close window. */
+    default boolean nearSessionEnd(String instrumentId, int minutesBefore, long nowMillis) {
+        return false;
+    }
+
     default long backpressureCount() {
         return 0;
     }
