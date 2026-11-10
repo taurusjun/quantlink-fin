@@ -1,16 +1,18 @@
 ---
 name: java-code-review
-description: Java 代码审查规则：检查 N+1 查询、禁止全限定类名、要求请求唯一键与下单全生命周期日志关联、禁止生产 Mock/Fake 静默回退。
+description: Java 代码审查规则：检查 N+1 查询、禁止全限定类名、要求请求唯一键与下单全生命周期日志关联、禁止生产 Mock/Fake 静默回退、禁止裸 JDBC（统一 MyBatis）、禁止手拼 JSON 字符串（统一对象序列化）。
 ---
 
 # Java 代码审查
 
-用于审查 Java / Spring / MyBatis 代码，重点抓四类问题：
+用于审查 Java / Spring / MyBatis 代码，重点抓六类问题：
 
 1. N+1 查询
 2. 代码里直接写全限定类名
 3. 请求没有唯一键，日志无法按“请求 → 下单 → 提交 → 成交”串联
 4. 生产代码存在 Mock / Fake 数据或 API 失败后的静默回退
+5. 裸 JDBC（DriverManager / Connection / PreparedStatement），绕过 MyBatis
+6. 手拼 JSON 字符串（`"{\"type\":..."`）而不是对象序列化
 
 ## 审查流程
 
@@ -386,6 +388,141 @@ web/src（前端同等规则）
 - UI 用 Mock 代替实时数据并允许交易：`P0`
 - 非关键展示静默回退且无标识：`P1`
 - 仅测试代码使用 Mock：允许，不算问题
+
+
+---
+
+## 规则 6：禁止裸 JDBC，统一走 MyBatis
+
+### 规则
+
+业务代码禁止直接使用 JDBC API：
+
+```java
+DriverManager.getConnection(...)
+connection.prepareStatement("SELECT ...")
+statement.executeQuery()
+jdbcTemplate.queryForList("SELECT ...")
+```
+
+必须通过 MyBatis：
+
+```java
+@Mapper
+public interface OrderMapper {
+    @Select("SELECT * FROM orders WHERE client_order_id = #{id}")
+    Map<String, Object> find(@Param("id") long id);
+}
+```
+
+或 XML Mapper（`resources/mapper/*.xml`），由 Spring 注入。
+
+### 理由
+
+```text
+SQL 散落在 Java 字符串里，无法统一审查/复用/参数校验
+连接与事务生命周期容易泄漏（忘记 close、自动提交）
+结果集到领域对象的映射重复实现
+N+1、批量、分页无法统一治理
+```
+
+### 运行时模块（无 Spring）
+
+`runtime-runner`、`runtime-agent` 等非 Spring 进程允许用 MyBatis 手工构建：
+
+```java
+SqlSessionFactory factory = new SqlSessionFactoryBuilder()
+    .build(configuration);   // configuration 里注册 Mapper
+try (SqlSession session = factory.openSession()) {
+    DeploymentMapper mapper = session.getMapper(DeploymentMapper.class);
+    return mapper.load(deploymentId);
+}
+```
+
+只允许在**启动期**加载配置时使用；tick / 订单循环里禁止任何数据库访问（见规则 4）。
+
+### 例外
+
+```text
+数据库迁移脚本、psql 命令、运维工具
+连接池/数据源装配代码本身
+MyBatis 无法表达且经过架构评审的一次性脚本
+```
+
+### 检查命令
+
+```bash
+rg -n "DriverManager|prepareStatement|createStatement|jdbcTemplate" \
+  backend --glob '!**/build/**' --glob '!**/src/test/**'
+```
+
+### 严重级别
+
+- 控制面 / 管理面业务代码裸 JDBC：`P0`
+- 运行时进程启动期配置加载裸 JDBC：`P1`（必须收敛到 MyBatis）
+- 测试 / 迁移脚本：允许
+
+---
+
+## 规则 7：禁止手拼 JSON 字符串
+
+### 规则
+
+禁止用字符串拼接构造 JSON：
+
+```java
+broadcaster.broadcast("{\"type\":\"strategy_pnl\",\"strategyId\":\"" + id + "\"}");
+```
+
+必须用对象序列化：
+
+```java
+private static final ObjectMapper JSON = new ObjectMapper();
+
+broadcaster.broadcast(JSON.writeValueAsString(Map.of(
+    "type", "strategy_pnl",
+    "strategyId", id,
+    "pnl", pnl,
+    "asOf", asOf)));
+```
+
+推荐统一事件信封（record + Jackson）：
+
+```java
+public record WsEvent(String type, String source, String asOf, long sequence, Object payload) {}
+
+broadcaster.broadcast(JSON.writeValueAsString(
+    new WsEvent("strategy_pnl", agentId, asOf, sequence, payload)));
+```
+
+### 理由
+
+```text
+手拼字符串无法转义引号/换行，用户输入可直接破坏 JSON 或注入字段
+字段名靠字符串字面量维护，前后端契约漂移无法编译期发现
+无法统一 asOf/source/sequence/stale 信封
+日志与抓包里出现非法 JSON，排查工具解析失败
+```
+
+### 例外
+
+```text
+纯静态常量字符串（不含任何变量）
+测试断言里的期望 JSON
+```
+
+### 检查命令
+
+```bash
+rg -n 'broadcast\("\{|broadcast\(\"\\\{' backend --glob '!**/build/**'
+rg -n '"\\{\\\"type\\\"' backend --glob '!**/build/**'
+```
+
+### 严重级别
+
+- 拼接了用户输入 / 合约 / 策略名等外部值：`P0`
+- 纯内部字段拼接、但已是用户可见事件：`P1`
+- 静态常量：允许
 
 ## 附加检查
 

@@ -3,6 +3,7 @@ package com.quantlink.fin.control.aeron;
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.IndicatorMapper;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.sbe.IndicatorValueDecoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import io.aeron.Aeron;
@@ -12,12 +13,17 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * P1-03 (option A): the Agent computes strategy indicators and publishes them;
  * the management plane only stores the value and forwards it to the UI.
  */
 @Component
 public class IndicatorStreamConsumer {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final IndicatorMapper indicators;
     private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
@@ -76,11 +82,16 @@ public class IndicatorStreamConsumer {
             boolean stale = decoder.stale() != 0;
             indicators.insertValue(id, value, stale ? "STALE" : "OK", "");
             long timestampMs = decoder.timestamp() / 1_000_000L;
-            broadcaster.broadcast("{\"type\":\"indicator\",\"id\":\"" + id
-                + "\",\"value\":" + value + ",\"status\":\"" + (stale ? "STALE" : "OK")
-                + "\",\"timestampMs\":" + timestampMs + ",\"source\":\"AGENT\"}");
-        } catch (RuntimeException ignored) {
-            // A malformed value must not stop the stream.
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("type", "indicator");
+            event.put("id", id);
+            event.put("value", value);
+            event.put("status", stale ? "STALE" : "OK");
+            event.put("timestampMs", timestampMs);
+            event.put("source", "AGENT");
+            broadcaster.broadcast(JSON.writeValueAsString(event));
+        } catch (Exception ignored) {
+            // A malformed value or serialization failure must not stop the stream.
         }
     }
 

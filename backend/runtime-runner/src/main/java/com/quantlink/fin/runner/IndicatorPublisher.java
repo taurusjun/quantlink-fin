@@ -7,10 +7,9 @@ import io.aeron.Aeron;
 import io.aeron.Publication;
 import org.agrona.concurrent.UnsafeBuffer;
 
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
+import com.quantlink.fin.runner.db.IndicatorDefMapper;
+import com.quantlink.fin.runner.db.RunnerDatabase;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,21 +49,13 @@ public final class IndicatorPublisher implements AutoCloseable {
     }
 
     private void loadDefinitions() {
-        String url = env("QF_DB_URL", "QF_PG_URL",
-            "jdbc:postgresql://127.0.0.1:5432/quantlink_fin_shadow");
-        String user = env("QF_DB_USER", "QF_PG_USER", "quantlink");
-        String password = env("QF_DB_PASSWORD", "QF_PG_PASSWORD", "quantlink");
-        String sql = """
-            SELECT id, indicator_type, symbol
-            FROM indicator_defs
-            WHERE enabled AND indicator_type IN ('EMA', 'SPREAD')
-            """;
-        try (Connection connection = DriverManager.getConnection(url, user, password);
-             PreparedStatement statement = connection.prepareStatement(sql);
-             ResultSet rs = statement.executeQuery()) {
-            while (rs.next()) {
-                definitions.add(new Definition(rs.getString("id"),
-                    rs.getString("indicator_type"), rs.getString("symbol")));
+        try {
+            List<Map<String, Object>> rows = RunnerDatabase.withMapper(
+                IndicatorDefMapper.class, IndicatorDefMapper::enabledEmaSpread);
+            for (Map<String, Object> row : rows) {
+                definitions.add(new Definition(String.valueOf(row.get("id")),
+                    String.valueOf(row.get("indicator_type")),
+                    String.valueOf(row.get("symbol"))));
             }
         } catch (Exception ignored) {
             // No definitions or no DB: the runner simply publishes nothing.
@@ -115,13 +106,6 @@ public final class IndicatorPublisher implements AutoCloseable {
                 .stale((short) (stale ? 1 : 0));
             publication.offer(buffer, 0, encoder.encodedLength());
         }
-    }
-
-    private static String env(String key, String legacy, String fallback) {
-        String value = System.getenv(key);
-        if ((value == null || value.isBlank()) && legacy != null) value = System.getenv(legacy);
-        if (value == null || value.isBlank()) value = System.getProperty(key);
-        return value == null || value.isBlank() ? fallback : value;
     }
 
     @Override
