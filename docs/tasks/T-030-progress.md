@@ -218,6 +218,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 新增账户持仓表：逐持仓 mark price + age（>1s 黄、>5s 红、无 tick N/A）
   - WS 断开显示整页红色告警“报价/PnL 可能过期”
   - 证据：`docs/evidence/T-030/p0-09-position-age.png`
+- [x] P0-11a 迁移/回滚：
+  - 新增 `migrate-t046-strategy-center-v2-safe.sql`：无 TRUNCATE，保留现网执行数据
+  - book/counterparty/exchange 可空加列 → 回填 → 校验 → SET NOT NULL
+  - `validate-t046` 9 项检查全部 0 失败；同一事务内连续执行两次通过
+  - `rollback-t046` + safe 重建在同一事务内演练通过
+  - 仍未做：V1/V2 双跑对比、生产备份/恢复演练
 - [x] P0-10a 订单 fencing/generation/epoch：
   - `orders` 写入 `deployment_id/deployment_generation/order_epoch`，保留 `route_id/fencing_token`
   - OrderUpdate 消费校验：fencing 不一致 → `FENCED`；generation/orderEpoch 落后 → `STALE_UPDATE`
