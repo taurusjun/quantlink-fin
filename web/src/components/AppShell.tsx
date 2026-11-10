@@ -204,14 +204,7 @@ export default function AppShell() {
     setMessage('')
     const label = NAV_GROUPS.flatMap((group) => group.items)
       .find((item) => item.to === location.pathname)?.label
-    if (location.pathname === '/strategy-view') {
-      const strategy = new URLSearchParams(location.search).get('strategy')
-      document.title = strategy
-        ? `策略详情 · ${strategy} · quantlink-fin`
-        : '策略详情 · quantlink-fin'
-    } else {
-      document.title = label ? `${label} · quantlink-fin` : 'quantlink-fin'
-    }
+    document.title = label ? `${label} · quantlink-fin` : 'quantlink-fin'
   }, [location.pathname, location.search])
 
   useEffect(() => {
@@ -477,7 +470,7 @@ export default function AppShell() {
         action={count > 0 ? (
           <Button color="inherit" size="small" onClick={() => {
             setMessage('')
-            navigate('/strategy-view')
+            navigate('/strategy-center')
           }}>
             查看策略
           </Button>
