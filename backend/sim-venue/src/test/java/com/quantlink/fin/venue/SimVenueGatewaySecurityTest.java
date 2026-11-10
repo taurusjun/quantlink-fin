@@ -3,7 +3,7 @@ package com.quantlink.fin.venue;
 import com.quantlink.fin.aeron.AeronHarness;
 import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import com.quantlink.fin.sbe.Offset;
-import com.quantlink.fin.sbe.OrderRequestEncoder;
+import com.quantlink.fin.sbe.OrderRequestV2Encoder;
 import com.quantlink.fin.sbe.OrderType;
 import com.quantlink.fin.sbe.Side;
 import com.quantlink.fin.sbe.TimeInForce;
@@ -75,7 +75,7 @@ class SimVenueGatewaySecurityTest {
 
     private static void send(Publication publication, UnsafeBuffer buffer, long id,
                              String account, String agent, long fencing) {
-        int length = new OrderRequestEncoder()
+        int length = new OrderRequestV2Encoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
             .clientOrderId(id)
             .instrumentId("ag2612")

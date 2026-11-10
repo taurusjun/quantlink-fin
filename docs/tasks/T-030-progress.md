@@ -227,6 +227,11 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 已完成恢复演练：临时库 `qf_restore_test` 恢复成功；strategies=3、orders=6、trades=5、books=11 与源库一致
   - account_pnl_snapshot 恢复 6415 行 vs 源库 7535 行，差异来自备份期间持续写入，非结构/数据丢失
   - 仍未做：V1/V2 双跑对比
+- [x] P0-12a SimVenue 测试账户重置：
+  - 按方案 A 重置 SimVenue 测试账户：ag/au 遗留持仓清除，保留本地/柜台一致的 auC920 +1
+  - 因旧 3120 stream 会在重启时重放历史订单，测试账户切到 3140-3143 独立流；DB ors_instances 同步
+  - 对账门恢复：ag 开仓预览不再报 VENUE mismatch；当前仅因行情过期拒绝
+  - 仍未做：Pair 双腿 E2E 需行情恢复后重跑
 - [ ] P0-12 Pair E2E 被对账门阻塞：
   - 口径定义：SimVenue 作为独立交易所时，venue snapshot 是账户持仓/现金/挂单的权威；控制面 `positions` 是物化快照；归因等式为 `strategy + manual + unassigned = venue`
   - 差异处置：不得静默改本地库配平；新开仓由对账门阻断。测试环境优先清空/重置 SimVenue 测试账户后重跑；生产环境将差异落为未分配并走认领/核账
@@ -245,7 +250,9 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - runtime-runner 下单切 V2；CTP bridge、SimExchange codec、control-plane consumer 按 templateId 分流 v1/v2
   - 停机窗口内部署并重启 CTP/control/runtime-agent/sim-exchange，服务均 active
   - Java V2 round-trip + C++ codec/interop 测试通过
-  - 仍未做：V2 回报 producer 全量切换（CTP/SimVenue 仍发 v1）、FENCED/STALE_UPDATE 告警重放演练
+  - 已删除 v1 兼容分支：CTP/SimVenue/SimExchange/control-plane/ManualOrderPublisher/OrsAeronGateway 只发/只收 V2
+  - 手工单实测：V2 OrderRequest 发布成功，V2 CancelRequest 撤单成功
+  - 仍未做：FENCED/STALE_UPDATE 告警重放演练
 - [x] P0-01 账户快照口径：
   - 账户列表/详情 `equity/available/margin` 只读最新 `account_pnl_snapshot`；无快照显示 N/A，不再用 `accounts.balance` 冒充
   - 显示 snapshot source/as_of/stale

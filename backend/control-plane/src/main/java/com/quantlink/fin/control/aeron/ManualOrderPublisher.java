@@ -2,10 +2,10 @@ package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
-import com.quantlink.fin.sbe.CancelRequestEncoder;
+import com.quantlink.fin.sbe.CancelRequestV2Encoder;
 import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import com.quantlink.fin.sbe.Offset;
-import com.quantlink.fin.sbe.OrderRequestEncoder;
+import com.quantlink.fin.sbe.OrderRequestV2Encoder;
 import com.quantlink.fin.sbe.OrderType;
 import com.quantlink.fin.sbe.Side;
 import com.quantlink.fin.sbe.TimeInForce;
@@ -114,7 +114,7 @@ public class ManualOrderPublisher {
             log.error("no RUNNING ORS route for account={}", accountId);
             return new Result(false, 0);
         }
-        OrderRequestEncoder encoder = new OrderRequestEncoder()
+        OrderRequestV2Encoder encoder = new OrderRequestV2Encoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
             .clientOrderId(clientOrderId)
             .instrumentId(instrumentId)
@@ -161,7 +161,7 @@ public class ManualOrderPublisher {
         if (!enabled()) {
             return new Result(false, 0);
         }
-        CancelRequestEncoder encoder = new CancelRequestEncoder()
+        CancelRequestV2Encoder encoder = new CancelRequestV2Encoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
             .clientOrderId(clientOrderId)
             .instrumentId(instrumentId)

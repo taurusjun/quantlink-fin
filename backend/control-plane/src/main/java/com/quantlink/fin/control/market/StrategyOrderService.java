@@ -324,6 +324,7 @@ public class StrategyOrderService {
         orderRow.put("qty", request.qty());
         orderRow.put("venue", venueId);
         orderRow.put("strategyId", request.strategyId());
+        orderRow.put("orsId", orsId);
         orderRow.put("requestId", requestId);
         orderRow.put("tradingDay", tradingCalendar.tradingDayForNow().toString());
         mapper.insertOrder(orderRow);

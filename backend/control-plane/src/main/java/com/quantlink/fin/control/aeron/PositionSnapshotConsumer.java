@@ -7,7 +7,7 @@ import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.control.market.PositionSnapshotService;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
-import com.quantlink.fin.sbe.PositionSnapshotDecoder;
+import com.quantlink.fin.sbe.PositionSnapshotV2Decoder;
 import io.aeron.Aeron;
 import io.aeron.Subscription;
 import jakarta.annotation.PostConstruct;
@@ -70,7 +70,7 @@ public class PositionSnapshotConsumer {
         while (running) {
             subscription.poll((buffer, offset, length, header) -> {
                 try {
-                    PositionSnapshotDecoder decoder = new PositionSnapshotDecoder()
+                    PositionSnapshotV2Decoder decoder = new PositionSnapshotV2Decoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                     String account = trim(decoder.accountId());
                     String instrument = trim(decoder.instrumentId());

@@ -18,16 +18,16 @@
 #include <thread>
 
 #include "quantlink_fin_sbe/AccountSnapshot.h"
-#include "quantlink_fin_sbe/CancelRequest.h"
+#include "quantlink_fin_sbe/CancelRequestV2.h"
 #include "quantlink_fin_sbe/CtpOrderSnapshot.h"
 #include "quantlink_fin_sbe/CtpTradeSnapshot.h"
 #include "quantlink_fin_sbe/MarketData.h"
 #include "quantlink_fin_sbe/MessageHeader.h"
 #include "quantlink_fin_sbe/OrderRequest.h"
 #include "quantlink_fin_sbe/OrderRequestV2.h"
-#include "quantlink_fin_sbe/OrderUpdate.h"
-#include "quantlink_fin_sbe/PositionSnapshot.h"
-#include "quantlink_fin_sbe/Trade.h"
+#include "quantlink_fin_sbe/OrderUpdateV2.h"
+#include "quantlink_fin_sbe/PositionSnapshotV2.h"
+#include "quantlink_fin_sbe/TradeV2.h"
 
 namespace qf {
 
@@ -81,7 +81,7 @@ public:
             alignas(64) char storage[2048];
             std::memset(storage, 0, sizeof(storage));
             aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
-            quantlink_fin_sbe::PositionSnapshot message;
+            quantlink_fin_sbe::PositionSnapshotV2 message;
             message.wrapAndApplyHeader(storage, 0, sizeof(storage))
                 .putAccountId(accountId)
                 .putInstrumentId(position.instrumentId)
@@ -94,18 +94,26 @@ public:
                 .avgPrice(position.avgPrice)
                 .timestamp(epochNanos())
                 .longAvgPrice(position.longAvgPrice)
-                .shortAvgPrice(position.shortAvgPrice);
+                .shortAvgPrice(position.shortAvgPrice)
+                .deploymentId(0)
+                .deploymentGeneration(0)
+                .orderEpoch(0)
+                .fencingToken(expectedFencingToken_);
             offer(*positionPub_, buffer, message.encodedLength() + 8);
         }
         // Sentinel: empty instrumentId = end of this account snapshot.
         alignas(64) char storage[512];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
-        quantlink_fin_sbe::PositionSnapshot end;
+        quantlink_fin_sbe::PositionSnapshotV2 end;
         end.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .putAccountId(accountId)
             .putInstrumentId("")
-            .timestamp(epochNanos());
+            .timestamp(epochNanos())
+            .deploymentId(0)
+            .deploymentGeneration(0)
+            .orderEpoch(0)
+            .fencingToken(expectedFencingToken_);
         offer(*positionPub_, buffer, end.encodedLength() + 8);
     }
 
@@ -201,25 +209,15 @@ public:
     void poll() {
         orderSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
                               aeron::index_t length, const aeron::Header&) {
-            quantlink_fin_sbe::MessageHeader header;
-            header.wrap(reinterpret_cast<char*>(buffer.buffer()), offset,
-                quantlink_fin_sbe::MessageHeader::sbeSchemaVersion(), buffer.capacity());
-            if (header.templateId() == quantlink_fin_sbe::OrderRequestV2::sbeTemplateId()) {
-                quantlink_fin_sbe::OrderRequestV2 request;
-                request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset,
-                    buffer.capacity());
-                handleOrderRequest(request);
-            } else {
-                quantlink_fin_sbe::OrderRequest request;
-                request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset,
-                    buffer.capacity());
-                handleOrderRequest(request);
-            }
+            quantlink_fin_sbe::OrderRequestV2 request;
+            request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset,
+                buffer.capacity());
+            handleOrderRequest(request);
         }, 10);
 
         cancelSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
                                 aeron::index_t length, const aeron::Header&) {
-            quantlink_fin_sbe::CancelRequest cancel;
+            quantlink_fin_sbe::CancelRequestV2 cancel;
             cancel.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
             session_.cancelOrder(cancel.clientOrderId());
         }, 10);
@@ -362,7 +360,7 @@ private:
         std::string reason = report.status == "OPEN" ? "ACCEPTED"
             : report.status == "CANCEL_FAILED" ? ("CANCEL_FAILED:" + report.reason)
             : report.reason;
-        quantlink_fin_sbe::OrderUpdate message;
+        quantlink_fin_sbe::OrderUpdateV2 message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .clientOrderId(report.clientOrderId)
             .putExchangeOrderId(report.instrumentId)
@@ -376,6 +374,11 @@ private:
             .putStrategyKey(report.strategyKey)
             .sequence(nextOrderSequence())
             .putAccountId(boundAccount_)
+            .deploymentId(0)
+            .deploymentGeneration(0)
+            .putRouteId("")
+            .orderEpoch(0)
+            .fencingToken(expectedFencingToken_)
             .putEnvironment("SHADOW");
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
@@ -387,7 +390,7 @@ private:
         std::string tradeId = trade.tradeId.empty()
             ? "CTP-" + std::to_string(trade.clientOrderId) : trade.tradeId;
         if (tradeId.size() > 31) tradeId.resize(31);
-        quantlink_fin_sbe::Trade message;
+        quantlink_fin_sbe::TradeV2 message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .putTradeId(tradeId)
             .clientOrderId(trade.clientOrderId)
@@ -400,6 +403,11 @@ private:
             .putRequestId(trade.requestId)
             .putStrategyKey(trade.strategyKey)
             .putAccountId(boundAccount_)
+            .deploymentId(0)
+            .deploymentGeneration(0)
+            .putRouteId("")
+            .orderEpoch(0)
+            .fencingToken(expectedFencingToken_)
             .putEnvironment("SHADOW");
         offer(*tradePub_, buffer, message.encodedLength() + 8);
     }

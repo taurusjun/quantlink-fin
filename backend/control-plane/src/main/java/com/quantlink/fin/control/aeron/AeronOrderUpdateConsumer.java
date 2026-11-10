@@ -12,11 +12,9 @@ import com.quantlink.fin.telemetry.TelemetryEvent;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
-import com.quantlink.fin.sbe.OrderRequestDecoder;
 import com.quantlink.fin.sbe.OrderRequestV2Decoder;
-import com.quantlink.fin.sbe.OrderRequestV2Encoder;
-import com.quantlink.fin.sbe.OrderUpdateDecoder;
-import com.quantlink.fin.sbe.TradeDecoder;
+import com.quantlink.fin.sbe.OrderUpdateV2Decoder;
+import com.quantlink.fin.sbe.TradeV2Decoder;
 import io.aeron.Aeron;
 import io.aeron.Subscription;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -132,14 +130,8 @@ public class AeronOrderUpdateConsumer {
                     byte[] raw = new byte[length];
                     buffer.getBytes(offset, raw, 0, length);
                     try {
-                        MessageHeaderDecoder messageHeader = new MessageHeaderDecoder().wrap(buffer, offset);
-                        if (messageHeader.templateId() == OrderRequestV2Encoder.TEMPLATE_ID) {
-                            applyOrderRequest(new OrderRequestV2Decoder()
-                                .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder()));
-                        } else {
-                            applyOrderRequest(new OrderRequestDecoder()
-                                .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder()));
-                        }
+                        applyOrderRequest(new OrderRequestV2Decoder()
+                            .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder()));
                     } catch (RuntimeException ex) {
                         System.err.println("[order-request] failed; queued for retry: "
                             + ex.getMessage());
@@ -151,7 +143,7 @@ public class AeronOrderUpdateConsumer {
             for (Subscription update : updateSubscriptions) {
             update.poll((buffer, offset, length, header) -> {
                 try {
-                    OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+                    OrderUpdateV2Decoder decoder = new OrderUpdateV2Decoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                     String status = decoder.status().name();
                     String reason = decoder.reason();
@@ -183,7 +175,7 @@ public class AeronOrderUpdateConsumer {
                     // durable replay path remains the final recovery net.
                     if (ex instanceof RuntimeException) {
                         try {
-                            OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+                            OrderUpdateV2Decoder decoder = new OrderUpdateV2Decoder()
                                 .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                             pendingUpdates.put(decoder.clientOrderId(),
                                 new PendingUpdate(decoder.status().name(), decoder.filledQty(),
@@ -199,7 +191,7 @@ public class AeronOrderUpdateConsumer {
             for (Subscription tradeSubscription : tradeSubscriptions) {
             tradeSubscription.poll((buffer, offset, length, header) -> {
                 try {
-                    TradeDecoder decoder = new TradeDecoder()
+                    TradeV2Decoder decoder = new TradeV2Decoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                     applyTrade(decoder.tradeId(), decoder.clientOrderId(),
                         decoder.instrumentId(), decoder.side() == com.quantlink.fin.sbe.Side.BUY
@@ -208,7 +200,7 @@ public class AeronOrderUpdateConsumer {
                 } catch (RuntimeException ex) {
                     System.err.println("[trade] failed; queued for retry: " + ex.getMessage());
                     try {
-                        TradeDecoder decoder = new TradeDecoder()
+                        TradeV2Decoder decoder = new TradeV2Decoder()
                             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                         ConcurrentLinkedQueue<PendingTrade> queue = pendingTrades
                             .computeIfAbsent(decoder.clientOrderId(), ignored -> new ConcurrentLinkedQueue<>());
@@ -239,20 +231,11 @@ public class AeronOrderUpdateConsumer {
         while ((raw = pendingOrderRequests.poll()) != null) {
             try {
                 UnsafeBuffer buffer = new UnsafeBuffer(raw);
-                MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, 0);
-                long clientOrderId;
-                if (header.templateId() == OrderRequestV2Encoder.TEMPLATE_ID) {
-                    OrderRequestV2Decoder request = new OrderRequestV2Decoder().wrapAndApplyHeader(
-                        buffer, 0, new MessageHeaderDecoder());
-                    applyOrderRequest(request);
-                    clientOrderId = request.clientOrderId();
-                } else {
-                    OrderRequestDecoder request = new OrderRequestDecoder().wrapAndApplyHeader(
-                        buffer, 0, new MessageHeaderDecoder());
-                    applyOrderRequest(request);
-                    clientOrderId = request.clientOrderId();
-                }
-                orders.resolveConsumerFailure("ORDER_REQUEST", Long.toString(clientOrderId));
+                OrderRequestV2Decoder request = new OrderRequestV2Decoder().wrapAndApplyHeader(
+                    buffer, 0, new MessageHeaderDecoder());
+                applyOrderRequest(request);
+                orders.resolveConsumerFailure("ORDER_REQUEST",
+                    Long.toString(request.clientOrderId()));
             } catch (RuntimeException ex) {
                 if (pendingOrderRequests.size() < 1000) pendingOrderRequests.add(raw);
                 System.err.println("[order-request] retry failed: " + ex.getMessage());
@@ -343,12 +326,7 @@ public class AeronOrderUpdateConsumer {
     private static String clientOrderId(byte[] raw) {
         try {
             UnsafeBuffer buffer = new UnsafeBuffer(raw);
-            MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, 0);
-            if (header.templateId() == OrderRequestV2Encoder.TEMPLATE_ID) {
-                return Long.toString(new OrderRequestV2Decoder().wrapAndApplyHeader(
-                    buffer, 0, new MessageHeaderDecoder()).clientOrderId());
-            }
-            return Long.toString(new OrderRequestDecoder().wrapAndApplyHeader(
+            return Long.toString(new OrderRequestV2Decoder().wrapAndApplyHeader(
                 buffer, 0, new MessageHeaderDecoder()).clientOrderId());
         } catch (RuntimeException ex) {
             return "";
@@ -383,13 +361,6 @@ public class AeronOrderUpdateConsumer {
         } catch (Exception ex) {
             log.error("[aeron] checkpoint failed", ex);
         }
-    }
-
-    private void applyOrderRequest(OrderRequestDecoder request) {
-        applyOrderRequest(request.clientOrderId(), request.requestId(), request.accountId(),
-            request.strategyKey(), request.instrumentId(), request.side(), request.offsetFlag(),
-            request.price(), request.qty(), request.routeId(), request.fencingToken(),
-            request.deploymentId(), request.deploymentGeneration(), request.orderEpoch());
     }
 
     private void applyOrderRequest(OrderRequestV2Decoder request) {
@@ -445,7 +416,7 @@ public class AeronOrderUpdateConsumer {
      * Reject updates from an old ORS instance or an older deployment generation.
      * v1 producers that do not populate these fields send 0/0 and remain valid.
      */
-    private boolean rejectIfStale(OrderUpdateDecoder decoder) {
+    private boolean rejectIfStale(OrderUpdateV2Decoder decoder) {
         Map<String, Object> order = orders.findOrder(decoder.clientOrderId());
         if (order == null) return false;
         long fencing = number(order.get("fencing_token"));

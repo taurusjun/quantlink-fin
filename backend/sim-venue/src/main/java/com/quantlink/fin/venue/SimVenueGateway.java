@@ -7,10 +7,10 @@ import com.quantlink.fin.aeron.AccountSnapshotPublisher;
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataPublisher;
 import com.quantlink.fin.aeron.MarketDataSubscriber;
-import com.quantlink.fin.sbe.CancelRequestDecoder;
+import com.quantlink.fin.sbe.CancelRequestV2Decoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.Offset;
-import com.quantlink.fin.sbe.OrderRequestDecoder;
+import com.quantlink.fin.sbe.OrderRequestV2Decoder;
 import com.quantlink.fin.sim.SimExchange;
 import com.quantlink.fin.sim.SimFill;
 import com.quantlink.fin.sim.SimOrderCodec;
@@ -130,14 +130,14 @@ public final class SimVenueGateway implements AutoCloseable {
         int work = marketData.poll(this::onMarketData, fragmentLimit);
         int[] orders = {0};
         orderRequests.poll((b, offset, length, header) -> {
-            OrderRequestDecoder request = new OrderRequestDecoder()
+            OrderRequestV2Decoder request = new OrderRequestV2Decoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
             onOrder(request);
             orders[0]++;
         }, fragmentLimit);
         int[] cancels = {0};
         cancelRequests.poll((b, offset, length, header) -> {
-            CancelRequestDecoder request = new CancelRequestDecoder()
+            CancelRequestV2Decoder request = new CancelRequestV2Decoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
             onCancel(request);
             cancels[0]++;
@@ -203,7 +203,7 @@ public final class SimVenueGateway implements AutoCloseable {
         }
     }
 
-    private void onOrder(OrderRequestDecoder request) {
+    private void onOrder(OrderRequestV2Decoder request) {
         String account = request.accountId();
         if (!allowed(account, request.targetAgentId(), request.fencingToken())) {
             reject(request, "ACCOUNT_AGENT_OR_FENCING_MISMATCH");
@@ -238,7 +238,7 @@ public final class SimVenueGateway implements AutoCloseable {
         persist();
     }
 
-    private void onCancel(CancelRequestDecoder request) {
+    private void onCancel(CancelRequestV2Decoder request) {
         if (!config.accountId().isBlank() && !config.accountId().equals(request.accountId())) {
             SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), "",
                 SimSide.BUY, SimOrderStatus.REJECTED, 0, 0, 0.0,
@@ -253,7 +253,7 @@ public final class SimVenueGateway implements AutoCloseable {
         persist();
     }
 
-    private void reject(OrderRequestDecoder request, String reason) {
+    private void reject(OrderRequestV2Decoder request, String reason) {
         ordersRejected++;
         SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), request.instrumentId(),
             request.side() == com.quantlink.fin.sbe.Side.BUY ? SimSide.BUY : SimSide.SELL,

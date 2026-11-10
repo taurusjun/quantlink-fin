@@ -102,13 +102,24 @@
     <insert id="insertOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                             price, qty, filled_qty, status, source, venue, strategy_id,
-                            request_id, trading_day, book_id, counterparty_id, exchange,
-                            environment)
+                            request_id, ors_id, route_id, fencing_token, deployment_id,
+                            deployment_generation, order_epoch, trading_day, book_id,
+                            counterparty_id, exchange, environment)
         SELECT #{row.clientOrderId}, #{row.accountId}, #{row.instrumentId}, #{row.side},
                #{row.offsetFlag}, #{row.price}, #{row.qty}, 0, 'NEW', 'strategy',
-               #{row.venue}, #{row.strategyId}, #{row.requestId}, #{row.tradingDay}::date,
-               b.book_id, #{row.venue}, i.exchange, 'SHADOW'
+               #{row.venue}, #{row.strategyId}, #{row.requestId}, #{row.orsId},
+               #{row.orsId}, COALESCE(o.fencing_token, 0),
+               d.deployment_id, COALESCE(d.generation, 0), COALESCE(d.generation, 0),
+               #{row.tradingDay}::date, b.book_id, #{row.venue}, i.exchange, 'SHADOW'
         FROM books b, instruments i
+        LEFT JOIN ors_instances o ON o.ors_id = #{row.orsId}
+        LEFT JOIN LATERAL (
+            SELECT deployment_id, generation FROM strategy_deployments
+            WHERE strategy_id = #{row.strategyId}
+              AND target_ors_id = #{row.orsId}
+              AND status = 'ACTIVE'
+            ORDER BY deployment_id DESC LIMIT 1
+        ) d ON TRUE
         WHERE b.book_type = 'STRATEGY' AND b.display_name = #{row.strategyId}
           AND i.id = #{row.instrumentId}
     </insert>
