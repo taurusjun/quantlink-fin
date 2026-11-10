@@ -15,23 +15,44 @@
       {
         "id": "market",
         "label": "行情链路",
-        "focus": ["ctp_md", "sim_md", "md_lane", "runner"],
+        "focus": [
+          "ctp_md",
+          "sim_md",
+          "md_lane",
+          "runner"
+        ],
         "note": "行情只经 Aeron 直达 Runner，每个 tick 不落库"
       },
       {
         "id": "order",
         "label": "报单与回报",
-        "focus": ["runner", "order_lane", "ors", "simvenue", "ledger"],
+        "focus": [
+          "runner",
+          "order_lane",
+          "ors",
+          "simvenue",
+          "ledger"
+        ],
         "note": "本地风控通过后直发执行流，回报回到本地账本"
       }
     ]
   },
   "stages": [
-    { "label": "行情源" },
-    { "label": "Aeron 行情流" },
-    { "label": "策略与本地风控" },
-    { "label": "Aeron 执行流" },
-    { "label": "柜台执行与回报" }
+    {
+      "label": "行情源"
+    },
+    {
+      "label": "Aeron 行情流"
+    },
+    {
+      "label": "策略与本地风控"
+    },
+    {
+      "label": "Aeron 执行流"
+    },
+    {
+      "label": "柜台执行与回报"
+    }
   ],
   "nodes": [
     {
@@ -43,7 +64,11 @@
       "stage": 0,
       "row": 0,
       "sources": [
-        { "path": "ctp-adapter/src/ctp_aeron_bridge.h", "line": 336, "end_line": 353 }
+        {
+          "path": "ctp-adapter/src/ctp_aeron_bridge.h",
+          "line": 336,
+          "end_line": 353
+        }
       ]
     },
     {
@@ -55,8 +80,16 @@
       "stage": 0,
       "row": 2,
       "sources": [
-        { "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueMain.java", "line": 17, "end_line": 25 },
-        { "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueGateway.java", "line": 105, "end_line": 107 }
+        {
+          "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueMain.java",
+          "line": 17,
+          "end_line": 25
+        },
+        {
+          "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueGateway.java",
+          "line": 105,
+          "end_line": 107
+        }
       ]
     },
     {
@@ -68,8 +101,16 @@
       "stage": 1,
       "row": 1,
       "sources": [
-        { "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java", "line": 3, "end_line": 5 },
-        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronMarketData.java", "line": 20, "end_line": 30 }
+        {
+          "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java",
+          "line": 3,
+          "end_line": 5
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronMarketData.java",
+          "line": 20,
+          "end_line": 30
+        }
       ]
     },
     {
@@ -81,8 +122,16 @@
       "stage": 2,
       "row": 1,
       "sources": [
-        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java", "line": 195, "end_line": 217 },
-        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java", "line": 44, "end_line": 52 }
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 195,
+          "end_line": 217
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java",
+          "line": 44,
+          "end_line": 52
+        }
       ]
     },
     {
@@ -94,8 +143,16 @@
       "stage": 2,
       "row": 3,
       "sources": [
-        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/StrategyPnlPublisher.java", "line": 19, "end_line": 28 },
-        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java", "line": 113, "end_line": 120 }
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/StrategyPnlPublisher.java",
+          "line": 19,
+          "end_line": 28
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 113,
+          "end_line": 120
+        }
       ]
     },
     {
@@ -107,7 +164,11 @@
       "stage": 3,
       "row": 1,
       "sources": [
-        { "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java", "line": 6, "end_line": 23 }
+        {
+          "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java",
+          "line": 6,
+          "end_line": 23
+        }
       ]
     },
     {
@@ -119,8 +180,16 @@
       "stage": 4,
       "row": 0,
       "sources": [
-        { "path": "deploy/runtime-agent-simnow.properties.example", "line": 18, "end_line": 22 },
-        { "path": "ctp-adapter/src/ctp_aeron_bridge.h", "line": 209, "end_line": 224 }
+        {
+          "path": "deploy/runtime-agent-simnow.properties.example",
+          "line": 18,
+          "end_line": 22
+        },
+        {
+          "path": "ctp-adapter/src/ctp_aeron_bridge.h",
+          "line": 209,
+          "end_line": 224
+        }
       ]
     },
     {
@@ -132,21 +201,130 @@
       "stage": 4,
       "row": 2,
       "sources": [
-        { "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueMain.java", "line": 17, "end_line": 25 }
+        {
+          "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueMain.java",
+          "line": 17,
+          "end_line": 25
+        }
       ]
     }
   ],
   "flows": [
-    { "id": "ctp-md", "from": "ctp_md", "to": "md_lane", "label": "行情 tick", "classification": "5 档盘口", "variant": "emphasis" },
-    { "id": "sim-md", "from": "sim_md", "to": "md_lane", "label": "行情 tick", "classification": "撮合行情", "variant": "emphasis" },
-    { "id": "md-runner", "from": "md_lane", "to": "runner", "label": "MarketData", "classification": "订阅", "variant": "emphasis" },
-    { "id": "runner-order", "from": "runner", "to": "order_lane", "label": "OrderRequestV2", "classification": "含 requestId", "variant": "emphasis" },
-    { "id": "order-ors", "from": "order_lane", "to": "ors", "label": "报单 / 撤单", "classification": "fencing", "variant": "emphasis" },
-    { "id": "order-simvenue", "from": "order_lane", "to": "simvenue", "label": "报单 / 撤单", "classification": "fencing", "variant": "emphasis" },
-    { "id": "ors-fill", "from": "ors", "to": "order_lane", "label": "OrderUpdate / Trade", "classification": "柜台回报" },
-    { "id": "simvenue-fill", "from": "simvenue", "to": "order_lane", "label": "OrderUpdate / Trade", "classification": "撮合回报" },
-    { "id": "fill-runner", "from": "order_lane", "to": "runner", "label": "回报 → 本地风控", "classification": "持仓 / 可用" },
-    { "id": "fill-ledger", "from": "order_lane", "to": "ledger", "label": "成交 → 持仓 / PnL", "classification": "FIFO 归属" }
+    {
+      "id": "ctp-md",
+      "from": "ctp_md",
+      "to": "md_lane",
+      "label": "行情 tick",
+      "classification": "5 档盘口",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sim-md",
+      "from": "sim_md",
+      "to": "md_lane",
+      "label": "行情 tick",
+      "classification": "撮合行情",
+      "variant": "emphasis"
+    },
+    {
+      "id": "md-runner",
+      "from": "md_lane",
+      "to": "runner",
+      "label": "MarketData",
+      "classification": "订阅",
+      "variant": "emphasis"
+    },
+    {
+      "id": "runner-order",
+      "from": "runner",
+      "to": "order_lane",
+      "label": "OrderRequestV2",
+      "classification": "含 requestId",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        637,
+        258
+      ],
+      "route": "straight"
+    },
+    {
+      "id": "order-ors",
+      "from": "order_lane",
+      "to": "ors",
+      "label": "报单 / 撤单",
+      "classification": "fencing",
+      "variant": "emphasis"
+    },
+    {
+      "id": "order-simvenue",
+      "from": "order_lane",
+      "to": "simvenue",
+      "label": "报单 / 撤单",
+      "classification": "fencing",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ors-fill",
+      "from": "ors",
+      "to": "order_lane",
+      "label": "OrderUpdate / Trade",
+      "classification": "柜台回报"
+    },
+    {
+      "id": "simvenue-fill",
+      "from": "simvenue",
+      "to": "order_lane",
+      "label": "OrderUpdate / Trade",
+      "classification": "撮合回报"
+    },
+    {
+      "id": "fill-runner",
+      "from": "order_lane",
+      "to": "runner",
+      "label": "回报 → 本地风控",
+      "classification": "持仓 / 可用",
+      "fromSide": "top",
+      "toSide": "top",
+      "via": [
+        [
+          745,
+          200
+        ],
+        [
+          530,
+          200
+        ]
+      ],
+      "labelAt": [
+        637,
+        186
+      ]
+    },
+    {
+      "id": "fill-ledger",
+      "from": "order_lane",
+      "to": "ledger",
+      "label": "成交 → 持仓 / PnL",
+      "classification": "FIFO 归属",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "via": [
+        [
+          745,
+          330
+        ],
+        [
+          530,
+          330
+        ]
+      ],
+      "labelAt": [
+        637,
+        318
+      ]
+    }
   ],
   "cards": [
     {
