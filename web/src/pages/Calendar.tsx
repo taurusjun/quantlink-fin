@@ -9,6 +9,10 @@ import {
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   FormControlLabel,
   IconButton,
@@ -68,6 +72,18 @@ type InstrumentOption = {
   active: boolean
 }
 
+type DaySession = {
+  type: 'DAY' | 'NIGHT'
+  enabled: boolean
+  start: string
+  end: string
+}
+
+type DayEdit = {
+  date: string
+  rows: DaySession[]
+}
+
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
 function dateLabel(value: string) {
@@ -100,6 +116,8 @@ export default function Calendar() {
   const [overrideStart, setOverrideStart] = useState('')
   const [overrideEnd, setOverrideEnd] = useState('')
   const [overrideReason, setOverrideReason] = useState('')
+  const [overrides, setOverrides] = useState<Record<string, Record<string, unknown>>>({})
+  const [dayEdit, setDayEdit] = useState<DayEdit | null>(null)
 
   const loadSessions = (instrument: string) => {
     setSessionBusy(true)
@@ -154,6 +172,88 @@ export default function Calendar() {
         + `${overrideEnabled ? '已启用' : '已取消'}`)
     } catch (ex) {
       setSessionMessage(ex instanceof Error ? ex.message : '按日覆盖保存失败')
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!sessionInstrument || !view?.days.length) return
+    const from = view.days[0].date
+    const to = view.days[view.days.length - 1].date
+    apiGet<Array<Record<string, unknown>>>(
+      `/api/v1/instruments/${encodeURIComponent(sessionInstrument)}/sessions/overrides`
+      + `?from=${from}&to=${to}`)
+      .then((rows) => {
+        const map: Record<string, Record<string, unknown>> = {}
+        for (const row of rows) {
+          const date = String(row.trade_date ?? '').slice(0, 10)
+          map[`${date}:${String(row.session_type)}`] = row
+        }
+        setOverrides(map)
+      })
+      .catch(() => setOverrides({}))
+  }, [sessionInstrument, view])
+
+  const sessionFor = (date: string, type: 'DAY' | 'NIGHT') => {
+    const base = sessions.find((row) => row.session_type === type)
+      ?? defaultSessions.find((row) => row.session_type === type)!
+    const override = overrides[`${date}:${type}`]
+    return {
+      enabled: override ? override.enabled !== false : true,
+      start: override?.start_time ? String(override.start_time) : base.start_time,
+      end: override?.end_time ? String(override.end_time) : base.end_time,
+      overridden: Boolean(override),
+    }
+  }
+
+  const openDay = (date: string) => {
+    setDayEdit({
+      date,
+      rows: (['DAY', 'NIGHT'] as const).map((type) => {
+        const session = sessionFor(date, type)
+        return {
+          type,
+          enabled: session.enabled,
+          start: session.start,
+          end: session.end,
+        }
+      }),
+    })
+  }
+
+  const saveDay = async () => {
+    if (!sessionInstrument || !dayEdit) return
+    setSessionBusy(true)
+    setSessionMessage('')
+    try {
+      for (const row of dayEdit.rows) {
+        await apiPut(
+          `/api/v1/instruments/${encodeURIComponent(sessionInstrument)}/sessions/overrides`
+          + `/${dayEdit.date}/${row.type}`,
+          {
+            enabled: row.enabled,
+            startTime: row.start || null,
+            endTime: row.end || null,
+            reason: '交易日历按日编辑',
+          })
+      }
+      setSessionMessage(`${dayEdit.date} 交易时段已保存`)
+      setDayEdit(null)
+      const from = view?.days[0]?.date
+      const to = view?.days[view.days.length - 1]?.date
+      if (from && to) {
+        const rows = await apiGet<Array<Record<string, unknown>>>(
+          `/api/v1/instruments/${encodeURIComponent(sessionInstrument)}/sessions/overrides`
+          + `?from=${from}&to=${to}`)
+        const map: Record<string, Record<string, unknown>> = {}
+        for (const item of rows) {
+          map[`${String(item.trade_date).slice(0, 10)}:${String(item.session_type)}`] = item
+        }
+        setOverrides(map)
+      }
+    } catch (ex) {
+      setSessionMessage(ex instanceof Error ? ex.message : '按日时段保存失败')
     } finally {
       setSessionBusy(false)
     }
@@ -420,50 +520,67 @@ export default function Calendar() {
               </Typography>
             ))}
             {blanks.map((i) => <Box key={`blank-${i}`} sx={{ minHeight: { xs: 58, md: 76 } }} />)}
-            {view?.days.map((day) => (
-              <Tooltip key={day.date} title={
-                `${day.date} · ${day.trading ? '交易日' : day.weekend ? '周末' : '休市'}`
-              }>
-                <Box
-                  sx={{
-                    minHeight: { xs: 58, md: 76 },
-                    borderRadius: 1.5,
-                    p: { xs: 0.6, md: 1 },
-                    border: 1,
-                    borderColor: day.today ? 'primary.main' : 'divider',
-                    bgcolor: day.trading
-                      ? alpha(theme.palette.success.main, day.today ? 0.18 : 0.07)
-                      : day.weekend
-                        ? alpha(theme.palette.text.disabled, 0.05)
-                        : alpha(theme.palette.warning.main, 0.08),
-                    opacity: day.past && !day.today ? 0.55 : 1,
-                    transition: 'transform 120ms ease, box-shadow 120ms ease',
-                    '&:hover': { transform: 'translateY(-1px)', boxShadow: 2 },
-                    boxShadow: day.today ? 1 : 0,
-                  }}
-                >
-                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        fontWeight: day.today ? 800 : 600,
-                        color: day.today ? 'primary.main' : 'text.primary',
-                      }}
-                    >
-                      {new Date(`${day.date}T00:00:00`).getDate()}
-                    </Typography>
-                    {day.today && <Chip size="small" color="primary" label="今天" sx={{ height: 18, fontSize: 10 }} />}
-                  </Stack>
-                  {day.trading ? (
-                    <Typography variant="caption" color="success.main" sx={{ fontWeight: 600 }}>交易</Typography>
-                  ) : (
-                    <Typography variant="caption" color={day.weekend ? 'text.disabled' : 'warning.main'}>
-                      {day.weekend ? '周末' : '休市'}
-                    </Typography>
-                  )}
-                </Box>
-              </Tooltip>
-            ))}
+            {view?.days.map((day) => {
+              const daySession = sessionFor(day.date, 'DAY')
+              const nightSession = sessionFor(day.date, 'NIGHT')
+              return (
+                <Tooltip key={day.date} title={
+                  `${day.date} · 点击编辑交易时段`
+                  + (day.trading ? '' : day.weekend ? ' · 周末' : ' · 休市')
+                }>
+                  <Box
+                    onClick={() => openDay(day.date)}
+                    sx={{
+                      minHeight: { xs: 72, md: 94 },
+                      borderRadius: 1.5,
+                      p: { xs: 0.6, md: 1 },
+                      border: 1,
+                      borderColor: day.today ? 'primary.main' : 'divider',
+                      bgcolor: day.trading
+                        ? alpha(theme.palette.success.main, day.today ? 0.18 : 0.07)
+                        : day.weekend
+                          ? alpha(theme.palette.text.disabled, 0.05)
+                          : alpha(theme.palette.warning.main, 0.08),
+                      opacity: day.past && !day.today ? 0.55 : 1,
+                      transition: 'transform 120ms ease, box-shadow 120ms ease',
+                      cursor: 'pointer',
+                      '&:hover': { transform: 'translateY(-1px)', boxShadow: 2 },
+                      boxShadow: day.today ? 1 : 0,
+                    }}
+                  >
+                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          fontWeight: day.today ? 800 : 600,
+                          color: day.today ? 'primary.main' : 'text.primary',
+                        }}
+                      >
+                        {new Date(`${day.date}T00:00:00`).getDate()}
+                      </Typography>
+                      {day.today && <Chip size="small" color="primary" label="今天" sx={{ height: 18, fontSize: 10 }} />}
+                    </Stack>
+                    {day.trading ? (
+                      <Stack spacing={0.15} sx={{ mt: 0.3 }}>
+                        <Typography variant="caption" color="success.main"
+                          sx={{ fontSize: 9, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          日 {daySession.enabled ? `${daySession.start}-${daySession.end}` : '休'}
+                        </Typography>
+                        <Typography variant="caption"
+                          color={nightSession.enabled ? 'text.secondary' : 'warning.main'}
+                          sx={{ fontSize: 9, whiteSpace: 'nowrap' }}>
+                          夜 {nightSession.enabled ? `${nightSession.start}-${nightSession.end}` : '休'}
+                        </Typography>
+                      </Stack>
+                    ) : (
+                      <Typography variant="caption" color={day.weekend ? 'text.disabled' : 'warning.main'}>
+                        {day.weekend ? '周末' : '休市'}
+                      </Typography>
+                    )}
+                  </Box>
+                </Tooltip>
+              )
+            })}
           </Box>
         </CardContent>
       </Card>
@@ -488,6 +605,59 @@ export default function Calendar() {
           </Typography>
         </CardContent>
       </Card>
+
+      <Dialog open={Boolean(dayEdit)} onClose={() => !sessionBusy && setDayEdit(null)}
+        fullWidth maxWidth="sm">
+        <DialogTitle>{dayEdit?.date} · 编辑交易时段</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            合约 {sessionInstrument}。保存的是该日期的覆盖时段，不影响合约默认时段。
+          </Typography>
+          <Stack spacing={2}>
+            {dayEdit?.rows.map((row, index) => (
+              <Box key={row.type} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1.5 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="subtitle2">{row.type === 'DAY' ? '日盘' : '夜盘'}</Typography>
+                  <FormControlLabel
+                    control={<Switch checked={row.enabled}
+                      onChange={(event) => setDayEdit((current) => current ? {
+                        ...current,
+                        rows: current.rows.map((item, rowIndex) => rowIndex === index
+                          ? { ...item, enabled: event.target.checked } : item),
+                      } : current)} />}
+                    label={row.enabled ? '启用' : '取消'} />
+                </Stack>
+                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                  <TextField size="small" type="time" label="开始" value={row.start}
+                    disabled={!row.enabled}
+                    onChange={(event) => setDayEdit((current) => current ? {
+                      ...current,
+                      rows: current.rows.map((item, rowIndex) => rowIndex === index
+                        ? { ...item, start: event.target.value } : item),
+                    } : current)}
+                    InputLabelProps={{ shrink: true }} fullWidth />
+                  <TextField size="small" type="time" label="结束" value={row.end}
+                    disabled={!row.enabled}
+                    onChange={(event) => setDayEdit((current) => current ? {
+                      ...current,
+                      rows: current.rows.map((item, rowIndex) => rowIndex === index
+                        ? { ...item, end: event.target.value } : item),
+                    } : current)}
+                    InputLabelProps={{ shrink: true }} fullWidth />
+                </Stack>
+              </Box>
+            ))}
+          </Stack>
+          {sessionMessage && <Alert severity={sessionMessage.includes('失败') ? 'error' : 'success'}
+            sx={{ mt: 2 }}>{sessionMessage}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDayEdit(null)} disabled={sessionBusy}>取消</Button>
+          <Button variant="contained" onClick={() => void saveDay()} disabled={sessionBusy}>
+            保存当天时段
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   )
 }

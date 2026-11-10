@@ -310,6 +310,7 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] 验证：`t030-trader-ux`、`t030-smoke` 通过，页面 900/760px 无横向溢出
 - [x] 交易日历交易时段：
   - 日历页合约改为读取 `/api/v1/instruments`，不再写死 au2612
+  - 日历格子直接显示所选合约的日盘/夜盘时段；点击日期弹出当天时段编辑
   - 可查看/保存所选合约 DAY/NIGHT 起止时间
   - 新增按日期覆盖 `trading_session_overrides`：支持某一天取消日盘/夜盘或改时间
   - 订单风控、Pair runtime sessions 读取生效覆盖；实测 2026-11-13 夜盘禁用后 pair runtime 不再返回夜盘
