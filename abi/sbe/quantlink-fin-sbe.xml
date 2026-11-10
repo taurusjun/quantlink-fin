@@ -331,6 +331,7 @@
         <field name="deploymentGeneration" id="16" type="uint64"/>
         <field name="orderEpoch" id="17" type="uint64"/>
         <field name="fencingToken" id="18" type="uint64"/>
+        <field name="settlementPrice" id="19" type="double"/>
     </sbe:message>
 
     <sbe:message name="StrategyPnl" id="25" description="Agent-owned strategy PnL snapshot">
@@ -407,4 +408,12 @@
         <field name="timestamp" id="10" type="uint64"/>
     </sbe:message>
 
+
+    <sbe:message name="IndicatorValue" id="27" description="Agent-computed strategy indicator">
+        <field name="strategyId" id="1" type="StrategyKey"/>
+        <field name="indicatorId" id="2" type="InstrumentId"/>
+        <field name="value" id="3" type="double"/>
+        <field name="timestamp" id="4" type="uint64"/>
+        <field name="stale" id="5" type="uint8"/>
+    </sbe:message>
 </sbe:messageSchema>

@@ -37,6 +37,7 @@ VALUES
     ('portfolio_snapshot', '组合账户快照', 'INTERNAL', '*/10 * * * * *', TRUE, FALSE),
     ('indicator_history', '指标日历史采集', 'INTERNAL', '0 10 15 * * MON-FRI', TRUE, TRUE),
     ('retention_cleanup', '可观测数据保留清理', 'INTERNAL', '0 30 3 * * *', TRUE, FALSE),
+    ('settlement', 'CTP 日终结算', 'INTERNAL', '0 20 15 * * MON-FRI', TRUE, TRUE),
     ('ctp_close_query', 'CTP 收盘账户/持仓查询', 'AGENT', '15:00,02:30', TRUE, TRUE),
-    ('fee_refresh', 'CTP 费率/保证金刷新', 'SYSTEMD_READONLY', '15:05', TRUE, TRUE)
+    ('fee_refresh', 'CTP 费率/保证金刷新', 'SYSTEMD_READONLY', '15:05,02:35', TRUE, TRUE)
 ON CONFLICT (job_key) DO NOTHING;

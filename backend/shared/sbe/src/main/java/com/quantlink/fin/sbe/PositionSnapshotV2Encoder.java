@@ -10,7 +10,7 @@ import org.agrona.MutableDirectBuffer;
 @SuppressWarnings("all")
 public final class PositionSnapshotV2Encoder
 {
-    public static final int BLOCK_LENGTH = 176;
+    public static final int BLOCK_LENGTH = 184;
     public static final int TEMPLATE_ID = 24;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -1301,6 +1301,58 @@ public final class PositionSnapshotV2Encoder
     public PositionSnapshotV2Encoder fencingToken(final long value)
     {
         buffer.putLong(offset + 168, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int settlementPriceId()
+    {
+        return 19;
+    }
+
+    public static int settlementPriceSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int settlementPriceEncodingOffset()
+    {
+        return 176;
+    }
+
+    public static int settlementPriceEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String settlementPriceMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static double settlementPriceNullValue()
+    {
+        return Double.NaN;
+    }
+
+    public static double settlementPriceMinValue()
+    {
+        return -1.7976931348623157E308d;
+    }
+
+    public static double settlementPriceMaxValue()
+    {
+        return 1.7976931348623157E308d;
+    }
+
+    public PositionSnapshotV2Encoder settlementPrice(final double value)
+    {
+        buffer.putDouble(offset + 176, value, BYTE_ORDER);
         return this;
     }
 

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.SettlementPriceMapper">
+
+    <insert id="upsert">
+        INSERT INTO instrument_settlement_prices
+            (instrument_id, trading_day, price, source)
+        VALUES (#{instrumentId}, #{tradingDay}::date, #{price}, #{source})
+        ON CONFLICT (instrument_id, trading_day) DO UPDATE SET
+            price = EXCLUDED.price,
+            source = EXCLUDED.source,
+            as_of = now()
+    </insert>
+
+    <select id="findDay" resultType="java.util.Map">
+        SELECT instrument_id, price
+        FROM instrument_settlement_prices
+        WHERE trading_day = #{tradingDay}::date
+    </select>
+</mapper>

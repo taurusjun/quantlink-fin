@@ -1,8 +1,11 @@
 [Unit]
-Description=Refresh instrument fees after day session
+Description=Refresh instrument fees after day and night sessions
 
 [Timer]
+# Day session close 15:00; night session close 02:30 belongs to the previous
+# trading day, including Friday night -> Saturday 02:35.
 OnCalendar=Mon..Fri *-*-* 15:05:00
+OnCalendar=Tue..Sat *-*-* 02:35:00
 Persistent=true
 Unit=quantlink-fin-fee-refresh.service
 

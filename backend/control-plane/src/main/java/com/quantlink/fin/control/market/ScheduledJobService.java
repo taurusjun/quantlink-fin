@@ -31,13 +31,15 @@ public class ScheduledJobService {
                                TradingCalendarService calendar,
                                PortfolioSnapshotTask portfolio,
                                IndicatorHistoryTask indicators,
-                               RetentionTask retention) {
+                               RetentionTask retention,
+                               SettlementTask settlement) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.calendar = calendar;
         handlers.put("portfolio_snapshot", portfolio::collect);
         handlers.put("indicator_history", indicators::captureClose);
         handlers.put("retention_cleanup", retention::prune);
+        handlers.put("settlement", settlement::run);
     }
 
     @PostConstruct

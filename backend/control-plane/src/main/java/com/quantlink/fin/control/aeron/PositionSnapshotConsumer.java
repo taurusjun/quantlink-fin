@@ -89,7 +89,8 @@ public class PositionSnapshotConsumer {
                                 decoder.todayLong(), decoder.todayShort(),
                                 decoder.yesterdayLong(), decoder.yesterdayShort(),
                                 decoder.avgPrice(), decoder.longAvgPrice(),
-                                decoder.shortAvgPrice(), decoder.timestamp()));
+                                decoder.shortAvgPrice(), decoder.settlementPrice(),
+                                decoder.timestamp()));
                         broadcaster.broadcast("{\"type\":\"account_position\",\"accountId\":\""
                             + account.replace("\"", "\\\"") + "\",\"instrumentId\":\""
                             + instrument.replace("\"", "\\\"") + "\",\"exchange\":\""

@@ -1,11 +1,33 @@
 #!/bin/bash
-# Weekday post-close fee refresh from CTP, then import into instrument_fees.
+# Post-close fee refresh from CTP, then import into instrument_fees.
+# Day run: 15:05. Night run: 02:35 on the calendar day after the night session;
+# the previous calendar day is the trading day that owns that night session.
 set -u
-STATUS="$(curl -sk -u test_admin:test --max-time 10 \
-  http://127.0.0.1:18081/api/v1/calendar/status 2>/dev/null || true)"
-if ! echo "$STATUS" | grep -q '"todayTradingDay":true'; then
-  logger -t quantlink-fin-fee-refresh "non-trading day, skip"
-  exit 0
+HOUR="$(date +%H)"
+if [ "$HOUR" -lt 6 ]; then
+  PREV="$(date -d yesterday +%F)"
+  YM="$(date -d yesterday +%Y-%m)"
+  MONTH_JSON="$(curl -sk -u test_admin:test --max-time 10 \
+    "http://127.0.0.1:18081/api/v1/calendar/month?year=${YM%-*}&month=${YM#*-}" 2>/dev/null || true)"
+  NIGHT_TRADING="$(printf '%s' "$MONTH_JSON" | python3 -c '
+import json,sys
+try:
+ d=json.load(sys.stdin)
+ print("true" if any(x.get("date")==sys.argv[1] and x.get("trading") for x in d.get("days",[])) else "false")
+except Exception:
+ print("false")
+' "$PREV" 2>/dev/null || echo false)"
+  if [ "$NIGHT_TRADING" != "true" ]; then
+    logger -t quantlink-fin-fee-refresh "non-trading night session ($PREV), skip"
+    exit 0
+  fi
+else
+  STATUS="$(curl -sk -u test_admin:test --max-time 10 \
+    http://127.0.0.1:18081/api/v1/calendar/status 2>/dev/null || true)"
+  if ! echo "$STATUS" | grep -q '"todayTradingDay":true'; then
+    logger -t quantlink-fin-fee-refresh "non-trading day, skip"
+    exit 0
+  fi
 fi
 
 # A second CTP login would kick the agent's live trader session. The agent

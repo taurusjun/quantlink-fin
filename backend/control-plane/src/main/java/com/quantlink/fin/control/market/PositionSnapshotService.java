@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.mapper.PositionSnapshotMapper;
+import com.quantlink.fin.control.mapper.SettlementPriceMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,13 +12,20 @@ import java.util.List;
 public class PositionSnapshotService {
     public record Row(String instrumentId, int longQty, int shortQty, int todayLong,
                       int todayShort, int yesterdayLong, int yesterdayShort, double avgPrice,
-                      double longAvgPrice, double shortAvgPrice, long timestamp) {
+                      double longAvgPrice, double shortAvgPrice, double settlementPrice,
+                      long timestamp) {
     }
 
     private final PositionSnapshotMapper mapper;
+    private final SettlementPriceMapper settlementPrices;
+    private final TradingCalendarService calendar;
 
-    public PositionSnapshotService(PositionSnapshotMapper mapper) {
+    public PositionSnapshotService(PositionSnapshotMapper mapper,
+                                   SettlementPriceMapper settlementPrices,
+                                   TradingCalendarService calendar) {
         this.mapper = mapper;
+        this.settlementPrices = settlementPrices;
+        this.calendar = calendar;
     }
 
     @Transactional
@@ -49,6 +57,10 @@ public class PositionSnapshotService {
             mapper.upsertPosition(accountId, row.instrumentId(), row.longQty(), row.shortQty(),
                 row.todayLong(), row.todayShort(), row.yesterdayLong(), row.yesterdayShort(),
                 avg, longAvg, shortAvg);
+            if (row.settlementPrice() > 0) {
+                settlementPrices.upsert(row.instrumentId(),
+                    calendar.tradingDayForNow().toString(), row.settlementPrice(), "CTP");
+            }
         }
     }
 }
