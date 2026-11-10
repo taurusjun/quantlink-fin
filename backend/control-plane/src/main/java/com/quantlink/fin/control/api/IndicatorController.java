@@ -3,6 +3,7 @@ package com.quantlink.fin.control.api;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.IndicatorMapper;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,11 +42,11 @@ public class IndicatorController {
 
     private static final String[] INDICATOR_COLUMNS = {
         "id", "name", "indicator_type", "symbol", "strategy_id", "timeframe", "params_json",
-        "unit", "color", "warning_threshold", "critical_threshold", "enabled",
-        "value", "status", "message", "value_ts"
+        "unit", "color", "version", "warning_threshold", "critical_threshold", "enabled",
+        "value", "status", "message", "value_ts", "value_version"
     };
     private static final String[] HISTORY_COLUMNS = {
-        "ts", "value", "status", "message"
+        "ts", "version", "value", "status", "message"
     };
 
     private final IndicatorMapper mapper;
@@ -77,6 +78,11 @@ public class IndicatorController {
         return withResponseColumns(mapper.history(id, bounded), HISTORY_COLUMNS);
     }
 
+    @GetMapping("/{id}/versions")
+    public List<Map<String, Object>> versions(@PathVariable String id) {
+        return mapper.listVersions(id);
+    }
+
     @PostMapping
     public Map<String, Object> create(@RequestBody IndicatorRequest request, Principal principal) {
         Map<String, Object> row = new LinkedHashMap<>();
@@ -98,9 +104,32 @@ public class IndicatorController {
     }
 
     @PutMapping("/{id}")
+    @Transactional
     public Map<String, Object> update(@PathVariable String id,
                                       @RequestBody IndicatorRequest request,
                                       Principal principal) {
+        Map<String, Object> existing = mapper.findById(id);
+        if (existing == null) {
+            throw new IllegalArgumentException("unknown indicator: " + id);
+        }
+        if (Boolean.FALSE.equals(request.enabled())
+            && existing.get("strategy_id") != null
+            && !String.valueOf(existing.get("strategy_id")).isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT,
+                "indicator is referenced by a strategy; unbind before disabling");
+        }
+        boolean definitionChanged = changed(existing, "name", request.name())
+            || changed(existing, "indicator_type", request.indicatorType())
+            || changed(existing, "symbol", request.symbol())
+            || changed(existing, "strategy_id", request.strategyId())
+            || changed(existing, "timeframe", request.timeframe())
+            || changed(existing, "params_json", request.paramsJson());
+        if (definitionChanged) {
+            String actor = principal == null ? "system" : principal.getName();
+            mapper.archiveCurrent(id, actor);
+            mapper.bumpVersion(id);
+        }
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", id);
         row.put("name", request.name());
@@ -119,7 +148,19 @@ public class IndicatorController {
             throw new IllegalArgumentException("unknown indicator: " + id);
         }
         audit(principal, "UPDATE_INDICATOR", id);
-        return Map.of("id", id, "updated", updated);
+        Map<String, Object> after = mapper.findById(id);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", id);
+        out.put("updated", updated);
+        out.put("version", after == null ? null : after.get("version"));
+        return out;
+    }
+
+    private static boolean changed(Map<String, Object> existing, String key, Object requested) {
+        if (requested == null) return false;
+        Object current = existing.get(key);
+        if (current == null) return !String.valueOf(requested).isBlank();
+        return !String.valueOf(current).equals(String.valueOf(requested));
     }
 
     @PostMapping("/{id}/values")

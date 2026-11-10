@@ -43,6 +43,8 @@ type Indicator = {
   params_json: string
   unit: string
   color: string
+  version?: number
+  value_version?: number
   warning_threshold: number | null
   critical_threshold: number | null
   enabled: boolean
@@ -295,6 +297,8 @@ export default function Indicators() {
                   <Stack direction="row" spacing={1} alignItems="center">
                     <InsightsIcon sx={{ fontSize: 17, color: row.color }} />
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.name}</Typography>
+                    <Chip size="small" variant="outlined" label={`v${row.version ?? 1}`}
+                      sx={{ height: 18, fontSize: 10 }} />
                   </Stack>
                   <Typography variant="caption" color="text.secondary">
                     {row.indicator_type} · {row.symbol} · {row.timeframe}

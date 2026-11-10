@@ -198,6 +198,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 三表总大小超过预算（默认 4GB）raise `RETENTION_TABLE_SIZE` P2，恢复后 resolve
   - 单测：`RetentionTaskTest`
   - 仍未做：冷归档到对象存储/分区表；仅删除，不做降采样
+- [x] P1-05b 指标版本/引用：
+  - `indicator_defs.version` + `indicator_versions` 历史归档；口径字段变化自动 archive+bump
+  - `indicator_values.version` 由当前定义版本写入；历史 API 返回 version
+  - 策略引用中的指标禁止直接停用，需先解绑（409）
+  - 实测：创建 v1 → 改参数 v2，归档 v1；绑定策略后停用返回 409；测试数据已清理
+  - 仍未做：UI 版本历史抽屉/引用关系图（P2-03）
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

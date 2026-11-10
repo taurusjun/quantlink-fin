@@ -25,6 +25,12 @@ public interface IndicatorMapper {
                     @Param("status") String status,
                     @Param("message") String message);
 
+    int archiveCurrent(@Param("id") String id, @Param("archivedBy") String archivedBy);
+
+    int bumpVersion(@Param("id") String id);
+
+    List<Map<String, Object>> listVersions(@Param("id") String id);
+
     Double latestFillLatency(@Param("strategyId") String strategyId);
 
     List<Double> dailyHistory(@Param("indicatorId") String indicatorId,

@@ -5,12 +5,12 @@
 
     <sql id="indicatorColumns">
         SELECT d.id, d.name, d.indicator_type, d.symbol, d.strategy_id, d.timeframe,
-               d.params_json::text AS params_json, d.unit, d.color,
+               d.params_json::text AS params_json, d.unit, d.color, d.version,
                d.warning_threshold, d.critical_threshold, d.enabled,
-               v.value, v.status, v.message, v.ts AS value_ts
+               v.value, v.status, v.message, v.ts AS value_ts, v.version AS value_version
         FROM indicator_defs d
         LEFT JOIN LATERAL (
-            SELECT value, status, message, ts
+            SELECT version, value, status, message, ts
             FROM indicator_values
             WHERE indicator_id = d.id
             ORDER BY ts DESC LIMIT 1
@@ -36,7 +36,7 @@
     </select>
 
     <select id="history" resultType="java.util.Map">
-        SELECT ts, value, status, message
+        SELECT ts, version, value, status, message
         FROM indicator_values
         WHERE indicator_id = #{id}
         ORDER BY ts DESC LIMIT #{limit}
@@ -98,7 +98,36 @@
     </insert>
 
     <insert id="insertValue">
-        INSERT INTO indicator_values (indicator_id, value, status, message)
-        VALUES (#{indicatorId}, #{value}, #{status}, #{message})
+        INSERT INTO indicator_values (indicator_id, version, value, status, message)
+        SELECT id, version, #{value}, #{status}, #{message}
+        FROM indicator_defs WHERE id = #{indicatorId}
     </insert>
+
+    <insert id="archiveCurrent">
+        INSERT INTO indicator_versions
+            (indicator_id, version, name, indicator_type, symbol, strategy_id, timeframe,
+             params_json, unit, color, warning_threshold, critical_threshold, enabled,
+             archived_by)
+        SELECT id, version, name, indicator_type, symbol, strategy_id, timeframe,
+               params_json, unit, color, warning_threshold, critical_threshold, enabled,
+               #{archivedBy}
+        FROM indicator_defs WHERE id = #{id}
+        ON CONFLICT (indicator_id, version) DO NOTHING
+    </insert>
+
+    <update id="bumpVersion">
+        UPDATE indicator_defs SET version = version + 1, updated_at = now()
+        WHERE id = #{id}
+    </update>
+
+    <select id="listVersions" resultType="java.util.Map">
+        SELECT indicator_id, version, name, indicator_type, symbol, strategy_id, timeframe,
+               params_json::text AS params_json, unit, color,
+               warning_threshold, critical_threshold, enabled,
+               to_char(archived_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS archived_at,
+               archived_by
+        FROM indicator_versions
+        WHERE indicator_id = #{id}
+        ORDER BY version DESC
+    </select>
 </mapper>
