@@ -38,31 +38,29 @@ public final class CloseoutGuard {
 
     /**
      * @param minutesBefore how long before session end to flatten
-     * @param tickLookup    scoped tick for an instrument, or null when absent
+     * @param quoteLookup   best bid/ask for an instrument, or null when absent
      */
     public void check(long nowMillis, Portfolio portfolio, OrderGateway gateway,
                       int minutesBefore, Function<String, Quote> quoteLookup) {
         if (minutesBefore <= 0) return;
         LocalDate today = LocalDate.now(ZONE);
-        for (Portfolio.Position position : portfolio.snapshot().values()) {
-            int net = position.netQty();
-            if (net == 0) continue;
-            String instrument = position.instrumentId();
-            if (!gateway.nearSessionEnd(instrument, minutesBefore, nowMillis)) continue;
+        portfolio.forEachOpen((instrument, netQty) -> {
+            int net = netQty;
+            if (!gateway.nearSessionEnd(instrument, minutesBefore, nowMillis)) return;
             String key = instrument + ":" + today;
-            if (fired.contains(key)) continue;
+            if (fired.contains(key)) return;
             Quote quote = quoteLookup.apply(instrument);
             if (quote == null) {
                 // No scoped quote: never invent a price for a closeout. The
                 // control-plane backstop still owns this case.
                 log.warn("[closeout] no scoped tick, deferring instrument=" + instrument);
-                continue;
+                return;
             }
             Side side = net > 0 ? Side.SELL : Side.BUY;
             double raw = net > 0 ? quote.bid() : quote.ask();
             if (raw <= 0) {
                 log.warn("[closeout] no book side, deferring instrument=" + instrument);
-                continue;
+                return;
             }
             double price = gateway.alignPrice(instrument, side, raw);
             try {
@@ -77,6 +75,6 @@ public final class CloseoutGuard {
                 log.error("[closeout] local flatten failed strategy=" + strategyId
                     + " instrument=" + instrument + ": " + ex.getMessage());
             }
-        }
+        });
     }
 }

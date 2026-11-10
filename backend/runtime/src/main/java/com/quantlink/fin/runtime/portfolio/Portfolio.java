@@ -135,6 +135,14 @@ public final class Portfolio {
         return total;
     }
 
+    /** Allocation-free iteration for callers on the strategy loop. */
+    public void forEachOpen(java.util.function.BiConsumer<String, Integer> visitor) {
+        for (Map.Entry<String, State> entry : positions.entrySet()) {
+            if (entry.getValue().netQty == 0) continue;
+            visitor.accept(entry.getKey(), entry.getValue().netQty);
+        }
+    }
+
     public Map<String, Position> snapshot() {
         Map<String, Position> out = new HashMap<>();
         positions.forEach((k, v) -> out.put(k, new Position(k, v.netQty, v.avgPrice)));
