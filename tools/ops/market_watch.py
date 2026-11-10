@@ -122,7 +122,16 @@ def main() -> int:
         low_agents = [r for r in rows if r.get("agents_active", 0) < 3]
         if low_agents:
             problems.append(f"agents inactive in {len(low_agents)}/{len(rows)} samples")
-        stale = [r for r in rows if r.get("indicator_max_ms", 0) < now_ms() - 180_000]
+        # Before the 09:00 open there are no ticks, so indicator staleness is
+        # expected. Only judge freshness once the session is running.
+        def session_started(row) -> bool:
+            try:
+                return row["ts"][11:16] >= "09:00"
+            except Exception:
+                return False
+
+        stale = [r for r in rows
+                 if session_started(r) and r.get("indicator_max_ms", 0) < now_ms() - 180_000]
         if stale:
             problems.append(f"indicator data older than 3min in {len(stale)}/{len(rows)} samples")
         failed = [r for r in rows if r.get("deployments_failed", 0) > 0]
