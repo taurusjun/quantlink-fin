@@ -22,6 +22,13 @@ type Context = {
   status: string
 }
 
+type InstrumentOption = {
+  id: string
+  exchange: string
+  instrument_type: string
+  active: boolean
+}
+
 type Indicator = {
   id: string
   name: string
@@ -66,6 +73,7 @@ export default function StrategyWizard() {
   const [mode, setMode] = useState('SHADOW')
   const [contexts, setContexts] = useState<Context[]>([])
   const [orsId, setOrsId] = useState('')
+  const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const [indicators, setIndicators] = useState<Indicator[]>([])
   const [selectedIndicators, setSelectedIndicators] = useState<string[]>([])
   const [overrideEnabled, setOverrideEnabled] = useState(false)
@@ -91,6 +99,9 @@ export default function StrategyWizard() {
   }, [])
 
   useEffect(() => {
+    apiGet<InstrumentOption[]>('/api/v1/instruments')
+      .then((rows) => setInstruments(rows.filter((row) => row.active !== false)))
+      .catch(() => setInstruments([]))
     apiGet<Indicator[]>('/api/v1/indicators')
       .then((rows) => {
         const enabled = rows.filter((row) => row.enabled !== false)
@@ -229,13 +240,26 @@ export default function StrategyWizard() {
           )}
           {step === 1 && (
             <Stack spacing={2}>
-              <TextField label={type === 'futures_pair' ? '第一腿合约' : '标的/合约'} value={underlying}
-                onChange={(e) => setUnderlying(e.target.value)} />
+              <TextField select label={type === 'futures_pair' ? '第一腿合约' : '标的/合约'}
+                value={underlying} onChange={(e) => setUnderlying(e.target.value)}>
+                {instruments.map((instrument) => (
+                  <MenuItem key={instrument.id} value={instrument.id}>
+                    {instrument.id} · {instrument.exchange} · {instrument.instrument_type}
+                  </MenuItem>
+                ))}
+              </TextField>
               {type === 'option_quoting' && (
                 <TextField label="到期月" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
               )}
               {type === 'futures_pair' && (
-                <TextField label="第二腿合约" value={leg2} onChange={(e) => setLeg2(e.target.value)} />
+                <TextField select label="第二腿合约" value={leg2}
+                  onChange={(e) => setLeg2(e.target.value)}>
+                  {instruments.map((instrument) => (
+                    <MenuItem key={instrument.id} value={instrument.id}>
+                      {instrument.id} · {instrument.exchange} · {instrument.instrument_type}
+                    </MenuItem>
+                  ))}
+                </TextField>
               )}
             </Stack>
           )}

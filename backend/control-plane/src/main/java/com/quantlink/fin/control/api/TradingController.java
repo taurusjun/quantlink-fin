@@ -79,6 +79,7 @@ public class TradingController {
     private final AccountRiskLimitMapper accountRiskLimits;
     private final StrategyOrderMapper strategyOrders;
     private final InstrumentSessionMapper sessionMapper;
+    private final com.quantlink.fin.control.market.TradingSessionOverrideService sessionOverrides;
     private final InstrumentMarginMapper instrumentMargins;
     private final MarketDataService marketData;
     private final ReconciliationGateService reconciliationGate;
@@ -93,6 +94,7 @@ public class TradingController {
                              AccountRiskLimitMapper accountRiskLimits,
                              StrategyOrderMapper strategyOrders,
                              InstrumentSessionMapper sessionMapper,
+                             com.quantlink.fin.control.market.TradingSessionOverrideService sessionOverrides,
                              InstrumentMarginMapper instrumentMargins,
                              MarketDataService marketData,
                              ReconciliationGateService reconciliationGate,
@@ -109,6 +111,7 @@ public class TradingController {
         this.accountRiskLimits = accountRiskLimits;
         this.strategyOrders = strategyOrders;
         this.sessionMapper = sessionMapper;
+        this.sessionOverrides = sessionOverrides;
         this.instrumentMargins = instrumentMargins;
         this.marketData = marketData;
         this.reconciliationGate = reconciliationGate;
@@ -362,6 +365,10 @@ public class TradingController {
             if (!active) continue;
             java.time.LocalDate sessionDate = overnight && !nowTime.isAfter(end)
                 ? now.minusDays(1).toLocalDate() : now.toLocalDate();
+            if (!sessionOverrides.allowed(instrumentId, sessionDate,
+                String.valueOf(session.get("session_type")))) {
+                continue;
+            }
             java.time.LocalDateTime sessionEnd = java.time.LocalDateTime.of(
                 sessionDate.plusDays(overnight ? 1 : 0), end);
             return now.isBefore(sessionEnd.minusMinutes(3));

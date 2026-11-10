@@ -53,6 +53,7 @@ public class StrategyOrderService {
     private final AccountRiskLimitMapper accountRiskLimits;
     private final AuditMapper auditMapper;
     private final InstrumentSessionMapper sessionMapper;
+    private final TradingSessionOverrideService sessionOverrides;
     private final ManualOrderPublisher orderPublisher;
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
@@ -66,6 +67,7 @@ public class StrategyOrderService {
                                 AccountRiskLimitMapper accountRiskLimits,
                                 AuditMapper auditMapper,
                                 InstrumentSessionMapper sessionMapper,
+                                TradingSessionOverrideService sessionOverrides,
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore,
                                 StrategyPnlService strategyPnlService,
@@ -80,6 +82,7 @@ public class StrategyOrderService {
         this.accountRiskLimits = accountRiskLimits;
         this.auditMapper = auditMapper;
         this.sessionMapper = sessionMapper;
+        this.sessionOverrides = sessionOverrides;
         this.orderPublisher = orderPublisher;
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
@@ -408,6 +411,10 @@ public class StrategyOrderService {
             LocalDate sessionDate = overnight && !nowTime.isAfter(end)
                 ? LocalDate.now(ZONE).minusDays(1)
                 : LocalDate.now(ZONE);
+            if (!sessionOverrides.allowed(instrumentId, sessionDate,
+                String.valueOf(session.get("session_type")))) {
+                continue;
+            }
             LocalDateTime sessionEnd = LocalDateTime.of(
                 sessionDate.plusDays(overnight ? 1 : 0), end);
             return now.isBefore(sessionEnd.minusMinutes(closeoutMinutes));

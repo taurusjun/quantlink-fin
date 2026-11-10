@@ -308,6 +308,19 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 点击收盘状态打开盘后查询
 - [x] 盘后查询：`/api/v1/calendar/post-close` 返回账户权益/可用/保证金和存储持仓；SIMVENUE-001 当前返回 au2612C920 多 1
 - [x] 验证：`t030-trader-ux`、`t030-smoke` 通过，页面 900/760px 无横向溢出
+- [x] 交易日历交易时段：
+  - 日历页合约改为读取 `/api/v1/instruments`，不再写死 au2612
+  - 可查看/保存所选合约 DAY/NIGHT 起止时间
+  - 新增按日期覆盖 `trading_session_overrides`：支持某一天取消日盘/夜盘或改时间
+  - 订单风控、Pair runtime sessions 读取生效覆盖；实测 2026-11-13 夜盘禁用后 pair runtime 不再返回夜盘
+- [x] 编辑策略增强：
+  - 合约改为从合约配置下拉选择
+  - 增加最大持仓、最大亏损
+  - 指标可勾选/取消；保存时复制新增指标、停用移除的策略私有指标
+- [x] 修复运行态：
+  - runtime-runner 仍用 v1 OrderUpdate/Trade 解码，已改 V2；Pair deployment ACK timeout 修复
+  - Pair 补 `sim-venue-pair.properties` 与 agent instance；deployment 25 现为 ACTIVE/RUNNING
+  - 详情页策略状态改用 `strategy_status`，不再显示遗留 `strategies.status`
 
 ## Anti-stop hook
 

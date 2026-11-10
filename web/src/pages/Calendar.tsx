@@ -10,8 +10,11 @@ import {
   CardContent,
   Chip,
   Divider,
+  FormControlLabel,
   IconButton,
+  MenuItem,
   Stack,
+  Switch,
   TextField,
   Tooltip,
   Typography,
@@ -58,6 +61,13 @@ const defaultSessions: TradingSession[] = [
   { session_type: 'NIGHT', start_time: '21:00', end_time: '02:30' },
 ]
 
+type InstrumentOption = {
+  id: string
+  exchange: string
+  instrument_type: string
+  active: boolean
+}
+
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
 function dateLabel(value: string) {
@@ -79,10 +89,17 @@ export default function Calendar() {
   const [upcoming, setUpcoming] = useState<UpcomingDay[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const [sessionInstrument, setSessionInstrument] = useState('au2612')
+  const [instruments, setInstruments] = useState<InstrumentOption[]>([])
+  const [sessionInstrument, setSessionInstrument] = useState('')
   const [sessions, setSessions] = useState<TradingSession[]>(defaultSessions)
   const [sessionBusy, setSessionBusy] = useState(false)
   const [sessionMessage, setSessionMessage] = useState('')
+  const [overrideDate, setOverrideDate] = useState(new Date().toISOString().slice(0, 10))
+  const [overrideType, setOverrideType] = useState<'DAY' | 'NIGHT'>('NIGHT')
+  const [overrideEnabled, setOverrideEnabled] = useState(true)
+  const [overrideStart, setOverrideStart] = useState('')
+  const [overrideEnd, setOverrideEnd] = useState('')
+  const [overrideReason, setOverrideReason] = useState('')
 
   const loadSessions = (instrument: string) => {
     setSessionBusy(true)
@@ -97,6 +114,49 @@ export default function Calendar() {
       })
       .catch((ex) => setSessionMessage(ex instanceof Error ? ex.message : '时段加载失败'))
       .finally(() => setSessionBusy(false))
+  }
+
+  useEffect(() => {
+    if (!sessionInstrument || !overrideDate) return
+    apiGet<Array<Record<string, unknown>>>(
+      `/api/v1/instruments/${encodeURIComponent(sessionInstrument)}/sessions/overrides`
+      + `?from=${overrideDate}&to=${overrideDate}`)
+      .then((rows) => {
+        const row = rows.find((item) => item.session_type === overrideType)
+        setOverrideEnabled(row ? row.enabled !== false : true)
+        setOverrideStart(row?.start_time ? String(row.start_time) : '')
+        setOverrideEnd(row?.end_time ? String(row.end_time) : '')
+        setOverrideReason(row?.reason ? String(row.reason) : '')
+      })
+      .catch(() => {
+        setOverrideEnabled(true)
+        setOverrideStart('')
+        setOverrideEnd('')
+        setOverrideReason('')
+      })
+  }, [sessionInstrument, overrideDate, overrideType])
+
+  const saveOverride = async () => {
+    if (!sessionInstrument) return
+    setSessionBusy(true)
+    setSessionMessage('')
+    try {
+      await apiPut(
+        `/api/v1/instruments/${encodeURIComponent(sessionInstrument)}/sessions/overrides`
+        + `/${overrideDate}/${overrideType}`,
+        {
+          enabled: overrideEnabled,
+          startTime: overrideStart || null,
+          endTime: overrideEnd || null,
+          reason: overrideReason,
+        })
+      setSessionMessage(`${overrideDate} ${overrideType === 'DAY' ? '日盘' : '夜盘'}`
+        + `${overrideEnabled ? '已启用' : '已取消'}`)
+    } catch (ex) {
+      setSessionMessage(ex instanceof Error ? ex.message : '按日覆盖保存失败')
+    } finally {
+      setSessionBusy(false)
+    }
   }
 
   const saveSessions = async () => {
@@ -118,9 +178,20 @@ export default function Calendar() {
   }
 
   useEffect(() => {
-    loadSessions('au2612')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    apiGet<InstrumentOption[]>('/api/v1/instruments')
+      .then((rows) => {
+        const active = rows.filter((row) => row.active !== false)
+          .sort((left, right) => left.id.localeCompare(right.id))
+        setInstruments(active)
+        setSessionInstrument((current) => current || active[0]?.id || '')
+      })
+      .catch(() => setInstruments([]))
   }, [])
+
+  useEffect(() => {
+    if (sessionInstrument) loadSessions(sessionInstrument)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionInstrument])
 
   useEffect(() => {
     let cancelled = false
@@ -250,8 +321,14 @@ export default function Calendar() {
               </Typography>
             </Box>
             <Stack direction="row" spacing={1}>
-              <TextField size="small" label="合约" value={sessionInstrument}
-                onChange={(event) => setSessionInstrument(event.target.value)} sx={{ width: 140 }} />
+              <TextField select size="small" label="合约" value={sessionInstrument}
+                onChange={(event) => setSessionInstrument(event.target.value)} sx={{ width: 190 }}>
+                {instruments.map((instrument) => (
+                  <MenuItem key={instrument.id} value={instrument.id}>
+                    {instrument.id} · {instrument.exchange}
+                  </MenuItem>
+                ))}
+              </TextField>
               <Button size="small" variant="outlined" disabled={sessionBusy}
                 onClick={() => loadSessions(sessionInstrument)}>查询</Button>
               <Button size="small" variant="contained" disabled={sessionBusy}
@@ -278,6 +355,40 @@ export default function Calendar() {
           </Box>
           {sessionMessage && <Alert severity={sessionMessage.includes('失败') ? 'error' : 'success'}
             sx={{ mt: 1.5 }}>{sessionMessage}</Alert>}
+        </CardContent>
+      </Card>
+
+      <Card variant="outlined">
+        <CardContent>
+          <Typography variant="subtitle2">按日期覆盖</Typography>
+          <Typography variant="caption" color="text.secondary">
+            例如取消周五夜盘：选择周五、夜盘、关闭启用并保存；周五日盘不受影响。
+          </Typography>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}
+            alignItems={{ xs: 'stretch', md: 'center' }} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
+            <TextField size="small" type="date" label="日期" value={overrideDate}
+              onChange={(event) => setOverrideDate(event.target.value)}
+              InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
+            <TextField select size="small" label="时段" value={overrideType}
+              onChange={(event) => setOverrideType(event.target.value as 'DAY' | 'NIGHT')}
+              sx={{ width: 120 }}>
+              <MenuItem value="DAY">日盘</MenuItem>
+              <MenuItem value="NIGHT">夜盘</MenuItem>
+            </TextField>
+            <FormControlLabel control={<Switch checked={overrideEnabled}
+              onChange={(event) => setOverrideEnabled(event.target.checked)} />}
+              label={overrideEnabled ? '启用' : '取消'} />
+            <TextField size="small" type="time" label="开始覆盖" value={overrideStart}
+              onChange={(event) => setOverrideStart(event.target.value)}
+              InputLabelProps={{ shrink: true }} sx={{ width: 140 }} />
+            <TextField size="small" type="time" label="结束覆盖" value={overrideEnd}
+              onChange={(event) => setOverrideEnd(event.target.value)}
+              InputLabelProps={{ shrink: true }} sx={{ width: 140 }} />
+            <TextField size="small" label="原因" value={overrideReason}
+              onChange={(event) => setOverrideReason(event.target.value)} sx={{ minWidth: 180 }} />
+            <Button size="small" variant="contained" disabled={sessionBusy || !sessionInstrument}
+              onClick={() => void saveOverride()}>保存覆盖</Button>
+          </Stack>
         </CardContent>
       </Card>
 

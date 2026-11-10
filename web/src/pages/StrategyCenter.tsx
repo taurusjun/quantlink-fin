@@ -36,6 +36,25 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import StarIcon from '@mui/icons-material/Star'
 import StarBorderIcon from '@mui/icons-material/StarBorder'
 
+type InstrumentOption = {
+  id: string
+  exchange: string
+  instrument_type: string
+  active: boolean
+}
+
+type IndicatorOption = {
+  id: string
+  name: string
+  indicator_type: string
+  strategy_id?: string | null
+  unit?: string
+  params_json?: string
+  warning_threshold?: number | null
+  critical_threshold?: number | null
+  enabled: boolean
+}
+
 type Strategy = {
   id: string
   name: string
@@ -381,9 +400,14 @@ export default function StrategyCenter() {
   const [accountDetail, setAccountDetail] = useState<AccountDetail | null>(null)
   const [accountLoading, setAccountLoading] = useState(false)
   const [claim, setClaim] = useState<Unassigned | null>(null)
+  const [instrumentOptions, setInstrumentOptions] = useState<InstrumentOption[]>([])
+  const [indicatorOptions, setIndicatorOptions] = useState<IndicatorOption[]>([])
   const [editSource, setEditSource] = useState<Strategy | null>(null)
   const [editName, setEditName] = useState('')
   const [editTarget, setEditTarget] = useState('')
+  const [editIndicators, setEditIndicators] = useState<string[]>([])
+  const [editMaxPosition, setEditMaxPosition] = useState('20')
+  const [editMaxLoss, setEditMaxLoss] = useState('0')
   const [editLeg1, setEditLeg1] = useState('')
   const [editLeg2, setEditLeg2] = useState('')
   const [editPair, setEditPair] = useState<PairConfig | null>(null)
@@ -420,7 +444,19 @@ export default function StrategyCenter() {
     setEditTarget(String(config.underlying ?? parts[0] ?? ''))
     setEditLeg1(String(config.leg1 ?? parts[0] ?? ''))
     setEditLeg2(String(config.leg2 ?? parts[1] ?? ''))
+    const quoting = (config.quoting ?? {}) as Record<string, unknown>
+    setEditMaxPosition(String(quoting.maxPosition ?? config.maxPosition ?? 20))
+    setEditMaxLoss(String(quoting.maxLoss ?? config.maxLoss ?? 0))
+    const configuredIndicators = Array.isArray(config.indicators)
+      ? config.indicators.map(String) : []
+    setEditIndicators(configuredIndicators)
     setEditPair(null)
+    apiGet<{ indicators?: IndicatorOption[] }>(`/api/v1/strategies/${encodeURIComponent(strategy.id)}`)
+      .then((data) => {
+        const ids = (data.indicators ?? []).map((item) => item.id)
+        if (ids.length) setEditIndicators(ids)
+      })
+      .catch(() => undefined)
     if (strategy.strategyType === 'futures_pair') {
       try {
         const pair = await apiGet<PairConfig>(`/api/v1/strategies/${encodeURIComponent(strategy.id)}/pair-config`)
@@ -449,6 +485,12 @@ export default function StrategyCenter() {
         displayName: editName.trim(),
         underlying: pair ? editLeg1.trim() : editTarget.trim(),
         ...(pair ? { leg1: editLeg1.trim(), leg2: editLeg2.trim() } : {}),
+        quoting: {
+          ...((config.quoting ?? {}) as Record<string, unknown>),
+          maxPosition: Number(editMaxPosition) || 0,
+          maxLoss: Number(editMaxLoss) || 0,
+        },
+        indicators: editIndicators,
       }
       await apiPut(`/api/v1/strategies/${encodeURIComponent(editSource.id)}`, {
         name: editName.trim() || editSource.name,
@@ -463,8 +505,38 @@ export default function StrategyCenter() {
           tickSize: editPair?.tick_size ?? 1,
           entrySpread: editPair?.entry_spread ?? 0.2,
           exitSpread: editPair?.exit_spread ?? 0.1,
-          maxPairPosition: editPair?.max_pair_position ?? 1,
+          maxPairPosition: Number(editMaxPosition) || 1,
         })
+      }
+      const selected = new Set(editIndicators)
+      const privateIndicators = indicatorOptions.filter((item) => item.strategy_id === editSource.id)
+      for (const item of privateIndicators) {
+        if (!selected.has(item.id)) {
+          await apiPut(`/api/v1/indicators/${encodeURIComponent(item.id)}`, {
+            strategyId: null,
+            enabled: false,
+          }).catch(() => undefined)
+        }
+      }
+      let copyIndex = 0
+      for (const id of editIndicators) {
+        if (privateIndicators.some((item) => item.id === id)) continue
+        const source = indicatorOptions.find((item) => item.id === id)
+        if (!source) continue
+        copyIndex += 1
+        await apiPost('/api/v1/indicators', {
+          id: `${editSource.id}-${source.indicator_type.toLowerCase()}-edit-${Date.now()}-${copyIndex}`,
+          name: `${editName.trim() || editSource.name} · ${source.name}`,
+          indicatorType: source.indicator_type,
+          symbol: pair ? editLeg1.trim() : editTarget.trim(),
+          strategyId: editSource.id,
+          timeframe: '1m',
+          paramsJson: source.params_json ?? '{}',
+          unit: source.unit ?? '',
+          warningThreshold: source.warning_threshold ?? null,
+          criticalThreshold: source.critical_threshold ?? null,
+          enabled: true,
+        }).catch(() => undefined)
       }
       setEditSource(null)
       setError(`策略 ${editSource.id} 已更新；绑定规则/账户不变`)
@@ -595,6 +667,15 @@ export default function StrategyCenter() {
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    apiGet<InstrumentOption[]>('/api/v1/instruments')
+      .then((rows) => setInstrumentOptions(rows.filter((row) => row.active !== false)))
+      .catch(() => setInstrumentOptions([]))
+    apiGet<IndicatorOption[]>('/api/v1/indicators')
+      .then((rows) => setIndicatorOptions(rows.filter((row) => row.enabled !== false)))
+      .catch(() => setIndicatorOptions([]))
+  }, [])
 
   useEffect(() => {
     const next = new URLSearchParams()
@@ -1010,7 +1091,7 @@ export default function StrategyCenter() {
 
       <Drawer anchor="right" open={Boolean(detail) || detailLoading}
         onClose={() => setDetail(null)}
-        PaperProps={{ sx: { width: { xs: '100%', md: 760 }, p: 0 } }}>
+        PaperProps={{ sx: { width: { xs: '100%', md: 760 }, p: 0, top: 48, height: 'calc(100% - 48px)' } }}>
         <Box sx={{ p: 2.5 }}>
           {detailLoading && !detail && <PageSkeleton />}
           {detail && <StrategyDetailPanel key={detail.strategy.id} detail={detail}
@@ -1023,7 +1104,7 @@ export default function StrategyCenter() {
 
       <Drawer anchor="right" open={Boolean(accountDetail) || accountLoading}
         onClose={() => setAccountDetail(null)}
-        PaperProps={{ sx: { width: { xs: '100%', md: 700 }, p: 0 } }}>
+        PaperProps={{ sx: { width: { xs: '100%', md: 700 }, p: 0, top: 48, height: 'calc(100% - 48px)' } }}>
         <Box sx={{ p: 2.5 }}>
           {accountLoading && !accountDetail && <PageSkeleton />}
           {accountDetail && <AccountDetailPanel detail={accountDetail} />}
@@ -1039,15 +1120,56 @@ export default function StrategyCenter() {
               onChange={(event) => setEditName(event.target.value)} />
             {editSource?.strategyType === 'futures_pair' ? (
               <Stack direction="row" spacing={1}>
-                <TextField label="第一腿合约" value={editLeg1} fullWidth
-                  onChange={(event) => setEditLeg1(event.target.value)} />
-                <TextField label="第二腿合约" value={editLeg2} fullWidth
-                  onChange={(event) => setEditLeg2(event.target.value)} />
+                <TextField select label="第一腿合约" value={editLeg1} fullWidth
+                  onChange={(event) => setEditLeg1(event.target.value)}>
+                  {instrumentOptions.map((instrument) => (
+                    <MenuItem key={instrument.id} value={instrument.id}>
+                      {instrument.id} · {instrument.exchange}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField select label="第二腿合约" value={editLeg2} fullWidth
+                  onChange={(event) => setEditLeg2(event.target.value)}>
+                  {instrumentOptions.map((instrument) => (
+                    <MenuItem key={instrument.id} value={instrument.id}>
+                      {instrument.id} · {instrument.exchange}
+                    </MenuItem>
+                  ))}
+                </TextField>
               </Stack>
             ) : (
-              <TextField label="标的 / 合约" value={editTarget}
-                onChange={(event) => setEditTarget(event.target.value)} />
+              <TextField select label="标的 / 合约" value={editTarget}
+                onChange={(event) => setEditTarget(event.target.value)}>
+                {instrumentOptions.map((instrument) => (
+                  <MenuItem key={instrument.id} value={instrument.id}>
+                    {instrument.id} · {instrument.exchange}
+                  </MenuItem>
+                ))}
+              </TextField>
             )}
+            <Stack direction="row" spacing={1}>
+              <TextField label="最大持仓" value={editMaxPosition}
+                onChange={(event) => setEditMaxPosition(event.target.value)} fullWidth />
+              <TextField label="最大亏损" value={editMaxLoss}
+                onChange={(event) => setEditMaxLoss(event.target.value)} fullWidth />
+            </Stack>
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>引用指标</Typography>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                {indicatorOptions.map((indicator) => {
+                  const selected = editIndicators.includes(indicator.id)
+                  return (
+                    <Chip key={indicator.id} size="small" clickable
+                      color={selected ? 'primary' : 'default'}
+                      variant={selected ? 'filled' : 'outlined'}
+                      label={`${indicator.name} · ${indicator.indicator_type}`}
+                      onClick={() => setEditIndicators((current) => selected
+                        ? current.filter((id) => id !== indicator.id)
+                        : [...current, indicator.id])} />
+                  )
+                })}
+              </Box>
+            </Box>
             <Alert severity="info">
               标的/合约和策略名称可编辑；绑定的规则/账户不可迁移。需要换规则或账户请使用“复制策略”。
             </Alert>

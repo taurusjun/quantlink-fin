@@ -13,8 +13,8 @@ import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import com.quantlink.fin.sbe.Offset;
 import com.quantlink.fin.sbe.OrderRequestV2Encoder;
 import com.quantlink.fin.sbe.OrderType;
-import com.quantlink.fin.sbe.OrderUpdateDecoder;
-import com.quantlink.fin.sbe.TradeDecoder;
+import com.quantlink.fin.sbe.OrderUpdateV2Decoder;
+import com.quantlink.fin.sbe.TradeV2Decoder;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.aeron.Aeron;
@@ -702,7 +702,7 @@ public final class AeronOrderGateway implements OrderGateway {
 
     private void onOrderUpdate(org.agrona.DirectBuffer data, int offset, int length,
                                io.aeron.logbuffer.Header header) {
-        OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+        OrderUpdateV2Decoder decoder = new OrderUpdateV2Decoder()
             .wrapAndApplyHeader(data, offset, new MessageHeaderDecoder());
         long id = decoder.clientOrderId();
         LocalOrder current = orders.get(id);
@@ -731,7 +731,7 @@ public final class AeronOrderGateway implements OrderGateway {
 
     private void onTrade(org.agrona.DirectBuffer data, int offset, int length,
                          io.aeron.logbuffer.Header header) {
-        TradeDecoder trade = new TradeDecoder()
+        TradeV2Decoder trade = new TradeV2Decoder()
             .wrapAndApplyHeader(data, offset, new MessageHeaderDecoder());
         String tradeId = trade.tradeId();
         if (tradeId != null && !tradeId.isBlank() && !seenTrades.add(tradeId)) {
