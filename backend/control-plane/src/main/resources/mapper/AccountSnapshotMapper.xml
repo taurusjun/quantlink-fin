@@ -10,12 +10,21 @@
                 to_timestamp(#{snapshotAt} / 1000000000.0))
     </insert>
 
+    <update id="updateBalances">
+        UPDATE accounts
+        SET balance = #{balance},
+            available = #{available},
+            margin = #{margin},
+            updated_at = now()
+        WHERE id = #{accountId}
+    </update>
+
     <insert id="insertPnlSnapshot">
         INSERT INTO account_pnl_snapshot
             (account_id, trading_day, as_of, equity, cash, available, margin, pre_close_equity,
              deposit, withdraw, realized, unrealized, fees, source, stale)
         VALUES (#{accountId}, #{tradingDay}::date, to_timestamp(#{snapshotAt} / 1000000000.0),
-                #{balance}, 0, #{available}, #{margin}, #{preCloseEquity}, #{deposit}, #{withdraw},
+                #{balance}, #{balance}, #{available}, #{margin}, #{preCloseEquity}, #{deposit}, #{withdraw},
                 #{realized}, #{unrealized}, #{fees}, 'COUNTER', FALSE)
         ON CONFLICT (account_id, trading_day, as_of) DO NOTHING
     </insert>

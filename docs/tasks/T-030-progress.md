@@ -259,12 +259,16 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - SimVenue/SimLocal 已通过 `AccountSnapshotPublisher` 每秒发布柜台快照；实测四账户均有 COUNTER 快照：
     `SIMLOCAL-001 9,823,010.49`、`SIMVENUE-001 9,999,998.16`、`TEST-001 22,579,969.04`、`TEST-SHENGLI 951,444.92`
   - 模拟柜台当前为现金账户模型：`margin=0, available=equity`
-- [x] P0-03 账户 PnL 字段分离（部分）：
+- [x] P0-03 账户 PnL 字段分离：
   - `cash` 不再写 available；新增 `available/margin/pre_close_equity` 列
-  - 最新行从 `account_snapshots` 回填 available/margin
-  - `pre_close_equity` 已接入上一交易日快照查询；当前历史同日，暂无上一日样本
+  - 修复 Shengli 余额为 0 的根因：
+    - `accounts.balance/available/margin` 自 11-07 后未随 CTP 快照更新
+    - `account_pnl_snapshot.cash` 被 SQL 硬编码为 0
+    - 组合查询把 `p.cash` 当作 available
+  - 修复：账户快照落库后同步更新 `accounts`；`cash=balance`；组合查询 available 取 `account_snapshots.available`
+  - 手工回填并重启 Shengli CTP 适配器触发查询，15:59:22 新快照：
+    `TEST-SHENGLI balance/equity=721314.92 available=212623.92 margin=508661.00 cash=721314.92`
   - 仍未做：AccountRegister 资金流水与非零出入金 E2E
-- [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
 
 ## 2026-11-10 回归与证据

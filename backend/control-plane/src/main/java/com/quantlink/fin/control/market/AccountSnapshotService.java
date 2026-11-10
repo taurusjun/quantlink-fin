@@ -31,6 +31,7 @@ public class AccountSnapshotService {
                        double commission, double deposit, double withdraw, long snapshotAtNanos) {
         if (accountId == null || accountId.isBlank() || snapshotAtNanos <= 0) return;
         mapper.insert(accountId, balance, available, margin, commission, snapshotAtNanos);
+        mapper.updateBalances(accountId, balance, available, margin);
         Map<String, Object> pnl = mapper.pnlComponents(accountId, snapshotAtNanos);
         double realized = pnl == null ? 0 : number(pnl.get("realized"));
         double fees = pnl == null ? 0 : number(pnl.get("fees"));

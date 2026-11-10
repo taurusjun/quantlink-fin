@@ -15,6 +15,11 @@ public interface AccountSnapshotMapper {
                @Param("commission") double commission,
                @Param("snapshotAt") long snapshotAtNanos);
 
+    int updateBalances(@Param("accountId") String accountId,
+                       @Param("balance") double balance,
+                       @Param("available") double available,
+                       @Param("margin") double margin);
+
     int insertPnlSnapshot(@Param("accountId") String accountId,
                           @Param("tradingDay") String tradingDay,
                           @Param("balance") double balance,

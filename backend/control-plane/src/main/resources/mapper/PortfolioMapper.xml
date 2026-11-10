@@ -22,7 +22,7 @@
 
     <select id="latestAccountSnapshots" resultType="java.util.Map">
         SELECT a.id AS account_id,
-               p.equity, p.cash AS available,
+               p.equity, s.available,
                s.margin,
                p.as_of,
                p.source,
@@ -35,7 +35,7 @@
             ORDER BY as_of DESC LIMIT 1
         ) p ON TRUE
         LEFT JOIN LATERAL (
-            SELECT margin
+            SELECT available, margin
             FROM account_snapshots
             WHERE account_id = a.id
             ORDER BY snapshot_at DESC LIMIT 1
