@@ -224,8 +224,13 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - `validate-t046` 9 项检查全部 0 失败；同一事务内连续执行两次通过
   - `rollback-t046` + safe 重建在同一事务内演练通过
   - 已生成 shadow 备份 `/tmp/qf-shadow.dump`（5MB）
-  - 仍未做：V1/V2 双跑对比、恢复演练（临时库创建/恢复未完成）
+  - 已完成恢复演练：临时库 `qf_restore_test` 恢复成功；strategies=3、orders=6、trades=5、books=11 与源库一致
+  - account_pnl_snapshot 恢复 6415 行 vs 源库 7535 行，差异来自备份期间持续写入，非结构/数据丢失
+  - 仍未做：V1/V2 双跑对比
 - [ ] P0-12 Pair E2E 被对账门阻塞：
+  - 口径定义：SimVenue 作为独立交易所时，venue snapshot 是账户持仓/现金/挂单的权威；控制面 `positions` 是物化快照；归因等式为 `strategy + manual + unassigned = venue`
+  - 差异处置：不得静默改本地库配平；新开仓由对账门阻断。测试环境优先清空/重置 SimVenue 测试账户后重跑；生产环境将差异落为未分配并走认领/核账
+  - 当前差异：venue `ag2612 +1 / au2612 -1`，本地 0；需先选择“重置/平仓测试账户”或“按 venue 记账后认领”
   - 尝试激活 deployment 25 并下 ag2612 买单，策略下单返回 422
   - 原因：`SIMVENUE_VENUE` 对账 `ag2612 local=0 venue=1`、`au2612 local=0 venue=-1`
   - 已恢复 deployment 25 为 INACTIVE/STOPPED；未绕过对账门
