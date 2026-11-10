@@ -223,7 +223,13 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - book/counterparty/exchange 可空加列 → 回填 → 校验 → SET NOT NULL
   - `validate-t046` 9 项检查全部 0 失败；同一事务内连续执行两次通过
   - `rollback-t046` + safe 重建在同一事务内演练通过
-  - 仍未做：V1/V2 双跑对比、生产备份/恢复演练
+  - 已生成 shadow 备份 `/tmp/qf-shadow.dump`（5MB）
+  - 仍未做：V1/V2 双跑对比、恢复演练（临时库创建/恢复未完成）
+- [ ] P0-12 Pair E2E 被对账门阻塞：
+  - 尝试激活 deployment 25 并下 ag2612 买单，策略下单返回 422
+  - 原因：`SIMVENUE_VENUE` 对账 `ag2612 local=0 venue=1`、`au2612 local=0 venue=-1`
+  - 已恢复 deployment 25 为 INACTIVE/STOPPED；未绕过对账门
+  - runtime-agent-simvenue 已修复端口冲突（19101→19103）并运行
 - [x] P0-10a 订单 fencing/generation/epoch：
   - `orders` 写入 `deployment_id/deployment_generation/order_epoch`，保留 `route_id/fencing_token`
   - OrderUpdate 消费校验：fencing 不一致 → `FENCED`；generation/orderEpoch 落后 → `STALE_UPDATE`
