@@ -356,6 +356,13 @@ function money(value: unknown) {
   return Number.isFinite(number) ? number.toFixed(2) : '0.00'
 }
 
+function price(value: unknown) {
+  const number = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(number)
+    ? number.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+    : '-'
+}
+
 function pnlColor(value: unknown) {
   const number = typeof value === 'number' ? value : Number(value ?? 0)
   return number > 0 ? 'success.main' : number < 0 ? 'error.main' : 'text.secondary'
@@ -1376,7 +1383,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const strategy = detail.strategy
   const deploymentActive = ['ACTIVE'].includes(
     String(strategy.deploymentState ?? strategy.actualState ?? strategy.deploymentStatus ?? '').toUpperCase())
-  const { strategyPnl, indicators: liveIndicators, connected } = useMarketData()
+  const { strategyPnl, indicators: liveIndicators, connected, ticks } = useMarketData()
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
@@ -1411,6 +1418,10 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
     const ts = indicatorTimestamp(indicator)
     return Math.max(oldest, ts > 0 ? Math.floor((Date.now() - ts) / 1000) : 0)
   }, 0)
+  const targetInstrument = String(strategy.target ?? '').split('/')[0].trim()
+  const targetTick = targetInstrument ? ticks[targetInstrument] : undefined
+  const leg1Tick = detail.pairConfig?.leg1 ? ticks[detail.pairConfig.leg1] : undefined
+  const leg2Tick = detail.pairConfig?.leg2 ? ticks[detail.pairConfig.leg2] : undefined
 
   useEffect(() => {
     if (tab !== 3 || pnlHistory.length) return
@@ -1523,16 +1534,35 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
           <Typography variant="h6" sx={{ mt: 0.5 }}>{strategy.target || '未配置'}</Typography>
           {strategy.strategyType === 'futures_pair' ? (
             <Stack spacing={0.3} sx={{ mt: 0.5 }}>
-              <Typography variant="body2">第一腿：{detail.pairConfig?.leg1 ?? '-'}</Typography>
-              <Typography variant="body2">第二腿：{detail.pairConfig?.leg2 ?? '-'}</Typography>
+              <Typography variant="body2">
+                第一腿：{detail.pairConfig?.leg1 ?? '-'} · {leg1Tick ? price(leg1Tick.lastPrice) : '等待行情'}
+              </Typography>
+              <Typography variant="body2">
+                第二腿：{detail.pairConfig?.leg2 ?? '-'} · {leg2Tick ? price(leg2Tick.lastPrice) : '等待行情'}
+              </Typography>
               <Typography variant="caption" color="text.secondary">
                 价差比例 {detail.pairConfig?.price_ratio ?? '-'} · 最小变动 {detail.pairConfig?.tick_size ?? '-'}
               </Typography>
             </Stack>
           ) : (
-            <Typography variant="caption" color="text.secondary">
-              {strategy.strategyType === 'option_quoting' ? '期权做市' : strategy.strategyType}
-            </Typography>
+            <>
+              <Stack direction="row" spacing={1} alignItems="baseline" sx={{ mt: 0.3 }}>
+                <Typography variant="h6">{targetTick ? price(targetTick.lastPrice) : '—'}</Typography>
+                {targetTick && (
+                  <Typography variant="caption" color={targetTick.changePct >= 0 ? 'success.main' : 'error.main'}>
+                    {targetTick.changePct >= 0 ? '+' : ''}{targetTick.changePct.toFixed(2)}%
+                  </Typography>
+                )}
+              </Stack>
+              <Typography variant="caption" color="text.secondary" display="block">
+                {targetTick
+                  ? `买一 ${price(targetTick.bidPrice)} / 卖一 ${price(targetTick.askPrice)} · ${new Date(targetTick.timestampMs).toLocaleTimeString('zh-CN')}`
+                  : '等待行情'}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {strategy.strategyType === 'option_quoting' ? '期权做市' : strategy.strategyType}
+              </Typography>
+            </>
           )}
         </CardContent></Card>
         <Card variant="outlined"><CardContent>
