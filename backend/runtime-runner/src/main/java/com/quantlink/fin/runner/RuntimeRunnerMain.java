@@ -211,8 +211,10 @@ public final class RuntimeRunnerMain {
                 }
                 if (pnlPublisher != null && now >= nextPnlPublish) {
                     ControlPlaneClient.DeploymentState state = deployment.get();
-                    pnlPublisher.publish(config.strategyId(), controlPlane.accountId(), "",
-                        state.deploymentId(), state.generation(), 0, portfolio);
+                    pnlPublisher.publish(config.strategyId(), controlPlane.accountId(),
+                        orderGateway.counterpartyId(), state.deploymentId(),
+                        state.generation(), config.getLong("orderEpoch", 0), portfolio,
+                        orderGateway::exchangeFor);
                     nextPnlPublish = now + 1000;
                 }
                 metrics.recordQueueDepth(orderGateway.queueDepth());

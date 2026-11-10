@@ -39,7 +39,8 @@ public final class StrategyPnlPublisher implements AutoCloseable {
 
     public void publish(String strategyId, String accountId, String counterpartyId,
                         long deploymentId, long generation, long positionEpoch,
-                        Portfolio portfolio) {
+                        Portfolio portfolio,
+                        java.util.function.Function<String, String> exchangeOf) {
         long timestamp = System.currentTimeMillis() * 1_000_000L;
         double unrealized = portfolio.unrealized();
         double realized = portfolio.realized();
@@ -72,7 +73,9 @@ public final class StrategyPnlPublisher implements AutoCloseable {
                 .strategyId(strategyId)
                 .accountId(accountId == null ? "" : accountId)
                 .counterpartyId(counterpartyId == null ? "" : counterpartyId)
-                .exchange("")
+                .exchange(exchangeOf == null ? ""
+                    : (exchangeOf.apply(position.instrumentId()) == null ? ""
+                        : exchangeOf.apply(position.instrumentId())))
                 .instrumentId(position.instrumentId())
                 .longQty(Math.max(0, position.netQty()))
                 .shortQty(Math.max(0, -position.netQty()))

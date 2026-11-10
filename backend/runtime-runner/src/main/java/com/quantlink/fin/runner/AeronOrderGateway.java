@@ -1056,6 +1056,16 @@ public final class AeronOrderGateway implements OrderGateway {
         return "";
     }
 
+    @Override
+    public String counterpartyId() {
+        return counterpartyId;
+    }
+
+    @Override
+    public String exchangeFor(String instrumentId) {
+        return exchange(instrumentId);
+    }
+
     private String exchange(String instrumentId) {
         InstrumentRule rule = instruments.get(instrumentId);
         return rule == null || rule.exchange() == null ? "" : rule.exchange();

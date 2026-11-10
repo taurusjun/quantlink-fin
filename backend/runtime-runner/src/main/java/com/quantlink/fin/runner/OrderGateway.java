@@ -23,6 +23,16 @@ public interface OrderGateway extends AutoCloseable {
         return price;
     }
 
+    /** Counterparty this gateway routes to, used to attribute PnL/positions. */
+    default String counterpartyId() {
+        return "";
+    }
+
+    /** Exchange for an instrument, used to attribute PnL/positions. */
+    default String exchangeFor(String instrumentId) {
+        return "";
+    }
+
     default long backpressureCount() {
         return 0;
     }
