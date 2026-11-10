@@ -152,6 +152,10 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 编辑、版本更新、停止平仓在 LIVE 下要求二次确认
   - 订单/成交已有 environment 列；手工单确认显示 SHADOW
   - 仍未做：服务端 `LIVE_ACK` 签发与强制校验；当前为前端确认
+- [x] P1-08 账户 PnL 异常值防护：
+  - 写入前校验 `|unrealized| > qf.account.pnl.max-abs`（默认 1 亿）直接拒绝并记录错误
+  - 迁移 `migrate-t041` 将 14 条历史异常标记 `stale=TRUE, source=REJECTED_OUTLIER`，不删除
+  - 新增 `(account_id, as_of DESC)` 索引
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

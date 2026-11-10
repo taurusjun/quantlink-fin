@@ -1,23 +1,30 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.mapper.AccountSnapshotMapper;
-import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Map;
 
 /** Persists authoritative venue account-equity snapshots for reconciliation. */
 @Service
 public class AccountSnapshotService {
+    private static final Logger log = LoggerFactory.getLogger(AccountSnapshotService.class);
     private final AccountSnapshotMapper mapper;
     private final MarketDataService marketData;
     private final TradingCalendarService calendar;
+    private final double maxAbsUnrealized;
 
     public AccountSnapshotService(AccountSnapshotMapper mapper, MarketDataService marketData,
-                                  TradingCalendarService calendar) {
+                                  TradingCalendarService calendar,
+                                  @Value("${qf.account.pnl.max-abs:100000000}") double maxAbsUnrealized) {
         this.mapper = mapper;
         this.marketData = marketData;
         this.calendar = calendar;
+        this.maxAbsUnrealized = Math.max(1_000_000, maxAbsUnrealized);
     }
 
     public void record(String accountId, double balance, double available, double margin,
@@ -28,6 +35,11 @@ public class AccountSnapshotService {
         double realized = pnl == null ? 0 : number(pnl.get("realized"));
         double fees = pnl == null ? 0 : number(pnl.get("fees"));
         double unrealized = unrealized(accountId);
+        if (!Double.isFinite(unrealized) || Math.abs(unrealized) > maxAbsUnrealized) {
+            log.error("[account-pnl] rejected outlier account={} unrealized={} limit={}",
+                accountId, unrealized, maxAbsUnrealized);
+            return;
+        }
         String tradingDay = calendar.tradingDayForNow().toString();
         mapper.insertPnlSnapshot(accountId, tradingDay, balance, available, margin, commission,
             realized, unrealized, fees, deposit, withdraw, snapshotAtNanos);
