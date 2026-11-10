@@ -393,6 +393,9 @@ public final class AeronOrderGateway implements OrderGateway {
         }
         boolean opening = "OPEN".equalsIgnoreCase(intent.offset());
         boolean fresh = ready();
+        if (opening && Boolean.FALSE.equals(risk.get("pnlKnown"))) {
+            throw new IllegalStateException("agent PnL is not available yet; OPEN is fail-closed");
+        }
         if (opening && !fresh) {
             throw new IllegalStateException("local risk snapshot is stale; loaded="
                 + riskLoaded + " ageMs=" + (System.currentTimeMillis() - lastRiskRefreshMs)
@@ -845,8 +848,22 @@ public final class AeronOrderGateway implements OrderGateway {
                 next.put(instrument, new LocalPosition(longQty - shortQty,
                     number(row.get("avg_price"), 0)));
             }
-            positions.clear();
-            positions.putAll(next);
+            // P0-04: the runner owns its position book, built from Aeron fills.
+            // The management-plane snapshot is only a bootstrap source when the
+            // local book is still empty; afterwards it may only report drift.
+            if (positions.isEmpty()) {
+                positions.putAll(next);
+            } else {
+                for (Map.Entry<String, LocalPosition> entry : next.entrySet()) {
+                    LocalPosition local = positions.get(entry.getKey());
+                    int localNet = local == null ? 0 : local.netQty();
+                    if (localNet != entry.getValue().netQty()) {
+                        log.warn("[risk] position drift instrument=" + entry.getKey()
+                            + " local=" + localNet + " snapshot=" + entry.getValue().netQty()
+                            + " (local book kept)");
+                    }
+                }
+            }
         }
     }
 

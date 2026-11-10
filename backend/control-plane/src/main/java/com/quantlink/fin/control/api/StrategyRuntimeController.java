@@ -4,7 +4,7 @@ import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.ScopedReconciliationService;
-import com.quantlink.fin.control.market.StrategyPnlService;
+import com.quantlink.fin.control.market.StrategyRuntimeCache;
 import com.quantlink.fin.control.market.SimLocalVenueReconciler;
 import com.quantlink.fin.control.market.SimVenueReconciler;
 import com.quantlink.fin.control.market.CtpVenueReconciler;
@@ -24,7 +24,7 @@ import java.util.Map;
 public class StrategyRuntimeController {
     private final CommonConfigStore commonConfigStore;
     private final StrategyPositionService positions;
-    private final StrategyPnlService pnl;
+    private final StrategyRuntimeCache runtime;
     private final StrategyOrderMapper orders;
     private final ReconciliationController reconciliation;
     private final SimLocalVenueReconciler venueReconciler;
@@ -38,7 +38,7 @@ public class StrategyRuntimeController {
 
     public StrategyRuntimeController(CommonConfigStore commonConfigStore,
                                      StrategyPositionService positions,
-                                     StrategyPnlService pnl,
+                                     StrategyRuntimeCache runtime,
                                      StrategyOrderMapper orders,
                                      ReconciliationController reconciliation,
                                      SimLocalVenueReconciler venueReconciler,
@@ -52,7 +52,7 @@ public class StrategyRuntimeController {
                                          "${qf.recon.gate.enabled:false}") boolean reconciliationGateEnabled) {
         this.commonConfigStore = commonConfigStore;
         this.positions = positions;
-        this.pnl = pnl;
+        this.runtime = runtime;
         this.orders = orders;
         this.reconciliation = reconciliation;
         this.venueReconciler = venueReconciler;
@@ -81,7 +81,14 @@ public class StrategyRuntimeController {
         out.put("strategyId", strategyId);
         out.put("limits", commonConfigStore.effective(strategyId));
         out.put("positions", positions.list(strategyId));
-        out.put("pnl", pnl.totalPnl(strategyId));
+        // P0-03: PnL is published by the Agent. The management plane only reads
+        // the cache; a missing value is UNKNOWN, not zero.
+        Map<String, Object> agentPnl = runtime.pnl(strategyId);
+        Object pnlValue = agentPnl == null ? null : agentPnl.get("pnl");
+        out.put("pnl", pnlValue);
+        out.put("pnlKnown", pnlValue instanceof Number);
+        out.put("pnlSource", agentPnl == null ? "NO_AGENT_DATA" : "AGENT");
+        out.put("pnlAsOf", agentPnl == null ? null : agentPnl.get("asOf"));
         out.put("openOrders", orders.countOpenOrders(strategyId));
         String tradingDay = null;
         try {

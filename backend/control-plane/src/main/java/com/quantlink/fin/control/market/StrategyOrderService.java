@@ -56,7 +56,7 @@ public class StrategyOrderService {
     private final TradingSessionOverrideService sessionOverrides;
     private final ManualOrderPublisher orderPublisher;
     private final CommonConfigStore commonConfigStore;
-    private final StrategyPnlService strategyPnlService;
+    private final StrategyRuntimeCache runtimeCache;
     private final StrategyPositionService strategyPositions;
     private final TradingCalendarService tradingCalendar;
     private final ReconciliationGateService reconciliationGate;
@@ -70,7 +70,7 @@ public class StrategyOrderService {
                                 TradingSessionOverrideService sessionOverrides,
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore,
-                                StrategyPnlService strategyPnlService,
+                                StrategyRuntimeCache runtimeCache,
                                 StrategyPositionService strategyPositions,
                                 TradingCalendarService tradingCalendar,
                                 ReconciliationGateService reconciliationGate,
@@ -85,7 +85,7 @@ public class StrategyOrderService {
         this.sessionOverrides = sessionOverrides;
         this.orderPublisher = orderPublisher;
         this.commonConfigStore = commonConfigStore;
-        this.strategyPnlService = strategyPnlService;
+        this.runtimeCache = runtimeCache;
         this.strategyPositions = strategyPositions;
         this.tradingCalendar = tradingCalendar;
         this.reconciliationGate = reconciliationGate;
@@ -280,7 +280,15 @@ public class StrategyOrderService {
                 numberConfig(common.get("stop_loss"), 0)),
                 numberConfig(common.get("upnl_loss"), 0));
             if (lossLimit > 0) {
-                double pnl = strategyPnlService.totalPnl(request.strategyId());
+                // P0-03: the loss limit is evaluated against the Agent-published
+                // PnL. Unknown PnL fails closed instead of being computed here.
+                Map<String, Object> agentPnl = runtimeCache.pnl(request.strategyId());
+                Object pnlValue = agentPnl == null ? null : agentPnl.get("pnl");
+                if (!(pnlValue instanceof Number pnlNumber)) {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "strategy PnL unavailable (NO_AGENT_DATA); refusing new risk");
+                }
+                double pnl = pnlNumber.doubleValue();
                 if (pnl <= -lossLimit) {
                     throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                         "strategy loss limit reached: " + pnl);
