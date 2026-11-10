@@ -272,11 +272,13 @@ public final class SimVenueGateway implements AutoCloseable {
     }
 
     private void onCancel(CancelRequestV2Decoder request) {
+        // P1-04: cancels are account- and fencing-scoped exactly like orders.
         if (!config.accountId().isBlank() && !config.accountId().equals(request.accountId())) {
-            SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), "",
-                SimSide.BUY, SimOrderStatus.REJECTED, 0, 0, 0.0,
-                "ACCOUNT_NOT_BOUND", request.requestId(), "");
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected, updateSequence.incrementAndGet(), buffer, 0));
+            rejectCancel(request, "ACCOUNT_NOT_BOUND");
+            return;
+        }
+        if (config.fencingToken() > 0 && request.fencingToken() != config.fencingToken()) {
+            rejectCancel(request, "STALE_FENCING_TOKEN");
             return;
         }
         SimOrderUpdate update = exchange.cancel(request.clientOrderId());
@@ -284,6 +286,15 @@ public final class SimVenueGateway implements AutoCloseable {
         publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, updateSequence.incrementAndGet(), buffer, 0));
         lastEventAt = System.currentTimeMillis();
         persist();
+    }
+
+    private void rejectCancel(CancelRequestV2Decoder request, String reason) {
+        ordersRejected++;
+        SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), "",
+            SimSide.BUY, SimOrderStatus.REJECTED, 0, 0, 0.0,
+            reason, request.requestId(), "");
+        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected,
+            updateSequence.incrementAndGet(), buffer, 0));
     }
 
     private void reject(OrderRequestV2Decoder request, String reason) {
