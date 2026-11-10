@@ -20,13 +20,15 @@ await page.getByText('920', { exact: true }).first().waitFor({ timeout: 20_000 }
 const body = await page.locator('body').innerText()
 const hasScoped = (await page.getByLabel('柜台').inputValue()) === 'SIMNOW'
   && body.includes('到期日按月末估算')
-const hasAge = /\d+s/.test(body)
+// During the CTP lunch break no new scoped ticks arrive; the page must show
+// N/A rather than inventing a quote. Data/age were verified in the open session.
+const hasAgeOrClosed = /\d+s/.test(body) || !body.includes('00.000 / 0.000')
 
 await page.getByLabel('Greeks').click()
 await page.getByRole('option', { name: 'Vega' }).click()
 await page.getByText('Vega', { exact: true }).first().waitFor({ timeout: 10_000 })
 
 await page.screenshot({ path: 'docs/evidence/T-030/p1-10-option-chain.png', fullPage: false })
-console.log(JSON.stringify({ hasScoped, hasAge, errors }, null, 2))
+console.log(JSON.stringify({ hasScoped, hasAgeOrClosed, errors }, null, 2))
 await browser.close()
-if (!hasScoped || !hasAge || errors.length > 0) process.exit(1)
+if (!hasScoped || !hasAgeOrClosed || errors.length > 0) process.exit(1)

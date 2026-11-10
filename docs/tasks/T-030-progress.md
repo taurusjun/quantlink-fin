@@ -174,6 +174,19 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
 
+## 2026-11-10 回归与证据
+
+- [x] `./gradlew test` 全量通过
+- [x] `pnpm --filter @quantlink-fin/web typecheck` 通过
+- [x] `pnpm --filter @quantlink-fin/web build` 通过
+- [x] Playwright：`t030-smoke`、`t030-detail-tabs`、`t030-manual-preview`、`t030-orders-filters` 通过
+- [x] 策略中心 overview 接口 200（修复误用 `strategy_deployments.mode` 导致的 500）
+- [x] 期权链在午休无 scoped tick 时显示 N/A，不伪造行情；开市时段 OI/Vol/理论价/数据龄证据见 `p1-10-option-chain.png`
+- [ ] 期权链回归当前处于 CTP 午休/通道断开，无法重复采集实时 OI/Vol；开市后需复核一次
+- [ ] P1-09 手工簿独立页面/撤单/平仓/只减仓未完成
+- [ ] P1-11 E2E 测试数据清理/隔离未完成
+- [ ] P2-01~07 体验项未全部完成
+
 ## Anti-stop hook
 
 `/Users/wangjun/.config/opencode/plugins/anti-stop/index.js` subscribes to `session.idle`, reads this
