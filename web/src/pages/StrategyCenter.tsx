@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
 import { useMarketData, type StrategyPnl } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
@@ -32,6 +32,8 @@ import {
 } from '@mui/material'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
+import StarIcon from '@mui/icons-material/Star'
+import StarBorderIcon from '@mui/icons-material/StarBorder'
 
 type Strategy = {
   id: string
@@ -328,10 +330,28 @@ function contextWarning(strategy: Strategy) {
       && strategy.orsId && strategy.targetOrsId !== strategy.orsId)
 }
 
+const favoriteKey = 'qf_strategy_favorites'
+const recentKey = 'qf_strategy_recent'
+
+function readIds(key: string): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 export default function StrategyCenter() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { strategyPnl } = useMarketData()
   const [overview, setOverview] = useState<Overview | null>(null)
+  const [query, setQuery] = useState(searchParams.get('q') ?? '')
+  const [favoriteOnly, setFavoriteOnly] = useState(searchParams.get('favorite') === '1')
+  const [recentOnly, setRecentOnly] = useState(false)
+  const [favorites, setFavorites] = useState<string[]>(() => readIds(favoriteKey))
+  const [recent, setRecent] = useState<string[]>(() => readIds(recentKey))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [tab, setTab] = useState(0)
@@ -551,12 +571,61 @@ export default function StrategyCenter() {
 
   useEffect(() => { load() }, [load])
 
+  useEffect(() => {
+    const next = new URLSearchParams()
+    if (query.trim()) next.set('q', query.trim())
+    if (favoriteOnly) next.set('favorite', '1')
+    setSearchParams(next, { replace: true })
+  }, [query, favoriteOnly, setSearchParams])
+
+  const toggleFavorite = (id: string) => {
+    setFavorites((current) => {
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+      localStorage.setItem(favoriteKey, JSON.stringify(next))
+      return next
+    })
+  }
+
+  const filteredStrategies = useMemo(() => {
+    const term = query.trim().toLowerCase()
+    return (overview?.strategies ?? []).filter((strategy) => {
+      if (favoriteOnly && !favorites.includes(strategy.id)) return false
+      if (recentOnly && !recent.includes(strategy.id)) return false
+      if (!term) return true
+      return [strategy.id, strategy.name, strategy.target ?? '', strategy.accountId ?? '']
+        .some((value) => value.toLowerCase().includes(term))
+    })
+  }, [overview, query, favoriteOnly, recentOnly, favorites, recent])
+
+  const exportStrategies = () => {
+    const headers = ['id', 'name', 'target', 'account', 'counterparty', 'positionQty',
+      'pnl', 'deployment', 'strategyStatus', 'version']
+    const lines = [headers.join(','), ...filteredStrategies.map((strategy) => [
+      strategy.id, strategy.name, strategy.target ?? '', strategy.accountId ?? '',
+      strategy.counterpartyId ?? '', strategy.positionQty ?? 0, strategy.pnl ?? 0,
+      strategy.deploymentState ?? strategy.deploymentStatus, strategy.strategyStatus,
+      strategy.currentVersion ?? strategy.version,
+    ].map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))]
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `strategies-${new Date().toISOString().slice(0, 10)}.csv`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
   const totalPnl = useMemo(
     () => (overview?.strategies ?? []).reduce((sum, item) => sum + Number(item.pnl ?? 0), 0),
     [overview],
   )
 
   const openStrategy = (id: string) => {
+    setRecent((current) => {
+      const next = [id, ...current.filter((item) => item !== id)].slice(0, 10)
+      localStorage.setItem(recentKey, JSON.stringify(next))
+      return next
+    })
     setDetailLoading(true)
     apiGet<StrategyDetail>(`/api/v1/strategy-center/strategies/${encodeURIComponent(id)}`)
       .then(setDetail)
@@ -642,6 +711,18 @@ export default function StrategyCenter() {
       </Box>
 
       <Card variant="outlined">
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center" sx={{ mb: 1.5 }}>
+        <TextField size="small" label="搜索策略 / 标的 / 账户" value={query}
+          onChange={(event) => setQuery(event.target.value)} sx={{ minWidth: 240 }} />
+        <Button size="small" variant={favoriteOnly ? 'contained' : 'outlined'}
+          startIcon={<StarIcon fontSize="small" />}
+          onClick={() => setFavoriteOnly((value) => !value)}>收藏</Button>
+        <Button size="small" variant={recentOnly ? 'contained' : 'outlined'}
+          onClick={() => setRecentOnly((value) => !value)} disabled={!recent.length}>最近</Button>
+        <Button size="small" variant="outlined" onClick={exportStrategies}>导出 CSV</Button>
+        <Chip size="small" label={`${filteredStrategies.length} / ${overview?.strategies.length ?? 0}`} />
+      </Stack>
+
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
           <Tab label="策略" />
           <Tab label={`账户${overview && overview.summary.accountCount ? ` (${overview.summary.accountCount})` : ''}`} />
@@ -666,7 +747,7 @@ export default function StrategyCenter() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {(overview?.strategies ?? []).map((strategy) => (
+              {filteredStrategies.map((strategy) => (
                 <TableRow hover key={strategy.id} onClick={() => openStrategy(strategy.id)}
                   sx={{ cursor: 'pointer' }}>
                   <TableCell>
@@ -714,6 +795,12 @@ export default function StrategyCenter() {
                   </TableCell>
                   <TableCell>{strategy.currentVersion ?? strategy.version}</TableCell>
                   <TableCell align="right" onClick={(event) => event.stopPropagation()}>
+                    <Button size="small" title="收藏"
+                      onClick={() => toggleFavorite(strategy.id)}>
+                      {favorites.includes(strategy.id)
+                        ? <StarIcon fontSize="small" color="warning" />
+                        : <StarBorderIcon fontSize="small" />}
+                    </Button>
                     <Button size="small" onClick={() => openEdit(strategy)}>编辑</Button>
                     <Button size="small" onClick={() => openCopy(strategy)}>复制</Button>
                   </TableCell>

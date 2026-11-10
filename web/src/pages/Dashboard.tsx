@@ -182,6 +182,11 @@ export default function Dashboard() {
       </Stack>
 
       {error && <Alert severity="error">{error}</Alert>}
+      {!connected && (
+        <Alert severity="error">
+          行情/事件 WebSocket 已断开：报价、Agent PnL 与账户快照可能过期。交易前请刷新并确认柜台状态。
+        </Alert>
+      )}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>
         <Metric label="策略" value={`${strategies.length}`} hint={`${activeStrategies} 个运行中`} />
@@ -350,6 +355,9 @@ function StrategyCard({ strategy, live, source, pnl, indicators, liveIndicators,
 }) {
   const strategyIndicators = indicators.filter((indicator) => indicator.strategy_id === strategy.id).slice(0, 3)
   const deployment = strategy.deploymentState ?? strategy.deploymentStatus
+  const asOf = live?.asOf ?? strategy.pnlAsOf
+  const ageMs = asOf ? Math.max(0, Date.now() - new Date(asOf).getTime()) : null
+  const ageTone = ageMs == null ? 'text.disabled' : ageMs > 5000 ? 'error.main' : ageMs > 1000 ? 'warning.main' : 'text.secondary'
   return (
     <Card variant="outlined" sx={{ borderLeft: 4, borderLeftColor: pnl == null ? 'divider' : pnl >= 0 ? 'success.main' : 'error.main' }}>
       <CardContent>
@@ -369,8 +377,9 @@ function StrategyCard({ strategy, live, source, pnl, indicators, liveIndicators,
             label={source === 'AGENT' ? 'Agent 实时' : source === 'CONTROL_PLANE_ESTIMATE' ? '估算' : '无 Agent 数据'}
             color={source === 'AGENT' ? 'success' : source === 'CONTROL_PLANE_ESTIMATE' ? 'warning' : 'default'} />
         </Stack>
-        <Typography variant="caption" color="text.secondary">
-          {live?.asOf ? `最近 ${new Date(live.asOf).toLocaleTimeString('zh-CN')}` : strategy.pnlAsOf ? `快照 ${new Date(strategy.pnlAsOf).toLocaleTimeString('zh-CN')}` : '等待运行体事件'}
+        <Typography variant="caption" color={ageTone}>
+          {asOf ? `${live?.asOf ? '最近' : '快照'} ${new Date(asOf).toLocaleTimeString('zh-CN')}` : '等待运行体事件'}
+          {ageMs == null ? '' : ` · ${Math.round(ageMs / 1000)}s`}
         </Typography>
 
         <Divider sx={{ my: 1.2 }} />

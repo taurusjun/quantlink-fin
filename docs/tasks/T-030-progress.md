@@ -204,6 +204,18 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 策略引用中的指标禁止直接停用，需先解绑（409）
   - 实测：创建 v1 → 改参数 v2，归档 v1；绑定策略后停用返回 409；测试数据已清理
   - 仍未做：UI 版本历史抽屉/引用关系图（P2-03）
+- [x] P2-03 指标详情：
+  - 指标卡片“详情”抽屉：ID/类型/合约/周期/版本/单位/启用/引用策略
+  - 公式参数、最后计算、历史曲线 + 最近样本、冻结版本表
+  - 证据：`docs/evidence/T-030/p2-03-indicator-detail.png`；`tools/e2e/t030-indicator-detail.mjs`
+- [x] P2-01 策略列表体验（部分）：
+  - 搜索、收藏（localStorage）、最近（打开策略记录）、URL `q/favorite` 同步、CSV 导出
+  - 证据：`docs/evidence/T-030/p2-01-strategy-list.png`；`tools/e2e/t030-strategy-list.mjs`
+  - 仍未做：列配置/保存视图/PDF
+- [x] P0-09 驾驶舱数据龄（部分）：
+  - 策略 PnL 卡片显示 asOf age：>1s 黄、>5s 红
+  - WS 断开显示整页红色告警“报价/PnL 可能过期”
+  - 仍未做：逐持仓/逐指标 age 与冻结报价全量覆盖
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
