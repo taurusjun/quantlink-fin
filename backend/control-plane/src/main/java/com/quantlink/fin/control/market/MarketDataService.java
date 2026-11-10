@@ -79,6 +79,12 @@ public class MarketDataService {
     private final AtomicLong tickCounter = new AtomicLong();
     private final boolean autoSimulate;
     private final Map<String, Tick> latest = new LinkedHashMap<>();
+    /**
+     * P1-08: which source last fed each instrument. "*" means the same
+     * instrument is quoted by more than one venue, so the global (unscoped)
+     * lookup is ambiguous and must return null instead of a random venue.
+     */
+    private final Map<String, String> instrumentSource = new LinkedHashMap<>();
     private final Map<String, Tick> scoped = new LinkedHashMap<>();
     private final Map<String, Tick> scopedVenue = new LinkedHashMap<>();
     private final Map<String, Double> basePrices = new LinkedHashMap<>();
@@ -111,6 +117,13 @@ public class MarketDataService {
             return;
         }
         latest.put(tick.instrumentId(), tick);
+        String source = tick.source() == null ? "" : tick.source();
+        String previousSource = instrumentSource.get(tick.instrumentId());
+        if (previousSource == null) {
+            instrumentSource.put(tick.instrumentId(), source);
+        } else if (!previousSource.equals(source)) {
+            instrumentSource.put(tick.instrumentId(), "*");
+        }
         broadcaster.broadcast(toJson(tick));
         // SimLocal is retired. SimVenue owns its matching in its own service;
         // the management plane must not feed venue ticks into an in-process
@@ -182,7 +195,13 @@ public class MarketDataService {
         return newest <= 0 ? -1 : Math.max(0, System.currentTimeMillis() - newest);
     }
 
+    /**
+     * Unscoped lookup kept for callers that have no account context. It is
+     * deliberately ambiguous-aware: when several venues quote the instrument it
+     * returns null so callers cannot silently use another venue's price.
+     */
     public synchronized Tick tick(String instrumentId) {
+        if ("*".equals(instrumentSource.get(instrumentId))) return null;
         return latest.get(instrumentId);
     }
 
