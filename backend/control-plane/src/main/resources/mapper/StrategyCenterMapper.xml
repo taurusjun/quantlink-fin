@@ -365,6 +365,67 @@
         ORDER BY b.book_type, b.account_id, b.display_name
     </select>
 
+    <select id="manualBookPositions" resultType="java.util.Map">
+        SELECT p.book_id, p.account_id, p.instrument_id, p.exchange, p.counterparty_id,
+               p.today_long, p.today_short, p.yesterday_long, p.yesterday_short,
+               p.long_qty, p.short_qty, p.avg_price, p.realized_pnl, p.fees,
+               to_char(p.updated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
+        FROM book_positions p
+        JOIN books b ON b.book_id = p.book_id
+        WHERE b.book_type = 'MANUAL'
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND p.account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                #{accountId}
+            </foreach>
+        </if>
+        ORDER BY p.account_id, p.instrument_id
+    </select>
+
+    <select id="manualBookOrders" resultType="java.util.Map">
+        SELECT o.client_order_id, o.book_id, o.account_id, o.instrument_id, o.side,
+               o.offset_flag, o.price, o.qty, o.filled_qty, o.status, o.source, o.venue,
+               o.environment,
+               to_char(o.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM orders o
+        JOIN books b ON b.book_id = o.book_id
+        WHERE b.book_type = 'MANUAL'
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND o.account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                #{accountId}
+            </foreach>
+        </if>
+        ORDER BY o.created_at DESC, o.client_order_id DESC
+        LIMIT 200
+    </select>
+
+    <select id="manualBookTrades" resultType="java.util.Map">
+        SELECT btrim(t.trade_id) AS trade_id, t.client_order_id, t.book_id, t.account_id,
+               t.instrument_id, t.side, t.price, t.qty, t.fee, t.counterparty_id, t.exchange,
+               t.environment,
+               to_char(t.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM trades t
+        JOIN books b ON b.book_id = t.book_id
+        WHERE b.book_type = 'MANUAL'
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND t.account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                #{accountId}
+            </foreach>
+        </if>
+        ORDER BY t.created_at DESC, t.trade_id DESC
+        LIMIT 200
+    </select>
+
+    <select id="findOrderWithBook" resultType="java.util.Map">
+        SELECT o.client_order_id, o.account_id, o.instrument_id, o.book_id, o.status,
+               b.book_type
+        FROM orders o
+        LEFT JOIN books b ON b.book_id = o.book_id
+        WHERE o.client_order_id = #{clientOrderId}
+    </select>
+
     <select id="findBook" resultType="java.util.Map">
         SELECT book_id, book_type, account_id, display_name, status
         FROM books WHERE book_id = #{bookId}::uuid

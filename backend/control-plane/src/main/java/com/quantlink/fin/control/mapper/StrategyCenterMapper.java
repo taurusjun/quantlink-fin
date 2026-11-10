@@ -82,6 +82,14 @@ public interface StrategyCenterMapper {
 
     List<Map<String, Object>> listBooks(@Param("accountIds") List<String> accountIds);
 
+    List<Map<String, Object>> manualBookPositions(@Param("accountIds") List<String> accountIds);
+
+    List<Map<String, Object>> manualBookOrders(@Param("accountIds") List<String> accountIds);
+
+    List<Map<String, Object>> manualBookTrades(@Param("accountIds") List<String> accountIds);
+
+    Map<String, Object> findOrderWithBook(@Param("clientOrderId") long clientOrderId);
+
     int insertBookForAccount(@Param("bookId") String bookId,
                              @Param("bookType") String bookType,
                              @Param("accountId") String accountId,

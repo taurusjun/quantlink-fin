@@ -17,6 +17,7 @@ import { MarketDataProvider } from './hooks/useMarketData'
 import StrategyCenter from './pages/StrategyCenter'
 import StrategyWizard from './pages/StrategyWizard'
 import MonitoringV2 from './pages/MonitoringV2'
+import ManualBook from './pages/ManualBook'
 import OrdersV2 from './pages/OrdersV2'
 import OptionChainV2 from './pages/OptionChainV2'
 import SystemAlerts from './pages/SystemAlerts'
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/strategy-center/new" element={<StrategyWizard />} />
         <Route path="/options" element={<OptionChainV2 />} />
         <Route path="/orders" element={<OrdersV2 />} />
+        <Route path="/manual-book" element={<ManualBook />} />
         <Route path="/monitor" element={<MonitoringV2 />} />
         <Route path="/common-config" element={<CommonConfig />} />
         <Route path="/meta" element={<MetaConfig />} />

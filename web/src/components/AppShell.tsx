@@ -52,6 +52,7 @@ const NAV_GROUPS = [
       { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
       { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
       { to: '/orders', label: '订单与成交', icon: <ReceiptLongIcon fontSize="small" /> },
+      { to: '/manual-book', label: '手工簿', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
     ],

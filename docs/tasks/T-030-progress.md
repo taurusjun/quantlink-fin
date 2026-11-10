@@ -178,6 +178,13 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 顶栏提醒“查看策略”跳 `/strategy-center`，不再跳已删除的 `/strategy-view`
   - 文档标题不再有旧路径特判
 - [x] P2-04 策略列表状态：部署状态 + strategy_status 双 chip，带英文 tooltip；挂单数保留
+- [x] P1-09 手工簿独立页面：
+  - `/manual-book` 只读 `book_type=MANUAL` 的持仓/订单/成交
+  - 按簿撤单 `POST /api/v1/manual-book/orders/{id}/cancel`，校验 MANUAL + 账户交易权限
+  - 平仓对话框复用手工单 preview/二次确认，reduceOnly=true
+  - 账户只减仓开关复用 `/emergency/reduce-only`
+  - 证据：`docs/evidence/T-030/p1-09-manual-book.png`；`tools/e2e/t030-manual-book.mjs`
+  - 仍未做：手工簿独立“只减仓”范围（当前为账户级）、批量撤单/平仓
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
