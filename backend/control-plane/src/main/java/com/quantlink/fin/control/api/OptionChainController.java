@@ -84,7 +84,7 @@ public class OptionChainController {
             Map<String, Object> row = byStrike.computeIfAbsent(strike, ignored -> {
                 Map<String, Object> created = new LinkedHashMap<>();
                 created.put("strike", strike);
-                created.put("expiryDate", YearMonth.of(expiry / 100, expiry % 100)
+                created.put("expiryDate", OptionPricing.expiryMonth(expiry)
                     .atEndOfMonth().toString());
                 created.put("daysToExpiry", daysToExpiry);
                 created.put("callInstrument", "");
@@ -171,10 +171,13 @@ public class OptionChainController {
     }
 
     private static long daysToExpiry(int expiry) {
-        int year = expiry / 100;
-        int month = expiry % 100;
-        if (year < 1990 || month < 1 || month > 12) return 0;
-        LocalDate end = YearMonth.of(year, month).atEndOfMonth();
+        YearMonth month;
+        try {
+            month = OptionPricing.expiryMonth(expiry);
+        } catch (IllegalArgumentException ex) {
+            return 0;
+        }
+        LocalDate end = month.atEndOfMonth();
         return Math.max(0, ChronoUnit.DAYS.between(LocalDate.now(ZONE), end));
     }
 

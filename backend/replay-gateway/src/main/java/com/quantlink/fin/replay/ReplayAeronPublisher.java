@@ -21,7 +21,11 @@ public final class ReplayAeronPublisher implements AutoCloseable {
     }
 
     public void publish(ReplayTick tick) {
-        publisher.publish(toMessage(tick));
+        publish(tick, tick.timestampNanos());
+    }
+
+    public void publish(ReplayTick tick, long timestampNanos) {
+        publisher.publish(toMessage(tick, timestampNanos));
     }
 
     public ReplayStats replay(Path file, Set<String> symbols, long limit) throws Exception {
@@ -39,9 +43,13 @@ public final class ReplayAeronPublisher implements AutoCloseable {
     }
 
     static MarketDataMessage toMessage(ReplayTick tick) {
+        return toMessage(tick, tick.timestampNanos());
+    }
+
+    static MarketDataMessage toMessage(ReplayTick tick, long timestampNanos) {
         return new MarketDataMessage(
             tick.instrumentId(),
-            tick.timestampNanos(),
+            timestampNanos,
             tick.lastPrice(),
             tick.volume(),
             tick.openInterest(),

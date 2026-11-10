@@ -1,9 +1,29 @@
 package com.quantlink.fin.runtime.option;
 
+import java.time.DateTimeException;
+import java.time.YearMonth;
+
 public final class OptionPricing {
     private static final double SQRT_2PI = Math.sqrt(2.0 * Math.PI);
 
     private OptionPricing() {
+    }
+
+    /**
+     * Parse CTP/SHFE YYMM expiry (e.g. 2612 -> 2026-12). Accepts YYYYMM too
+     * for callers that already carry a full year.
+     */
+    public static YearMonth expiryMonth(int expiry) {
+        int year = expiry / 100;
+        int month = expiry % 100;
+        if (year < 100) {
+            year += 2000;
+        }
+        try {
+            return YearMonth.of(year, month);
+        } catch (DateTimeException ex) {
+            throw new IllegalArgumentException("invalid option expiry: " + expiry, ex);
+        }
     }
 
     public static double price(double forward, double strike, double years, double rate, double vol, boolean call) {

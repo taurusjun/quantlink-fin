@@ -35,6 +35,7 @@ public final class ReplayCli {
         double speed = 0;
         long startNanos = 0;
         long endNanos = 0;
+        boolean rebaseTimestamps = false;
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -50,6 +51,7 @@ public final class ReplayCli {
                 case "--speed" -> speed = Double.parseDouble(require(args, ++i, "--speed"));
                 case "--start" -> startNanos = parseTime(require(args, ++i, "--start"));
                 case "--end" -> endNanos = parseTime(require(args, ++i, "--end"));
+                case "--rebase-timestamps" -> rebaseTimestamps = true;
                 case "--help", "-h" -> {
                     usage();
                     return;
@@ -80,10 +82,13 @@ public final class ReplayCli {
         if (!aeronDir.isBlank()) {
             context.aeronDirectoryName(aeronDir);
         }
+        final boolean rebase = rebaseTimestamps;
         try (Aeron aeron = Aeron.connect(context);
              ReplayAeronPublisher publisher = new ReplayAeronPublisher(aeron, channel, stream)) {
             ReplayStats stats = run(file, symbols, prefixes, limit, startNanos, endNanos,
-                speed, sample, publisher::publish);
+                speed, sample, tick -> publisher.publish(tick,
+                    rebase ? System.currentTimeMillis() * 1_000_000L
+                        : tick.timestampNanos()));
             printSummary(stats, publish, channel, stream, speed);
         }
     }
@@ -169,6 +174,7 @@ public final class ReplayCli {
               --stream N           default 1001; use 3150 for isolated replay
               --aeron-dir <dir>    Aeron media driver directory
               --speed N            0 = as fast as possible, 1 = realtime, 10 = 10x
+              --rebase-timestamps  publish with current wall-clock timestamps
             """);
     }
 }

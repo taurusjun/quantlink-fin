@@ -2,10 +2,18 @@ package com.quantlink.fin.runtime.option;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.YearMonth;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OptionPricingTest {
+    @Test
+    void parsesYymmExpiry() {
+        assertEquals(YearMonth.of(2026, 12), OptionPricing.expiryMonth(2612));
+        assertEquals(YearMonth.of(2026, 12), OptionPricing.expiryMonth(202612));
+    }
+
     @Test
     void putCallParity() {
         double forward = 100;

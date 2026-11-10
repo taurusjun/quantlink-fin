@@ -58,7 +58,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] 策略列表/详情增加“编辑策略”“复制策略”入口
 - [x] 绑定展示只保留“规则 + 账户”，交易员页面隐藏 Agent/ORS
 - [x] 新增 `TC-T030-062~067` 与 `tools/e2e/t030-pair.mjs`
-- [ ] Pair 策略真实双腿成交/对冲/平仓 SimVenue E2E（当前只验证配置、归属拒绝、复制和运行时单测）
+- [x] Pair 策略真实双腿成交/对冲/平仓 SimVenue E2E（2026-11-10 历史回放通过；证据 `docs/evidence/T-030/historical-replay-20261110.md`）
 
 ## 2026-11-09 真实数据闭环（本轮）
 
@@ -238,7 +238,7 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 因旧 3120 stream 会在重启时重放历史订单，测试账户切到 3140-3143 独立流；DB ors_instances 同步
   - 对账门恢复：ag 开仓预览不再报 VENUE mismatch；当前仅因行情过期拒绝
   - 仍未做：Pair 双腿 E2E 需行情恢复后重跑
-- [ ] P0-12 Pair E2E 被对账门阻塞：
+- [x] P0-12 Pair E2E（2026-11-10 历史回放通过；venue/本地 ag/au flat，对账 passed；订单 deployment/route/fencing 字段仍有缺口）：
   - 口径定义：SimVenue 作为独立交易所时，venue snapshot 是账户持仓/现金/挂单的权威；控制面 `positions` 是物化快照；归因等式为 `strategy + manual + unassigned = venue`
   - 差异处置：不得静默改本地库配平；新开仓由对账门阻断。测试环境优先清空/重置 SimVenue 测试账户后重跑；生产环境将差异落为未分配并走认领/核账
   - 当前差异：venue `ag2612 +1 / au2612 -1`，本地 0；需先选择“重置/平仓测试账户”或“按 venue 记账后认领”
@@ -381,6 +381,21 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - `ReplaySimVenueTest` 覆盖 u50 tick → Aeron → SimVenue 成交
   - 服务器用 20260318 数据回放 au2612/ag2612 10 秒窗口到 3150，SimVenue `marketDataTicks=524`
   - 运行手册补充隔离 venue、回放命令和 SBE 账户长度限制
+
+## 2026-11-10 历史回放验收
+
+- [x] Pair 历史 E2E：
+  - 数据 `20260318` u50，au2612/ag2612，09:00-09:05，10x，1167 tick
+  - ag 卖 2 + au 买 2 双腿 FILLED；策略平仓 ag 买 1 + au 卖 1；venue 最终 flat
+  - 控制面 positions / strategy_positions / pair_state 均 flat；未归属成交 0
+  - `reconciliation/venue` passed，`strategy-runtime/risk` reconciliationPass=true
+  - 证据：`docs/evidence/T-030/historical-replay-20261110.md`
+  - 未通过：订单/成交的 deployment_id、route_id、fencing_token 仍为 0/null
+- [x] IV Rank / 25Δ 历史数据：
+  - 上期所 2026 期权年度 XLSX，写入 `indicator_daily_history` 20 个交易日
+  - `iv_atm_au=16.633419`、`iv_rank_au=35.000000 samples=20`、`rr25_au=0.023727 OK`
+  - 修复 YYMM 到期解析（2612→2026-12）和期权指标估值日
+  - 明细：`docs/evidence/T-030/iv_rank_25d_history_20261110.csv`
 
 ## Anti-stop hook
 

@@ -7,8 +7,10 @@ import jakarta.annotation.PreDestroy;
 import com.quantlink.fin.runtime.option.OptionPricing;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -139,7 +141,7 @@ public class IndicatorEngine {
         int expiry = Integer.parseInt(matcher.group(1));
         boolean call = "C".equals(matcher.group(2));
         double strike = Double.parseDouble(matcher.group(3));
-        double years = yearsToExpiry(expiry);
+        double years = yearsToExpiry(expiry, tick.timestampMs());
         double iv = OptionPricing.impliedVol(tick.lastPrice(), lastAuPrice, strike, years, 0.02, call);
         if (!Double.isFinite(iv) || iv <= 0.01 || iv >= 5) {
             return;
@@ -397,9 +399,12 @@ public class IndicatorEngine {
         return value == null ? "" : String.valueOf(value);
     }
 
-    private static double yearsToExpiry(int expiry) {
-        YearMonth yearMonth = YearMonth.of(expiry / 100, expiry % 100);
-        long days = Math.max(1, ChronoUnit.DAYS.between(LocalDate.now(), yearMonth.atEndOfMonth()));
+    private static double yearsToExpiry(int expiry, long timestampMs) {
+        LocalDate valuationDate = timestampMs > 0
+            ? Instant.ofEpochMilli(timestampMs).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate()
+            : LocalDate.now();
+        YearMonth yearMonth = OptionPricing.expiryMonth(expiry);
+        long days = Math.max(1, ChronoUnit.DAYS.between(valuationDate, yearMonth.atEndOfMonth()));
         return days / 365.0;
     }
 

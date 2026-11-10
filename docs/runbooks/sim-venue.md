@@ -184,6 +184,8 @@ cat /var/lib/quantlink-fin/sim-venue-replay/health.json
 
 - 账户 ID 受 SBE `AccountSnapshot` 长度限制，使用短 ID，例如 `SIMREPLAY-001`。
 - `--speed 0` 表示尽快回放；`1` 为实时；`10` 为 10 倍速。
+- 喂给 Pair runner 时加 `--rebase-timestamps`，把 tick 时间改为当前时间，避免 runner 把历史行情判成过期；做历史 IV 计算时不要 rebase。
+- 回放后检查 venue health 的 `marketDataTicks`，确认行情确实进入 SimVenue。
 - 回放前最好使用独立 state 目录或清空目标 venue 的快照，避免和已有持仓混在一起。
 - 生产 `SIMVENUE-001` 当前订阅 `md-stream=1001`；不要把 3150 回放直接接到生产配置。
 - u50 文件按 `LocalTime` 顺序读取，`--end` 到达后停止；时间戳按 `Asia/Shanghai` 解析。
