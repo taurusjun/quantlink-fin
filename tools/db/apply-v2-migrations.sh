@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Applies the V2 migrations that schema-shadow.sql does not contain.
+# schema-shadow.sql is the baseline; these add books/strategy_*/DLQ/ledger.
+#
+# Usage: apply-v2-migrations.sh <dbname> [extra psql args, e.g. -h host -p port -U user]
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DB="${1:?database name required}"
+shift || true
+for name in \
+  t046-strategy-center-v2-safe \
+  t050-trade-dlq \
+  t051-book-id-unify \
+  t053-position-ledger; do
+  psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" \
+    -f "$ROOT/tools/db/migrate-$name.sql" >/dev/null
+done

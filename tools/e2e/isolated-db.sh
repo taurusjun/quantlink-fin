@@ -39,6 +39,7 @@ fi
 dropdb --if-exists "$DB" >/dev/null 2>&1 || true
 createdb "$DB"
 psql -d "$DB" -v ON_ERROR_STOP=1 -f tools/db/schema-shadow.sql >/dev/null
+bash tools/db/apply-v2-migrations.sh "$DB" >/dev/null
 if [[ -f tests/seed/shadow-seed.sql ]]; then
   # The seed is optional and has legacy fixtures; a schema-only isolated DB is
   # still useful for tests that create their own strategies/orders.

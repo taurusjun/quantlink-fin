@@ -21,6 +21,7 @@ esac
 dropdb --if-exists -h "$HOST" -p "$PORT" -U "$USER" "$DB"
 createdb -h "$HOST" -p "$PORT" -U "$USER" "$DB"
 psql -v ON_ERROR_STOP=1 -h "$HOST" -p "$PORT" -U "$USER" -d "$DB" -f tools/db/schema-shadow.sql
+bash tools/db/apply-v2-migrations.sh "$DB" -h "$HOST" -p "$PORT" -U "$USER"
 psql -v ON_ERROR_STOP=1 -h "$HOST" -p "$PORT" -U "$USER" -d "$DB" -f tests/seed/shadow-seed.sql
 
 echo "shadow DB reset: $DB"
