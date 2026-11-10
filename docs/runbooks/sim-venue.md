@@ -56,6 +56,9 @@ journal.jsonl   状态 journal
 启动时选择 sequence 最大的有效状态
 ```
 
+snapshot v2 会保存净持仓和 today/yesterday 四个持仓桶；加载 v1 旧快照时，
+缺失的桶按 today 持仓恢复，兼容升级。
+
 手工恢复：
 
 ```bash
@@ -83,6 +86,13 @@ venue_type = SIM
   → Runner risk snapshot calendarRequired=false
   → CTP / SimNow / SimShengli 仍走真实日历
 ```
+
+TIF 说明：
+
+- `DAY` 在 24×7 模拟中不会自动跨日撤销，会保留到成交或撤单。
+- `CLOSE_YESTERDAY` 只有在快照或种子数据中存在 yesterday 桶时可用。
+- 资金口径是现金账户：开仓扣/加名义本金，平仓回补名义本金并计手续费；
+  `equity = cash + 持仓市值`。不是期货保证金账户模型。
 
 Pair Runner 如需在周末运行，需在策略配置中设置：
 

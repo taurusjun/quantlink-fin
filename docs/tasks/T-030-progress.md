@@ -367,6 +367,14 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - `StrategyExecutionService` 改为 `StrategyOrderExpiryService`，仅保留策略挂单 TTL 撤单
   - 移除 `QF_SIM_ENABLED` / `QF_STRATEGY_CANARY` 配置项
   - `./gradlew test` 通过；control-plane 已部署，`/api/v1/health` 返回 200
+- [x] 修复 SimVenue 撮合/账户 bug：
+  - 平仓回补名义本金并扣平仓手续费，`equity = cash + 市值` 不再因平仓丢失本金
+  - 修正 `closeBucket` 买卖方向，FILLED 后 today/yesterday 持仓桶正确减少
+  - snapshot v2 保存 today/yesterday 桶；v1 旧快照兼容恢复为 today
+  - 非法委托返回 `REJECTED`，不再让 poll 因 `IllegalArgumentException` 中断
+  - 默认账户从 `SIMLOCAL-001` 改为 `SIMVENUE-001`
+  - 新增平仓多空、手续费、CLOSE_TODAY/CLOSE_YESTERDAY、旧快照兼容测试
+  - `./gradlew test` 通过；SimVenue 已部署，health 正常
 
 ## Anti-stop hook
 
