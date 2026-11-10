@@ -92,6 +92,11 @@ call delta = 0.230046, put delta = -0.273272
 - `IndicatorEngine` 的期权到期时间改为使用 tick 时间戳，而不是只使用 `LocalDate.now()`。
 - `OptionChainController` 和 `AeronOrderGateway` 的到期月解析同步修正。
 
+## 验收后状态说明
+
+- 验收完成后已恢复 `quantlink-fin-sim-feed`；当前 `indicator_values` 的最新值会随 live feed 变化，可能显示 IV 44 / IV Rank 100 / RR `NO_QUOTE`（当前 SimVenue 只有 C920/P900 两个期权报价）。历史快照验收值以本文件上方记录为准，`indicator_daily_history` 的 20 行样本不受影响。
+- 最新 HEAD 已包含 P0-05 的 deployment/route/fencing 字段透传修复，但本文件列出的 Pair 订单来自该修复部署前的一次回放，字段仍为 0/null；字段链路尚未在本轮重新跑一次订单验证。
+
 ## 复现命令
 
 ```bash

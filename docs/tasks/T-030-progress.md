@@ -390,7 +390,7 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 控制面 positions / strategy_positions / pair_state 均 flat；未归属成交 0
   - `reconciliation/venue` passed，`strategy-runtime/risk` reconciliationPass=true
   - 证据：`docs/evidence/T-030/historical-replay-20261110.md`
-  - 未通过：订单/成交的 deployment_id、route_id、fencing_token 仍为 0/null
+  - 未通过：本次订单/成交的 deployment_id、route_id、fencing_token 仍为 0/null；最新 P0-05 修复已部署，但字段链路尚未在本轮重新下单一轮验证
 - [x] IV Rank / 25Δ 历史数据：
   - 上期所 2026 期权年度 XLSX，写入 `indicator_daily_history` 20 个交易日
   - `iv_atm_au=16.633419`、`iv_rank_au=35.000000 samples=20`、`rr25_au=0.023727 OK`
