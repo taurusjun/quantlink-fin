@@ -57,6 +57,13 @@ public class AccountSnapshotConsumer {
                 try {
                     AccountSnapshotDecoder decoder = new AccountSnapshotDecoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                    long snapshotNanos = decoder.timestamp();
+                    if (snapshotNanos > 0
+                        && snapshotNanos < System.currentTimeMillis() * 1_000_000L - 120_000_000_000L) {
+                        // Aeron IPC may replay old fragments after a restart. Never
+                        // resurrect a retired account from a stale snapshot.
+                        return;
+                    }
                     String accountId = trim(decoder.accountId());
                     snapshots.record(accountId, decoder.balance(),
                         decoder.available(), decoder.margin(), decoder.commission(),

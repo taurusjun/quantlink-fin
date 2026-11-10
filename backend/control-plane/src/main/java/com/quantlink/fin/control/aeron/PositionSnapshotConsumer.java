@@ -72,6 +72,12 @@ public class PositionSnapshotConsumer {
                 try {
                     PositionSnapshotV2Decoder decoder = new PositionSnapshotV2Decoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                    long snapshotNanos = decoder.timestamp();
+                    if (snapshotNanos > 0
+                        && snapshotNanos < System.currentTimeMillis() * 1_000_000L - 120_000_000_000L) {
+                        // Do not resurrect a retired account from replayed IPC fragments.
+                        return;
+                    }
                     String account = trim(decoder.accountId());
                     String instrument = trim(decoder.instrumentId());
                     if (instrument.isEmpty()) {
