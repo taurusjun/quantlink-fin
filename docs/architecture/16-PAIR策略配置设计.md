@@ -222,6 +222,12 @@ CTP adapter（Agent 已登录会话）15:05/02:35 查询
 
 不允许 `qf-fee-refresh` 或任何其他进程再开第二个 CTP 登录；第二次登录会踢掉 Agent 的 trader session。
 
+CTP 查询必须遵守约 1 秒 1 次的查询流控，`ReqQryInstrumentCommissionRate` /
+`ReqQryInstrumentMarginRate` 的返回值必须检查。CTP 返回的是
+`Open/Close/CloseToday` 费率，不是 buy/sell；`instrument_fees` 的 buy/sell
+字段目前只能做近似映射，若需要精确手续费，需扩展 open/close/close-today
+字段并让成交账本按 offset 计算。
+
 ## 12. 禁止手写文件
 
 `daily_init.*` / `fee.csv` 不再作为本系统运行时输入：

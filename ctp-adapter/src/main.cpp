@@ -52,6 +52,16 @@ std::string csvField(const std::string& value) {
     return escaped;
 }
 
+std::string hedgeFlagName(const std::string& flag) {
+    if (flag == "1") return "SPECULATION";
+    if (flag == "2") return "ARBITRAGE";
+    if (flag == "3") return "HEDGE";
+    if (flag == "5") return "MARKET_MAKER";
+    if (flag == "6") return "SPEC_HEDGE";
+    if (flag == "7") return "HEDGE_SPEC";
+    return flag.empty() ? "SPECULATION" : flag;
+}
+
 bool containsTime(const std::string& times, const std::string& hhmm) {
     std::size_t start = 0;
     while (start <= times.size()) {
@@ -440,7 +450,7 @@ int main(int argc, char** argv) {
                             margins, [](std::ofstream& out, const qf::MarginRateSnapshot& margin) {
                                 out << csvField(margin.instrumentId) << ','
                                     << csvField(margin.exchangeId) << ','
-                                    << csvField(margin.hedgeFlag) << ','
+                                    << csvField(hedgeFlagName(margin.hedgeFlag)) << ','
                                     << margin.longMarginRatioByMoney << ','
                                     << margin.longMarginRatioByVolume << ','
                                     << margin.shortMarginRatioByMoney << ','

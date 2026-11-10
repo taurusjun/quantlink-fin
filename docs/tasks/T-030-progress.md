@@ -95,7 +95,13 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] T-030-43 策略 PnL 快照与 WebSocket 推送
 - [x] T-030-46 Pair 真实双腿 E2E
 - [x] T-030-47 SimNow 账户定时查询（CTP adapter 30s，`account_pnl_snapshot` 持续更新）
-- [ ] T-030-48 费率/保证金定时刷新验收：已改为复用 Agent 现有 CTP 会话生成快照，systemd 只做导入，不再另开 CTP 登录；timer 为工作日 15:05 + 夜盘后 02:35。当前 SimNow 查询返回 0 行（adapter 日志 `fee refresh returned no rows`），仍需柜台返回 commission/margin 数据。
+- [x] T-030-48 费率/保证金刷新（手工验收通过，02:35 timer 待观察）：
+  已改为复用 Agent 现有 CTP 会话生成快照，systemd 只做导入，不再另开 CTP 登录；
+  CTP 查询按 1.1 秒流控串行，记录 `ReqQry...` 返回码。
+  2026-11-10 22:56 手工触发得到 `fees=2 margins=2`，已导入 TEST-001：
+  `au2612` 手续费 2 元/手、乘数 1000、昨结 905.0515；
+  `ag2612` 手续费 1e-05、乘数 15、昨结 14928.9574；
+  保证金 au 14%、ag 19%。下一步只需观察 02:35 timer 自动导入。
 - [ ] T-030-44 驾驶舱完全数据驱动（组合层仍 2 秒轮询；T-018 图表/数据龄未完整）
 - [ ] T-030-45 SimNow 资金流水/preBalance 与非零出入金验收
 

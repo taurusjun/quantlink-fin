@@ -335,6 +335,10 @@ public:
         std::vector<FeeRateSnapshot> result;
         if (state_ != SessionState::READY || trader_ == nullptr) return result;
         for (const auto& instrument : instruments) {
+            // CTP query flow control is about one query per second. The old
+            // tight loop sent 18 requests back-to-back and silently lost most
+            // of them (ReqQry returns -2) while still reporting zero rows.
+            std::this_thread::sleep_for(std::chrono::milliseconds(1100));
             CThostFtdcQryInstrumentCommissionRateField field;
             std::memset(&field, 0, sizeof(field));
             copy(field.BrokerID, config_.brokerId);
@@ -346,13 +350,19 @@ public:
                 feeRates_.clear();
                 feeReady_ = false;
             }
-            if (trader_->ReqQryInstrumentCommissionRate(&field, nextRequestId()) != 0) {
+            const int rc = trader_->ReqQryInstrumentCommissionRate(
+                &field, nextRequestId());
+            if (rc != 0) {
+                std::cerr << "[ctp] commission request failed instrument=" << instrument
+                          << " rc=" << rc << "\n";
                 continue;
             }
             std::unique_lock<std::mutex> lock(mutex_);
             cv_.wait_for(lock, std::chrono::seconds(3), [this] { return feeReady_; });
             if (feeReady_) {
                 result.insert(result.end(), feeRates_.begin(), feeRates_.end());
+            } else {
+                std::cerr << "[ctp] commission query timeout instrument=" << instrument << "\n";
             }
         }
         return result;
@@ -362,6 +372,7 @@ public:
         std::vector<MarginRateSnapshot> result;
         if (state_ != SessionState::READY || trader_ == nullptr) return result;
         for (const auto& instrument : instruments) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1100));
             CThostFtdcQryInstrumentMarginRateField field;
             std::memset(&field, 0, sizeof(field));
             copy(field.BrokerID, config_.brokerId);
@@ -374,13 +385,18 @@ public:
                 marginRates_.clear();
                 marginReady_ = false;
             }
-            if (trader_->ReqQryInstrumentMarginRate(&field, nextRequestId()) != 0) {
+            const int rc = trader_->ReqQryInstrumentMarginRate(&field, nextRequestId());
+            if (rc != 0) {
+                std::cerr << "[ctp] margin request failed instrument=" << instrument
+                          << " rc=" << rc << "\n";
                 continue;
             }
             std::unique_lock<std::mutex> lock(mutex_);
             cv_.wait_for(lock, std::chrono::seconds(3), [this] { return marginReady_; });
             if (marginReady_) {
                 result.insert(result.end(), marginRates_.begin(), marginRates_.end());
+            } else {
+                std::cerr << "[ctp] margin query timeout instrument=" << instrument << "\n";
             }
         }
         return result;
