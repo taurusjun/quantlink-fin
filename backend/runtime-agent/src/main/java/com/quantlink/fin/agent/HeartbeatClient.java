@@ -42,6 +42,7 @@ public final class HeartbeatClient implements AutoCloseable {
     private final String bootId = UUID.randomUUID().toString();
     private final Map<Long, String> lastReported = new LinkedHashMap<>();
     private final Map<String, Long> appliedGeneration = new LinkedHashMap<>();
+    private final Map<String, String> appliedVersion = new LinkedHashMap<>();
     private volatile boolean registered;
 
     public HeartbeatClient(AgentConfig.Config config, ProcessManager processes,
@@ -151,29 +152,23 @@ public final class HeartbeatClient implements AutoCloseable {
                 continue;
             }
             try {
-                String runtime = get("/api/v1/strategy-deployments/by-strategy/"
-                    + deployment.strategyId() + "/runtime-config");
-                if (runtime == null || runtime.isBlank()) {
-                    report(deployment, "FAILED",
-                        "runtime config unavailable for " + deployment.strategyId());
-                    continue;
-                }
-                String path = writeRuntimeConfig(instanceId, runtime);
                 AgentConfig.Instance instance = new AgentConfig.Instance(
                     instanceId, deployment.strategyId(), deployment.version(),
                     System.getProperty("qf.runner.command",
                         "/opt/quantlink-fin/runtime-runner/bin/runtime-runner")
-                        + " --config " + path,
+                        + " --deployment-id " + deployment.id(),
                     System.getProperty("qf.runner.workDir", "/opt/quantlink-fin"),
                     false);
                 boolean generationChanged = appliedGeneration.getOrDefault(instanceId, -1L)
-                    != deployment.generation();
+                    != deployment.generation()
+                    || !deployment.version().equals(appliedVersion.get(instanceId));
                 if (processes.isRunning(instanceId) && generationChanged) {
                     processes.stop(instanceId);
                 }
                 if (!processes.isRunning(instanceId)) {
                     ProcessManager.Snapshot started = processes.start(instanceId, instance);
                     appliedGeneration.put(instanceId, deployment.generation());
+                    appliedVersion.put(instanceId, deployment.version());
                     report(deployment, "UP".equals(started.status()) ? "RUNNING" : "FAILED",
                         "UP".equals(started.status()) ? "" : started.error());
                 } else {
@@ -185,23 +180,6 @@ public final class HeartbeatClient implements AutoCloseable {
                     ? ex.toString() : ex.getMessage());
             }
         }
-    }
-
-    private String writeRuntimeConfig(String instanceId, String runtime) throws Exception {
-        String dir = System.getProperty("qf.runner.configDir",
-            "/var/lib/quantlink-fin/deployments");
-        java.nio.file.Path directory = java.nio.file.Path.of(dir);
-        java.nio.file.Files.createDirectories(directory);
-        String text = runtime
-            + "\ncontrolPlaneUrl=" + config.controlPlaneUrl()
-            + "\ncontrolPlaneUser=" + config.controlPlaneUser()
-            + "\ncontrolPlanePassword=" + config.controlPlanePassword()
-            + "\naeronDir=" + System.getProperty("qf.runner.aeronDir",
-                "/var/lib/quantlink-fin/aeron")
-            + "\n";
-        java.nio.file.Path path = directory.resolve(instanceId + ".properties");
-        java.nio.file.Files.writeString(path, text, StandardCharsets.UTF_8);
-        return path.toString();
     }
 
     private Map<String, Deployment> parseDeployments(String body) {

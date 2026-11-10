@@ -328,6 +328,16 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - SimVenue agent 实测动态拉起 `deploy-SIMVENUE-OPT-01` 与 `deploy-PAIR-SIMVENUE-MW9C01BR`
   - deployment 24/25 均为 RUNNING；已删除 `/etc/quantlink-fin/strategies/sim-venue-opt.properties`
     和 `sim-venue-pair.properties`
+- [x] SimLocal 下线与清理：
+  - 停止并删除 `quantlink-fin-runtime-agent.service`、`quantlink-fin-sim-exchange.service`
+  - 删除 `SIMLOCAL-001` 账户、`ors-simlocal-001`、`SIMLOCAL` venue、books、ledger、快照
+    （account_snapshots 61k+、account_pnl_snapshot 14k+）、费率/保证金/权限
+  - 删除 sim-local strategy properties、agent 日志、SimExchange snapshot 与 `/opt/quantlink-fin/sim-exchange`
+  - seed 不再创建 SimLocal；SimExchange 默认账户改为 SIMVENUE-001
+- [x] runner 改为直接读数据库：
+  - `runtime-runner --deployment-id <id>` 从 `strategy_deployments + strategies + ors_instances` 读取配置
+  - agent 不再生成 `/var/lib/quantlink-fin/deployments/*.properties`
+  - deployment generation/version 变化时热重启 runner
 
 ## Anti-stop hook
 

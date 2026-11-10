@@ -17,6 +17,16 @@ public final class RunnerConfig {
         this.properties = properties;
     }
 
+    public static RunnerConfig fromMap(java.util.Map<String, String> values) {
+        Properties properties = new Properties();
+        values.forEach((key, value) -> {
+            if (value != null && !value.isBlank()) properties.setProperty(key, value);
+        });
+        RunnerConfig config = new RunnerConfig(properties);
+        config.validate();
+        return config;
+    }
+
     public static RunnerConfig load(Path path) throws IOException {
         Properties properties = new Properties();
         try (Reader reader = Files.newBufferedReader(path)) {

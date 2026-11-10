@@ -62,7 +62,7 @@ public class SimExchangeService {
     }
 
     private SimExchange exchange(String accountId) {
-        String key = accountId == null || accountId.isBlank() ? "SIMLOCAL-001" : accountId;
+        String key = accountId == null || accountId.isBlank() ? "SIMVENUE-001" : accountId;
         return exchanges.computeIfAbsent(key, ignored -> new SimExchange(1_000_000, 0.0001));
     }
 

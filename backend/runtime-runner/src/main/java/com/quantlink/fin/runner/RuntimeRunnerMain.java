@@ -36,18 +36,23 @@ public final class RuntimeRunnerMain {
 
     public static void main(String[] args) throws Exception {
         Path configPath = null;
+        Long deploymentId = null;
         for (int i = 0; i < args.length; i++) {
             if ("--config".equals(args[i]) && i + 1 < args.length) {
                 configPath = Path.of(args[++i]);
             } else if ("--strategy".equals(args[i]) && i + 1 < args.length) {
                 configPath = Path.of(args[++i] + ".properties");
+            } else if ("--deployment-id".equals(args[i]) && i + 1 < args.length) {
+                deploymentId = Long.parseLong(args[++i]);
             }
         }
-        if (configPath == null) {
-            log.error("usage: runtime-runner --config <strategy.properties>");
+        if (configPath == null && deploymentId == null) {
+            log.error("usage: runtime-runner --deployment-id <id>");
             System.exit(2);
         }
-        RunnerConfig config = RunnerConfig.load(configPath);
+        RunnerConfig config = deploymentId != null
+            ? DeploymentConfigLoader.load(deploymentId)
+            : RunnerConfig.load(configPath);
         if ("futures_pair".equals(config.strategyType())) {
             PairSpreadRunner.run(config);
             return;
