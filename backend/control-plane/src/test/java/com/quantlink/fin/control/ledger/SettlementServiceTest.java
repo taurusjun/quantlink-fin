@@ -43,7 +43,7 @@ class SettlementServiceTest {
         assertEquals(360.0, result.margin(), 1e-9);
         verify(ledger).recordRealizedPnl(eq("TEST-001"),
             eq("SETTLE-TEST-001-20261109-ag2612"), eq(300.0));
-        verify(orders).upsertPosition("TEST-001", "ag2612", 2, 1,
+        verify(orders).upsertPositionLedger("TEST-001", "ag2612", 2, 1,
             0, 0, 2, 1, 120.0, 120.0, 120.0);
         verify(orders).updateAccountMargin("TEST-001", 360.0);
         verify(strategyPositions).rollover("TEST-001");

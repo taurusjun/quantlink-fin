@@ -170,6 +170,12 @@
         FROM positions WHERE account_id = #{accountId}
     </select>
 
+    <select id="listPositionLedger" resultType="java.util.Map">
+        SELECT instrument_id, long_qty, short_qty, today_long, today_short,
+               yesterday_long, yesterday_short, avg_price, long_avg_price, short_avg_price
+        FROM position_ledger WHERE account_id = #{accountId}
+    </select>
+
     <select id="countOpenOrdersByAccount" resultType="int">
         SELECT count(*) FROM orders
         WHERE account_id = #{accountId}
@@ -253,15 +259,16 @@
             details_json = EXCLUDED.details_json, created_at = now()
     </insert>
 
-    <select id="findPosition" resultType="java.util.Map">
+    <!-- P1-02: fill attribution writes position_ledger; `positions` is venue truth. -->
+    <select id="findPositionLedger" resultType="java.util.Map">
         SELECT long_qty, short_qty, today_long, today_short,
                yesterday_long, yesterday_short, avg_price, long_avg_price, short_avg_price
-        FROM positions
+        FROM position_ledger
         WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
     </select>
 
-    <insert id="upsertPosition">
-        INSERT INTO positions (account_id, instrument_id, long_qty, short_qty,
+    <insert id="upsertPositionLedger">
+        INSERT INTO position_ledger (account_id, instrument_id, long_qty, short_qty,
                                today_long, today_short, yesterday_long, yesterday_short,
                                avg_price, long_avg_price, short_avg_price, updated_at)
         VALUES (#{accountId}, #{instrumentId}, #{longQty}, #{shortQty},

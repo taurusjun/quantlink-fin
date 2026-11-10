@@ -84,7 +84,7 @@ public class SettlementService {
             // CTP tomorrow: today's positions become yesterday's; average price
             // is reset to the settlement price and the PnL is cash-settled.
             // Long and short are kept separately because CTP allows both legs.
-            orders.upsertPosition(accountId, instrument, longQty, shortQty,
+            orders.upsertPositionLedger(accountId, instrument, longQty, shortQty,
                 0, 0, longQty, shortQty, price, price, price);
 
             Map<String, Object> row = new LinkedHashMap<>();

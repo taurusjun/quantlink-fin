@@ -71,6 +71,8 @@ public interface AeronOrderMapper {
 
     List<Map<String, Object>> listPositions(@Param("accountId") String accountId);
 
+    List<Map<String, Object>> listPositionLedger(@Param("accountId") String accountId);
+
     int countOpenOrdersByAccount(@Param("accountId") String accountId);
 
     long tradedQtyByAccount(@Param("accountId") String accountId,
@@ -128,10 +130,10 @@ public interface AeronOrderMapper {
                            @Param("status") String status,
                            @Param("reason") String reason);
 
-    Map<String, Object> findPosition(@Param("accountId") String accountId,
+    Map<String, Object> findPositionLedger(@Param("accountId") String accountId,
                                      @Param("instrumentId") String instrumentId);
 
-    int upsertPosition(@Param("accountId") String accountId,
+    int upsertPositionLedger(@Param("accountId") String accountId,
                        @Param("instrumentId") String instrumentId,
                        @Param("longQty") int longQty,
                        @Param("shortQty") int shortQty,

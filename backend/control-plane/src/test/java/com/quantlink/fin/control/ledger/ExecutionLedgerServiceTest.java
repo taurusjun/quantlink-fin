@@ -37,8 +37,8 @@ class ExecutionLedgerServiceTest {
         when(orders.findOrder(1L)).thenReturn(order());
         when(orders.findFee("SIMLOCAL-001", "ag2612")).thenReturn(fee());
         when(orders.findMultiplier("ag2612")).thenReturn(15.0);
-        when(orders.findPosition("SIMLOCAL-001", "ag2612")).thenReturn(position(0, 0));
-        when(orders.listPositions("SIMLOCAL-001")).thenReturn(List.of(position(15, 0)));
+        when(orders.findPositionLedger("SIMLOCAL-001", "ag2612")).thenReturn(position(0, 0));
+        when(orders.listPositionLedger("SIMLOCAL-001")).thenReturn(List.of(position(15, 0)));
         when(orders.insertTradeIfAbsent(anyString(), eq("SIMLOCAL-001"), eq("2026-11-09"),
             eq(1L), eq("ag2612"), eq("B"), eq(11800.0), eq(15), anyDouble(), eq("req-1")))
             .thenReturn(1);
@@ -53,7 +53,7 @@ class ExecutionLedgerServiceTest {
         verify(strategyPositions).applyFill(eq("TEST-STRAT-PAIR-01"),
             eq("SIMLOCAL-001"), eq("ag2612"), eq("B"), eq("OPEN"), eq(15), eq(11800.0),
             anyDouble());
-        verify(orders).upsertPosition(eq("SIMLOCAL-001"), eq("ag2612"),
+        verify(orders).upsertPositionLedger(eq("SIMLOCAL-001"), eq("ag2612"),
             eq(15), eq(0), eq(15), eq(0), eq(0), eq(0),
             eq(11800.0), eq(11800.0), eq(0.0));
 
@@ -70,8 +70,8 @@ class ExecutionLedgerServiceTest {
         when(orders.findOrder(1L)).thenReturn(order());
         when(orders.findFee("SIMLOCAL-001", "ag2612")).thenReturn(null);
         when(orders.findMultiplier("ag2612")).thenReturn(15.0);
-        when(orders.findPosition("SIMLOCAL-001", "ag2612")).thenReturn(position(0, 0));
-        when(orders.listPositions("SIMLOCAL-001")).thenReturn(List.of(position(15, 0)));
+        when(orders.findPositionLedger("SIMLOCAL-001", "ag2612")).thenReturn(position(0, 0));
+        when(orders.listPositionLedger("SIMLOCAL-001")).thenReturn(List.of(position(15, 0)));
         when(orders.insertTradeIfAbsent(anyString(), eq("SIMLOCAL-001"), eq("2026-11-09"),
             eq(1L), eq("ag2612"), eq("B"), eq(11800.0), eq(15), eq(0.0), eq("req-1")))
             .thenReturn(1);

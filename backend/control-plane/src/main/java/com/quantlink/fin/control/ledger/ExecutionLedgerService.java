@@ -105,7 +105,7 @@ public class ExecutionLedgerService {
 
     private void applyAccountPosition(String accountId, String instrumentId, String side,
                                       String offset, int qty, double price) {
-        Map<String, Object> position = orders.findPosition(accountId, instrumentId);
+        Map<String, Object> position = orders.findPositionLedger(accountId, instrumentId);
         int longQty = position == null ? 0 : intValue(position.get("long_qty"));
         int shortQty = position == null ? 0 : intValue(position.get("short_qty"));
         int todayLong = position == null ? 0 : intValue(position.get("today_long"));
@@ -186,7 +186,7 @@ public class ExecutionLedgerService {
         if (shortQty == 0) shortAvg = 0;
         double displayAvg = longQty + shortQty == 0 ? 0
             : (longAvg * longQty + shortAvg * shortQty) / (longQty + shortQty);
-        orders.upsertPosition(accountId, instrumentId, longQty, shortQty,
+        orders.upsertPositionLedger(accountId, instrumentId, longQty, shortQty,
             todayLong, todayShort, yesterdayLong, yesterdayShort, displayAvg,
             longAvg, shortAvg);
     }
@@ -199,7 +199,9 @@ public class ExecutionLedgerService {
     }
 
     private void recalculateMargin(String accountId, String pricedInstrument, double price) {
-        List<Map<String, Object>> positions = orders.listPositions(accountId);
+        // Margin follows the fill-derived ledger so it reacts immediately;
+        // the venue snapshot remains the authoritative display position.
+        List<Map<String, Object>> positions = orders.listPositionLedger(accountId);
         double total = 0;
         for (Map<String, Object> position : positions) {
             String instrument = String.valueOf(position.get("instrument_id"));
@@ -317,7 +319,7 @@ public class ExecutionLedgerService {
     private double realizedPnl(String accountId, String instrumentId, String side,
                                String offset, int qty, double price) {
         if ("OPEN".equalsIgnoreCase(offset)) return 0;
-        Map<String, Object> position = orders.findPosition(accountId, instrumentId);
+        Map<String, Object> position = orders.findPositionLedger(accountId, instrumentId);
         if (position == null) return 0;
         int longQty = intValue(position.get("long_qty"));
         int shortQty = intValue(position.get("short_qty"));
