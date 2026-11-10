@@ -8,6 +8,8 @@ import java.util.Map;
 
 @Mapper
 public interface StrategyPositionMapper {
+    int ensureStrategyBook(@Param("strategyId") String strategyId);
+
     Map<String, Object> findContext(@Param("strategyId") String strategyId,
                                     @Param("accountId") String accountId,
                                     @Param("instrumentId") String instrumentId);

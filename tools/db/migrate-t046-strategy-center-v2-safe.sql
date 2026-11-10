@@ -113,7 +113,7 @@ ALTER TABLE strategy_positions ADD COLUMN IF NOT EXISTS fees NUMERIC(20,6) NOT N
 
 -- Create strategy books for existing strategies before backfilling orders.
 INSERT INTO books (book_id, book_type, account_id, counterparty_id, display_name)
-SELECT md5('STRATEGY-' || s.id)::uuid, 'STRATEGY',
+SELECT md5(s.id)::uuid, 'STRATEGY',
        COALESCE(s.bound_account_id, a.id),
        COALESCE(s.bound_counterparty_id, a.venue_id), s.id
 FROM strategies s

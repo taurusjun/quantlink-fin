@@ -1,0 +1,32 @@
+-- P0-02: book ids are no longer recomputed at read time. The natural key is
+-- books.display_name = strategy_id, which already has a partial unique index.
+-- This migration only adds the lookup index and reports legacy rows that use
+-- the old md5('STRATEGY-' || id) rule so they can be converged deliberately.
+CREATE INDEX IF NOT EXISTS idx_books_strategy_display
+    ON books(display_name) WHERE book_type = 'STRATEGY';
+
+-- Validation (expect 0 rows once the runtime has created/loaded every book):
+--   SELECT display_name, book_id
+--   FROM books
+--   WHERE book_type = 'STRATEGY' AND book_id <> md5(display_name)::uuid;
+--
+-- Legacy rows are safe: findContext resolves by display_name, so the id value
+-- no longer has to match a hash. Converge only when you want id determinism:
+--   BEGIN;
+--   INSERT INTO books (book_id, book_type, display_name, account_id, counterparty_id)
+--   SELECT md5(display_name)::uuid, 'STRATEGY', display_name, account_id, counterparty_id
+--   FROM books b
+--   WHERE b.book_type = 'STRATEGY' AND b.book_id <> md5(b.display_name)::uuid
+--   ON CONFLICT DO NOTHING;
+--   UPDATE orders o SET book_id = b2.book_id
+--   FROM books b1 JOIN books b2 ON b2.display_name = b1.display_name
+--   WHERE o.book_id = b1.book_id AND b1.book_id <> b2.book_id;
+--   UPDATE trades t SET book_id = b2.book_id
+--   FROM books b1 JOIN books b2 ON b2.display_name = b1.display_name
+--   WHERE t.book_id = b1.book_id AND b1.book_id <> b2.book_id;
+--   UPDATE strategy_positions p SET book_id = b2.book_id
+--   FROM books b1 JOIN books b2 ON b2.display_name = b1.display_name
+--   WHERE p.book_id = b1.book_id AND b1.book_id <> b2.book_id;
+--   DELETE FROM books b WHERE b.book_type = 'STRATEGY'
+--     AND b.book_id <> md5(b.display_name)::uuid;
+--   COMMIT;

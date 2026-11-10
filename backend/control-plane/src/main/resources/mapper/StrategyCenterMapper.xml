@@ -442,10 +442,15 @@
           )
     </insert>
 
+    <!-- P0-02: the strategy id is the natural key. Do not insert a second book
+         when a migration-created row already exists for the same strategy. -->
     <insert id="insertStrategyBook">
         INSERT INTO books (book_id, book_type, display_name)
-        VALUES (md5(#{strategyId})::uuid, 'STRATEGY', #{strategyId})
-        ON CONFLICT (book_id) DO NOTHING
+        SELECT md5(#{strategyId})::uuid, 'STRATEGY', #{strategyId}
+        WHERE NOT EXISTS (
+            SELECT 1 FROM books
+            WHERE book_type = 'STRATEGY' AND display_name = #{strategyId}
+        )
     </insert>
 
     <update id="bindStrategyBook">

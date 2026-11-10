@@ -4,7 +4,14 @@
 <mapper namespace="com.quantlink.fin.control.mapper.StrategyPositionMapper">
 
     <select id="findContext" resultType="java.util.Map">
-        SELECT md5(#{strategyId})::uuid AS book_id,
+        <!-- P0-02: books are resolved by display_name (the strategy id), not by a
+             recomputed hash. Migration-created and runtime-created books can use
+             different ids; only the natural key is stable. -->
+        SELECT COALESCE(
+                   (SELECT b.book_id FROM books b
+                    WHERE b.book_type = 'STRATEGY' AND b.display_name = #{strategyId}
+                    ORDER BY b.created_at LIMIT 1),
+                   md5(#{strategyId})::uuid) AS book_id,
                COALESCE(a.venue_id, o.venue_id) AS counterparty_id,
                COALESCE(i.exchange, 'SIM') AS exchange,
                COALESCE(i.multiplier, 1) AS multiplier,
@@ -21,6 +28,17 @@
         ) o ON TRUE
         WHERE a.id = #{accountId}
     </select>
+
+    <!-- P0-02: create the strategy book on demand, keyed by display_name, so a
+         fill can never fail its foreign key just because the id rule differed. -->
+    <insert id="ensureStrategyBook">
+        INSERT INTO books (book_id, book_type, display_name)
+        SELECT md5(#{strategyId})::uuid, 'STRATEGY', #{strategyId}
+        WHERE NOT EXISTS (
+            SELECT 1 FROM books
+            WHERE book_type = 'STRATEGY' AND display_name = #{strategyId}
+        )
+    </insert>
 
     <select id="find" resultType="java.util.Map">
         SELECT strategy_id, book_id, position_epoch, account_id, counterparty_id, exchange,

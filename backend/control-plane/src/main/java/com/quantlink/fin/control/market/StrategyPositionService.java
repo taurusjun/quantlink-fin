@@ -32,6 +32,7 @@ public class StrategyPositionService {
      */
     public void applyFill(String strategyId, String accountId, String instrumentId,
                           String side, String offset, int qty, double price, double fee) {
+        mapper.ensureStrategyBook(strategyId);
         Map<String, Object> context = mapper.findContext(strategyId, accountId, instrumentId);
         String exchange = context == null ? "SIM" : String.valueOf(context.get("exchange"));
         long positionEpoch = context == null ? 0 : longValue(context, "position_epoch");
