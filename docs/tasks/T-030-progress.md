@@ -214,8 +214,9 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 仍未做：列配置/保存视图/PDF
 - [x] P0-09 驾驶舱数据龄（部分）：
   - 策略 PnL 卡片显示 asOf age：>1s 黄、>5s 红
+  - 策略指标 chip 显示 age 颜色；账户组合快照 chip 显示 age 颜色
   - WS 断开显示整页红色告警“报价/PnL 可能过期”
-  - 仍未做：逐持仓/逐指标 age 与冻结报价全量覆盖
+  - 仍未做：逐持仓 mark price age 与冻结报价全量覆盖
 - [x] P0-01 账户快照口径：
   - 账户列表/详情 `equity/available/margin` 只读最新 `account_pnl_snapshot`；无快照显示 N/A，不再用 `accounts.balance` 冒充
   - 显示 snapshot source/as_of/stale

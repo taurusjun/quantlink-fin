@@ -149,6 +149,10 @@ export default function Dashboard() {
     if (agentRows.length === 0) return null
     return agentRows.reduce((sum, row) => sum + Number(row.pnl), 0)
   }, [strategyPnlRows])
+  const portfolioAgeMs = portfolio?.asOf
+    ? Math.max(0, Date.now() - new Date(portfolio.asOf).getTime()) : null
+  const portfolioColor = portfolioAgeMs == null ? 'default'
+    : portfolioAgeMs > 5000 ? 'error' : portfolioAgeMs > 1000 ? 'warning' : 'success'
 
   const coveredAccounts = Object.keys(accountSnapshots).length
   const accountCount = portfolio?.accountCount ?? overview?.summary.accountCount ?? 0
@@ -174,8 +178,8 @@ export default function Dashboard() {
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
-          <Chip size="small" color={portfolio?.source === 'LIVE' ? 'success' : 'warning'}
-            label={`账户快照 ${portfolio?.snapshotCount ?? coveredAccounts}/${accountCount} · ${portfolio?.source ?? 'WAITING'}`} />
+          <Chip size="small" color={portfolioColor}
+            label={`账户快照 ${portfolio?.snapshotCount ?? coveredAccounts}/${accountCount} · ${portfolio?.source ?? 'WAITING'}${portfolioAgeMs == null ? '' : ` · ${Math.round(portfolioAgeMs / 1000)}s`}`} />
           <Chip size="small" color={connected ? 'success' : 'error'} label={connected ? 'WS' : 'NO WS'} />
           <Button size="small" startIcon={<RefreshIcon />} onClick={load}>刷新</Button>
         </Stack>
@@ -397,10 +401,16 @@ function StrategyCard({ strategy, live, source, pnl, indicators, liveIndicators,
             const current = liveIndicators[indicator.id]
             const value = current?.value ?? indicator.value
             const status = current?.status ?? indicator.status
+            const ts = current?.timestampMs
+              ?? (indicator.value_ts ? new Date(indicator.value_ts).getTime() : null)
+            const ageMs = ts ? Math.max(0, Date.now() - ts) : null
+            const tone = status === 'OK' && ageMs != null && ageMs > 5000 ? 'error'
+              : status === 'OK' && ageMs != null && ageMs > 1000 ? 'warning'
+                : statusColor(status)
             return (
               <Chip key={indicator.id} size="small" variant="outlined"
-                color={statusColor(status)}
-                label={`${indicator.name}: ${value == null ? 'N/A' : `${value}${indicator.unit ?? ''}`}`} />
+                color={tone}
+                label={`${indicator.name}: ${value == null ? 'N/A' : `${value}${indicator.unit ?? ''}`}${ageMs == null ? '' : ` · ${Math.round(ageMs / 1000)}s`}`} />
             )
           })}
           {strategyIndicators.length === 0 && <Chip size="small" variant="outlined" label="指标未配置" />}
