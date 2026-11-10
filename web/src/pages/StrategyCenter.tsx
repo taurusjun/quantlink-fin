@@ -710,6 +710,10 @@ export default function StrategyCenter() {
 
   const manualBookFor = (accountId: string) => overview?.books.find(
     (book) => book.account_id === accountId && book.book_type === 'MANUAL')?.book_id ?? ''
+  const visibleAccounts = (overview?.accounts ?? [])
+    .filter((account) => account.counterpartyId !== 'SIMLOCAL')
+  const visibleBooks = (overview?.books ?? [])
+    .filter((book) => book.account_id !== 'SIMLOCAL-001')
 
   if (loading && !overview) return <PageSkeleton />
 
@@ -737,7 +741,7 @@ export default function StrategyCenter() {
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5, mb: 2 }}>
         <Summary label="策略" value={overview?.summary.strategyCount ?? 0} />
-        <Summary label="账户" value={overview?.summary.accountCount ?? 0} />
+        <Summary label="账户" value={visibleAccounts.length} />
         <Summary label="未分配" value={`${overview?.summary.unassignedCount ?? 0} / ${overview?.summary.unassignedQty ?? 0} 手`}
           tone={(overview?.summary.unassignedCount ?? 0) > 0 ? 'warning.main' : undefined} />
         <Summary label="策略 PnL" value={money(totalPnl)} tone={pnlColor(totalPnl)} />
@@ -770,7 +774,7 @@ export default function StrategyCenter() {
 
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
           <Tab label="策略" />
-          <Tab label={`账户${overview && overview.summary.accountCount ? ` (${overview.summary.accountCount})` : ''}`} />
+          <Tab label={`账户${visibleAccounts.length ? ` (${visibleAccounts.length})` : ''}`} />
           <Tab label={`未分配${overview?.summary.unassignedCount ? ` (${overview.summary.unassignedCount})` : ''}`} />
           <Tab label="交易簿" />
         </Tabs>
@@ -912,7 +916,7 @@ export default function StrategyCenter() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {(overview?.accounts ?? []).map((account) => (
+              {visibleAccounts.map((account) => (
                 <TableRow hover key={account.id} onClick={() => openAccount(account.id)} sx={{ cursor: 'pointer' }}>
                   <TableCell>
                     <Typography variant="body2" fontWeight={600}>{account.name}</Typography>
@@ -990,7 +994,7 @@ export default function StrategyCenter() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {(overview?.books ?? []).map((book) => (
+              {visibleBooks.map((book) => (
                 <TableRow key={book.book_id}>
                   <TableCell>{book.display_name}</TableCell>
                   <TableCell><Chip size="small" label={book.book_type}
@@ -1295,7 +1299,8 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
       </Stack>
       <Stack direction="row" spacing={1} flexWrap="wrap">
         <Chip size="small" label={strategy.environment ?? 'SHADOW'} color={live ? 'error' : 'default'} />
-        <Chip size="small" label={`策略 ${strategy.status}`} color={statusColor(strategy.status)} />
+        <Chip size="small" label={`策略 ${strategy.strategyStatus ?? strategy.status}`}
+          color={statusColor(strategy.strategyStatus ?? strategy.status)} />
         <Chip size="small" label={`部署 ${strategy.deploymentState ?? strategy.deploymentStatus}`}
           color={statusColor(strategy.deploymentState ?? strategy.deploymentStatus)} />
         <Chip size="small" label={`版本 ${strategy.currentVersion ?? strategy.version}`} />
@@ -1947,7 +1952,7 @@ function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
           {detail.strategies.map((strategy) => (
             <TableRow key={String(strategy.id)}>
               <TableCell>{String(strategy.name)}<Typography variant="caption" display="block">{String(strategy.id)}</Typography></TableCell>
-              <TableCell>{String(strategy.status)}</TableCell>
+              <TableCell>{String(strategy.strategy_status ?? strategy.status)}</TableCell>
               <TableCell align="right">{String(strategy.position_qty ?? 0)}</TableCell>
               <TableCell>{String(strategy.actual_state ?? strategy.deployment_status ?? '-')}</TableCell>
             </TableRow>

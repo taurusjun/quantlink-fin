@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { apiGet } from '../api/client'
+import { apiGet, apiPut } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import { alpha, useTheme } from '@mui/material/styles'
 import {
@@ -12,6 +12,7 @@ import {
   Divider,
   IconButton,
   Stack,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material'
@@ -46,6 +47,17 @@ type CalendarDay = {
 type CalendarMonth = { year: number; month: number; days: CalendarDay[] }
 type UpcomingDay = { date: string; weekday: string }
 
+type TradingSession = {
+  session_type: 'DAY' | 'NIGHT'
+  start_time: string
+  end_time: string
+}
+
+const defaultSessions: TradingSession[] = [
+  { session_type: 'DAY', start_time: '09:00', end_time: '15:00' },
+  { session_type: 'NIGHT', start_time: '21:00', end_time: '02:30' },
+]
+
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
 function dateLabel(value: string) {
@@ -67,6 +79,48 @@ export default function Calendar() {
   const [upcoming, setUpcoming] = useState<UpcomingDay[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [sessionInstrument, setSessionInstrument] = useState('au2612')
+  const [sessions, setSessions] = useState<TradingSession[]>(defaultSessions)
+  const [sessionBusy, setSessionBusy] = useState(false)
+  const [sessionMessage, setSessionMessage] = useState('')
+
+  const loadSessions = (instrument: string) => {
+    setSessionBusy(true)
+    setSessionMessage('')
+    apiGet<TradingSession[]>(`/api/v1/instruments/${encodeURIComponent(instrument)}/sessions`)
+      .then((rows) => {
+        const normalized = ['DAY', 'NIGHT'].map((type) => {
+          const found = rows.find((row) => row.session_type === type)
+          return found ?? defaultSessions.find((row) => row.session_type === type)!
+        })
+        setSessions(normalized)
+      })
+      .catch((ex) => setSessionMessage(ex instanceof Error ? ex.message : '时段加载失败'))
+      .finally(() => setSessionBusy(false))
+  }
+
+  const saveSessions = async () => {
+    setSessionBusy(true)
+    setSessionMessage('')
+    try {
+      await apiPut(`/api/v1/instruments/${encodeURIComponent(sessionInstrument)}/sessions`,
+        sessions.map((row) => ({
+          sessionType: row.session_type,
+          startTime: row.start_time,
+          endTime: row.end_time,
+        })))
+      setSessionMessage('交易时段已保存')
+    } catch (ex) {
+      setSessionMessage(ex instanceof Error ? ex.message : '交易时段保存失败')
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    loadSessions('au2612')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -184,6 +238,48 @@ export default function Calendar() {
           </Card>
         </Box>
       )}
+
+      <Card variant="outlined">
+        <CardContent>
+          <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between"
+            alignItems={{ xs: 'stretch', md: 'center' }} spacing={1.5} sx={{ mb: 1.5 }}>
+            <Box>
+              <Typography variant="subtitle2">交易时段</Typography>
+              <Typography variant="caption" color="text.secondary">
+                日盘/夜盘时间用于订单风控与收盘任务；按日期取消夜盘需使用 session override。
+              </Typography>
+            </Box>
+            <Stack direction="row" spacing={1}>
+              <TextField size="small" label="合约" value={sessionInstrument}
+                onChange={(event) => setSessionInstrument(event.target.value)} sx={{ width: 140 }} />
+              <Button size="small" variant="outlined" disabled={sessionBusy}
+                onClick={() => loadSessions(sessionInstrument)}>查询</Button>
+              <Button size="small" variant="contained" disabled={sessionBusy}
+                onClick={() => void saveSessions()}>保存</Button>
+            </Stack>
+          </Stack>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 1.5 }}>
+            {sessions.map((session, index) => (
+              <Box key={session.session_type} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1.5 }}>
+                <Chip size="small" label={session.session_type === 'DAY' ? '日盘' : '夜盘'}
+                  color={session.session_type === 'DAY' ? 'success' : 'default'} sx={{ mb: 1 }} />
+                <Stack direction="row" spacing={1}>
+                  <TextField size="small" type="time" label="开始" value={session.start_time}
+                    onChange={(event) => setSessions((current) => current.map((row, rowIndex) =>
+                      rowIndex === index ? { ...row, start_time: event.target.value } : row))}
+                    InputLabelProps={{ shrink: true }} fullWidth />
+                  <TextField size="small" type="time" label="结束" value={session.end_time}
+                    onChange={(event) => setSessions((current) => current.map((row, rowIndex) =>
+                      rowIndex === index ? { ...row, end_time: event.target.value } : row))}
+                    InputLabelProps={{ shrink: true }} fullWidth />
+                </Stack>
+              </Box>
+            ))}
+          </Box>
+          {sessionMessage && <Alert severity={sessionMessage.includes('失败') ? 'error' : 'success'}
+            sx={{ mt: 1.5 }}>{sessionMessage}</Alert>}
+        </CardContent>
+      </Card>
 
       <Card variant="outlined">
         <CardContent sx={{ p: { xs: 1.5, md: 2 } }}>

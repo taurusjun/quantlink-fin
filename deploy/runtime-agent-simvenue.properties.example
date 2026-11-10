@@ -6,12 +6,17 @@ controlPlaneUser=test_admin
 controlPlanePassword=test
 heartbeatSeconds=5
 
-instances=sim-venue-opt
+instances=sim-venue-opt,pair-simvenue
 instance.sim-venue-opt.strategyId=TEST-STRAT-SIMVENUE-OPT-01
 instance.sim-venue-opt.version=v0.1.0
 instance.sim-venue-opt.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-venue-opt.properties
 instance.sim-venue-opt.workDir=/opt/quantlink-fin
 instance.sim-venue-opt.autostart=true
+instance.pair-simvenue.strategyId=PAIR-SIMVENUE-MW9C01BR
+instance.pair-simvenue.version=v0.1.0
+instance.pair-simvenue.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-venue-pair.properties
+instance.pair-simvenue.workDir=/opt/quantlink-fin
+instance.pair-simvenue.autostart=false
 
 ors.id=ors-simvenue-001
 ors.command=

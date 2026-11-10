@@ -99,7 +99,7 @@
     </update>
 
     <update id="markStrategyActive">
-        UPDATE strategies SET status = 'ACTIVE'
+        UPDATE strategies SET status = 'ACTIVE', strategy_status = 'ACTIVE'
         WHERE id = (SELECT strategy_id FROM strategy_deployments WHERE deployment_id = #{deploymentId})
     </update>
 
@@ -118,7 +118,7 @@
     </update>
 
     <update id="pauseStrategyIfNoActiveDeployments">
-        UPDATE strategies s SET status = 'PAUSED'
+        UPDATE strategies s SET status = 'PAUSED', strategy_status = 'PAUSED'
         WHERE s.id = (SELECT strategy_id FROM strategy_deployments WHERE deployment_id = #{deploymentId})
           AND NOT EXISTS (
               SELECT 1 FROM strategy_deployments d
