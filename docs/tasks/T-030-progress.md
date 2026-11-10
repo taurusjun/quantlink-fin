@@ -135,6 +135,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 订单/成交显示 environment；新增“总持仓”Tab，按账户分组
   - 证据：`docs/evidence/T-030/p1-03-orders-filters.png`；`tools/e2e/t030-orders-filters.mjs`
   - 仍未做：独立 `/positions` 路由、跨页全量 CSV、排序/列配置
+- [x] P1-10 / P1-12 期权链真数据：
+  - CTP Aeron 行情按 route.venue_id 写入 venue-scoped tick；期权链不再 fallback 到全局合约
+  - OI/Volume 来自 SBE 真实字段；新增理论价（ATM IV）、数据龄、Greeks 切换（Δ/Γ/Vega/Θ）
+  - 无报价/无样本显示 N/A；900/940/1050/1100 等无 tick 保持 N/A
+  - 证据：`docs/evidence/T-030/p1-10-option-chain.png`；`tools/e2e/t030-option-chain.mjs`
+  - 仍未做：合约实际到期日（当前按到期月月末估算）、IV chg 历史、Vega 单位统一为每 1 vol point
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

@@ -25,7 +25,7 @@ public class MarketDataAeronConsumer {
     private final boolean enabled;
     private final String aeronDir;
     private Aeron aeron;
-    private final List<MarketDataSubscriber> subscribers = new ArrayList<>();
+    private final List<RouteSubscriber> subscribers = new ArrayList<>();
     private Thread worker;
     private volatile boolean running;
 
@@ -48,10 +48,10 @@ public class MarketDataAeronConsumer {
             }
             aeron = Aeron.connect(context);
             Set<String> seen = new LinkedHashSet<>();
-            subscribe(AeronStreams.CHANNEL, AeronStreams.MARKET_DATA, seen);
+            subscribe(AeronStreams.CHANNEL, AeronStreams.MARKET_DATA, null, seen);
             for (Map<String, Object> row : mapper.listRoutes()) {
                 subscribe(string(row.get("md_channel")),
-                    integer(row.get("md_stream")), seen);
+                    integer(row.get("md_stream")), string(row.get("venue_id")), seen);
             }
             running = true;
             worker = new Thread(this::run, "qf-market-data");
@@ -62,11 +62,13 @@ public class MarketDataAeronConsumer {
         }
     }
 
-    private void subscribe(String channel, int stream, Set<String> seen) {
+    private void subscribe(String channel, int stream, String counterpartyId, Set<String> seen) {
         if (stream <= 0) return;
         String actual = channel == null || channel.isBlank() ? AeronStreams.CHANNEL : channel;
         if (!seen.add(actual + "|" + stream)) return;
-        subscribers.add(new MarketDataSubscriber(aeron, actual, stream));
+        subscribers.add(new RouteSubscriber(
+            new MarketDataSubscriber(aeron, actual, stream),
+            counterpartyId == null || counterpartyId.isBlank() ? null : counterpartyId));
     }
 
     private static String string(Object value) {
@@ -79,8 +81,8 @@ public class MarketDataAeronConsumer {
 
     private void run() {
         while (running && !Thread.currentThread().isInterrupted()) {
-            for (MarketDataSubscriber subscriber : subscribers) {
-                subscriber.poll(this::accept, 10);
+            for (RouteSubscriber route : subscribers) {
+                route.subscriber().poll(message -> accept(message, route.counterpartyId()), 10);
             }
             try {
                 Thread.sleep(2);
@@ -91,13 +93,13 @@ public class MarketDataAeronConsumer {
         }
     }
 
-    private void accept(MarketDataMessage message) {
+    private void accept(MarketDataMessage message, String counterpartyId) {
         double[] bidPrices = message.bidPrices();
         int[] bidQtys = message.bidQtys();
         double[] askPrices = message.askPrices();
         int[] askQtys = message.askQtys();
         if (bidPrices.length == 0 || askPrices.length == 0) return;
-        marketData.accept(new MarketDataService.Tick(
+        MarketDataService.Tick tick = new MarketDataService.Tick(
             message.instrumentId(),
             message.lastPrice(),
             bidPrices[0],
@@ -107,14 +109,23 @@ public class MarketDataAeronConsumer {
             message.timestampNanos() / 1_000_000L,
             "aeron",
             0.0,
-            bidPrices, bidQtys, askPrices, askQtys
-        ));
+            bidPrices, bidQtys, askPrices, askQtys,
+            message.volume(), message.openInterest()
+        );
+        if (counterpartyId == null) {
+            marketData.accept(tick);
+        } else {
+            marketData.accept(tick, counterpartyId);
+        }
+    }
+
+    private record RouteSubscriber(MarketDataSubscriber subscriber, String counterpartyId) {
     }
 
     @PreDestroy
     public void stop() {
         running = false;
-        subscribers.forEach(MarketDataSubscriber::close);
+        subscribers.forEach(route -> route.subscriber().close());
         if (aeron != null) aeron.close();
     }
 }
