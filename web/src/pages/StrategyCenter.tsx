@@ -660,7 +660,7 @@ export default function StrategyCenter() {
                 <TableCell>交易所</TableCell>
                 <TableCell align="right">持仓</TableCell>
                 <TableCell align="right">PnL</TableCell>
-                <TableCell>部署</TableCell>
+                <TableCell>部署 / 策略状态</TableCell>
                 <TableCell>版本</TableCell>
                 <TableCell align="right">操作</TableCell>
               </TableRow>
@@ -702,9 +702,15 @@ export default function StrategyCenter() {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Chip size="small" label={strategy.deploymentState ?? strategy.deploymentStatus}
-                      color={statusColor(strategy.deploymentState ?? strategy.deploymentStatus)} />
-                    {strategy.openOrders ? <Chip size="small" sx={{ ml: 0.5 }} label={`挂单 ${strategy.openOrders}`} /> : null}
+                    <Stack spacing={0.5} alignItems="flex-start">
+                      <Chip size="small" label={`部署 ${strategy.deploymentState ?? strategy.deploymentStatus}`}
+                        title={`deployment_status=${strategy.deploymentState ?? strategy.deploymentStatus}`}
+                        color={statusColor(strategy.deploymentState ?? strategy.deploymentStatus)} />
+                      <Chip size="small" label={`策略 ${strategy.strategyStatus ?? strategy.status}`}
+                        title={`strategy_status=${strategy.strategyStatus ?? strategy.status}`}
+                        color={statusColor(strategy.strategyStatus ?? strategy.status)} />
+                      {strategy.openOrders ? <Chip size="small" label={`挂单 ${strategy.openOrders}`} /> : null}
+                    </Stack>
                   </TableCell>
                   <TableCell>{strategy.currentVersion ?? strategy.version}</TableCell>
                   <TableCell align="right" onClick={(event) => event.stopPropagation()}>

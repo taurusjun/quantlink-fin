@@ -177,6 +177,7 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] P2-07 旧策略详情路径清理：
   - 顶栏提醒“查看策略”跳 `/strategy-center`，不再跳已删除的 `/strategy-view`
   - 文档标题不再有旧路径特判
+- [x] P2-04 策略列表状态：部署状态 + strategy_status 双 chip，带英文 tooltip；挂单数保留
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
