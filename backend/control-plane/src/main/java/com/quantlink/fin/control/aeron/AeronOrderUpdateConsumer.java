@@ -12,9 +12,9 @@ import com.quantlink.fin.telemetry.TelemetryEvent;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
-import com.quantlink.fin.sbe.OrderRequestDecoder;
-import com.quantlink.fin.sbe.OrderUpdateDecoder;
-import com.quantlink.fin.sbe.TradeDecoder;
+import com.quantlink.fin.sbe.OrderRequestV2Decoder;
+import com.quantlink.fin.sbe.OrderUpdateV2Decoder;
+import com.quantlink.fin.sbe.TradeV2Decoder;
 import io.aeron.Aeron;
 import io.aeron.Subscription;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -130,9 +130,8 @@ public class AeronOrderUpdateConsumer {
                     byte[] raw = new byte[length];
                     buffer.getBytes(offset, raw, 0, length);
                     try {
-                        OrderRequestDecoder decoder = new OrderRequestDecoder()
-                            .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                        applyOrderRequest(decoder);
+                        applyOrderRequest(new OrderRequestV2Decoder()
+                            .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder()));
                     } catch (RuntimeException ex) {
                         System.err.println("[order-request] failed; queued for retry: "
                             + ex.getMessage());
@@ -144,7 +143,7 @@ public class AeronOrderUpdateConsumer {
             for (Subscription update : updateSubscriptions) {
             update.poll((buffer, offset, length, header) -> {
                 try {
-                    OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+                    OrderUpdateV2Decoder decoder = new OrderUpdateV2Decoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                     String status = decoder.status().name();
                     String reason = decoder.reason();
@@ -154,6 +153,11 @@ public class AeronOrderUpdateConsumer {
                     if (reason.startsWith("CANCEL_FAILED:")) {
                         status = "CANCEL_FAILED";
                         reason = reason.substring("CANCEL_FAILED:".length());
+                    }
+                    if (rejectIfStale(decoder)) {
+                        emitOrder(decoder.clientOrderId(), "FENCED", "stale/fenced update");
+                        broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-fenced\"}");
+                        return;
                     }
                     int updated = orders.applyOrderUpdate(status, decoder.filledQty(), reason,
                         decoder.clientOrderId(), decoder.requestId(), decoder.timestamp(),
@@ -171,7 +175,7 @@ public class AeronOrderUpdateConsumer {
                     // durable replay path remains the final recovery net.
                     if (ex instanceof RuntimeException) {
                         try {
-                            OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+                            OrderUpdateV2Decoder decoder = new OrderUpdateV2Decoder()
                                 .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                             pendingUpdates.put(decoder.clientOrderId(),
                                 new PendingUpdate(decoder.status().name(), decoder.filledQty(),
@@ -187,7 +191,7 @@ public class AeronOrderUpdateConsumer {
             for (Subscription tradeSubscription : tradeSubscriptions) {
             tradeSubscription.poll((buffer, offset, length, header) -> {
                 try {
-                    TradeDecoder decoder = new TradeDecoder()
+                    TradeV2Decoder decoder = new TradeV2Decoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                     applyTrade(decoder.tradeId(), decoder.clientOrderId(),
                         decoder.instrumentId(), decoder.side() == com.quantlink.fin.sbe.Side.BUY
@@ -196,7 +200,7 @@ public class AeronOrderUpdateConsumer {
                 } catch (RuntimeException ex) {
                     System.err.println("[trade] failed; queued for retry: " + ex.getMessage());
                     try {
-                        TradeDecoder decoder = new TradeDecoder()
+                        TradeV2Decoder decoder = new TradeV2Decoder()
                             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
                         ConcurrentLinkedQueue<PendingTrade> queue = pendingTrades
                             .computeIfAbsent(decoder.clientOrderId(), ignored -> new ConcurrentLinkedQueue<>());
@@ -227,7 +231,7 @@ public class AeronOrderUpdateConsumer {
         while ((raw = pendingOrderRequests.poll()) != null) {
             try {
                 UnsafeBuffer buffer = new UnsafeBuffer(raw);
-                OrderRequestDecoder request = new OrderRequestDecoder().wrapAndApplyHeader(
+                OrderRequestV2Decoder request = new OrderRequestV2Decoder().wrapAndApplyHeader(
                     buffer, 0, new MessageHeaderDecoder());
                 applyOrderRequest(request);
                 orders.resolveConsumerFailure("ORDER_REQUEST",
@@ -322,7 +326,7 @@ public class AeronOrderUpdateConsumer {
     private static String clientOrderId(byte[] raw) {
         try {
             UnsafeBuffer buffer = new UnsafeBuffer(raw);
-            return Long.toString(new OrderRequestDecoder().wrapAndApplyHeader(
+            return Long.toString(new OrderRequestV2Decoder().wrapAndApplyHeader(
                 buffer, 0, new MessageHeaderDecoder()).clientOrderId());
         } catch (RuntimeException ex) {
             return "";
@@ -359,23 +363,33 @@ public class AeronOrderUpdateConsumer {
         }
     }
 
-    private void applyOrderRequest(OrderRequestDecoder request) {
-        long clientOrderId = request.clientOrderId();
+    private void applyOrderRequest(OrderRequestV2Decoder request) {
+        applyOrderRequest(request.clientOrderId(), request.requestId(), request.accountId(),
+            request.strategyKey(), request.instrumentId(), request.side(), request.offsetFlag(),
+            request.price(), request.qty(), request.routeId(), request.fencingToken(),
+            request.deploymentId(), request.deploymentGeneration(), request.orderEpoch());
+    }
+
+    private void applyOrderRequest(long clientOrderId, String requestId, String accountId,
+                                   String strategyKey, String instrumentId,
+                                   com.quantlink.fin.sbe.Side sideEnum,
+                                   com.quantlink.fin.sbe.Offset offsetEnum,
+                                   double price, int qty, String requestRouteId,
+                                   long fencingToken, long deploymentId,
+                                   long deploymentGeneration, long orderEpoch) {
         if (orders.findOrder(clientOrderId) != null) {
             replayPending(clientOrderId);
             return;
         }
-        String accountId = request.accountId();
         Map<String, Object> route = orders.findRunningRoute(accountId);
         if (route == null) {
             log.error("[order-request] no RUNNING ORS for account " + accountId
                 + " clientOrderId=" + clientOrderId);
             return;
         }
-        String strategyKey = request.strategyKey();
         String strategyId = strategyKey == null || strategyKey.isBlank() ? null : strategyKey;
-        String side = request.side() == com.quantlink.fin.sbe.Side.BUY ? "B" : "S";
-        String offset = switch (request.offsetFlag()) {
+        String side = sideEnum == com.quantlink.fin.sbe.Side.BUY ? "B" : "S";
+        String offset = switch (offsetEnum) {
             case CLOSE -> "CLOSE";
             case CLOSE_TODAY -> "CLOSE_TODAY";
             case CLOSE_YESTERDAY -> "CLOSE_YESTERDAY";
@@ -383,16 +397,55 @@ public class AeronOrderUpdateConsumer {
         };
         String venue = route.get("venue_id") == null ? "SIM" : String.valueOf(route.get("venue_id"));
         String orsId = route.get("route_id") == null ? null : String.valueOf(route.get("route_id"));
-        int inserted = orders.insertOrderFromAeron(clientOrderId, request.requestId(), strategyId,
-            accountId, request.instrumentId(), side, offset, request.price(), request.qty(),
-            venue, orsId, tradingCalendar.tradingDayForNow().toString());
-        if (inserted > 0 && request.requestId() != null && !request.requestId().isBlank()) {
+        String routeId = requestRouteId == null || requestRouteId.isBlank() ? null : requestRouteId;
+        int inserted = orders.insertOrderFromAeron(clientOrderId, requestId, strategyId,
+            accountId, instrumentId, side, offset, price, qty,
+            venue, orsId, routeId, fencingToken, deploymentId,
+            deploymentGeneration, orderEpoch,
+            tradingCalendar.tradingDayForNow().toString());
+        if (inserted > 0 && requestId != null && !requestId.isBlank()) {
             auditMapper.insertWithRequest("runtime-runner", "STRATEGY_ORDER",
-                strategyId == null ? "" : strategyId, "{}", request.requestId());
+                strategyId == null ? "" : strategyId, "{}", requestId);
         }
         replayPending(clientOrderId);
         emitOrder(clientOrderId, "NEW", "");
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-request\"}");
+    }
+
+    /**
+     * Reject updates from an old ORS instance or an older deployment generation.
+     * v1 producers that do not populate these fields send 0/0 and remain valid.
+     */
+    private boolean rejectIfStale(OrderUpdateV2Decoder decoder) {
+        Map<String, Object> order = orders.findOrder(decoder.clientOrderId());
+        if (order == null) return false;
+        long fencing = number(order.get("fencing_token"));
+        long incomingFencing = decoder.fencingToken();
+        if (fencing > 0 && incomingFencing > 0 && fencing != incomingFencing) {
+            orders.markRejectedUpdate(decoder.clientOrderId(), "FENCED",
+                "fencing token mismatch: expected=" + fencing + " got=" + incomingFencing);
+            return true;
+        }
+        long generation = number(order.get("deployment_generation"));
+        long incomingGeneration = decoder.deploymentGeneration();
+        if (generation > 0 && incomingGeneration > 0 && incomingGeneration < generation) {
+            orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE",
+                "deployment generation behind: expected=" + generation
+                    + " got=" + incomingGeneration);
+            return true;
+        }
+        long epoch = number(order.get("order_epoch"));
+        long incomingEpoch = decoder.orderEpoch();
+        if (epoch > 0 && incomingEpoch > 0 && incomingEpoch < epoch) {
+            orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE",
+                "order epoch behind: expected=" + epoch + " got=" + incomingEpoch);
+            return true;
+        }
+        return false;
+    }
+
+    private static long number(Object value) {
+        return value instanceof Number number ? number.longValue() : 0;
     }
 
     private void emitOrder(long clientOrderId, String status, String reason) {

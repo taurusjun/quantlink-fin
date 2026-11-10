@@ -26,6 +26,7 @@ public class PairConfigController {
     private final PairDailyStateService dailyStateService;
     private final CommonConfigStore commonConfigStore;
     private final InstrumentSessionService sessionService;
+    private final com.quantlink.fin.control.market.TradingSessionOverrideService sessionOverrides;
 
     public PairConfigController(PairConfigMapper pairConfigMapper,
                                 InstrumentFeeMapper feeMapper,
@@ -33,7 +34,8 @@ public class PairConfigController {
                                 AuditMapper auditMapper,
                                 PairDailyStateService dailyStateService,
                                 CommonConfigStore commonConfigStore,
-                                InstrumentSessionService sessionService) {
+                                InstrumentSessionService sessionService,
+                                com.quantlink.fin.control.market.TradingSessionOverrideService sessionOverrides) {
         this.pairConfigMapper = pairConfigMapper;
         this.feeMapper = feeMapper;
         this.dailyStateMapper = dailyStateMapper;
@@ -41,6 +43,7 @@ public class PairConfigController {
         this.dailyStateService = dailyStateService;
         this.commonConfigStore = commonConfigStore;
         this.sessionService = sessionService;
+        this.sessionOverrides = sessionOverrides;
     }
 
     @GetMapping("/strategies/{id}/pair-config")
@@ -171,8 +174,12 @@ public class PairConfigController {
         out.remove("common");
         out.put("leg1_tick_size", instrumentTick(String.valueOf(config.get("leg1"))));
         out.put("leg2_tick_size", instrumentTick(String.valueOf(config.get("leg2"))));
-        out.put("leg1_sessions", sessionService.sessions(String.valueOf(config.get("leg1"))));
-        out.put("leg2_sessions", sessionService.sessions(String.valueOf(config.get("leg2"))));
+        java.time.LocalDate today = java.time.LocalDate.now(
+            java.time.ZoneId.of("Asia/Shanghai"));
+        out.put("leg1_sessions", sessionOverrides.effective(
+            String.valueOf(config.get("leg1")), today));
+        out.put("leg2_sessions", sessionOverrides.effective(
+            String.valueOf(config.get("leg2")), today));
         out.put("strategyId", strategyId);
         out.put("orsId", orsId);
         out.put("accountId", ors == null ? "" : ors.get("account_id"));

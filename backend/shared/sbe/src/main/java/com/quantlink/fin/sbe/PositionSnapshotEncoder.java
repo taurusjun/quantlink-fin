@@ -10,7 +10,7 @@ import org.agrona.MutableDirectBuffer;
 @SuppressWarnings("all")
 public final class PositionSnapshotEncoder
 {
-    public static final int BLOCK_LENGTH = 104;
+    public static final int BLOCK_LENGTH = 144;
     public static final int TEMPLATE_ID = 7;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -856,6 +856,246 @@ public final class PositionSnapshotEncoder
         return this;
     }
 
+
+    public static int exchangeId()
+    {
+        return 13;
+    }
+
+    public static int exchangeSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int exchangeEncodingOffset()
+    {
+        return 104;
+    }
+
+    public static int exchangeEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String exchangeMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte exchangeNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte exchangeMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte exchangeMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int exchangeLength()
+    {
+        return 8;
+    }
+
+
+    public PositionSnapshotEncoder exchange(final int index, final byte value)
+    {
+        if (index < 0 || index >= 8)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 104 + (index * 1);
+        buffer.putByte(pos, value);
+
+        return this;
+    }
+
+    public static String exchangeCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public PositionSnapshotEncoder putExchange(final byte[] src, final int srcOffset)
+    {
+        final int length = 8;
+        if (srcOffset < 0 || srcOffset > (src.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + srcOffset);
+        }
+
+        buffer.putBytes(offset + 104, src, srcOffset, length);
+
+        return this;
+    }
+
+    public PositionSnapshotEncoder exchange(final String src)
+    {
+        final int length = 8;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("String too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 104, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 104 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public PositionSnapshotEncoder exchange(final CharSequence src)
+    {
+        final int length = 8;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("CharSequence too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 104, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 104 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public static int counterpartyIdId()
+    {
+        return 14;
+    }
+
+    public static int counterpartyIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int counterpartyIdEncodingOffset()
+    {
+        return 112;
+    }
+
+    public static int counterpartyIdEncodingLength()
+    {
+        return 32;
+    }
+
+    public static String counterpartyIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte counterpartyIdNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte counterpartyIdMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte counterpartyIdMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int counterpartyIdLength()
+    {
+        return 32;
+    }
+
+
+    public PositionSnapshotEncoder counterpartyId(final int index, final byte value)
+    {
+        if (index < 0 || index >= 32)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 112 + (index * 1);
+        buffer.putByte(pos, value);
+
+        return this;
+    }
+
+    public static String counterpartyIdCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public PositionSnapshotEncoder putCounterpartyId(final byte[] src, final int srcOffset)
+    {
+        final int length = 32;
+        if (srcOffset < 0 || srcOffset > (src.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + srcOffset);
+        }
+
+        buffer.putBytes(offset + 112, src, srcOffset, length);
+
+        return this;
+    }
+
+    public PositionSnapshotEncoder counterpartyId(final String src)
+    {
+        final int length = 32;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("String too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 112, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 112 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public PositionSnapshotEncoder counterpartyId(final CharSequence src)
+    {
+        final int length = 32;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("CharSequence too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 112, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 112 + start, (byte)0);
+        }
+
+        return this;
+    }
 
     public String toString()
     {

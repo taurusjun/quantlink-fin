@@ -34,13 +34,22 @@ public class MarketDataService {
         double[] bidPrices,
         int[] bidQtys,
         double[] askPrices,
-        int[] askQtys
+        int[] askQtys,
+        long volume,
+        double openInterest
     ) {
         public Tick(String instrumentId, double lastPrice, double bidPrice, double askPrice,
                     int bidQty, int askQty, long timestampMs, String source, double changePct) {
             this(instrumentId, lastPrice, bidPrice, askPrice, bidQty, askQty, timestampMs,
                 source, changePct, new double[]{bidPrice}, new int[]{bidQty},
-                new double[]{askPrice}, new int[]{askQty});
+                new double[]{askPrice}, new int[]{askQty}, 0L, 0.0);
+        }
+
+        public Tick(String instrumentId, double lastPrice, double bidPrice, double askPrice,
+                    int bidQty, int askQty, long timestampMs, String source, double changePct,
+                    double[] bidPrices, int[] bidQtys, double[] askPrices, int[] askQtys) {
+            this(instrumentId, lastPrice, bidPrice, askPrice, bidQty, askQty, timestampMs,
+                source, changePct, bidPrices, bidQtys, askPrices, askQtys, 0L, 0.0);
         }
 
         public Tick {
@@ -71,6 +80,8 @@ public class MarketDataService {
     private final AtomicLong tickCounter = new AtomicLong();
     private final boolean autoSimulate;
     private final Map<String, Tick> latest = new LinkedHashMap<>();
+    private final Map<String, Tick> scoped = new LinkedHashMap<>();
+    private final Map<String, Tick> scopedVenue = new LinkedHashMap<>();
     private final Map<String, Double> basePrices = new LinkedHashMap<>();
     private final Random random = new Random(42);
 
@@ -89,22 +100,16 @@ public class MarketDataService {
         basePrices.put("ag2706", 11850.0);
     }
 
-    @PostConstruct
-    public synchronized void seedFixedTicks() {
-        if (autoSimulate) {
-            return;
-        }
-        long now = Instant.now().toEpochMilli();
-        accept(new Tick("au2612", 873.86, 873.84, 873.88, 15, 18, now, "fixed", 0));
-        accept(new Tick("ag2612", 11800.0, 11799.0, 11801.0, 20, 22, now, "fixed", 0));
-        accept(new Tick("ag2706", 11850.0, 11849.0, 11851.0, 12, 14, now, "fixed", 0));
-    }
-
     public synchronized void accept(Tick tick) {
         Tick existing = latest.get(tick.instrumentId());
         if (isSyntheticSource(tick.source()) && existing != null
             && isRealSource(existing.source())) {
             // A simulated/replay tick must never overwrite a live venue source.
+            return;
+        }
+        if (existing != null && tick.timestampMs() > 0
+            && existing.timestampMs() > tick.timestampMs()) {
+            // Out-of-order/replayed tick. Keep the newer observation.
             return;
         }
         latest.put(tick.instrumentId(), tick);
@@ -125,6 +130,50 @@ public class MarketDataService {
 
     public synchronized List<Tick> snapshot() {
         return List.copyOf(latest.values());
+    }
+
+    /** Scoped tick for a concrete counterparty/exchange/instrument triple. */
+    public synchronized Tick tick(String counterpartyId, String exchange, String instrumentId) {
+        if (counterpartyId == null || counterpartyId.isBlank()
+            || exchange == null || exchange.isBlank()) {
+            return null;
+        }
+        Tick exact = scoped.get(scopedKey(counterpartyId, exchange, instrumentId));
+        return exact != null ? exact : scopedVenue.get(venueKey(counterpartyId, instrumentId));
+    }
+
+    /**
+     * Venue-scoped tick when the Aeron stream does not carry an exchange
+     * dimension. This is still isolated by counterparty; it never falls back
+     * to a global instrument quote from another venue.
+     */
+    public synchronized void accept(Tick tick, String counterpartyId) {
+        if (counterpartyId == null || counterpartyId.isBlank()) {
+            accept(tick);
+            return;
+        }
+        scopedVenue.put(venueKey(counterpartyId, tick.instrumentId()), tick);
+        accept(tick);
+    }
+
+    public synchronized void accept(Tick tick, String counterpartyId, String exchange) {
+        if (counterpartyId == null || counterpartyId.isBlank()) {
+            accept(tick);
+            return;
+        }
+        scopedVenue.put(venueKey(counterpartyId, tick.instrumentId()), tick);
+        if (exchange != null && !exchange.isBlank()) {
+            scoped.put(scopedKey(counterpartyId, exchange, tick.instrumentId()), tick);
+        }
+        accept(tick);
+    }
+
+    private static String scopedKey(String counterpartyId, String exchange, String instrumentId) {
+        return counterpartyId + "\u0000" + exchange + "\u0000" + instrumentId;
+    }
+
+    private static String venueKey(String counterpartyId, String instrumentId) {
+        return counterpartyId + "\u0000" + instrumentId;
     }
 
     public synchronized long latestAgeMs() {

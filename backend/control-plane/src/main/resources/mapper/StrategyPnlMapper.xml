@@ -38,4 +38,25 @@
         ORDER BY deployment_id DESC
         LIMIT 1
     </select>
+
+    <select id="listStrategyIds" resultType="string">
+        SELECT id FROM strategies ORDER BY id
+    </select>
+
+    <insert id="insertSnapshot">
+        INSERT INTO strategy_pnl_snapshot
+            (strategy_id, as_of, cash_flow, market_value, fees, pnl, source, positions_json)
+        VALUES (#{row.strategyId}, #{row.asOf}::timestamptz, #{row.cashFlow}, #{row.marketValue},
+                #{row.fees}, #{row.pnl}, #{row.source}, #{row.positionsJson}::jsonb)
+        ON CONFLICT (strategy_id, as_of) DO NOTHING
+    </insert>
+
+    <select id="history" resultType="java.util.Map">
+        SELECT strategy_id, as_of, cash_flow, market_value, fees, pnl, source,
+               positions_json::text AS positions_json
+        FROM strategy_pnl_snapshot
+        WHERE strategy_id = #{strategyId}
+        ORDER BY as_of DESC
+        LIMIT #{limit}
+    </select>
 </mapper>

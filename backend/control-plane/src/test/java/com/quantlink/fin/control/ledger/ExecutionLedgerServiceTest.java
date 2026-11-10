@@ -2,6 +2,7 @@ package com.quantlink.fin.control.ledger;
 
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
+import com.quantlink.fin.control.market.BookPositionService;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import org.junit.jupiter.api.Test;
@@ -25,10 +26,11 @@ class ExecutionLedgerServiceTest {
     private final AeronOrderMapper orders = mock(AeronOrderMapper.class);
     private final InstrumentMarginMapper margins = mock(InstrumentMarginMapper.class);
     private final StrategyPositionService strategyPositions = mock(StrategyPositionService.class);
+    private final BookPositionService bookPositions = mock(BookPositionService.class);
     private final LedgerService ledger = mock(LedgerService.class);
     private final TelemetryService telemetry = mock(TelemetryService.class);
     private final ExecutionLedgerService service = new ExecutionLedgerService(
-        orders, margins, strategyPositions, ledger, telemetry);
+        orders, margins, strategyPositions, bookPositions, ledger, telemetry);
 
     @Test
     void appliesOneTradeAtomicallyAndIgnoresDuplicate() {
@@ -49,7 +51,8 @@ class ExecutionLedgerServiceTest {
         verify(ledger).recordFee(eq("SIMLOCAL-001"), anyString(), anyDouble());
         verify(ledger).recordRealizedPnl(eq("SIMLOCAL-001"), anyString(), anyDouble());
         verify(strategyPositions).applyFill(eq("TEST-STRAT-PAIR-01"),
-            eq("SIMLOCAL-001"), eq("ag2612"), eq("B"), eq("OPEN"), eq(15), eq(11800.0));
+            eq("SIMLOCAL-001"), eq("ag2612"), eq("B"), eq("OPEN"), eq(15), eq(11800.0),
+            anyDouble());
         verify(orders).upsertPosition(eq("SIMLOCAL-001"), eq("ag2612"),
             eq(15), eq(0), eq(15), eq(0), eq(0), eq(0),
             eq(11800.0), eq(11800.0), eq(0.0));

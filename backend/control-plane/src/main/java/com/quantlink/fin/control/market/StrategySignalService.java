@@ -85,7 +85,7 @@ public class StrategySignalService {
                     String instrument = target.isBlank() ? tick.instrumentId() : target;
                     shadowOrders.record(strategyId, instrument, "B",
                         Math.max(0.01, tick.bidPrice()), 1, signal);
-                    execution.submit(strategyId, "SIMLOCAL-001", instrument, "B",
+                    execution.submit(strategyId, "SIMVENUE-001", instrument, "B",
                         Math.max(0.01, tick.bidPrice()), 1, signal);
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\""
                         + strategyId + "\",\"reason\":\"shadow\"}");

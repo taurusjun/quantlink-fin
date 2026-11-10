@@ -339,6 +339,21 @@ public final class ControlPlaneClient {
         return java.net.URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
+    public void reportHotState(String instanceId, String strategyId,
+                               String loadedVersion, String pendingVersion,
+                               String loadedConfigHash, String status) {
+        String json = "{\"strategyId\":\"" + strategyId
+            + "\",\"loadedVersion\":\"" + loadedVersion
+            + "\",\"pendingVersion\":\"" + pendingVersion
+            + "\",\"loadedConfigHash\":\"" + loadedConfigHash
+            + "\",\"status\":\"" + status + "\"}";
+        try {
+            post("/api/v1/runtime/instances/" + encode(instanceId) + "/hot-state", json);
+        } catch (Exception ignored) {
+            // Monitoring must never affect trading.
+        }
+    }
+
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
             .uri(URI.create(config.controlPlaneUrl() + path))

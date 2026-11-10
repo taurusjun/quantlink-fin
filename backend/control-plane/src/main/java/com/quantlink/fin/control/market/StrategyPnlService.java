@@ -56,7 +56,16 @@ public class StrategyPnlService {
             if (net == 0) continue;
             double avg = number(position.get("avg_price"));
             double multiplier = number(position.get("multiplier"), 1);
-            MarketDataService.Tick tick = marketData.tick(instrumentId);
+            String counterparty = position.get("counterparty_id") == null
+                ? null : String.valueOf(position.get("counterparty_id"));
+            String exchange = position.get("exchange") == null
+                ? null : String.valueOf(position.get("exchange"));
+            MarketDataService.Tick tick = counterparty != null && exchange != null
+                ? marketData.tick(counterparty, exchange, instrumentId)
+                : null;
+            // No global-instrument fallback: a quote from another venue must
+            // not be used as this strategy's mark. Missing scoped tick marks
+            // at cost (zero unrealized) rather than inventing a price.
             double last = tick == null || tick.lastPrice() <= 0 ? avg : tick.lastPrice();
             double value = net * last * multiplier;
             marketValue += value;

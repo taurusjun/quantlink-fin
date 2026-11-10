@@ -2,6 +2,7 @@ package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.market.AccountSnapshotService;
+import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.sbe.AccountSnapshotDecoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import io.aeron.Aeron;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class AccountSnapshotConsumer {
     private final AccountSnapshotService snapshots;
+    private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
     private final String aeronDir;
     private Aeron aeron;
@@ -23,9 +25,11 @@ public class AccountSnapshotConsumer {
     private volatile boolean running;
 
     public AccountSnapshotConsumer(AccountSnapshotService snapshots,
+                                   MarketDataBroadcaster broadcaster,
                                    @Value("${qf.aeron.enabled:false}") boolean enabled,
                                    @Value("${qf.aeron.dir:}") String aeronDir) {
         this.snapshots = snapshots;
+        this.broadcaster = broadcaster;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
     }
@@ -53,9 +57,27 @@ public class AccountSnapshotConsumer {
                 try {
                     AccountSnapshotDecoder decoder = new AccountSnapshotDecoder()
                         .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                    snapshots.record(trim(decoder.accountId()), decoder.balance(),
+                    long snapshotNanos = decoder.timestamp();
+                    if (snapshotNanos > 0
+                        && snapshotNanos < System.currentTimeMillis() * 1_000_000L - 120_000_000_000L) {
+                        // Aeron IPC may replay old fragments after a restart. Never
+                        // resurrect a retired account from a stale snapshot.
+                        return;
+                    }
+                    String accountId = trim(decoder.accountId());
+                    snapshots.record(accountId, decoder.balance(),
                         decoder.available(), decoder.margin(), decoder.commission(),
-                        decoder.timestamp());
+                        decoder.deposit(), decoder.withdraw(), decoder.timestamp());
+                    long ts = decoder.timestamp();
+                    String asOf = java.time.Instant.ofEpochSecond(ts / 1_000_000_000L,
+                        ts % 1_000_000_000L).toString();
+                    broadcaster.broadcast("{\"type\":\"account_snapshot\",\"accountId\":\""
+                        + accountId.replace("\"", "\\\"") + "\",\"equity\":"
+                        + decoder.balance() + ",\"available\":" + decoder.available()
+                        + ",\"margin\":" + decoder.margin() + ",\"commission\":"
+                        + decoder.commission() + ",\"deposit\":" + decoder.deposit()
+                        + ",\"withdraw\":" + decoder.withdraw() + ",\"asOf\":\""
+                        + asOf + "\",\"source\":\"COUNTER\"}");
                 } catch (RuntimeException ex) {
                     System.err.println("[account-snapshot] " + ex.getMessage());
                 }

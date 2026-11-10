@@ -94,6 +94,7 @@
 #include "OrderStatus.h"
 #include "OrderType.h"
 #include "GatewayState.h"
+#include "MarkSource.h"
 #include "MessageHeader.h"
 #include "TimeInForce.h"
 #include "InstrumentType.h"

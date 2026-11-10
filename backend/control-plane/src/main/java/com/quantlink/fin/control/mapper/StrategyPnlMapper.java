@@ -16,4 +16,11 @@ public interface StrategyPnlMapper {
                                             @Param("instrumentIds") List<String> instrumentIds);
 
     String findStrategyAccount(@Param("strategyId") String strategyId);
+
+    List<String> listStrategyIds();
+
+    int insertSnapshot(@Param("row") Map<String, Object> row);
+
+    List<Map<String, Object>> history(@Param("strategyId") String strategyId,
+                                      @Param("limit") int limit);
 }

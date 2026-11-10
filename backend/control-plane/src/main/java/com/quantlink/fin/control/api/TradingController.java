@@ -12,6 +12,7 @@ import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
+import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.ReconciliationGateService;
@@ -78,10 +79,13 @@ public class TradingController {
     private final AccountRiskLimitMapper accountRiskLimits;
     private final StrategyOrderMapper strategyOrders;
     private final InstrumentSessionMapper sessionMapper;
+    private final com.quantlink.fin.control.market.TradingSessionOverrideService sessionOverrides;
     private final InstrumentMarginMapper instrumentMargins;
     private final MarketDataService marketData;
     private final ReconciliationGateService reconciliationGate;
     private final ApprovalGuard approvalGuard;
+    private final AccountAccessService accountAccess;
+    private final StrategyCenterMapper strategyCenter;
     private final boolean requireAccountLimits;
 
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
@@ -90,10 +94,13 @@ public class TradingController {
                              AccountRiskLimitMapper accountRiskLimits,
                              StrategyOrderMapper strategyOrders,
                              InstrumentSessionMapper sessionMapper,
+                             com.quantlink.fin.control.market.TradingSessionOverrideService sessionOverrides,
                              InstrumentMarginMapper instrumentMargins,
                              MarketDataService marketData,
                              ReconciliationGateService reconciliationGate,
                              ApprovalGuard approvalGuard,
+                             AccountAccessService accountAccess,
+                             StrategyCenterMapper strategyCenter,
                              @org.springframework.beans.factory.annotation.Value(
                                  "${qf.risk.require-account-limits:true}")
                              boolean requireAccountLimits) {
@@ -104,10 +111,13 @@ public class TradingController {
         this.accountRiskLimits = accountRiskLimits;
         this.strategyOrders = strategyOrders;
         this.sessionMapper = sessionMapper;
+        this.sessionOverrides = sessionOverrides;
         this.instrumentMargins = instrumentMargins;
         this.marketData = marketData;
         this.reconciliationGate = reconciliationGate;
         this.approvalGuard = approvalGuard;
+        this.accountAccess = accountAccess;
+        this.strategyCenter = strategyCenter;
         this.requireAccountLimits = requireAccountLimits;
     }
 
@@ -141,6 +151,11 @@ public class TradingController {
             request.status() == null ? "DRAFT" : request.status(),
             request.version() == null ? "v0.1.0" : request.version(),
             request.configJson() == null ? "{}" : request.configJson());
+        strategyCenter.insertStrategyBook(request.name());
+        strategyCenter.insertVersion(request.name(),
+            request.version() == null ? "v0.1.0" : request.version(),
+            request.configJson() == null ? "{}" : request.configJson(),
+            null, principal == null ? "system" : principal.getName(), "initial version");
         audit(principal, "CREATE_STRATEGY", request.name(), Map.of("type", String.valueOf(request.strategyType())));
         return Map.of("id", request.name(), "status", request.status() == null ? "DRAFT" : request.status());
     }
@@ -148,13 +163,34 @@ public class TradingController {
     @PutMapping("/strategies/{id}")
     public Map<String, Object> updateStrategy(@PathVariable String id,
                                                @RequestBody StrategyRequest request, Principal principal) {
-        int updated = mapper.updateStrategy(id, request.name(), request.strategyType(),
-            request.status(), request.version(), request.configJson());
-        if (updated == 0) {
-            throw new IllegalArgumentException("unknown strategy: " + id);
+        Map<String, Object> existing = mapper.findStrategy(id);
+        if (existing == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
         }
-        audit(principal, "UPDATE_STRATEGY", id, Map.of("status", String.valueOf(request.status())));
-        return Map.of("id", id, "updated", updated);
+        boolean deployed = strategyCenter.listDeployments(id).stream().anyMatch(row -> {
+            String state = String.valueOf(row.getOrDefault("actual_state",
+                row.getOrDefault("status", ""))).toUpperCase();
+            return List.of("ACTIVE", "SHADOW", "RUNNING", "DEPLOYING").contains(state);
+        });
+        if (deployed) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "strategy is deployed; create a new version instead of editing the live config");
+        }
+        String actor = principal == null ? "system" : principal.getName();
+        String parent = String.valueOf(existing.getOrDefault("current_version",
+            existing.getOrDefault("version", "v0.1.0")));
+        String draftVersion = request.version() == null || request.version().isBlank()
+            ? parent + "-draft-" + System.currentTimeMillis() : request.version().trim();
+        String config = request.configJson() == null
+            ? String.valueOf(existing.getOrDefault("config_json", "{}")) : request.configJson();
+        strategyCenter.insertVersion(id, draftVersion, config, parent, actor, "edit draft");
+        strategyCenter.setCurrentVersion(id, draftVersion);
+        int updated = mapper.updateStrategy(id, request.name(), request.strategyType(),
+            null, draftVersion, config);
+        audit(principal, "UPDATE_STRATEGY_DRAFT", id,
+            Map.of("version", draftVersion, "parentVersion", parent));
+        return Map.of("id", id, "updated", updated, "version", draftVersion,
+            "parentVersion", parent);
     }
 
     @PostMapping("/strategies/{id}/status")
@@ -165,6 +201,10 @@ public class TradingController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "status must be DRAFT, SHADOW, ACTIVE, PAUSED or STOPPED");
         }
+        if (List.of("ACTIVE", "PAUSED").contains(status)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "use deployment activate/deactivate for ACTIVE/PAUSED");
+        }
         int updated = mapper.updateStrategyStatus(id, status);
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
@@ -174,7 +214,9 @@ public class TradingController {
     }
 
     @PostMapping("/manual/orders/preview")
-    public Map<String, Object> previewOrder(@RequestBody ManualOrderRequest request) {
+    public Map<String, Object> previewOrder(@RequestBody ManualOrderRequest request,
+                                            Principal principal) {
+        accountAccess.requireRead(principal == null ? null : principal.getName(), request.accountId());
         return validateOrder(request);
     }
 
@@ -185,6 +227,7 @@ public class TradingController {
                                                value = "Idempotency-Key", required = false)
                                            String idempotencyKey,
                                            jakarta.servlet.http.HttpServletRequest http) {
+        accountAccess.requireTrade(principal == null ? null : principal.getName(), request.accountId());
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             Map<String, Object> existing = mapper.findOrderByRequestId(idempotencyKey.trim());
             if (existing != null) {
@@ -211,11 +254,11 @@ public class TradingController {
         String offset = normalizeOffset(request.offset());
         String resolvedOffset = String.valueOf(preview.getOrDefault("resolvedOffset", offset));
         String venue = request.exchange() == null || request.exchange().isBlank()
-            ? "SIMLOCAL" : request.exchange().toUpperCase();
+            ? "SIMVENUE" : request.exchange().toUpperCase();
         if ("CTP".equals(venue)) {
             venue = "SIMNOW";
         } else if ("SIM".equals(venue)) {
-            venue = "SIMLOCAL";
+            venue = "SIMVENUE";
         } else if ("SHENGLI".equals(venue)) {
             venue = "SIMSHENGLI";
         }
@@ -322,6 +365,10 @@ public class TradingController {
             if (!active) continue;
             java.time.LocalDate sessionDate = overnight && !nowTime.isAfter(end)
                 ? now.minusDays(1).toLocalDate() : now.toLocalDate();
+            if (!sessionOverrides.allowed(instrumentId, sessionDate,
+                String.valueOf(session.get("session_type")))) {
+                continue;
+            }
             java.time.LocalDateTime sessionEnd = java.time.LocalDateTime.of(
                 sessionDate.plusDays(overnight ? 1 : 0), end);
             return now.isBefore(sessionEnd.minusMinutes(3));
@@ -428,9 +475,9 @@ public class TradingController {
         }
         if ("OPEN".equals(resolvedOffset)) {
             String venue = request.exchange() == null || request.exchange().isBlank()
-                ? "SIMLOCAL" : request.exchange().trim().toUpperCase();
+                ? "SIMVENUE" : request.exchange().trim().toUpperCase();
             String gateVenue = switch (venue) {
-                case "SIM", "SIMLOCAL", "REPLAY" -> "SIMLOCAL";
+                case "SIM", "SIMLOCAL", "REPLAY" -> "SIMVENUE";
                 case "SIMNOW" -> "SIMNOW";
                 case "SHENGLI", "SIMSHENGLI" -> "SIMSHENGLI";
                 default -> venue;

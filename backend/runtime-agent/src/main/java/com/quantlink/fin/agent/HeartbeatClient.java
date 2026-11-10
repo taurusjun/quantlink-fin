@@ -42,6 +42,7 @@ public final class HeartbeatClient implements AutoCloseable {
     private final String bootId = UUID.randomUUID().toString();
     private final Map<Long, String> lastReported = new LinkedHashMap<>();
     private final Map<String, Long> appliedGeneration = new LinkedHashMap<>();
+    private final Map<String, String> appliedVersion = new LinkedHashMap<>();
     private volatile boolean registered;
 
     public HeartbeatClient(AgentConfig.Config config, ProcessManager processes,
@@ -141,11 +142,42 @@ public final class HeartbeatClient implements AutoCloseable {
             if (configured.contains(deployment.strategyId())) {
                 continue;
             }
-            if ("ACTIVE".equals(deployment.status())) {
-                report(deployment, "FAILED",
-                    "no runtime instance configured for " + deployment.strategyId());
-            } else if ("INACTIVE".equals(deployment.status())) {
-                report(deployment, "STOPPED", "");
+            String instanceId = "deploy-" + deployment.strategyId();
+            boolean shouldRun = !localKill && orsReady
+                && ("ACTIVE".equals(deployment.status())
+                    || "INACTIVE".equals(deployment.status()));
+            if (!shouldRun) {
+                if (processes.isRunning(instanceId)) processes.stop(instanceId);
+                if ("INACTIVE".equals(deployment.status())) report(deployment, "STOPPED", "");
+                continue;
+            }
+            try {
+                AgentConfig.Instance instance = new AgentConfig.Instance(
+                    instanceId, deployment.strategyId(), deployment.version(),
+                    System.getProperty("qf.runner.command",
+                        "/opt/quantlink-fin/runtime-runner/bin/runtime-runner")
+                        + " --deployment-id " + deployment.id()
+                        + " --instance-id " + instanceId,
+                    System.getProperty("qf.runner.workDir", "/opt/quantlink-fin"),
+                    false);
+                if (!processes.isRunning(instanceId)) {
+                    ProcessManager.Snapshot started = processes.start(instanceId, instance);
+                    appliedGeneration.put(instanceId, deployment.generation());
+                    appliedVersion.put(instanceId, deployment.version());
+                    report(deployment, "UP".equals(started.status()) ? "RUNNING" : "FAILED",
+                        "UP".equals(started.status()) ? "" : started.error());
+                } else {
+                    // The runner polls the deployment row every 5s and swaps the
+                    // strategy in memory. Generation/version changes must not bounce
+                    // the process.
+                    appliedGeneration.put(instanceId, deployment.generation());
+                    appliedVersion.put(instanceId, deployment.version());
+                    report(deployment, "RUNNING", "");
+                }
+                configured.add(deployment.strategyId());
+            } catch (Exception ex) {
+                report(deployment, "FAILED", ex.getMessage() == null
+                    ? ex.toString() : ex.getMessage());
             }
         }
     }
@@ -209,11 +241,16 @@ public final class HeartbeatClient implements AutoCloseable {
             return "null";
         }
         OrsProcessManager.Snapshot snapshot = ors.snapshot();
+        Map<String, String> health = ors.health();
         return "{\"orsId\":\"" + escape(snapshot.orsId())
             + "\",\"status\":\"" + escape(snapshot.status())
             + "\",\"pid\":" + snapshot.pid()
             + ",\"startedAt\":\"" + escape(snapshot.startedAt())
-            + "\",\"error\":\"" + escape(snapshot.error()) + "\"}";
+            + "\",\"error\":\"" + escape(snapshot.error())
+            + "\",\"loginStatus\":\"" + escape(health.getOrDefault("loggedIn", "false"))
+            + "\",\"loginAt\":\"" + escape(health.getOrDefault("updatedAt", ""))
+            + "\",\"lastAccountQuery\":\"" + escape(health.getOrDefault("lastAccountQuery", ""))
+            + "\",\"lastPositionQuery\":\"" + escape(health.getOrDefault("lastPositionQuery", "")) + "\"}";
     }
 
     private String get(String path) {

@@ -3,6 +3,7 @@ package com.quantlink.fin.sim;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.quantlink.fin.aeron.AccountSnapshotPublisher;
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataSubscriber;
@@ -38,7 +39,9 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
     private final java.util.Set<Long> pendingCancels = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicLong updateSequence =
         new java.util.concurrent.atomic.AtomicLong();
+    private final AccountSnapshotPublisher accountSnapshots;
     private volatile long lastSnapshotAt;
+    private volatile long lastAccountSnapshotAt;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
 
@@ -96,6 +99,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         this.cancelRequests = aeron.addSubscription(AeronStreams.CHANNEL, cancelStream);
         this.orderUpdates = aeron.addPublication(AeronStreams.CHANNEL, updateStream);
         this.trades = aeron.addPublication(AeronStreams.CHANNEL, tradeStream);
+        this.accountSnapshots = new AccountSnapshotPublisher(aeron);
     }
 
     public boolean isConnected() {
@@ -165,7 +169,29 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             processed[0]++;
         }, fragmentLimit);
         writeSnapshot();
+        publishAccountSnapshot();
         return processed[0];
+    }
+
+    private void publishAccountSnapshot() {
+        if (boundAccount.isBlank()) return;
+        long now = System.currentTimeMillis();
+        if (now - lastAccountSnapshotAt < 1000) return;
+        lastAccountSnapshotAt = now;
+        SimExchange.SimAccount account = exchange.account();
+        double marketValue = 0;
+        double positionProfit = 0;
+        for (SimExchange.SimPosition position : exchange.positionsSnapshot()) {
+            if (position.netQty() == 0) continue;
+            double mark = exchange.markPrice(position.instrumentId());
+            if (mark <= 0) mark = position.avgPrice();
+            marketValue += position.netQty() * mark;
+            positionProfit += position.netQty() * (mark - position.avgPrice());
+        }
+        double equity = account.cash() + marketValue;
+        accountSnapshots.publish(boundAccount, equity, equity, 0, 0,
+            account.fees(), account.realisedPnl(), positionProfit, 0, 0,
+            System.currentTimeMillis() * 1_000_000L);
     }
 
     private void publishUpdate(SimOrderUpdate update) {
@@ -313,5 +339,6 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         cancelRequests.close();
         orderUpdates.close();
         trades.close();
+        accountSnapshots.close();
     }
 }

@@ -17,6 +17,19 @@ public interface StrategyDeploymentMapper {
 
     Map<String, Object> findRunningOrs(@Param("orsId") String orsId);
 
+    int bindStrategy(@Param("strategyId") String strategyId,
+                     @Param("agentId") String agentId,
+                     @Param("counterpartyId") String counterpartyId,
+                     @Param("accountId") String accountId,
+                     @Param("orsId") String orsId,
+                     @Param("version") String version);
+
+    int updateDeploymentStatus(@Param("strategyId") String strategyId,
+                               @Param("status") String status);
+
+    int updateDeploymentStatusByDeployment(@Param("deploymentId") long deploymentId,
+                                           @Param("status") String status);
+
     Integer countBindings(@Param("agentId") String agentId,
                           @Param("orsId") String orsId,
                           @Param("strategyId") String strategyId);
@@ -65,6 +78,9 @@ public interface StrategyDeploymentMapper {
     List<Map<String, Object>> listHistory(@Param("deploymentId") long deploymentId);
 
     Map<String, Object> latestHistory(@Param("deploymentId") long deploymentId);
+
+    int setCurrentVersion(@Param("strategyId") String strategyId,
+                          @Param("version") String version);
 
     int rollback(@Param("deploymentId") long deploymentId,
                  @Param("strategyVersion") String strategyVersion,

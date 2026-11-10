@@ -3,15 +3,16 @@ package com.quantlink.fin.sim;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import com.quantlink.fin.sbe.Offset;
-import com.quantlink.fin.sbe.OrderRequestDecoder;
-import com.quantlink.fin.sbe.OrderRequestEncoder;
+import com.quantlink.fin.sbe.OrderRequestV2Decoder;
+import com.quantlink.fin.sbe.OrderRequestV2Encoder;
 import com.quantlink.fin.sbe.OrderStatus;
 import com.quantlink.fin.sbe.OrderType;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
-import com.quantlink.fin.sbe.OrderUpdateEncoder;
+import com.quantlink.fin.sbe.OrderUpdateV2Decoder;
+import com.quantlink.fin.sbe.OrderUpdateV2Encoder;
 import com.quantlink.fin.sbe.Side;
 import com.quantlink.fin.sbe.TimeInForce;
-import com.quantlink.fin.sbe.TradeEncoder;
+import com.quantlink.fin.sbe.TradeV2Encoder;
 import org.agrona.DirectBuffer;
 import org.agrona.MutableDirectBuffer;
 
@@ -23,7 +24,7 @@ public final class SimOrderCodec {
     }
 
     public static int encodeRequest(SimOrderRequest request, MutableDirectBuffer buffer, int offset) {
-        OrderRequestEncoder encoder = new OrderRequestEncoder()
+        OrderRequestV2Encoder encoder = new OrderRequestV2Encoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
             .clientOrderId(request.clientOrderId())
             .instrumentId(request.instrumentId())
@@ -43,28 +44,27 @@ public final class SimOrderCodec {
     }
 
     public static SimOrderRequest decodeRequest(DirectBuffer buffer, int offset, int length) {
-        OrderRequestDecoder decoder = new OrderRequestDecoder()
+        OrderRequestV2Decoder decoder = new OrderRequestV2Decoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
         return new SimOrderRequest(
-            decoder.clientOrderId(),
-            decoder.instrumentId(),
+            decoder.clientOrderId(), decoder.instrumentId(),
             decoder.side() == Side.BUY ? SimSide.BUY : SimSide.SELL,
-            decoder.price(),
-            decoder.qty(),
+            decoder.price(), decoder.qty(),
             decoder.orderType() == OrderType.MARKET,
-            toTif(decoder.timeInForce()),
-            decoder.requestId(),
-            decoder.strategyKey(),
-            decoder.accountId(),
-            offset(decoder.offsetFlag()),
-            decoder.targetAgentId(),
-            decoder.fencingToken()
-        );
+            toTif(decoder.timeInForce()), decoder.requestId(), decoder.strategyKey(),
+            decoder.accountId(), offset(decoder.offsetFlag()),
+            decoder.targetAgentId(), decoder.fencingToken());
     }
 
     public static int encodeUpdate(SimOrderUpdate update, long sequence,
                                    MutableDirectBuffer buffer, int offset) {
-        OrderUpdateEncoder encoder = new OrderUpdateEncoder()
+        return encodeUpdate(update, sequence, buffer, offset, "", "", "SHADOW");
+    }
+
+    public static int encodeUpdate(SimOrderUpdate update, long sequence,
+                                   MutableDirectBuffer buffer, int offset,
+                                   String accountId, String counterpartyId, String environment) {
+        OrderUpdateV2Encoder encoder = new OrderUpdateV2Encoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
             .clientOrderId(update.clientOrderId())
             .exchangeOrderId("SIM-" + update.clientOrderId())
@@ -76,12 +76,15 @@ public final class SimOrderCodec {
             .timestamp(System.currentTimeMillis() * 1_000_000L)
             .requestId(update.requestId())
             .strategyKey(update.strategyKey())
-            .sequence(sequence);
+            .sequence(sequence)
+            .accountId(accountId == null ? "" : accountId)
+            .counterpartyId(counterpartyId == null ? "" : counterpartyId)
+            .environment(environment == null ? "SHADOW" : environment);
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
     public static SimOrderUpdate decodeUpdate(DirectBuffer buffer, int offset, int length) {
-        OrderUpdateDecoder decoder = new OrderUpdateDecoder()
+        OrderUpdateV2Decoder decoder = new OrderUpdateV2Decoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
         return new SimOrderUpdate(
             decoder.clientOrderId(),
@@ -98,7 +101,12 @@ public final class SimOrderCodec {
     }
 
     public static int encodeTrade(SimFill fill, MutableDirectBuffer buffer, int offset) {
-        TradeEncoder encoder = new TradeEncoder()
+        return encodeTrade(fill, buffer, offset, "", "", "SHADOW");
+    }
+
+    public static int encodeTrade(SimFill fill, MutableDirectBuffer buffer, int offset,
+                                  String accountId, String counterpartyId, String environment) {
+        TradeV2Encoder encoder = new TradeV2Encoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
             .tradeId("TR-" + Long.toString(fill.clientOrderId(), 36) + "-"
                 + Long.toString(System.currentTimeMillis(), 36) + "-"
@@ -110,7 +118,10 @@ public final class SimOrderCodec {
             .qty(fill.qty())
             .timestamp(fill.timestampNanos())
             .requestId(fill.requestId())
-            .strategyKey(fill.strategyKey());
+            .strategyKey(fill.strategyKey())
+            .accountId(accountId == null ? "" : accountId)
+            .counterpartyId(counterpartyId == null ? "" : counterpartyId)
+            .environment(environment == null ? "SHADOW" : environment);
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 

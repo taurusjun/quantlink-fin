@@ -20,8 +20,10 @@
     </select>
 
     <insert id="insertStrategy">
-        INSERT INTO strategies (id, name, strategy_type, status, version, config_json)
-        VALUES (#{name}, #{name}, #{strategyType}, #{status}, #{version}, #{configJson}::jsonb)
+        INSERT INTO strategies (id, name, strategy_type, status, version, config_json,
+                                strategy_status, deployment_status, current_version)
+        VALUES (#{name}, #{name}, #{strategyType}, #{status}, #{version}, #{configJson}::jsonb,
+                'DRAFT', 'UNBOUND', #{version})
     </insert>
 
     <update id="updateStrategy">
@@ -61,10 +63,16 @@
     <insert id="insertManualOrder">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                             price, qty, filled_qty, status, source, venue, request_id,
-                            order_type, time_in_force, reduce_only, trading_day)
-        VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
-                #{price}, #{qty}, 0, 'NEW', 'manual', #{venue}, #{requestId},
-                #{orderType}, #{timeInForce}, #{reduceOnly}, #{tradingDay}::date)
+                            order_type, time_in_force, reduce_only, trading_day,
+                            book_id, strategy_id, counterparty_id, exchange, environment)
+        SELECT #{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
+               #{price}, #{qty}, 0, 'NEW', 'manual', #{venue}, #{requestId},
+               #{orderType}, #{timeInForce}, #{reduceOnly}, #{tradingDay}::date,
+               b.book_id, NULL, a.venue_id, i.exchange, 'SHADOW'
+        FROM accounts a
+        JOIN instruments i ON i.id = #{instrumentId}
+        JOIN books b ON b.account_id = a.id AND b.book_type = 'MANUAL'
+        WHERE a.id = #{accountId}
     </insert>
 
     <update id="updateOrderFill">
@@ -74,9 +82,13 @@
 
     <insert id="insertTrade">
         INSERT INTO trades (trade_id, account_id, trading_day, client_order_id,
-                            instrument_id, side, price, qty, fee)
-        VALUES (#{tradeId}, #{accountId}, #{tradingDay}::date, #{clientOrderId},
-                #{instrumentId}, #{side}, #{price}, #{qty}, 0)
+                            instrument_id, side, price, qty, fee,
+                            book_id, strategy_id, counterparty_id, exchange, environment)
+        SELECT #{tradeId}, #{accountId}, #{tradingDay}::date, o.client_order_id,
+               #{instrumentId}, #{side}, #{price}, #{qty}, 0,
+               o.book_id, o.strategy_id, o.counterparty_id, o.exchange, o.environment
+        FROM orders o
+        WHERE o.client_order_id = #{clientOrderId}
     </insert>
 
     <select id="findPositionState" resultType="java.util.Map">

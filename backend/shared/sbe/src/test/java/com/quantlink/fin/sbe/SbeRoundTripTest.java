@@ -82,7 +82,9 @@ class SbeRoundTripTest {
             .lastPrice(918.42)
             .volume(12345)
             .openInterest(6789.0)
-            .synthetic((short) 0);
+            .synthetic((short) 0)
+            .counterpartyId("SIMVENUE")
+            .exchange("SHFE");
 
         MarketDataEncoder.BidsEncoder bids = encoder.bidsCount(2);
         bids.next().price(918.40).qty(5);
@@ -99,6 +101,8 @@ class SbeRoundTripTest {
         assertEquals(918.42, decoder.lastPrice(), 1e-9);
         assertEquals(12345, decoder.volume());
         assertEquals(0, decoder.synthetic());
+        assertEquals("SIMVENUE", decoder.counterpartyId());
+        assertEquals("SHFE", decoder.exchange());
 
         int bidCount = 0;
         for (MarketDataDecoder.BidsDecoder bid : decoder.bids()) {
@@ -134,7 +138,14 @@ class SbeRoundTripTest {
             .strategyId(1)
             .timestamp(1_760_000_000_000_000_000L)
             .requestId("req-123456")
-            .strategyKey("TEST-STRAT-PAIR-01");
+            .strategyKey("TEST-STRAT-PAIR-01")
+            .bookId("11111111-1111-1111-1111-111111111111")
+            .counterpartyId("SIMVENUE")
+            .exchange("SHFE")
+            .deploymentId(7L)
+            .deploymentGeneration(3L)
+            .orderEpoch(9L)
+            .environment("SHADOW");
 
         OrderRequestDecoder decoder = new OrderRequestDecoder()
             .wrapAndApplyHeader(buf, 0, new MessageHeaderDecoder());
@@ -149,6 +160,13 @@ class SbeRoundTripTest {
         assertEquals("TEST-001", decoder.accountId());
         assertEquals("req-123456", decoder.requestId());
         assertEquals("TEST-STRAT-PAIR-01", decoder.strategyKey());
+        assertEquals("11111111-1111-1111-1111-111111111111", decoder.bookId());
+        assertEquals("SIMVENUE", decoder.counterpartyId());
+        assertEquals("SHFE", decoder.exchange());
+        assertEquals(7L, decoder.deploymentId());
+        assertEquals(3L, decoder.deploymentGeneration());
+        assertEquals(9L, decoder.orderEpoch());
+        assertEquals("SHADOW", decoder.environment());
     }
 
     @Test
@@ -168,7 +186,15 @@ class SbeRoundTripTest {
             .timestamp(1_760_000_000_000_000_000L)
             .requestId("req-update")
             .strategyKey("TEST-STRAT-PAIR-01")
-            .sequence(42L);
+            .sequence(42L)
+            .accountId("SIMVENUE-001")
+            .bookId("11111111-1111-1111-1111-111111111111")
+            .counterpartyId("SIMVENUE")
+            .exchange("SHFE")
+            .deploymentId(7L)
+            .deploymentGeneration(3L)
+            .orderEpoch(9L)
+            .environment("SHADOW");
 
         OrderUpdateDecoder update = new OrderUpdateDecoder()
             .wrapAndApplyHeader(buf, 0, new MessageHeaderDecoder());
@@ -178,6 +204,11 @@ class SbeRoundTripTest {
         assertEquals("req-update", update.requestId());
         assertEquals("TEST-STRAT-PAIR-01", update.strategyKey());
         assertEquals(42L, update.sequence());
+        assertEquals("SIMVENUE-001", update.accountId());
+        assertEquals("11111111-1111-1111-1111-111111111111", update.bookId());
+        assertEquals("SHFE", update.exchange());
+        assertEquals(7L, update.deploymentId());
+        assertEquals("SHADOW", update.environment());
 
         UnsafeBuffer tradeBuf = buffer();
         new TradeEncoder()
@@ -190,7 +221,15 @@ class SbeRoundTripTest {
             .qty(2)
             .timestamp(1_760_000_000_000_000_000L)
             .requestId("req-trade")
-            .strategyKey("TEST-STRAT-PAIR-01");
+            .strategyKey("TEST-STRAT-PAIR-01")
+            .accountId("SIMVENUE-001")
+            .bookId("11111111-1111-1111-1111-111111111111")
+            .counterpartyId("SIMVENUE")
+            .exchange("SHFE")
+            .deploymentId(7L)
+            .deploymentGeneration(3L)
+            .orderEpoch(9L)
+            .environment("SHADOW");
 
         TradeDecoder trade = new TradeDecoder()
             .wrapAndApplyHeader(tradeBuf, 0, new MessageHeaderDecoder());
@@ -199,6 +238,11 @@ class SbeRoundTripTest {
         assertEquals(2, trade.qty());
         assertEquals("req-trade", trade.requestId());
         assertEquals("TEST-STRAT-PAIR-01", trade.strategyKey());
+        assertEquals("SIMVENUE-001", trade.accountId());
+        assertEquals("11111111-1111-1111-1111-111111111111", trade.bookId());
+        assertEquals("SHFE", trade.exchange());
+        assertEquals(7L, trade.deploymentId());
+        assertEquals("SHADOW", trade.environment());
     }
 
     @Test

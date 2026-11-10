@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.aeron.AeronHarness;
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.aeron.MarketDataMessage;
@@ -15,6 +16,7 @@ import com.quantlink.fin.sim.SimOrderStatus;
 import io.aeron.Aeron;
 import io.aeron.Subscription;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +31,7 @@ class ManualOrderPublisherTest {
             Aeron aeron = harness.aeron();
             ManualOrderPublisher publisher = new ManualOrderPublisher(true, harness.aeronDirectoryName());
             publisher.start();
+            bindRoute(publisher);
 
             InstrumentRegistry registry = new InstrumentRegistry();
             registry.add(new InstrumentRegistry.Instrument(
@@ -79,12 +82,27 @@ class ManualOrderPublisherTest {
             }
         }
     }
+    private static void bindRoute(ManualOrderPublisher publisher) {
+        AeronOrderMapper routes = org.mockito.Mockito.mock(AeronOrderMapper.class);
+        org.mockito.Mockito.when(routes.findRunningRoute("TEST-001")).thenReturn(java.util.Map.of(
+            "order_channel", AeronStreams.CHANNEL,
+            "order_stream", AeronStreams.ORDER_REQUEST,
+            "cancel_channel", AeronStreams.CHANNEL,
+            "cancel_stream", AeronStreams.CANCEL_REQUEST,
+            "agent_id", "agent-test",
+            "route_id", "ors-test",
+            "venue_id", "SIMLOCAL",
+            "fencing_token", 0L));
+        ReflectionTestUtils.setField(publisher, "routeMapper", routes);
+    }
+
     @Test
     void cancelRequestReachesOrsGateway() {
         try (AeronHarness harness = new AeronHarness()) {
             Aeron aeron = harness.aeron();
             ManualOrderPublisher publisher = new ManualOrderPublisher(true, harness.aeronDirectoryName());
             publisher.start();
+            bindRoute(publisher);
 
             InstrumentRegistry registry = new InstrumentRegistry();
             registry.add(new InstrumentRegistry.Instrument(

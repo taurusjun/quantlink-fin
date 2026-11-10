@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.TradingSessionOverrideMapper">
+
+    <select id="list" resultType="java.util.Map">
+        SELECT instrument_id, trade_date, session_type, enabled,
+               to_char(start_time, 'HH24:MI') AS start_time,
+               to_char(end_time, 'HH24:MI') AS end_time,
+               reason, updated_by, updated_at
+        FROM trading_session_overrides
+        WHERE instrument_id = #{instrumentId}
+          AND trade_date BETWEEN #{from} AND #{to}
+        ORDER BY trade_date, session_type
+    </select>
+
+    <select id="find" resultType="java.util.Map">
+        SELECT instrument_id, trade_date, session_type, enabled,
+               to_char(start_time, 'HH24:MI') AS start_time,
+               to_char(end_time, 'HH24:MI') AS end_time,
+               reason, updated_by, updated_at
+        FROM trading_session_overrides
+        WHERE instrument_id = #{instrumentId}
+          AND trade_date = #{tradeDate}
+          AND session_type = #{sessionType}
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO trading_session_overrides
+            (instrument_id, trade_date, session_type, enabled, start_time, end_time,
+             reason, updated_by, updated_at)
+        VALUES (#{instrumentId}, #{tradeDate}, #{sessionType}, #{enabled},
+                #{startTime}::time, #{endTime}::time, #{reason}, #{updatedBy}, now())
+        ON CONFLICT (instrument_id, trade_date, session_type) DO UPDATE SET
+            enabled = EXCLUDED.enabled,
+            start_time = EXCLUDED.start_time,
+            end_time = EXCLUDED.end_time,
+            reason = EXCLUDED.reason,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = now()
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM trading_session_overrides
+        WHERE instrument_id = #{instrumentId}
+          AND trade_date = #{tradeDate}
+          AND session_type = #{sessionType}
+    </delete>
+</mapper>

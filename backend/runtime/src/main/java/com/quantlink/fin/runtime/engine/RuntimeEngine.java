@@ -19,7 +19,7 @@ public final class RuntimeEngine {
     private final Portfolio portfolio;
     private final Map<String, Indicator> indicators = new LinkedHashMap<>();
     private final Map<String, MarketDataMessage> marketData = new LinkedHashMap<>();
-    private final List<Strategy> strategies;
+    private volatile List<Strategy> strategies;
     private final OrderSink orderSink;
     private final TelemetrySink telemetry;
     private final StrategyContext context;
@@ -43,6 +43,22 @@ public final class RuntimeEngine {
 
     public void start() {
         strategies.forEach(s -> s.onStart(context));
+    }
+
+    /**
+     * In-memory strategy swap. The old strategy receives onStop, the new one
+     * receives the latest cached ticks and then onStart; the portfolio, order
+     * sink and market-data cache stay in place. This is the hot-reload path.
+     */
+    public synchronized void replaceStrategies(List<Strategy> next) {
+        List<Strategy> previous = strategies;
+        previous.forEach(strategy -> strategy.onStop(context));
+        List<Strategy> replacement = List.copyOf(next);
+        strategies = replacement;
+        for (MarketDataMessage tick : marketData.values()) {
+            replacement.forEach(strategy -> strategy.onMarketData(context, tick));
+        }
+        replacement.forEach(strategy -> strategy.onStart(context));
     }
 
     public void onMarketData(MarketDataMessage message) {

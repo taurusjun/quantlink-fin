@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <sstream>
 #include <cstring>
@@ -206,6 +207,137 @@ public:
         return account_;
     }
 
+    static std::string exchangeFor(const std::string& instrument) {
+        auto starts = [&](const char* prefix) {
+            return instrument.rfind(prefix, 0) == 0;
+        };
+        if (starts("au") || starts("ag") || starts("rb") || starts("hc")
+            || starts("fu") || starts("ru") || starts("bu") || starts("sp")
+            || starts("ni") || starts("sn") || starts("cu") || starts("al")
+            || starts("zn") || starts("pb")) return "SHFE";
+        if (starts("IF") || starts("IH") || starts("IC") || starts("IM")) return "CFFEX";
+        if (starts("i") || starts("j") || starts("jm") || starts("a")
+            || starts("m") || starts("y") || starts("p") || starts("c")
+            || starts("cs") || starts("l") || starts("v") || starts("pp")
+            || starts("eg") || starts("eb")) return "DCE";
+        if (starts("MA") || starts("TA") || starts("SR") || starts("CF")
+            || starts("FG") || starts("SA") || starts("RM") || starts("OI")) return "CZCE";
+        return "";
+    }
+
+    void queryDepthMarketData(const std::vector<std::string>& instruments) override {
+        if (state_ != SessionState::READY || trader_ == nullptr) return;
+        for (const auto& instrument : instruments) {
+            CThostFtdcQryDepthMarketDataField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.InstrumentID, instrument);
+            copy(field.ExchangeID, exchangeFor(instrument));
+            trader_->ReqQryDepthMarketData(&field, nextRequestId());
+        }
+    }
+
+    void emitDepthTick(const CThostFtdcDepthMarketDataField* tick) {
+        if (tick == nullptr || !tickHandler_) return;
+        Tick snapshot;
+        snapshot.instrumentId = tick->InstrumentID;
+        snapshot.lastPrice = tick->LastPrice;
+        snapshot.openInterest = tick->OpenInterest;
+        snapshot.volume = tick->Volume;
+        snapshot.timestampNanos = depthTimestampNanos(tick);
+        const double bids[] = {tick->BidPrice1, tick->BidPrice2, tick->BidPrice3, tick->BidPrice4, tick->BidPrice5};
+        const int bidQtys[] = {tick->BidVolume1, tick->BidVolume2, tick->BidVolume3, tick->BidVolume4, tick->BidVolume5};
+        const double asks[] = {tick->AskPrice1, tick->AskPrice2, tick->AskPrice3, tick->AskPrice4, tick->AskPrice5};
+        const int askQtys[] = {tick->AskVolume1, tick->AskVolume2, tick->AskVolume3, tick->AskVolume4, tick->AskVolume5};
+        for (int i = 0; i < Tick::DEPTH; i++) {
+            snapshot.bidPrices[i] = bids[i];
+            snapshot.bidQtys[i] = bidQtys[i];
+            snapshot.askPrices[i] = asks[i];
+            snapshot.askQtys[i] = askQtys[i];
+        }
+        snapshot.bidPrice = snapshot.bidPrices[0];
+        snapshot.bidQty = snapshot.bidQtys[0];
+        snapshot.askPrice = snapshot.askPrices[0];
+        snapshot.askQty = snapshot.askQtys[0];
+        tickHandler_(snapshot);
+    }
+
+    static std::uint64_t depthTimestampNanos(const CThostFtdcDepthMarketDataField* tick) {
+        int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+        if (std::sscanf(tick->ActionDay, "%4d%2d%2d", &year, &month, &day) == 3
+            && std::sscanf(tick->UpdateTime, "%d:%d:%d", &hour, &minute, &second) == 3
+            && year > 1990 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            std::tm tm{};
+            tm.tm_year = year - 1900;
+            tm.tm_mon = month - 1;
+            tm.tm_mday = day;
+            tm.tm_hour = hour;
+            tm.tm_min = minute;
+            tm.tm_sec = second;
+            tm.tm_isdst = -1;
+            std::time_t seconds = std::mktime(&tm);
+            if (seconds > 0) {
+                return static_cast<std::uint64_t>(seconds) * 1'000'000'000ULL
+                    + static_cast<std::uint64_t>(std::max(0, tick->UpdateMillisec)) * 1'000'000ULL;
+            }
+        }
+        return static_cast<std::uint64_t>(std::time(nullptr)) * 1'000'000'000ULL;
+    }
+
+    std::vector<FeeRateSnapshot> queryFeeRates(const std::vector<std::string>& instruments) {
+        std::vector<FeeRateSnapshot> result;
+        if (state_ != SessionState::READY || trader_ == nullptr) return result;
+        for (const auto& instrument : instruments) {
+            CThostFtdcQryInstrumentCommissionRateField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.BrokerID, config_.brokerId);
+            copy(field.InvestorID, config_.investorId);
+            copy(field.InstrumentID, instrument);
+            copy(field.ExchangeID, exchangeFor(instrument));
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                feeRates_.clear();
+                feeReady_ = false;
+            }
+            if (trader_->ReqQryInstrumentCommissionRate(&field, nextRequestId()) != 0) {
+                continue;
+            }
+            std::unique_lock<std::mutex> lock(mutex_);
+            cv_.wait_for(lock, std::chrono::seconds(3), [this] { return feeReady_; });
+            if (feeReady_) {
+                result.insert(result.end(), feeRates_.begin(), feeRates_.end());
+            }
+        }
+        return result;
+    }
+
+    std::vector<MarginRateSnapshot> queryMarginRates(const std::vector<std::string>& instruments) {
+        std::vector<MarginRateSnapshot> result;
+        if (state_ != SessionState::READY || trader_ == nullptr) return result;
+        for (const auto& instrument : instruments) {
+            CThostFtdcQryInstrumentMarginRateField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.BrokerID, config_.brokerId);
+            copy(field.InvestorID, config_.investorId);
+            copy(field.InstrumentID, instrument);
+            copy(field.ExchangeID, exchangeFor(instrument));
+            field.HedgeFlag = THOST_FTDC_HF_Speculation;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                marginRates_.clear();
+                marginReady_ = false;
+            }
+            if (trader_->ReqQryInstrumentMarginRate(&field, nextRequestId()) != 0) {
+                continue;
+            }
+            std::unique_lock<std::mutex> lock(mutex_);
+            cv_.wait_for(lock, std::chrono::seconds(3), [this] { return marginReady_; });
+            if (marginReady_) {
+                result.insert(result.end(), marginRates_.begin(), marginRates_.end());
+            }
+        }
+        return result;
+    }
+
     std::vector<PositionSnapshot> queryPositions() override {
         if (state_ != SessionState::READY || trader_ == nullptr) {
             return positions_;
@@ -371,6 +503,22 @@ private:
             copy(field.BrokerID, owner_.config_.brokerId);
             copy(field.InvestorID, owner_.config_.investorId);
             owner_.trader_->ReqSettlementInfoConfirm(&field, owner_.nextRequestId());
+            for (const auto& instrument : owner_.instruments_) {
+                CThostFtdcQryInstrumentField query;
+                std::memset(&query, 0, sizeof(query));
+                copy(query.InstrumentID, instrument);
+                owner_.trader_->ReqQryInstrument(&query, owner_.nextRequestId());
+            }
+        }
+
+        void OnRspQryInstrument(CThostFtdcInstrumentField* instrument,
+                                CThostFtdcRspInfoField* info, int, bool) override {
+            if (info == nullptr || info->ErrorID == 0) {
+                if (instrument != nullptr && instrument->VolumeMultiple > 0) {
+                    owner_.multipliers_[instrument->InstrumentID] =
+                        static_cast<double>(instrument->VolumeMultiple);
+                }
+            }
         }
 
         void OnRspSettlementInfoConfirm(CThostFtdcSettlementInfoConfirmField*,
@@ -571,11 +719,63 @@ private:
                     account->Balance,
                     account->Available,
                     account->CurrMargin,
-                    account->Commission
+                    account->Commission,
+                    account->Deposit,
+                    account->Withdraw
                 };
                 owner_.accountReady_ = true;
             }
             if (isLast) {
+                owner_.cv_.notify_all();
+            }
+        }
+
+        void OnRspQryDepthMarketData(CThostFtdcDepthMarketDataField* tick,
+                                     CThostFtdcRspInfoField* info, int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] depth query failed: " << info->ErrorID
+                          << " " << info->ErrorMsg << "\n";
+                return;
+            }
+            owner_.emitDepthTick(tick);
+        }
+
+        void OnRspQryInstrumentCommissionRate(CThostFtdcInstrumentCommissionRateField* rate,
+                                              CThostFtdcRspInfoField* info, int, bool isLast) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] commission query failed: " << info->ErrorID
+                          << " " << info->ErrorMsg << "\n";
+            } else if (rate != nullptr) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.feeRates_.push_back(FeeRateSnapshot{
+                    rate->InstrumentID, rate->ExchangeID,
+                    rate->OpenRatioByMoney, rate->OpenRatioByVolume,
+                    rate->CloseRatioByMoney, rate->CloseRatioByVolume});
+            }
+            if (isLast) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.feeReady_ = true;
+                owner_.cv_.notify_all();
+            }
+        }
+
+        void OnRspQryInstrumentMarginRate(CThostFtdcInstrumentMarginRateField* rate,
+                                          CThostFtdcRspInfoField* info, int, bool isLast) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] margin query failed: " << info->ErrorID
+                          << " " << info->ErrorMsg << "\n";
+            } else if (rate != nullptr) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.marginRates_.push_back(MarginRateSnapshot{
+                    rate->InstrumentID, rate->ExchangeID,
+                    std::string(1, rate->HedgeFlag),
+                    rate->LongMarginRatioByMoney, rate->LongMarginRatioByVolume,
+                    rate->ShortMarginRatioByMoney, rate->ShortMarginRatioByVolume,
+                    rate->IsRelative != 0});
+            }
+            if (isLast) {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.marginReady_ = true;
                 owner_.cv_.notify_all();
             }
         }
@@ -590,7 +790,11 @@ private:
                 snapshot.instrumentId = position->InstrumentID;
                 snapshot.longQty = position->PosiDirection == THOST_FTDC_PD_Long ? position->Position : 0;
                 snapshot.shortQty = position->PosiDirection == THOST_FTDC_PD_Short ? position->Position : 0;
-                snapshot.avgPrice = position->PositionCost / std::max(position->Position, 1);
+                double multiplier = 1.0;
+                auto found = owner_.multipliers_.find(position->InstrumentID);
+                if (found != owner_.multipliers_.end()) multiplier = found->second;
+                snapshot.avgPrice = position->PositionCost
+                    / (std::max(position->Position, 1) * multiplier);
                 if (position->PosiDirection == THOST_FTDC_PD_Long) {
                     snapshot.longAvgPrice = snapshot.avgPrice;
                 } else {
@@ -656,39 +860,16 @@ private:
         }
 
         void OnRtnDepthMarketData(CThostFtdcDepthMarketDataField* tick) override {
-            if (tick == nullptr) {
-                return;
+            owner_.emitDepthTick(tick);
+            if (tick != nullptr) {
+                std::cout << "[ctp] tick " << tick->InstrumentID
+                          << " last=" << tick->LastPrice
+                          << " bid=" << tick->BidPrice1
+                          << " ask=" << tick->AskPrice1
+                          << " bidQty=" << tick->BidVolume1
+                          << " askQty=" << tick->AskVolume1
+                          << " volume=" << tick->Volume << std::endl;
             }
-            if (owner_.tickHandler_) {
-                Tick snapshot;
-                snapshot.instrumentId = tick->InstrumentID;
-                snapshot.lastPrice = tick->LastPrice;
-                snapshot.openInterest = tick->OpenInterest;
-                snapshot.volume = tick->Volume;
-                snapshot.timestampNanos = static_cast<std::uint64_t>(std::time(nullptr)) * 1'000'000'000ULL;
-                const double bids[] = {tick->BidPrice1, tick->BidPrice2, tick->BidPrice3, tick->BidPrice4, tick->BidPrice5};
-                const int bidQtys[] = {tick->BidVolume1, tick->BidVolume2, tick->BidVolume3, tick->BidVolume4, tick->BidVolume5};
-                const double asks[] = {tick->AskPrice1, tick->AskPrice2, tick->AskPrice3, tick->AskPrice4, tick->AskPrice5};
-                const int askQtys[] = {tick->AskVolume1, tick->AskVolume2, tick->AskVolume3, tick->AskVolume4, tick->AskVolume5};
-                for (int i = 0; i < Tick::DEPTH; i++) {
-                    snapshot.bidPrices[i] = bids[i];
-                    snapshot.bidQtys[i] = bidQtys[i];
-                    snapshot.askPrices[i] = asks[i];
-                    snapshot.askQtys[i] = askQtys[i];
-                }
-                snapshot.bidPrice = snapshot.bidPrices[0];
-                snapshot.bidQty = snapshot.bidQtys[0];
-                snapshot.askPrice = snapshot.askPrices[0];
-                snapshot.askQty = snapshot.askQtys[0];
-                owner_.tickHandler_(snapshot);
-            }
-            std::cout << "[ctp] tick " << tick->InstrumentID
-                      << " last=" << tick->LastPrice
-                      << " bid=" << tick->BidPrice1
-                      << " ask=" << tick->AskPrice1
-                      << " bidQty=" << tick->BidVolume1
-                      << " askQty=" << tick->AskVolume1
-                      << " volume=" << tick->Volume << std::endl;
         }
 
     private:
@@ -719,12 +900,17 @@ private:
     TraderSpi* traderSpi_{nullptr};
     MdSpi* mdSpi_{nullptr};
     std::vector<std::string> instruments_;
+    std::map<std::string, double> multipliers_;
     std::atomic<int> requestId_{0};
     int frontId_{0};
     int sessionId_{0};
     bool mdReady_{false};
     bool accountReady_{false};
     bool positionsReady_{false};
+    bool feeReady_{false};
+    bool marginReady_{false};
+    std::vector<FeeRateSnapshot> feeRates_;
+    std::vector<MarginRateSnapshot> marginRates_;
     bool ordersReady_{false};
     bool tradesReady_{false};
     AccountSnapshot account_;

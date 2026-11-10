@@ -6,7 +6,7 @@ import com.quantlink.fin.aeron.MarketDataSubscriber;
 import com.quantlink.fin.sim.SimExchange;
 import com.quantlink.fin.sim.SimFill;
 import com.quantlink.fin.sim.SimOrderCodec;
-import com.quantlink.fin.sbe.CancelRequestDecoder;
+import com.quantlink.fin.sbe.CancelRequestV2Decoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sim.SimOrderRequest;
 import io.aeron.Aeron;
@@ -55,7 +55,7 @@ public final class OrsAeronGateway implements AutoCloseable {
         }, fragmentLimit);
         int[] cancels = {0};
         cancelRequests.poll((b, offset, length, header) -> {
-            CancelRequestDecoder decoder = new CancelRequestDecoder()
+            CancelRequestV2Decoder decoder = new CancelRequestV2Decoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
             publish(orderUpdates, SimOrderCodec.encodeUpdate(core.cancel(decoder.clientOrderId()), updateSequence.incrementAndGet(), buffer, 0));
             cancels[0]++;

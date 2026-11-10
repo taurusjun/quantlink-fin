@@ -29,6 +29,9 @@
         <type name="TradingDay" primitiveType="char" length="8" characterEncoding="US-ASCII"/>
         <type name="Reason" primitiveType="char" length="64" characterEncoding="US-ASCII"/>
         <type name="GatewayId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
+        <type name="BookId" primitiveType="char" length="36" characterEncoding="US-ASCII"/>
+        <type name="CounterpartyId" primitiveType="char" length="32" characterEncoding="US-ASCII"/>
+        <type name="Environment" primitiveType="char" length="16" characterEncoding="US-ASCII"/>
         <type name="HealthMessage" primitiveType="char" length="128" characterEncoding="US-ASCII"/>
 
         <enum name="InstrumentType" encodingType="uint8">
@@ -74,6 +77,13 @@
             <validValue name="REJECTED">6</validValue>
         </enum>
 
+        <enum name="MarkSource" encodingType="uint8">
+            <validValue name="NONE">0</validValue>
+            <validValue name="LAST">1</validValue>
+            <validValue name="SETTLEMENT">2</validValue>
+            <validValue name="SCOPED_TICK">3</validValue>
+        </enum>
+
         <enum name="GatewayState" encodingType="uint8">
             <validValue name="DOWN">0</validValue>
             <validValue name="CONNECTING">1</validValue>
@@ -103,6 +113,8 @@
         <field name="volume" id="4" type="int64"/>
         <field name="openInterest" id="5" type="double"/>
         <field name="synthetic" id="6" type="uint8"/>
+        <field name="counterpartyId" id="7" type="CounterpartyId"/>
+        <field name="exchange" id="8" type="Exchange"/>
         <group name="Bids" id="10" dimensionType="groupSizeEncoding">
             <field name="price" id="11" type="double"/>
             <field name="qty" id="12" type="int32"/>
@@ -130,6 +142,13 @@
         <field name="fencingToken" id="14" type="uint64"/>
         <field name="requestId" id="15" type="RequestId"/>
         <field name="strategyKey" id="16" type="StrategyKey"/>
+        <field name="bookId" id="17" type="BookId"/>
+        <field name="counterpartyId" id="18" type="CounterpartyId"/>
+        <field name="exchange" id="19" type="Exchange"/>
+        <field name="deploymentId" id="20" type="uint64"/>
+        <field name="deploymentGeneration" id="21" type="uint64"/>
+        <field name="orderEpoch" id="22" type="uint64"/>
+        <field name="environment" id="23" type="Environment"/>
     </sbe:message>
 
     <sbe:message name="OrderUpdate" id="4" description="Order status update">
@@ -145,6 +164,16 @@
         <field name="strategyKey" id="10" type="StrategyKey"/>
         <!-- Monotonic per-order update sequence, survived adapter restarts. -->
         <field name="sequence" id="11" type="uint64"/>
+        <field name="accountId" id="12" type="AccountId"/>
+        <field name="bookId" id="13" type="BookId"/>
+        <field name="deploymentId" id="14" type="uint64"/>
+        <field name="deploymentGeneration" id="15" type="uint64"/>
+        <field name="counterpartyId" id="16" type="CounterpartyId"/>
+        <field name="exchange" id="17" type="Exchange"/>
+        <field name="routeId" id="18" type="OrderId"/>
+        <field name="orderEpoch" id="19" type="uint64"/>
+        <field name="fencingToken" id="20" type="uint64"/>
+        <field name="environment" id="21" type="Environment"/>
     </sbe:message>
 
     <sbe:message name="Trade" id="5" description="Trade/fill event">
@@ -157,6 +186,16 @@
         <field name="timestamp" id="7" type="uint64"/>
         <field name="requestId" id="8" type="RequestId"/>
         <field name="strategyKey" id="9" type="StrategyKey"/>
+        <field name="accountId" id="10" type="AccountId"/>
+        <field name="bookId" id="11" type="BookId"/>
+        <field name="deploymentId" id="12" type="uint64"/>
+        <field name="deploymentGeneration" id="13" type="uint64"/>
+        <field name="counterpartyId" id="14" type="CounterpartyId"/>
+        <field name="exchange" id="15" type="Exchange"/>
+        <field name="routeId" id="16" type="OrderId"/>
+        <field name="orderEpoch" id="17" type="uint64"/>
+        <field name="fencingToken" id="18" type="uint64"/>
+        <field name="environment" id="19" type="Environment"/>
     </sbe:message>
 
     <sbe:message name="AccountSnapshot" id="6" description="Account funds snapshot">
@@ -169,6 +208,8 @@
         <field name="closeProfit" id="7" type="double"/>
         <field name="positionProfit" id="8" type="double"/>
         <field name="timestamp" id="9" type="uint64"/>
+        <field name="deposit" id="10" type="double"/>
+        <field name="withdraw" id="11" type="double"/>
     </sbe:message>
 
     <sbe:message name="PositionSnapshot" id="7" description="Position snapshot per instrument">
@@ -184,6 +225,142 @@
         <field name="timestamp" id="10" type="uint64"/>
         <field name="longAvgPrice" id="11" type="double"/>
         <field name="shortAvgPrice" id="12" type="double"/>
+        <field name="exchange" id="13" type="Exchange"/>
+        <field name="counterpartyId" id="14" type="CounterpartyId"/>
+    </sbe:message>
+
+    <sbe:message name="OrderRequestV2" id="20" description="V2 new order request">
+        <field name="clientOrderId" id="1" type="uint64"/>
+        <field name="instrumentId" id="2" type="InstrumentId"/>
+        <field name="side" id="3" type="Side"/>
+        <field name="offsetFlag" id="4" type="Offset"/>
+        <field name="orderType" id="5" type="OrderType"/>
+        <field name="timeInForce" id="6" type="TimeInForce"/>
+        <field name="price" id="7" type="double"/>
+        <field name="qty" id="8" type="int32"/>
+        <field name="accountId" id="9" type="AccountId"/>
+        <field name="strategyId" id="10" type="int32"/>
+        <field name="timestamp" id="11" type="uint64"/>
+        <field name="targetAgentId" id="12" type="GatewayId"/>
+        <field name="routeId" id="13" type="OrderId"/>
+        <field name="fencingToken" id="14" type="uint64"/>
+        <field name="requestId" id="15" type="RequestId"/>
+        <field name="strategyKey" id="16" type="StrategyKey"/>
+        <field name="bookId" id="17" type="BookId"/>
+        <field name="counterpartyId" id="18" type="CounterpartyId"/>
+        <field name="exchange" id="19" type="Exchange"/>
+        <field name="deploymentId" id="20" type="uint64"/>
+        <field name="deploymentGeneration" id="21" type="uint64"/>
+        <field name="orderEpoch" id="22" type="uint64"/>
+        <field name="environment" id="23" type="Environment"/>
+    </sbe:message>
+
+    <sbe:message name="OrderUpdateV2" id="21" description="V2 order status update">
+        <field name="clientOrderId" id="1" type="uint64"/>
+        <field name="exchangeOrderId" id="2" type="OrderId"/>
+        <field name="status" id="3" type="OrderStatus"/>
+        <field name="filledQty" id="4" type="int32"/>
+        <field name="remainingQty" id="5" type="int32"/>
+        <field name="avgPrice" id="6" type="double"/>
+        <field name="reason" id="7" type="Reason"/>
+        <field name="timestamp" id="8" type="uint64"/>
+        <field name="requestId" id="9" type="RequestId"/>
+        <field name="strategyKey" id="10" type="StrategyKey"/>
+        <field name="sequence" id="11" type="uint64"/>
+        <field name="accountId" id="12" type="AccountId"/>
+        <field name="bookId" id="13" type="BookId"/>
+        <field name="deploymentId" id="14" type="uint64"/>
+        <field name="deploymentGeneration" id="15" type="uint64"/>
+        <field name="counterpartyId" id="16" type="CounterpartyId"/>
+        <field name="exchange" id="17" type="Exchange"/>
+        <field name="routeId" id="18" type="OrderId"/>
+        <field name="orderEpoch" id="19" type="uint64"/>
+        <field name="fencingToken" id="20" type="uint64"/>
+        <field name="environment" id="21" type="Environment"/>
+    </sbe:message>
+
+    <sbe:message name="TradeV2" id="22" description="V2 trade/fill event">
+        <field name="tradeId" id="1" type="TradeId"/>
+        <field name="clientOrderId" id="2" type="uint64"/>
+        <field name="instrumentId" id="3" type="InstrumentId"/>
+        <field name="side" id="4" type="Side"/>
+        <field name="price" id="5" type="double"/>
+        <field name="qty" id="6" type="int32"/>
+        <field name="timestamp" id="7" type="uint64"/>
+        <field name="requestId" id="8" type="RequestId"/>
+        <field name="strategyKey" id="9" type="StrategyKey"/>
+        <field name="accountId" id="10" type="AccountId"/>
+        <field name="bookId" id="11" type="BookId"/>
+        <field name="deploymentId" id="12" type="uint64"/>
+        <field name="deploymentGeneration" id="13" type="uint64"/>
+        <field name="counterpartyId" id="14" type="CounterpartyId"/>
+        <field name="exchange" id="15" type="Exchange"/>
+        <field name="routeId" id="16" type="OrderId"/>
+        <field name="orderEpoch" id="17" type="uint64"/>
+        <field name="fencingToken" id="18" type="uint64"/>
+        <field name="environment" id="19" type="Environment"/>
+    </sbe:message>
+
+    <sbe:message name="CancelRequestV2" id="23" description="V2 cancel request">
+        <field name="clientOrderId" id="1" type="uint64"/>
+        <field name="instrumentId" id="2" type="InstrumentId"/>
+        <field name="accountId" id="3" type="AccountId"/>
+        <field name="timestamp" id="4" type="uint64"/>
+        <field name="requestId" id="5" type="RequestId"/>
+        <field name="fencingToken" id="6" type="uint64"/>
+        <field name="routeId" id="7" type="OrderId"/>
+        <field name="orderEpoch" id="8" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="PositionSnapshotV2" id="24" description="V2 position snapshot">
+        <field name="accountId" id="1" type="AccountId"/>
+        <field name="instrumentId" id="2" type="InstrumentId"/>
+        <field name="longQty" id="3" type="int32"/>
+        <field name="shortQty" id="4" type="int32"/>
+        <field name="todayLong" id="5" type="int32"/>
+        <field name="todayShort" id="6" type="int32"/>
+        <field name="yesterdayLong" id="7" type="int32"/>
+        <field name="yesterdayShort" id="8" type="int32"/>
+        <field name="avgPrice" id="9" type="double"/>
+        <field name="timestamp" id="10" type="uint64"/>
+        <field name="longAvgPrice" id="11" type="double"/>
+        <field name="shortAvgPrice" id="12" type="double"/>
+        <field name="exchange" id="13" type="Exchange"/>
+        <field name="counterpartyId" id="14" type="CounterpartyId"/>
+        <field name="deploymentId" id="15" type="uint64"/>
+        <field name="deploymentGeneration" id="16" type="uint64"/>
+        <field name="orderEpoch" id="17" type="uint64"/>
+        <field name="fencingToken" id="18" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="StrategyPnl" id="25" description="Agent-owned strategy PnL snapshot">
+        <field name="strategyId" id="1" type="StrategyKey"/>
+        <field name="deploymentId" id="2" type="uint64"/>
+        <field name="generation" id="3" type="uint64"/>
+        <field name="positionEpoch" id="4" type="uint64"/>
+        <field name="cashFlow" id="5" type="double"/>
+        <field name="realized" id="6" type="double"/>
+        <field name="unrealized" id="7" type="double"/>
+        <field name="fees" id="8" type="double"/>
+        <field name="pnl" id="9" type="double"/>
+        <field name="markSource" id="10" type="MarkSource"/>
+        <field name="stale" id="11" type="uint8"/>
+        <field name="timestamp" id="12" type="uint64"/>
+    </sbe:message>
+
+    <sbe:message name="StrategyPosition" id="26" description="Agent-owned strategy position">
+        <field name="strategyId" id="1" type="StrategyKey"/>
+        <field name="accountId" id="2" type="AccountId"/>
+        <field name="counterpartyId" id="3" type="CounterpartyId"/>
+        <field name="exchange" id="4" type="Exchange"/>
+        <field name="instrumentId" id="5" type="InstrumentId"/>
+        <field name="longQty" id="6" type="int32"/>
+        <field name="shortQty" id="7" type="int32"/>
+        <field name="avgPrice" id="8" type="double"/>
+        <field name="realized" id="9" type="double"/>
+        <field name="fees" id="10" type="double"/>
+        <field name="positionEpoch" id="11" type="uint64"/>
+        <field name="timestamp" id="12" type="uint64"/>
     </sbe:message>
 
     <sbe:message name="CancelRequest" id="9" description="Cancel an existing order">

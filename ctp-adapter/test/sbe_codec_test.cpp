@@ -7,6 +7,7 @@
 #include "quantlink_fin_sbe/MarketData.h"
 #include "quantlink_fin_sbe/MessageHeader.h"
 #include "quantlink_fin_sbe/OrderRequest.h"
+#include "quantlink_fin_sbe/OrderRequestV2.h"
 
 using namespace quantlink_fin_sbe;
 
@@ -47,6 +48,42 @@ int main() {
     assert(decoded.multiplier() == 1000);
     assert(decoded.tickSize() == 0.02);
     assert(decoded.lotSize() == 1);
+
+    std::memset(buffer, 0, sizeof(buffer));
+    OrderRequestV2 v2;
+    v2.wrapAndApplyHeader(buffer, 0, sizeof(buffer))
+        .clientOrderId(42)
+        .putInstrumentId("ag2612")
+        .side(Side::BUY)
+        .offsetFlag(Offset::OPEN)
+        .orderType(OrderType::LIMIT)
+        .timeInForce(TimeInForce::DAY)
+        .price(11800)
+        .qty(2)
+        .putAccountId("SIMVENUE-001")
+        .strategyId(0)
+        .timestamp(1760000000000000000ULL)
+        .putTargetAgentId("agent-simvenue-01")
+        .putRouteId("ors-simvenue-001")
+        .fencingToken(7)
+        .putRequestId("req-v2")
+        .putStrategyKey("PAIR-SIMVENUE-MW9C01BR")
+        .putBookId("book-1")
+        .putCounterpartyId("SIMVENUE")
+        .putExchange("SHFE")
+        .deploymentId(25)
+        .deploymentGeneration(3)
+        .orderEpoch(9)
+        .putEnvironment("SHADOW");
+    OrderRequestV2 v2Decoded;
+    v2Decoded.wrapAndApplyHeader(buffer, 0, sizeof(buffer));
+    assert(OrderRequestV2::sbeTemplateId() == 20);
+    assert(v2Decoded.clientOrderId() == 42);
+    assert(fixed(v2Decoded.instrumentId(), 32) == "ag2612");
+    assert(v2Decoded.fencingToken() == 7);
+    assert(v2Decoded.deploymentId() == 25);
+    assert(v2Decoded.deploymentGeneration() == 3);
+    assert(v2Decoded.orderEpoch() == 9);
 
     std::memset(buffer, 0, sizeof(buffer));
     MarketData md;

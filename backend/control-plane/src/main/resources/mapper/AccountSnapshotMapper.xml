@@ -10,6 +10,54 @@
                 to_timestamp(#{snapshotAt} / 1000000000.0))
     </insert>
 
+    <update id="updateBalances">
+        UPDATE accounts
+        SET balance = #{balance},
+            available = #{available},
+            margin = #{margin},
+            updated_at = now()
+        WHERE id = #{accountId}
+    </update>
+
+    <insert id="insertPnlSnapshot">
+        INSERT INTO account_pnl_snapshot
+            (account_id, trading_day, as_of, equity, cash, available, margin, pre_close_equity,
+             deposit, withdraw, realized, unrealized, fees, source, stale)
+        VALUES (#{accountId}, #{tradingDay}::date, to_timestamp(#{snapshotAt} / 1000000000.0),
+                #{balance}, #{balance}, #{available}, #{margin}, #{preCloseEquity}, #{deposit}, #{withdraw},
+                #{realized}, #{unrealized}, #{fees}, 'COUNTER', FALSE)
+        ON CONFLICT (account_id, trading_day, as_of) DO NOTHING
+    </insert>
+
+    <select id="previousEquity" resultType="java.lang.Double">
+        SELECT equity
+        FROM account_pnl_snapshot
+        WHERE account_id = #{accountId}
+          AND trading_day &lt; #{tradingDay}::date
+        ORDER BY as_of DESC
+        LIMIT 1
+    </select>
+
+    <select id="pnlComponents" resultType="java.util.Map">
+        SELECT
+            COALESCE(sum(CASE WHEN ledger_account = 'REALIZED_PNL'
+                              THEN CASE direction WHEN 'CREDIT' THEN amount ELSE -amount END
+                         END), 0) AS realized,
+            COALESCE(sum(CASE WHEN entry_type = 'TRADE_FEE' AND direction = 'DEBIT'
+                              THEN amount END), 0) AS fees
+        FROM ledger_entries
+        WHERE account_id = #{accountId}
+          AND created_at &lt;= to_timestamp(#{snapshotAt} / 1000000000.0)
+    </select>
+
+    <select id="listPositions" resultType="java.util.Map">
+        SELECT p.instrument_id, p.long_qty, p.short_qty, p.long_avg_price, p.short_avg_price,
+               COALESCE(i.multiplier, 1) AS multiplier
+        FROM positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        WHERE p.account_id = #{accountId}
+    </select>
+
     <select id="latest" resultType="java.util.Map">
         SELECT account_id, balance, available, margin, commission, snapshot_at,
                EXTRACT(EPOCH FROM (now() - snapshot_at)) AS age_seconds

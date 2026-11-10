@@ -3,13 +3,14 @@ package com.quantlink.fin.venue;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.quantlink.fin.aeron.AccountSnapshotPublisher;
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataPublisher;
 import com.quantlink.fin.aeron.MarketDataSubscriber;
-import com.quantlink.fin.sbe.CancelRequestDecoder;
+import com.quantlink.fin.sbe.CancelRequestV2Decoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.Offset;
-import com.quantlink.fin.sbe.OrderRequestDecoder;
+import com.quantlink.fin.sbe.OrderRequestV2Decoder;
 import com.quantlink.fin.sim.SimExchange;
 import com.quantlink.fin.sim.SimFill;
 import com.quantlink.fin.sim.SimOrderCodec;
@@ -67,6 +68,8 @@ public final class SimVenueGateway implements AutoCloseable {
     private final Subscription cancelRequests;
     private final Publication orderUpdates;
     private final Publication trades;
+    private final AccountSnapshotPublisher accountSnapshots;
+    private long lastAccountSnapshotAt;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[8192]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
     private static final int RECENT_ORDER_LIMIT = 10_000;
@@ -101,6 +104,7 @@ public final class SimVenueGateway implements AutoCloseable {
         this.cancelRequests = aeron.addSubscription(config.cancelChannel(), config.cancelStream());
         this.orderUpdates = aeron.addPublication(config.updateChannel(), config.updateStream());
         this.trades = aeron.addPublication(config.tradeChannel(), config.tradeStream());
+        this.accountSnapshots = new AccountSnapshotPublisher(aeron);
         seedRecentOrders();
     }
 
@@ -126,20 +130,41 @@ public final class SimVenueGateway implements AutoCloseable {
         int work = marketData.poll(this::onMarketData, fragmentLimit);
         int[] orders = {0};
         orderRequests.poll((b, offset, length, header) -> {
-            OrderRequestDecoder request = new OrderRequestDecoder()
+            OrderRequestV2Decoder request = new OrderRequestV2Decoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
             onOrder(request);
             orders[0]++;
         }, fragmentLimit);
         int[] cancels = {0};
         cancelRequests.poll((b, offset, length, header) -> {
-            CancelRequestDecoder request = new CancelRequestDecoder()
+            CancelRequestV2Decoder request = new CancelRequestV2Decoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
             onCancel(request);
             cancels[0]++;
         }, fragmentLimit);
         writeHealth();
+        publishAccountSnapshot();
         return work + orders[0] + cancels[0];
+    }
+
+    private void publishAccountSnapshot() {
+        long now = System.currentTimeMillis();
+        if (now - lastAccountSnapshotAt < 1000) return;
+        lastAccountSnapshotAt = now;
+        SimExchange.SimAccount account = exchange.account();
+        double marketValue = 0;
+        double positionProfit = 0;
+        for (SimExchange.SimPosition position : exchange.positionsSnapshot()) {
+            if (position.netQty() == 0) continue;
+            double mark = exchange.markPrice(position.instrumentId());
+            if (mark <= 0) mark = position.avgPrice();
+            marketValue += position.netQty() * mark;
+            positionProfit += position.netQty() * (mark - position.avgPrice());
+        }
+        double equity = account.cash() + marketValue;
+        accountSnapshots.publish(config.accountId(), equity, equity, 0, 0,
+            account.fees(), account.realisedPnl(), positionProfit, 0, 0,
+            System.currentTimeMillis() * 1_000_000L);
     }
 
     private void onMarketData(MarketDataMessage message) {
@@ -149,13 +174,23 @@ public final class SimVenueGateway implements AutoCloseable {
                 message.instrumentId(), message.bidPrices(), message.bidQtys(),
                 message.askPrices(), message.askQtys()));
         if (marketDataOut != null) {
-            marketDataOut.publish(message);
+            // Republish with the venue's receive time. Upstream replay feeds can
+            // carry an old exchange timestamp; copying it would make SHADOW/LIVE
+            // pre-trade freshness checks reject every order even though the
+            // venue itself is current.
+            marketDataOut.publish(new MarketDataMessage(
+                message.instrumentId(), System.nanoTime(), message.lastPrice(),
+                message.volume(), message.openInterest(),
+                message.bidPrices(), message.bidQtys(),
+                message.askPrices(), message.askQtys(), message.synthetic()));
         }
         for (SimExchange.SimResult result : results) {
             remember(result.update());
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0));
+            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0,
+                config.accountId(), config.venueId(), "SHADOW"));
             for (SimFill fill : result.fills()) {
-                publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
+                publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0,
+                    config.accountId(), config.venueId(), "SHADOW"));
             }
         }
         if (!results.isEmpty()) {
@@ -168,7 +203,7 @@ public final class SimVenueGateway implements AutoCloseable {
         }
     }
 
-    private void onOrder(OrderRequestDecoder request) {
+    private void onOrder(OrderRequestV2Decoder request) {
         String account = request.accountId();
         if (!allowed(account, request.targetAgentId(), request.fencingToken())) {
             reject(request, "ACCOUNT_AGENT_OR_FENCING_MISMATCH");
@@ -193,15 +228,17 @@ public final class SimVenueGateway implements AutoCloseable {
         if (result.update().status() == SimOrderStatus.REJECTED) ordersRejected++;
         tradesFilled += result.fills().size();
         remember(result.update());
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0));
+        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0,
+            config.accountId(), config.venueId(), "SHADOW"));
         for (SimFill fill : result.fills()) {
-            publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0));
+            publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0,
+                config.accountId(), config.venueId(), "SHADOW"));
         }
         lastEventAt = System.currentTimeMillis();
         persist();
     }
 
-    private void onCancel(CancelRequestDecoder request) {
+    private void onCancel(CancelRequestV2Decoder request) {
         if (!config.accountId().isBlank() && !config.accountId().equals(request.accountId())) {
             SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), "",
                 SimSide.BUY, SimOrderStatus.REJECTED, 0, 0, 0.0,
@@ -216,7 +253,7 @@ public final class SimVenueGateway implements AutoCloseable {
         persist();
     }
 
-    private void reject(OrderRequestDecoder request, String reason) {
+    private void reject(OrderRequestV2Decoder request, String reason) {
         ordersRejected++;
         SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), request.instrumentId(),
             request.side() == com.quantlink.fin.sbe.Side.BUY ? SimSide.BUY : SimSide.SELL,
@@ -343,5 +380,6 @@ public final class SimVenueGateway implements AutoCloseable {
         cancelRequests.close();
         orderUpdates.close();
         trades.close();
+        accountSnapshots.close();
     }
 }

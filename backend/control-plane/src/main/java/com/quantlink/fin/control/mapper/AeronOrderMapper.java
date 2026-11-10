@@ -117,7 +117,16 @@ public interface AeronOrderMapper {
                              @Param("qty") int qty,
                              @Param("venue") String venue,
                              @Param("orsId") String orsId,
+                             @Param("routeId") String routeId,
+                             @Param("fencingToken") long fencingToken,
+                             @Param("deploymentId") long deploymentId,
+                             @Param("deploymentGeneration") long deploymentGeneration,
+                             @Param("orderEpoch") long orderEpoch,
                              @Param("tradingDay") String tradingDay);
+
+    int markRejectedUpdate(@Param("clientOrderId") long clientOrderId,
+                           @Param("status") String status,
+                           @Param("reason") String reason);
 
     Map<String, Object> findPosition(@Param("accountId") String accountId,
                                      @Param("instrumentId") String instrumentId);

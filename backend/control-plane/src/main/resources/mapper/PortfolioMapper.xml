@@ -19,4 +19,28 @@
                COUNT(*) AS account_count
         FROM accounts WHERE active = TRUE AND account_type = 'TRADING'
     </select>
+
+    <select id="latestAccountSnapshots" resultType="java.util.Map">
+        SELECT a.id AS account_id,
+               p.equity, s.available,
+               s.margin,
+               p.as_of,
+               p.source,
+               (p.account_id IS NULL) AS missing
+        FROM accounts a
+        LEFT JOIN LATERAL (
+            SELECT account_id, equity, cash, as_of, source
+            FROM account_pnl_snapshot
+            WHERE account_id = a.id
+            ORDER BY as_of DESC LIMIT 1
+        ) p ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT available, margin
+            FROM account_snapshots
+            WHERE account_id = a.id
+            ORDER BY snapshot_at DESC LIMIT 1
+        ) s ON TRUE
+        WHERE a.active = TRUE AND a.account_type = 'TRADING'
+        ORDER BY a.id
+    </select>
 </mapper>

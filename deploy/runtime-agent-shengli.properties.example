@@ -14,6 +14,7 @@ heartbeatSeconds=5
 instances=
 
 ors.id=ors-shengli-test-shengli
-ors.command=/opt/quantlink-fin/bin/run-ors-secure shengli TEST-SHENGLI /etc/quantlink-fin/ctp/ors_server_shengli.cfg.tpl /opt/quantlink-fin/ctp-adapter/qf-ctp-aeron --config /opt/quantlink-fin/run/ors-shengli.cfg --instrument au2612 --instrument ag2612 --aeron-dir /var/lib/quantlink-fin/aeron --daemon --md-stream 1110 --order-stream 2110 --cancel-stream 2111 --update-stream 2112 --trade-stream 2113 --account TEST-SHENGLI --agent-id agent-shengli-01 --position-stream 2006 --position-interval 30
+ors.command=/opt/quantlink-fin/bin/run-ors-secure shengli TEST-SHENGLI /etc/quantlink-fin/ctp/ors_server_shengli.cfg.tpl /opt/quantlink-fin/ctp-adapter/qf-ctp-aeron --config /opt/quantlink-fin/run/ors-shengli.cfg --instrument au2612 --instrument ag2612 --aeron-dir /var/lib/quantlink-fin/aeron --daemon --md-stream 1110 --order-stream 2110 --cancel-stream 2111 --update-stream 2112 --trade-stream 2113 --account TEST-SHENGLI --agent-id agent-shengli-01 --position-stream 2006 --position-interval 30 --health-file /var/lib/quantlink-fin/health/ors-shengli-test-shengli.health
 ors.workDir=/opt/quantlink-fin/ctp
+ors.healthFile=/var/lib/quantlink-fin/health/ors-shengli-test-shengli.health
 ors.autostart=true

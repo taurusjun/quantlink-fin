@@ -1,7 +1,7 @@
 package com.quantlink.fin.sim;
 
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
-import com.quantlink.fin.sbe.TradeDecoder;
+import com.quantlink.fin.sbe.TradeV2Decoder;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -125,13 +125,13 @@ class SimExchangeTest {
         UnsafeBuffer buffer = new UnsafeBuffer(new byte[512]);
         SimOrderCodec.encodeTrade(new SimFill(10L, "au2612", SimSide.BUY, 101.0, 1, 1L),
             buffer, 0);
-        TradeDecoder first = new TradeDecoder().wrapAndApplyHeader(buffer, 0,
+        TradeV2Decoder first = new TradeV2Decoder().wrapAndApplyHeader(buffer, 0,
             new MessageHeaderDecoder());
         String firstId = first.tradeId();
 
         SimOrderCodec.encodeTrade(new SimFill(10L, "au2612", SimSide.BUY, 102.0, 1, 1L),
             buffer, 0);
-        TradeDecoder second = new TradeDecoder().wrapAndApplyHeader(buffer, 0,
+        TradeV2Decoder second = new TradeV2Decoder().wrapAndApplyHeader(buffer, 0,
             new MessageHeaderDecoder());
         assertNotEquals(firstId, second.tradeId());
     }

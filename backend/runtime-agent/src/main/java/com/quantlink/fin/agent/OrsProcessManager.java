@@ -6,7 +6,9 @@ import org.slf4j.LoggerFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -37,6 +39,29 @@ public final class OrsProcessManager implements AutoCloseable {
 
     public boolean configured() {
         return config.configured();
+    }
+
+    /** Account-session health written by the CTP adapter after login/query. */
+    public synchronized Map<String, String> health() {
+        Map<String, String> out = new LinkedHashMap<>();
+        String path = config.healthFile();
+        if (path == null || path.isBlank()) {
+            path = "/var/lib/quantlink-fin/health/ors-" + config.orsId() + ".health";
+        }
+        try {
+            if (Files.exists(Path.of(path))) {
+                for (String line : Files.readAllLines(Path.of(path))) {
+                    int split = line.indexOf('=');
+                    if (split > 0) {
+                        out.put(line.substring(0, split).trim(),
+                            line.substring(split + 1).trim());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Missing health is reported as not logged in by the caller.
+        }
+        return out;
     }
 
     public synchronized Snapshot start() {

@@ -56,6 +56,16 @@ public final class ProcessManager implements AutoCloseable {
         });
     }
 
+    public synchronized Snapshot start(String id, AgentConfig.Instance config) {
+        Managed managed = instances.get(id);
+        if (managed == null) {
+            managed = new Managed();
+            instances.put(id, managed);
+        }
+        managed.config = config;
+        return start(id);
+    }
+
     public synchronized Snapshot start(String id) {
         Managed managed = required(id);
         if (managed.process != null && managed.process.isAlive()) {

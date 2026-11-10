@@ -16,6 +16,11 @@ import {
   Divider,
   MenuItem,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
   TextField,
   Typography,
 } from '@mui/material'
@@ -33,6 +38,23 @@ type StrategyOption = {
   name: string
 }
 
+type IndicatorHistory = {
+  ts: string
+  version?: number
+  value: number | null
+  status: string
+  message: string
+}
+
+type IndicatorVersion = {
+  version: number
+  name: string
+  params_json: string
+  archived_at: string
+  archived_by: string
+  enabled: boolean
+}
+
 type Indicator = {
   id: string
   name: string
@@ -43,6 +65,8 @@ type Indicator = {
   params_json: string
   unit: string
   color: string
+  version?: number
+  value_version?: number
   warning_threshold: number | null
   critical_threshold: number | null
   enabled: boolean
@@ -64,6 +88,48 @@ const TYPES = [
   ['PORTFOLIO_GREEK', '组合 Greeks'],
   ['CUSTOM', '自定义'],
 ]
+
+function prettyJson(value?: string | null) {
+  if (!value) return '{}'
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2)
+  } catch {
+    return value
+  }
+}
+
+function Info({ label, value }: { label: string; value: string }) {
+  return (
+    <Box>
+      <Typography variant="caption" color="text.secondary">{label}</Typography>
+      <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>{value}</Typography>
+    </Box>
+  )
+}
+
+function Sparkline({ rows }: { rows: IndicatorHistory[] }) {
+  const values = rows.map((row) => row.value).filter((value): value is number => value != null)
+  if (values.length < 2) {
+    return <Alert severity="info" sx={{ mb: 1 }}>历史样本不足 2 条，暂不能绘制曲线。</Alert>
+  }
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = max - min || 1
+  const points = values.map((value, index) =>
+    `${(index / (values.length - 1)) * 100},${100 - ((value - min) / span) * 100}`).join(' ')
+  return (
+    <Box sx={{ mb: 2 }}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ width: '100%', height: 120 }}>
+        <polyline fill="none" stroke="#42a5f5" strokeWidth="1.5" vectorEffect="non-scaling-stroke" points={points} />
+      </svg>
+      <Stack direction="row" justifyContent="space-between">
+        <Typography variant="caption" color="text.secondary">最低 {fmt(min)}</Typography>
+        <Typography variant="caption" color="text.secondary">最高 {fmt(max)}</Typography>
+        <Typography variant="caption" color="text.secondary">最新 {fmt(values[values.length - 1])}</Typography>
+      </Stack>
+    </Box>
+  )
+}
 
 function statusColor(status: string | null): 'success' | 'warning' | 'error' | 'default' {
   if (status === 'OK') return 'success'
@@ -116,6 +182,11 @@ export default function Indicators() {
   const [strategies, setStrategies] = useState<StrategyOption[]>([])
   const [filterSymbol, setFilterSymbol] = useState('')
   const [filterStrategy, setFilterStrategy] = useState('')
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [detail, setDetail] = useState<Indicator | null>(null)
+  const [history, setHistory] = useState<IndicatorHistory[]>([])
+  const [versions, setVersions] = useState<IndicatorVersion[]>([])
+  const [detailError, setDetailError] = useState('')
   const { indicators: liveIndicators } = useMarketData()
 
   const reload = useCallback(async () => {
@@ -158,6 +229,26 @@ export default function Indicators() {
     setEditing(null)
     setForm({ ...EMPTY, id: `ind_${Date.now().toString(36)}` })
     setOpen(true)
+  }
+
+  const openDetail = async (row: Indicator) => {
+    setDetailOpen(true)
+    setDetail(row)
+    setHistory([])
+    setVersions([])
+    setDetailError('')
+    try {
+      const [fresh, samples, archived] = await Promise.all([
+        apiGet<Indicator>(`/api/v1/indicators/${encodeURIComponent(row.id)}`),
+        apiGet<IndicatorHistory[]>(`/api/v1/indicators/${encodeURIComponent(row.id)}/history?limit=120`),
+        apiGet<IndicatorVersion[]>(`/api/v1/indicators/${encodeURIComponent(row.id)}/versions`),
+      ])
+      setDetail(fresh)
+      setHistory(samples)
+      setVersions(archived)
+    } catch (ex) {
+      setDetailError(ex instanceof Error ? ex.message : '指标详情加载失败')
+    }
   }
 
   const openEdit = (row: Indicator) => {
@@ -295,6 +386,8 @@ export default function Indicators() {
                   <Stack direction="row" spacing={1} alignItems="center">
                     <InsightsIcon sx={{ fontSize: 17, color: row.color }} />
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.name}</Typography>
+                    <Chip size="small" variant="outlined" label={`v${row.version ?? 1}`}
+                      sx={{ height: 18, fontSize: 10 }} />
                   </Stack>
                   <Typography variant="caption" color="text.secondary">
                     {row.indicator_type} · {row.symbol} · {row.timeframe}
@@ -321,13 +414,96 @@ export default function Indicators() {
                 <Typography variant="caption" color="text.secondary">
                   预警 {row.warning_threshold ?? '—'} / 严重 {row.critical_threshold ?? '—'}
                 </Typography>
-                <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
+                <Stack direction="row" spacing={0.5}>
+                  <Button size="small" onClick={() => openDetail(row)}>详情</Button>
+                  <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
+                </Stack>
               </Stack>
             </CardContent>
           </Card>
           )
         })}
       </Box>
+
+      <Dialog open={detailOpen} onClose={() => setDetailOpen(false)} fullWidth maxWidth="md">
+        <DialogTitle>指标详情 · {detail?.name ?? '-'}</DialogTitle>
+        <DialogContent>
+          {detailError && <Alert severity="error" sx={{ mb: 2 }}>{detailError}</Alert>}
+          {detail && (
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1 }}>
+                <Info label="ID" value={detail.id} />
+                <Info label="类型" value={detail.indicator_type} />
+                <Info label="合约" value={detail.symbol} />
+                <Info label="周期" value={detail.timeframe} />
+                <Info label="版本" value={`v${detail.version ?? 1}`} />
+                <Info label="单位" value={detail.unit || '-'} />
+                <Info label="启用" value={detail.enabled ? '是' : '否'} />
+                <Info label="引用策略" value={detail.strategy_id ?? '全局'} />
+              </Box>
+              <Box>
+                <Typography variant="subtitle2">公式 / 参数</Typography>
+                <Typography component="pre" variant="caption"
+                  sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', bgcolor: 'action.hover', p: 1, borderRadius: 1 }}>
+                  {prettyJson(detail.params_json)}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography variant="subtitle2">最后计算</Typography>
+                <Typography variant="body2">
+                  {fmt(detail.value)} {detail.unit} · {detail.status ?? 'N/A'} · {detail.value_ts ?? '-'}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">{detail.message || '正常'}</Typography>
+              </Box>
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>历史（最近 {history.length} 个样本）</Typography>
+                <Sparkline rows={history} />
+                <Table size="small">
+                  <TableHead><TableRow>
+                    <TableCell>时间</TableCell><TableCell>版本</TableCell>
+                    <TableCell align="right">值</TableCell><TableCell>状态</TableCell><TableCell>说明</TableCell>
+                  </TableRow></TableHead>
+                  <TableBody>
+                    {history.slice(0, 10).map((row, index) => (
+                      <TableRow key={`${row.ts}-${index}`}>
+                        <TableCell>{new Date(row.ts).toLocaleString('zh-CN')}</TableCell>
+                        <TableCell>v{row.version ?? 1}</TableCell>
+                        <TableCell align="right">{fmt(row.value)}</TableCell>
+                        <TableCell>{row.status}</TableCell>
+                        <TableCell>{row.message}</TableCell>
+                      </TableRow>
+                    ))}
+                    {!history.length && <TableRow><TableCell colSpan={5}>暂无历史样本</TableCell></TableRow>}
+                  </TableBody>
+                </Table>
+              </Box>
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>冻结版本</Typography>
+                <Table size="small">
+                  <TableHead><TableRow>
+                    <TableCell>版本</TableCell><TableCell>参数</TableCell>
+                    <TableCell>归档时间</TableCell><TableCell>操作者</TableCell>
+                  </TableRow></TableHead>
+                  <TableBody>
+                    {versions.map((version) => (
+                      <TableRow key={version.version}>
+                        <TableCell>v{version.version}</TableCell>
+                        <TableCell><Typography variant="caption">{version.params_json}</Typography></TableCell>
+                        <TableCell>{version.archived_at}</TableCell>
+                        <TableCell>{version.archived_by}</TableCell>
+                      </TableRow>
+                    ))}
+                    {!versions.length && <TableRow><TableCell colSpan={4}>当前是首个版本，无历史版本</TableCell></TableRow>}
+                  </TableBody>
+                </Table>
+              </Box>
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDetailOpen(false)}>关闭</Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>{editing ? '编辑指标' : '新建指标'}</DialogTitle>

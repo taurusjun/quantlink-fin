@@ -1,0 +1,113 @@
+#include "ctp_config.h"
+#include "ctp_trader_session.h"
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+void usage() {
+    std::cout << "usage: qf-fee-refresh --config <ors_server.cfg> "
+                 "--out <fee.csv> [--margin-out <margin.csv>] "
+                 "[--instrument au2612]...\n";
+}
+
+std::string csvField(const std::string& value) {
+    if (value.find_first_of(",\"\n") == std::string::npos) return value;
+    std::string escaped = "\"";
+    for (char c : value) {
+        if (c == '"') escaped += '"';
+        escaped += c;
+    }
+    escaped += '"';
+    return escaped;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string configPath;
+    std::string feeOut;
+    std::string marginOut;
+    std::vector<std::string> instruments;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--config" && i + 1 < argc) {
+            configPath = argv[++i];
+        } else if (arg == "--out" && i + 1 < argc) {
+            feeOut = argv[++i];
+        } else if (arg == "--margin-out" && i + 1 < argc) {
+            marginOut = argv[++i];
+        } else if (arg == "--instrument" && i + 1 < argc) {
+            instruments.push_back(argv[++i]);
+        } else if (arg == "--timeout" && i + 1 < argc) {
+            ++i;  // CTP queries already have bounded waits.
+        } else if (arg == "--help" || arg == "-h") {
+            usage();
+            return 0;
+        } else {
+            std::cerr << "unknown argument: " << arg << "\n";
+            usage();
+            return 2;
+        }
+    }
+    if (configPath.empty() || feeOut.empty()) {
+        usage();
+        return 2;
+    }
+    if (instruments.empty()) {
+        instruments = {"au2612", "ag2612", "ag2706"};
+    }
+
+    try {
+        std::filesystem::create_directories("./ctp_flow/fee_refresh");
+        auto config = qf::CtpConfig::load(configPath);
+        qf::CtpLiveSession session(std::move(config));
+        if (!session.login()) {
+            std::cerr << "[fee-refresh] CTP login failed\n";
+            return 1;
+        }
+        const auto fees = session.queryFeeRates(instruments);
+        const auto margins = session.queryMarginRates(instruments);
+
+        std::ofstream feeFile(feeOut, std::ios::trunc);
+        feeFile << "instrument,exchange,fee_money_buy,fee_money_sell,"
+                   "fee_volume_buy,fee_volume_sell,multiplier,prevSettle\n";
+        for (const auto& fee : fees) {
+            feeFile << csvField(fee.instrumentId) << ','
+                    << csvField(fee.exchangeId) << ','
+                    << fee.openRatioByMoney << ','
+                    << fee.closeRatioByMoney << ','
+                    << fee.openRatioByVolume << ','
+                    << fee.closeRatioByVolume << ",1,0\n";
+        }
+
+        if (!marginOut.empty()) {
+            std::ofstream marginFile(marginOut, std::ios::trunc);
+            marginFile << "instrument,exchange,hedge_flag,"
+                          "long_margin_ratio_by_money,long_margin_ratio_by_volume,"
+                          "short_margin_ratio_by_money,short_margin_ratio_by_volume,"
+                          "is_relative\n";
+            for (const auto& margin : margins) {
+                marginFile << csvField(margin.instrumentId) << ','
+                           << csvField(margin.exchangeId) << ','
+                           << csvField(margin.hedgeFlag) << ','
+                           << margin.longMarginRatioByMoney << ','
+                           << margin.longMarginRatioByVolume << ','
+                           << margin.shortMarginRatioByMoney << ','
+                           << margin.shortMarginRatioByVolume << ','
+                           << (margin.isRelative ? "true" : "false") << '\n';
+            }
+        }
+        session.logout();
+        std::cout << "[fee-refresh] fees=" << fees.size()
+                  << " margins=" << margins.size() << "\n";
+        return fees.empty() ? 1 : 0;
+    } catch (const std::exception& ex) {
+        std::cerr << "[fee-refresh] " << ex.what() << "\n";
+        return 1;
+    }
+}

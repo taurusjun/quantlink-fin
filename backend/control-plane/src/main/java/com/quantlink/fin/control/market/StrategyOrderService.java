@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
+import com.quantlink.fin.control.api.AccountAccessService;
 import com.quantlink.fin.control.api.CommonConfigPayload;
 import com.quantlink.fin.control.api.CommonConfigStore;
 import com.quantlink.fin.control.config.RequestIdFilter;
@@ -52,22 +53,28 @@ public class StrategyOrderService {
     private final AccountRiskLimitMapper accountRiskLimits;
     private final AuditMapper auditMapper;
     private final InstrumentSessionMapper sessionMapper;
+    private final TradingSessionOverrideService sessionOverrides;
     private final ManualOrderPublisher orderPublisher;
     private final CommonConfigStore commonConfigStore;
     private final StrategyPnlService strategyPnlService;
+    private final StrategyPositionService strategyPositions;
     private final TradingCalendarService tradingCalendar;
     private final ReconciliationGateService reconciliationGate;
+    private final AccountAccessService accountAccess;
     private final boolean requireAccountLimits;
 
     public StrategyOrderService(StrategyOrderMapper mapper,
                                 AccountRiskLimitMapper accountRiskLimits,
                                 AuditMapper auditMapper,
                                 InstrumentSessionMapper sessionMapper,
+                                TradingSessionOverrideService sessionOverrides,
                                 ManualOrderPublisher orderPublisher,
                                 CommonConfigStore commonConfigStore,
                                 StrategyPnlService strategyPnlService,
+                                StrategyPositionService strategyPositions,
                                 TradingCalendarService tradingCalendar,
                                 ReconciliationGateService reconciliationGate,
+                                AccountAccessService accountAccess,
                                 @org.springframework.beans.factory.annotation.Value(
                                     "${qf.risk.require-account-limits:true}")
                                 boolean requireAccountLimits) {
@@ -75,11 +82,14 @@ public class StrategyOrderService {
         this.accountRiskLimits = accountRiskLimits;
         this.auditMapper = auditMapper;
         this.sessionMapper = sessionMapper;
+        this.sessionOverrides = sessionOverrides;
         this.orderPublisher = orderPublisher;
         this.commonConfigStore = commonConfigStore;
         this.strategyPnlService = strategyPnlService;
+        this.strategyPositions = strategyPositions;
         this.tradingCalendar = tradingCalendar;
         this.reconciliationGate = reconciliationGate;
+        this.accountAccess = accountAccess;
         this.requireAccountLimits = requireAccountLimits;
     }
 
@@ -105,7 +115,13 @@ public class StrategyOrderService {
                 "strategy is not ACTIVE: " + request.strategyId());
         }
 
-        Map<String, Object> ors = resolveOrs(request);
+        Map<String, Object> binding = mapper.findStrategyBinding(request.strategyId());
+        if (binding == null || binding.get("bound_ors_id") == null
+            || String.valueOf(binding.get("bound_ors_id")).isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "STRATEGY_NOT_BOUND: deploy the strategy before trading");
+        }
+        Map<String, Object> ors = resolveOrs(request, binding);
         String orsId = String.valueOf(ors.get("ors_id"));
         String accountId = String.valueOf(ors.get("account_id"));
         String venueId = String.valueOf(ors.get("venue_id"));
@@ -115,6 +131,11 @@ public class StrategyOrderService {
             && !request.accountId().equals(accountId)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "account does not match active ORS: " + request.accountId() + " != " + accountId);
+        }
+        requireBoundContext(binding, ors);
+        String actor = principal == null ? "runtime-runner" : principal.getName();
+        if (!isServicePrincipal(actor)) {
+            accountAccess.requireTrade(actor, accountId);
         }
 
         Map<String, Object> instrument = requireInstrument(request.instrumentId());
@@ -166,6 +187,16 @@ public class StrategyOrderService {
                 return out;
             }
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, resolution.reason());
+        }
+
+        if (!"OPEN".equals(resolution.offset())) {
+            int closeable = strategyPositions.closeable(request.strategyId(), accountId,
+                request.instrumentId(), side, resolution.offset());
+            if (request.qty() > closeable) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "STRATEGY_POSITION_INSUFFICIENT: requested=" + request.qty()
+                        + " closeable=" + closeable);
+            }
         }
 
         Map<String, Object> common = commonConfigStore.effective(request.strategyId());
@@ -296,6 +327,7 @@ public class StrategyOrderService {
         orderRow.put("qty", request.qty());
         orderRow.put("venue", venueId);
         orderRow.put("strategyId", request.strategyId());
+        orderRow.put("orsId", orsId);
         orderRow.put("requestId", requestId);
         orderRow.put("tradingDay", tradingCalendar.tradingDayForNow().toString());
         mapper.insertOrder(orderRow);
@@ -379,6 +411,10 @@ public class StrategyOrderService {
             LocalDate sessionDate = overnight && !nowTime.isAfter(end)
                 ? LocalDate.now(ZONE).minusDays(1)
                 : LocalDate.now(ZONE);
+            if (!sessionOverrides.allowed(instrumentId, sessionDate,
+                String.valueOf(session.get("session_type")))) {
+                continue;
+            }
             LocalDateTime sessionEnd = LocalDateTime.of(
                 sessionDate.plusDays(overnight ? 1 : 0), end);
             return now.isBefore(sessionEnd.minusMinutes(closeoutMinutes));
@@ -396,20 +432,49 @@ public class StrategyOrderService {
         }
     }
 
-    private Map<String, Object> resolveOrs(Request request) {
+    private Map<String, Object> resolveOrs(Request request, Map<String, Object> binding) {
         Map<String, Object> ors;
+        String boundOrs = String.valueOf(binding.get("bound_ors_id"));
         if (request.orsId() != null && !request.orsId().isBlank()) {
             ors = mapper.findRunningOrsById(request.orsId());
         } else if (request.accountId() != null && !request.accountId().isBlank()) {
             ors = mapper.findRunningOrsByAccount(request.accountId());
         } else {
-            ors = null;
+            ors = mapper.findRunningOrsById(boundOrs);
         }
         if (ors == null) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "no RUNNING ORS for strategy order");
         }
         return ors;
+    }
+
+    /**
+     * A strategy order may only go to its immutable first-deployment context.
+     * Fork is the only route to another Agent/account/counterparty/ORS.
+     */
+    private static void requireBoundContext(Map<String, Object> binding,
+                                            Map<String, Object> ors) {
+        String[] fields = {"agent_id", "account_id", "venue_id", "ors_id"};
+        String[] boundFields = {"bound_agent_id", "bound_account_id",
+            "bound_counterparty_id", "bound_ors_id"};
+        for (int i = 0; i < fields.length; i++) {
+            String expected = binding.get(boundFields[i]) == null
+                ? null : String.valueOf(binding.get(boundFields[i]));
+            String actual = ors.get(fields[i]) == null ? null : String.valueOf(ors.get(fields[i]));
+            if (expected != null && !expected.equals(actual)) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "STRATEGY_BOUND_TO_CONTEXT: " + boundFields[i]
+                        + " expected=" + expected + " actual=" + actual);
+            }
+        }
+    }
+
+    private static boolean isServicePrincipal(String name) {
+        return name == null || name.isBlank()
+            || name.equals("system")
+            || name.startsWith("runtime-")
+            || name.startsWith("agent-");
     }
 
     private static boolean nearExpiry(Map<String, Object> instrument) {

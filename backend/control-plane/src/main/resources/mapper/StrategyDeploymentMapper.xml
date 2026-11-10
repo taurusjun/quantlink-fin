@@ -31,9 +31,30 @@
     </select>
 
     <select id="findRunningOrs" resultType="java.util.Map">
-        SELECT ors_id, agent_id, account_id FROM ors_instances
+        SELECT ors_id, agent_id, account_id, venue_id FROM ors_instances
         WHERE ors_id = #{orsId} AND status = 'RUNNING'
     </select>
+
+    <update id="bindStrategy">
+        UPDATE strategies
+        SET bound_agent_id = #{agentId},
+            bound_counterparty_id = #{counterpartyId},
+            bound_account_id = #{accountId},
+            bound_ors_id = #{orsId},
+            deployment_status = 'BOUND',
+            current_version = COALESCE(#{version}, current_version)
+        WHERE id = #{strategyId} AND bound_agent_id IS NULL
+    </update>
+
+    <update id="updateDeploymentStatus">
+        UPDATE strategies SET deployment_status = #{status} WHERE id = #{strategyId}
+    </update>
+
+    <update id="updateDeploymentStatusByDeployment">
+        UPDATE strategies SET deployment_status = #{status}
+        WHERE id = (SELECT strategy_id FROM strategy_deployments
+                    WHERE deployment_id = #{deploymentId})
+    </update>
 
     <select id="countBindings" resultType="int">
         SELECT count(*) FROM agent_strategy_bindings
@@ -78,7 +99,7 @@
     </update>
 
     <update id="markStrategyActive">
-        UPDATE strategies SET status = 'ACTIVE'
+        UPDATE strategies SET status = 'ACTIVE', strategy_status = 'ACTIVE'
         WHERE id = (SELECT strategy_id FROM strategy_deployments WHERE deployment_id = #{deploymentId})
     </update>
 
@@ -97,7 +118,7 @@
     </update>
 
     <update id="pauseStrategyIfNoActiveDeployments">
-        UPDATE strategies s SET status = 'PAUSED'
+        UPDATE strategies s SET status = 'PAUSED', strategy_status = 'PAUSED'
         WHERE s.id = (SELECT strategy_id FROM strategy_deployments WHERE deployment_id = #{deploymentId})
           AND NOT EXISTS (
               SELECT 1 FROM strategy_deployments d
@@ -120,12 +141,19 @@
     </select>
 
     <select id="latestHistory" resultType="java.util.Map">
-        SELECT id, deployment_id, strategy_version, config_hash, generation,
-               requested_by, created_at
-        FROM strategy_deployment_history
-        WHERE deployment_id = #{deploymentId}
-        ORDER BY id DESC LIMIT 1
+        SELECT h.id, h.deployment_id, h.strategy_version, h.config_hash, h.generation,
+               h.requested_by, h.created_at, d.strategy_id
+        FROM strategy_deployment_history h
+        JOIN strategy_deployments d ON d.deployment_id = h.deployment_id
+        WHERE h.deployment_id = #{deploymentId}
+        ORDER BY h.id DESC LIMIT 1
     </select>
+
+    <update id="setCurrentVersion">
+        UPDATE strategies
+        SET current_version = #{version}, version = #{version}
+        WHERE id = #{strategyId}
+    </update>
 
     <update id="rollback">
         UPDATE strategy_deployments

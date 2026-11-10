@@ -1,17 +1,19 @@
 host=127.0.0.1
-port=19101
+port=19103
 token=REPLACE_WITH_AGENT_TOKEN
 controlPlaneUrl=http://127.0.0.1:18081
 controlPlaneUser=test_admin
 controlPlanePassword=test
 heartbeatSeconds=5
 
-instances=sim-venue-opt
-instance.sim-venue-opt.strategyId=TEST-STRAT-SIMVENUE-OPT-01
-instance.sim-venue-opt.version=v0.1.0
-instance.sim-venue-opt.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-venue-opt.properties
-instance.sim-venue-opt.workDir=/opt/quantlink-fin
-instance.sim-venue-opt.autostart=true
+# Strategy process definitions are not stored here.
+# The agent reads ACTIVE/INACTIVE deployments from the control plane and
+# generates /var/lib/quantlink-fin/deployments/deploy-<strategyId>.properties.
+# Runner binary/work directory can be overridden with:
+#   -Dqf.runner.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner
+#   -Dqf.runner.workDir=/opt/quantlink-fin
+#   -Dqf.runner.aeronDir=/var/lib/quantlink-fin/aeron
+#   -Dqf.runner.configDir=/var/lib/quantlink-fin/deployments
 
 ors.id=ors-simvenue-001
 ors.command=

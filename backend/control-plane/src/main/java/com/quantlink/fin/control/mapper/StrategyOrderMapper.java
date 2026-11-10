@@ -10,6 +10,8 @@ import java.util.Map;
 public interface StrategyOrderMapper {
     boolean strategyActive(@Param("strategyId") String strategyId);
 
+    Map<String, Object> findStrategyBinding(@Param("strategyId") String strategyId);
+
     Map<String, Object> findRunningOrsById(@Param("orsId") String orsId);
 
     Map<String, Object> findRunningOrsByAccount(@Param("accountId") String accountId);
@@ -45,8 +47,6 @@ public interface StrategyOrderMapper {
     int updateOrderStatus(@Param("clientOrderId") long clientOrderId,
                           @Param("status") String status,
                           @Param("filledQty") Integer filledQty);
-
-    int insertTrade(@Param("row") Map<String, Object> row);
 
     List<Map<String, Object>> listOpenOrders(@Param("strategyId") String strategyId);
 

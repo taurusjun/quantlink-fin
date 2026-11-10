@@ -3,6 +3,86 @@
 This file is persistent project context for coding agents. Do not ask the user
 again for the venue/account facts below; they are already confirmed.
 
+## P0 product principle — no compatibility code
+
+`2026-11-09` user decision, applies to all future work:
+
+```text
+This is a NEW product, not a migration of a legacy deployment.
+Data may be deleted and rebuilt. Never add compatibility branches, legacy
+fallbacks, dual-write, old-schema shims, backfill-only paths, or "keep old
+producers working" code. If a contract changes, change the producer, consumer,
+schema and tests together; delete the obsolete path.
+```
+
+This is a P0 review gate. Reject any design or implementation whose primary
+justification is backward compatibility with the pre-V2 system.
+
+## P0 system boundary — management never computes
+
+`2026-11-09` user decision, applies to all future work:
+
+```text
+Management (control-plane API/UI) does not produce derived data.
+All PnL, indicators, account equity, positions, Greeks, reconciliation,
+unassigned positions, risk utilization and portfolio aggregates MUST come
+from the runtime system (Agent/ORS/Adapter) or a scheduled data task.
+The management plane may only configure, authorize, command lifecycle,
+read already-computed data, forward WebSocket events and store/query history.
+```
+
+Hard rules:
+
+- No request-time PnL/indicator/portfolio computation in controllers.
+- No browser polling for strategy PnL, positions, indicators or portfolio.
+- No control-plane tick loop computing derived data.
+- A scheduled data task writes data tables/event streams only; it does not
+  expose management APIs.
+- If a value depends on market data, orders, trades, positions, account
+  balances or history, it does not belong to the management plane.
+
+This is a P0 review gate. Management-plane calculations are rejected.
+
+## P0 execution principle — autonomous delivery
+
+`2026-11-09` user decision:
+
+```text
+Follow the task order, implement, self-test and accept the result. Use SimVenue
+for validation and extend it when needed. Do not ask for confirmation. Do not
+stop to summarize unless the requested work is exhausted. Put all unresolved
+problems at the end for later review.
+```
+
+The old V1 pages are intentionally deleted, not adapted with compatibility code:
+`Strategies`, `ManualOrder`, `Orders`, `Monitoring`, `OptionChain`, `useVenues`.
+
+Exact standing instruction (2026-11-09): follow task order, implement and
+self-accept, use SimVenue for validation and extend it when needed, do not ask
+for confirmation, keep pushing, and put every unresolved issue at the end for
+the user's later review.
+
+## Anti-stop protocol
+
+A turn may end only for one of these reasons:
+
+1. The requested scope is exhausted and verified.
+2. A true external block exists that cannot be routed around.
+3. The user explicitly says stop.
+
+The following are **not** reasons to stop:
+
+- a phase/task is complete
+- a commit was made
+- an issue was discovered
+- a remaining task is not yet implemented
+- a test is pending
+- a UI page is missing
+- a non-blocking problem needs future work
+
+When a true block exists, record it, continue every independent task, and put
+the block at the end of the final report. Do not stop to ask whether to continue.
+
 ## Authoritative venue / account mapping
 
 ```text

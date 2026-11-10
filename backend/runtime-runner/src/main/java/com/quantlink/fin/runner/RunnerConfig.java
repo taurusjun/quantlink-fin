@@ -17,6 +17,16 @@ public final class RunnerConfig {
         this.properties = properties;
     }
 
+    public static RunnerConfig fromMap(java.util.Map<String, String> values) {
+        Properties properties = new Properties();
+        values.forEach((key, value) -> {
+            if (value != null && !value.isBlank()) properties.setProperty(key, value);
+        });
+        RunnerConfig config = new RunnerConfig(properties);
+        config.validate();
+        return config;
+    }
+
     public static RunnerConfig load(Path path) throws IOException {
         Properties properties = new Properties();
         try (Reader reader = Files.newBufferedReader(path)) {
@@ -166,6 +176,15 @@ public final class RunnerConfig {
 
     public Properties properties() {
         return properties;
+    }
+
+    /** Deterministic fingerprint used to detect a hot-reload version/config change. */
+    public String fingerprint() {
+        java.util.TreeMap<String, String> sorted = new java.util.TreeMap<>();
+        for (String key : properties.stringPropertyNames()) {
+            sorted.put(key, properties.getProperty(key));
+        }
+        return sorted.toString();
     }
 
     public long getLong(String key, long fallback) {

@@ -19,7 +19,7 @@ curl -s -u test_admin:test http://127.0.0.1:18081/api/v1/calendar/status
 ## 1. CTP 手续费 + 保证金刷新
 
 ```bash
-/root/quantlink-trading/deploy_cpp/bin/fee_refresh \
+/opt/quantlink-fin/bin/qf-fee-refresh \
   --config /etc/quantlink-fin/ctp/ors_server_simnow.cfg \
   --out /tmp/fee.csv \
   --margin-out /tmp/margin.csv \

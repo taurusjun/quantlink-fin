@@ -16,7 +16,7 @@
                o.status, o.pid, o.started_at, o.error, o.fencing_token,
                o.order_channel, o.order_stream, o.cancel_channel, o.cancel_stream,
                o.update_channel, o.update_stream, o.trade_channel, o.trade_stream,
-               o.md_channel, o.md_stream,
+               o.md_channel, o.md_stream, o.login_status, o.login_at,
                o.last_heartbeat, o.updated_at
         FROM ors_instances o
         LEFT JOIN venue_configs v ON v.id = o.venue_id

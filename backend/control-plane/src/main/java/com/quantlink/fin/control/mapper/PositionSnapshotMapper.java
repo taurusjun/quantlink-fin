@@ -5,6 +5,8 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface PositionSnapshotMapper {
+    Double findMultiplier(@Param("instrumentId") String instrumentId);
+
     int insertHistory(@Param("accountId") String accountId);
 
     java.time.Instant latestTradeAt(@Param("accountId") String accountId);

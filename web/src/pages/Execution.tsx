@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { alpha } from '@mui/material/styles'
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Card,
@@ -47,6 +49,8 @@ type OrsInstance = {
   update_stream: number
   trade_stream: number
   md_stream: number | null
+  login_status?: string | null
+  login_at?: string | null
   last_heartbeat: string | null
 }
 
@@ -64,8 +68,12 @@ type RuntimeInstance = {
   instance_id: string
   strategy_id: string
   actual_version: string
+  loaded_version?: string | null
+  pending_version?: string | null
+  loaded_config_hash?: string | null
   status: string
   pid: number
+  hot_swap_at?: string | null
   last_heartbeat: string | null
 }
 
@@ -104,6 +112,8 @@ function statusColor(status: string): 'success' | 'warning' | 'error' | 'default
   if (['OFFLINE', 'FENCED', 'FAILED', 'REVOKED', 'RELEASED', 'HALTED', 'ERROR'].includes(status)) return 'error'
   return 'default'
 }
+
+const AGENT_ACCENTS = ['#4f8cff', '#38c98b', '#f2b84b', '#ef6b5b', '#9b7bf0', '#42b8d8']
 
 function age(value: string | null) {
   if (!value) return '无心跳'
@@ -257,6 +267,7 @@ export default function Execution() {
                     <TableCell>主机</TableCell>
                     <TableCell>版本</TableCell>
                     <TableCell>状态</TableCell>
+                    <TableCell>账户登录</TableCell>
                     <TableCell>心跳</TableCell>
                   </TableRow>
                 </TableHead>
@@ -303,6 +314,16 @@ export default function Execution() {
                       <TableCell>{ors.agent_id}</TableCell>
                       <TableCell>{ors.adapter_kind} · {ors.process_key}</TableCell>
                       <TableCell><Chip size="small" color={statusColor(ors.status)} label={ors.status} /></TableCell>
+                      <TableCell>
+                        <Chip size="small"
+                          color={ors.login_status === 'LOGGED_IN' ? 'success'
+                            : ors.login_status === 'NOT_LOGGED_IN' ? 'error' : 'default'}
+                          label={ors.login_status === 'LOGGED_IN' ? '已登录'
+                            : ors.login_status === 'NOT_LOGGED_IN' ? '未登录' : '不适用'} />
+                        {ors.login_at && <Typography variant="caption" display="block" color="text.secondary">
+                          {age(ors.login_at)}
+                        </Typography>}
+                      </TableCell>
                       <TableCell>{ors.pid || '—'}</TableCell>
                       <TableCell>{age(ors.last_heartbeat)}</TableCell>
                       <TableCell align="right">{ors.fencing_token}</TableCell>
@@ -311,10 +332,114 @@ export default function Execution() {
                     </TableRow>
                   ))}
                   {data.orsInstances.length === 0 && (
-                    <TableRow><TableCell colSpan={11} align="center">暂无 ORS 实例</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={12} align="center">暂无 ORS 实例</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Agent 策略运行态</Typography>
+              <Typography variant="caption" color="text.secondary">
+                层级：Agent → 策略 → runner 实例。runner 是策略的运行时属性，不单独作为顶层 Agent。
+              </Typography>
+              <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+                {data.agents.map((agent, agentIndex) => {
+                  const rows = data.deployments.filter(
+                    (deployment) => deployment.target_agent_id === agent.agent_id)
+                  const accent = AGENT_ACCENTS[agentIndex % AGENT_ACCENTS.length]
+                  const ors = data.orsInstances.find((item) => item.agent_id === agent.agent_id)
+                  return (
+                    <Box key={agent.agent_id} sx={{
+                      border: 1,
+                      borderColor: alpha(accent, 0.55),
+                      borderLeft: `5px solid ${accent}`,
+                      borderRadius: 1.5,
+                      overflow: 'hidden',
+                      bgcolor: alpha(accent, 0.035),
+                    }}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center"
+                        sx={{ px: 1.5, py: 1.1, bgcolor: alpha(accent, 0.12),
+                          borderBottom: 1, borderColor: alpha(accent, 0.3) }}>
+                        <Stack direction="row" spacing={1.2} alignItems="center">
+                          <Avatar sx={{ width: 34, height: 34, bgcolor: accent, fontSize: 14, fontWeight: 700 }}>
+                            {agent.agent_id.replace(/^agent-/, '').slice(0, 2).toUpperCase()}
+                          </Avatar>
+                          <Box>
+                            <Typography variant="subtitle2" sx={{ fontSize: 16, fontWeight: 700 }}>
+                              {agent.agent_id}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {agent.hostname} · {agent.status} · {age(agent.last_heartbeat)}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              ORS {ors?.ors_id ?? '未绑定'} · {ors?.venue_name ?? ors?.venue_id ?? '-'}
+                              {' · '}{ors?.account_name ?? ors?.account_id ?? '-'}
+                            </Typography>
+                          </Box>
+                        </Stack>
+                        <Chip size="small"
+                          sx={{ bgcolor: alpha(accent, 0.24), color: 'text.primary', fontWeight: 700 }}
+                          label={`${rows.length} 条策略`} />
+                      </Stack>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>策略</TableCell>
+                            <TableCell>runner 实例</TableCell>
+                            <TableCell>内存版本</TableCell>
+                            <TableCell>等待加载</TableCell>
+                            <TableCell>状态</TableCell>
+                            <TableCell>热切换</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {rows.map((deployment) => {
+                            const instance = data.runtimeInstances.find(
+                              (item) => item.strategy_id === deployment.strategy_id)
+                            return (
+                              <TableRow key={deployment.strategy_id} hover>
+                                <TableCell>
+                                  <Typography variant="body2">{deployment.strategy_id}</Typography>
+                                  <Typography variant="caption" color="text.secondary">
+                                    {deployment.strategy_name ?? ''}
+                                  </Typography>
+                                </TableCell>
+                                <TableCell>
+                                  <Typography variant="caption" color="text.secondary">
+                                    {instance?.instance_id ?? '未启动'}
+                                  </Typography>
+                                </TableCell>
+                                <TableCell>{instance?.loaded_version || instance?.actual_version || '-'}</TableCell>
+                                <TableCell>
+                                  {instance?.pending_version
+                                    ? <Chip size="small" color="warning" label={instance.pending_version} />
+                                    : <Typography variant="caption" color="text.secondary">无</Typography>}
+                                </TableCell>
+                                <TableCell>
+                                  <Chip size="small" color={statusColor(instance?.status ?? '')}
+                                    label={instance?.status ?? 'STOPPED'} />
+                                </TableCell>
+                                <TableCell>
+                                  <Typography variant="caption">
+                                    {instance?.hot_swap_at ? age(instance.hot_swap_at) : '-'}
+                                  </Typography>
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })}
+                          {!rows.length && (
+                            <TableRow><TableCell colSpan={6}>该 Agent 暂无策略</TableCell></TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </Box>
+                  )
+                })}
+                {!data.agents.length && <Typography variant="body2" color="text.secondary">没有 Agent</Typography>}
+              </Stack>
             </CardContent>
           </Card>
 

@@ -32,10 +32,62 @@ export type StrategySignal = {
   updatedAt: number
 }
 
+export type AccountSnapshot = {
+  accountId: string
+  equity: number
+  available: number
+  margin: number
+  commission: number
+  deposit: number
+  withdraw: number
+  asOf: string
+  source: string
+}
+
+export type AccountPosition = {
+  accountId: string
+  instrumentId: string
+  exchange: string
+  counterpartyId: string
+  longQty: number
+  shortQty: number
+  avgPrice: number
+  source: string
+}
+
+export type PortfolioEvent = {
+  equity: number
+  available: number
+  margin: number
+  accountCount: number
+  snapshotCount: number
+  source: string
+  asOf: string
+}
+
+export type StrategyPnl = {
+  strategyId: string
+  asOf: string
+  cashFlow: number
+  marketValue: number
+  realized?: number
+  unrealized?: number
+  fees: number
+  pnl: number
+  source: string
+  markSource?: string
+  stale?: boolean
+  positions?: Array<Record<string, unknown>>
+}
+
 type MarketData = {
   ticks: Record<string, MarketTick>
   indicators: Record<string, MarketIndicator>
   signals: Record<string, StrategySignal>
+  strategyPnl: Record<string, StrategyPnl>
+  accountSnapshots: Record<string, AccountSnapshot>
+  accountPositions: Record<string, AccountPosition>
+  portfolio: PortfolioEvent | null
   connected: boolean
 }
 
@@ -50,6 +102,10 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
   const [ticks, setTicks] = useState<Record<string, MarketTick>>({})
   const [indicators, setIndicators] = useState<Record<string, MarketIndicator>>({})
   const [signals, setSignals] = useState<Record<string, StrategySignal>>({})
+  const [strategyPnl, setStrategyPnl] = useState<Record<string, StrategyPnl>>({})
+  const [accountSnapshots, setAccountSnapshots] = useState<Record<string, AccountSnapshot>>({})
+  const [accountPositions, setAccountPositions] = useState<Record<string, AccountPosition>>({})
+  const [portfolio, setPortfolio] = useState<PortfolioEvent | null>(null)
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
@@ -109,6 +165,20 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
           } else if (payload.type === 'strategy' && payload.strategyId) {
             const signal = payload as never as StrategySignal
             setSignals((current) => ({ ...current, [signal.strategyId]: signal }))
+          } else if (payload.type === 'strategy_pnl' && payload.strategyId) {
+            const pnl = payload as never as StrategyPnl
+            setStrategyPnl((current) => ({ ...current, [pnl.strategyId]: pnl }))
+          } else if (payload.type === 'account_snapshot' && (payload as never as AccountSnapshot).accountId) {
+            const account = payload as never as AccountSnapshot
+            setAccountSnapshots((current) => ({ ...current, [account.accountId]: account }))
+          } else if (payload.type === 'account_position' && (payload as never as AccountPosition).accountId) {
+            const position = payload as never as AccountPosition
+            setAccountPositions((current) => ({
+              ...current,
+              [`${position.accountId}:${position.instrumentId}`]: position,
+            }))
+          } else if (payload.type === 'portfolio') {
+            setPortfolio(payload as never as PortfolioEvent)
           } else if (payload.type === 'tick' && payload.instrumentId) {
             const tick = payload as never as MarketTick
             setTicks((current) => ({ ...current, [tick.instrumentId]: tick }))
@@ -129,7 +199,8 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <MarketDataContext.Provider value={{ ticks, indicators, signals, connected }}>
+    <MarketDataContext.Provider value={{ ticks, indicators, signals, strategyPnl,
+      accountSnapshots, accountPositions, portfolio, connected }}>
       {children}
     </MarketDataContext.Provider>
   )

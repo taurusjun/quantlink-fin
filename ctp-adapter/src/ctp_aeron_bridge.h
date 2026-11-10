@@ -18,15 +18,16 @@
 #include <thread>
 
 #include "quantlink_fin_sbe/AccountSnapshot.h"
-#include "quantlink_fin_sbe/CancelRequest.h"
+#include "quantlink_fin_sbe/CancelRequestV2.h"
 #include "quantlink_fin_sbe/CtpOrderSnapshot.h"
 #include "quantlink_fin_sbe/CtpTradeSnapshot.h"
 #include "quantlink_fin_sbe/MarketData.h"
 #include "quantlink_fin_sbe/MessageHeader.h"
 #include "quantlink_fin_sbe/OrderRequest.h"
-#include "quantlink_fin_sbe/OrderUpdate.h"
-#include "quantlink_fin_sbe/PositionSnapshot.h"
-#include "quantlink_fin_sbe/Trade.h"
+#include "quantlink_fin_sbe/OrderRequestV2.h"
+#include "quantlink_fin_sbe/OrderUpdateV2.h"
+#include "quantlink_fin_sbe/PositionSnapshotV2.h"
+#include "quantlink_fin_sbe/TradeV2.h"
 
 namespace qf {
 
@@ -80,7 +81,7 @@ public:
             alignas(64) char storage[2048];
             std::memset(storage, 0, sizeof(storage));
             aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
-            quantlink_fin_sbe::PositionSnapshot message;
+            quantlink_fin_sbe::PositionSnapshotV2 message;
             message.wrapAndApplyHeader(storage, 0, sizeof(storage))
                 .putAccountId(accountId)
                 .putInstrumentId(position.instrumentId)
@@ -93,18 +94,26 @@ public:
                 .avgPrice(position.avgPrice)
                 .timestamp(epochNanos())
                 .longAvgPrice(position.longAvgPrice)
-                .shortAvgPrice(position.shortAvgPrice);
+                .shortAvgPrice(position.shortAvgPrice)
+                .deploymentId(0)
+                .deploymentGeneration(0)
+                .orderEpoch(0)
+                .fencingToken(expectedFencingToken_);
             offer(*positionPub_, buffer, message.encodedLength() + 8);
         }
         // Sentinel: empty instrumentId = end of this account snapshot.
         alignas(64) char storage[512];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
-        quantlink_fin_sbe::PositionSnapshot end;
+        quantlink_fin_sbe::PositionSnapshotV2 end;
         end.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .putAccountId(accountId)
             .putInstrumentId("")
-            .timestamp(epochNanos());
+            .timestamp(epochNanos())
+            .deploymentId(0)
+            .deploymentGeneration(0)
+            .orderEpoch(0)
+            .fencingToken(expectedFencingToken_);
         offer(*positionPub_, buffer, end.encodedLength() + 8);
     }
 
@@ -122,7 +131,9 @@ public:
             .commission(account.commission)
             .closeProfit(0)
             .positionProfit(0)
-            .timestamp(epochNanos());
+            .timestamp(epochNanos())
+            .deposit(account.deposit)
+            .withdraw(account.withdraw);
         offer(*accountPub_, buffer, message.encodedLength() + 8);
     }
 
@@ -198,60 +209,66 @@ public:
     void poll() {
         orderSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
                               aeron::index_t length, const aeron::Header&) {
-            quantlink_fin_sbe::OrderRequest request;
-            request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
-            const std::string targetAgent = fixed(request.targetAgentId(), 32);
-            const std::string account = fixed(request.accountId(), 16);
-            if ((!agentId_.empty() && targetAgent != agentId_)
-                || (!boundAccount_.empty() && account != boundAccount_)
-                || (expectedFencingToken_ > 0 && request.fencingToken() != expectedFencingToken_)) {
-                OrderReport rejected;
-                rejected.clientOrderId = request.clientOrderId();
-                rejected.requestId = fixed(request.requestId(), 64);
-                rejected.strategyKey = fixed(request.strategyKey(), 64);
-                rejected.instrumentId = fixed(request.instrumentId(), 32);
-                rejected.status = "REJECTED";
-                rejected.reason = !agentId_.empty() && targetAgent != agentId_ ? "WRONG_AGENT"
-                    : !boundAccount_.empty() && account != boundAccount_ ? "ACCOUNT_NOT_BOUND"
-                    : "STALE_FENCING_TOKEN";
-                publishOrder(rejected);
-                return;
-            }
-
-            OrderRequest order;
-            order.clientOrderId = request.clientOrderId();
-            order.requestId = fixed(request.requestId(), 64);
-            order.strategyKey = fixed(request.strategyKey(), 64);
-            order.instrumentId = fixed(request.instrumentId(), 32);
-            order.side = request.side() == quantlink_fin_sbe::Side::BUY ? Side::BUY : Side::SELL;
-            const auto offsetValue = request.offsetFlag();
-            order.offsetFlag = offsetValue == quantlink_fin_sbe::Offset::CLOSE ? "CLOSE"
-                : offsetValue == quantlink_fin_sbe::Offset::CLOSE_TODAY ? "CLOSE_TODAY"
-                : offsetValue == quantlink_fin_sbe::Offset::CLOSE_YESTERDAY ? "CLOSE_YESTERDAY"
-                : "OPEN";
-            order.price = request.price();
-            order.qty = request.qty();
-            order.market = request.orderType() == quantlink_fin_sbe::OrderType::MARKET;
-            const auto tif = request.timeInForce();
-            order.timeInForce = tif == quantlink_fin_sbe::TimeInForce::FAK ? "FAK"
-                : tif == quantlink_fin_sbe::TimeInForce::FOK ? "FOK"
-                : tif == quantlink_fin_sbe::TimeInForce::IOC ? "IOC" : "DAY";
-            const OrderReport ack = session_.placeOrder(order);
-            if (ack.status == "SENT" || ack.status == "REJECTED") {
-                OrderReport immediate = ack;
-                if (immediate.status == "SENT") {
-                    immediate.status = "OPEN";
-                }
-                publishOrder(immediate);
-            }
+            quantlink_fin_sbe::OrderRequestV2 request;
+            request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset,
+                buffer.capacity());
+            handleOrderRequest(request);
         }, 10);
 
         cancelSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
                                 aeron::index_t length, const aeron::Header&) {
-            quantlink_fin_sbe::CancelRequest cancel;
+            quantlink_fin_sbe::CancelRequestV2 cancel;
             cancel.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
             session_.cancelOrder(cancel.clientOrderId());
         }, 10);
+    }
+
+    template <typename Request>
+    void handleOrderRequest(Request& request) {
+        const std::string targetAgent = fixed(request.targetAgentId(), 32);
+        const std::string account = fixed(request.accountId(), 16);
+        if ((!agentId_.empty() && targetAgent != agentId_)
+            || (!boundAccount_.empty() && account != boundAccount_)
+            || (expectedFencingToken_ > 0 && request.fencingToken() != expectedFencingToken_)) {
+            OrderReport rejected;
+            rejected.clientOrderId = request.clientOrderId();
+            rejected.requestId = fixed(request.requestId(), 64);
+            rejected.strategyKey = fixed(request.strategyKey(), 64);
+            rejected.instrumentId = fixed(request.instrumentId(), 32);
+            rejected.status = "REJECTED";
+            rejected.reason = !agentId_.empty() && targetAgent != agentId_ ? "WRONG_AGENT"
+                : !boundAccount_.empty() && account != boundAccount_ ? "ACCOUNT_NOT_BOUND"
+                : "STALE_FENCING_TOKEN";
+            publishOrder(rejected);
+            return;
+        }
+
+        OrderRequest order;
+        order.clientOrderId = request.clientOrderId();
+        order.requestId = fixed(request.requestId(), 64);
+        order.strategyKey = fixed(request.strategyKey(), 64);
+        order.instrumentId = fixed(request.instrumentId(), 32);
+        order.side = request.side() == quantlink_fin_sbe::Side::BUY ? Side::BUY : Side::SELL;
+        const auto offsetValue = request.offsetFlag();
+        order.offsetFlag = offsetValue == quantlink_fin_sbe::Offset::CLOSE ? "CLOSE"
+            : offsetValue == quantlink_fin_sbe::Offset::CLOSE_TODAY ? "CLOSE_TODAY"
+            : offsetValue == quantlink_fin_sbe::Offset::CLOSE_YESTERDAY ? "CLOSE_YESTERDAY"
+            : "OPEN";
+        order.price = request.price();
+        order.qty = request.qty();
+        order.market = request.orderType() == quantlink_fin_sbe::OrderType::MARKET;
+        const auto tif = request.timeInForce();
+        order.timeInForce = tif == quantlink_fin_sbe::TimeInForce::FAK ? "FAK"
+            : tif == quantlink_fin_sbe::TimeInForce::FOK ? "FOK"
+            : tif == quantlink_fin_sbe::TimeInForce::IOC ? "IOC" : "DAY";
+        const OrderReport ack = session_.placeOrder(order);
+        if (ack.status == "SENT" || ack.status == "REJECTED") {
+            OrderReport immediate = ack;
+            if (immediate.status == "SENT") {
+                immediate.status = "OPEN";
+            }
+            publishOrder(immediate);
+        }
     }
 
     bool connected() const {
@@ -330,7 +347,10 @@ private:
         for (int i = 0; i < Tick::DEPTH; i++) {
             asks.next().price(tick.askPrices[i]).qty(tick.askQtys[i]);
         }
-        offer(*mdPub_, buffer, message.encodedLength() + 8);
+        // Market data is a loss-tolerant stream. If no subscriber is attached
+        // (for example the control plane is restarting), drop the tick instead
+        // of blocking the CTP callback and killing the ORS on backpressure.
+        mdPub_->offer(buffer, 0, message.encodedLength() + 8);
     }
 
     void publishOrder(const OrderReport& report) {
@@ -340,7 +360,7 @@ private:
         std::string reason = report.status == "OPEN" ? "ACCEPTED"
             : report.status == "CANCEL_FAILED" ? ("CANCEL_FAILED:" + report.reason)
             : report.reason;
-        quantlink_fin_sbe::OrderUpdate message;
+        quantlink_fin_sbe::OrderUpdateV2 message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .clientOrderId(report.clientOrderId)
             .putExchangeOrderId(report.instrumentId)
@@ -352,7 +372,14 @@ private:
             .timestamp(epochNanos())
             .putRequestId(report.requestId)
             .putStrategyKey(report.strategyKey)
-            .sequence(nextOrderSequence());
+            .sequence(nextOrderSequence())
+            .putAccountId(boundAccount_)
+            .deploymentId(0)
+            .deploymentGeneration(0)
+            .putRouteId("")
+            .orderEpoch(0)
+            .fencingToken(expectedFencingToken_)
+            .putEnvironment("SHADOW");
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
 
@@ -363,7 +390,7 @@ private:
         std::string tradeId = trade.tradeId.empty()
             ? "CTP-" + std::to_string(trade.clientOrderId) : trade.tradeId;
         if (tradeId.size() > 31) tradeId.resize(31);
-        quantlink_fin_sbe::Trade message;
+        quantlink_fin_sbe::TradeV2 message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .putTradeId(tradeId)
             .clientOrderId(trade.clientOrderId)
@@ -374,7 +401,14 @@ private:
             .qty(trade.qty)
             .timestamp(trade.timestampNanos)
             .putRequestId(trade.requestId)
-            .putStrategyKey(trade.strategyKey);
+            .putStrategyKey(trade.strategyKey)
+            .putAccountId(boundAccount_)
+            .deploymentId(0)
+            .deploymentGeneration(0)
+            .putRouteId("")
+            .orderEpoch(0)
+            .fencingToken(expectedFencingToken_)
+            .putEnvironment("SHADOW");
         offer(*tradePub_, buffer, message.encodedLength() + 8);
     }
 

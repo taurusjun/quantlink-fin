@@ -4,6 +4,7 @@ import com.quantlink.fin.control.config.AgentTokenVerifier;
 import com.quantlink.fin.control.config.ApprovalGuard;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.PairConfigMapper;
+import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import com.quantlink.fin.control.mapper.StrategyDeploymentMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -27,7 +28,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/strategy-deployments")
 public class StrategyDeploymentController {
-    public record CreateRequest(String strategyId, String version, String mode, String orsId) {
+    public record CreateRequest(String strategyId, String version, String mode, String orsId,
+                                Boolean carry) {
     }
 
     public record AckRequest(Long generation, String actualState, String error) {
@@ -50,19 +52,22 @@ public class StrategyDeploymentController {
     private final CommonConfigStore commonConfigs;
     private final AgentTokenVerifier agentToken;
     private final ApprovalGuard approvalGuard;
+    private final StrategyCenterMapper strategyCenter;
 
     public StrategyDeploymentController(StrategyDeploymentMapper mapper,
                                         AuditMapper auditMapper,
                                         PairConfigMapper pairConfigs,
                                         CommonConfigStore commonConfigs,
                                         AgentTokenVerifier agentToken,
-                                        ApprovalGuard approvalGuard) {
+                                        ApprovalGuard approvalGuard,
+                                        StrategyCenterMapper strategyCenter) {
         this.mapper = mapper;
         this.auditMapper = auditMapper;
         this.pairConfigs = pairConfigs;
         this.commonConfigs = commonConfigs;
         this.agentToken = agentToken;
         this.approvalGuard = approvalGuard;
+        this.strategyCenter = strategyCenter;
     }
 
     @GetMapping
@@ -109,7 +114,35 @@ public class StrategyDeploymentController {
         }
         String agentId = String.valueOf(ors.get("agent_id"));
         String accountId = String.valueOf(ors.get("account_id"));
+        String counterpartyId = String.valueOf(ors.get("venue_id"));
         String version = request.version() == null ? "v0.1.0" : request.version();
+
+        Map<String, Object> strategy = strategyCenter.findStrategy(request.strategyId());
+        if (strategy == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "unknown strategy: " + request.strategyId());
+        }
+        boolean versionChange = strategy.get("current_version") != null
+            && !version.equals(String.valueOf(strategy.get("current_version")));
+        if (versionChange && strategyCenter.openPositionQty(request.strategyId()) > 0
+            && !Boolean.TRUE.equals(request.carry())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "POSITION_CARRY_CONFIRMATION_REQUIRED: flatten the strategy before changing version, "
+                    + "or explicitly set carry=true");
+        }
+        if (strategy.get("bound_agent_id") != null) {
+            boolean same = agentId.equals(String.valueOf(strategy.get("bound_agent_id")))
+                && accountId.equals(String.valueOf(strategy.get("bound_account_id")))
+                && counterpartyId.equals(String.valueOf(strategy.get("bound_counterparty_id")))
+                && request.orsId().equals(String.valueOf(strategy.get("bound_ors_id")));
+            if (!same) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "STRATEGY_BOUND_TO_CONTEXT: deploy only to "
+                        + strategy.get("bound_agent_id") + "/" + strategy.get("bound_account_id")
+                        + "/" + strategy.get("bound_counterparty_id") + "/"
+                        + strategy.get("bound_ors_id") + "; use Fork for a new context");
+            }
+        }
 
         Integer bound = mapper.countBindings(agentId, request.orsId(), request.strategyId());
         if (bound == null || bound == 0) {
@@ -124,6 +157,10 @@ public class StrategyDeploymentController {
             Long id = mapper.insert(request.strategyId(), version, configHash, agentId, accountId,
                 requestedBy, request.orsId());
             mapper.insertHistory(id, version, configHash, 1, requestedBy);
+            mapper.bindStrategy(request.strategyId(), agentId, counterpartyId, accountId,
+                request.orsId(), version);
+            strategyCenter.bindStrategyBook(request.strategyId(), accountId, counterpartyId);
+            mapper.updateDeploymentStatus(request.strategyId(), "BOUND");
             auditMapper.insert(requestedBy, "DEPLOY_CREATE", request.strategyId(),
                 "{\"deploymentId\":" + id + ",\"generation\":1,\"orsId\":\""
                     + request.orsId() + "\"}");
@@ -137,6 +174,10 @@ public class StrategyDeploymentController {
             String.valueOf(current.get("config_hash")), generation - 1, requestedBy);
         mapper.updateExisting(version, configHash, agentId, request.orsId(), accountId, generation,
             requestedBy, id);
+        mapper.bindStrategy(request.strategyId(), agentId, counterpartyId, accountId,
+            request.orsId(), version);
+        strategyCenter.bindStrategyBook(request.strategyId(), accountId, counterpartyId);
+        mapper.updateDeploymentStatus(request.strategyId(), "BOUND");
         auditMapper.insert(requestedBy, "DEPLOY_UPDATE", request.strategyId(),
             "{\"deploymentId\":" + id + ",\"generation\":" + generation + "}");
         return Map.of("deploymentId", id, "generation", generation,
@@ -153,6 +194,7 @@ public class StrategyDeploymentController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }
         mapper.markStrategyActive(id);
+        mapper.updateDeploymentStatusByDeployment(id, "ACTIVE");
         auditMapper.insert(operator, "DEPLOY_ACTIVATE", String.valueOf(id), "{}");
         return Map.of("deploymentId", id, "status", "ACTIVE");
     }
@@ -178,6 +220,8 @@ public class StrategyDeploymentController {
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }
+        mapper.setCurrentVersion(String.valueOf(previous.get("strategy_id")),
+            String.valueOf(previous.get("strategy_version")));
         auditMapper.insert(requestedBy, "DEPLOY_ROLLBACK", String.valueOf(id),
             "{\"generation\":" + generation + ",\"version\":\""
                 + previous.get("strategy_version") + "\"}");
@@ -193,6 +237,7 @@ public class StrategyDeploymentController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }
         mapper.pauseStrategyIfNoActiveDeployments(id);
+        mapper.updateDeploymentStatusByDeployment(id, "BOUND");
         auditMapper.insert(principal == null ? "system" : principal.getName(),
             "DEPLOY_DEACTIVATE", String.valueOf(id), "{}");
         return Map.of("deploymentId", id, "status", "INACTIVE");

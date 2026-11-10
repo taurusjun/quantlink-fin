@@ -30,6 +30,9 @@ public class EmergencyController {
     public record CancelAllRequest(String scope) {
     }
 
+    public record ScopeRequest(String scope, String strategyId, String accountId) {
+    }
+
     private final EmergencyMapper mapper;
     private final AuditMapper auditMapper;
     private final ManualOrderPublisher publisher;
@@ -118,15 +121,82 @@ public class EmergencyController {
         return out;
     }
 
+    @PostMapping("/stop")
+    public Map<String, Object> stop(@RequestBody ScopeRequest request, Principal principal) {
+        String scope = request.scope() == null ? "ALL" : request.scope().trim().toUpperCase();
+        if ("ALL".equals(scope)) return stopAll(principal);
+        if ("STRATEGY".equals(scope)) {
+            String strategyId = require(request.strategyId(), "strategyId");
+            int strategies = mapper.pauseStrategy(strategyId);
+            int deployments = mapper.pauseDeploymentsByStrategy(strategyId);
+            Map<String, Object> cancellations = cancelAll(
+                new CancelAllRequest("strategy:" + strategyId), principal);
+            Map<String, Object> flat = flattenStrategy(Map.of("strategyId", strategyId), principal);
+            audit(principal, "STOP_STRATEGY", strategyId);
+            return Map.of("scope", scope, "strategyId", strategyId,
+                "strategiesPaused", strategies, "deploymentsPaused", deployments,
+                "cancellations", cancellations, "flatten", flat);
+        }
+        if ("ACCOUNT".equals(scope)) {
+            String accountId = require(request.accountId(), "accountId");
+            List<String> strategyIds = mapper.listStrategyIdsByAccount(accountId);
+            int strategies = mapper.pauseStrategiesForAccount(accountId);
+            int deployments = mapper.pauseDeploymentsForAccount(accountId);
+            Map<String, Object> cancellations = cancelAll(
+                new CancelAllRequest("account:" + accountId), principal);
+            List<Map<String, Object>> flat = new ArrayList<>();
+            for (String strategyId : strategyIds) {
+                try {
+                    flat.add(flattenStrategy(Map.of("strategyId", strategyId), principal));
+                } catch (Exception ex) {
+                    flat.add(Map.of("strategyId", strategyId, "status", "FAILED",
+                        "error", ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+                }
+            }
+            audit(principal, "STOP_ACCOUNT", accountId);
+            return Map.of("scope", scope, "accountId", accountId,
+                "strategiesPaused", strategies, "deploymentsPaused", deployments,
+                "cancellations", cancellations, "flatten", flat);
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            "scope must be STRATEGY, ACCOUNT or ALL");
+    }
+
+    @PostMapping("/flatten")
+    public Map<String, Object> flatten(@RequestBody ScopeRequest request, Principal principal) {
+        String scope = request.scope() == null ? "STRATEGY" : request.scope().trim().toUpperCase();
+        List<String> strategyIds;
+        if ("STRATEGY".equals(scope)) {
+            strategyIds = List.of(require(request.strategyId(), "strategyId"));
+        } else if ("ACCOUNT".equals(scope)) {
+            strategyIds = mapper.listStrategyIdsByAccount(require(request.accountId(), "accountId"));
+        } else if ("ALL".equals(scope)) {
+            strategyIds = mapper.listAllStrategyIds();
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "scope must be STRATEGY, ACCOUNT or ALL");
+        }
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (String strategyId : strategyIds) {
+            try {
+                results.add(flattenStrategy(Map.of("strategyId", strategyId), principal));
+            } catch (Exception ex) {
+                results.add(Map.of("strategyId", strategyId, "status", "FAILED",
+                    "error", ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+            }
+        }
+        return Map.of("scope", scope, "strategies", strategyIds, "results", results);
+    }
+
     @PostMapping("/cancel-all")
     public Map<String, Object> cancelAll(@RequestBody(required = false) CancelAllRequest request,
                                          Principal principal) {
         String scope = request == null || request.scope() == null ? "ALL" : request.scope();
         if (!"ALL".equalsIgnoreCase(scope) && !scope.startsWith("account:")
-            && !scope.startsWith("instrument:")) {
+            && !scope.startsWith("instrument:") && !scope.startsWith("strategy:")) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                "scope must be ALL, account:<id> or instrument:<id>");
+                "scope must be ALL, strategy:<id>, account:<id> or instrument:<id>");
         }
         String scopeType = null;
         String scopeValue = null;
@@ -134,6 +204,9 @@ public class EmergencyController {
             if (scope.startsWith("account:")) {
                 scopeType = "account";
                 scopeValue = scope.substring("account:".length());
+            } else if (scope.startsWith("strategy:")) {
+                scopeType = "strategy";
+                scopeValue = scope.substring("strategy:".length());
             } else {
                 scopeType = "instrument";
                 scopeValue = scope.substring("instrument:".length());
@@ -272,6 +345,13 @@ public class EmergencyController {
     }
 
     private record CloseLeg(String side, String offset, int qty) {
+    }
+
+    private static String require(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " is required");
+        }
+        return value.trim();
     }
 
     private static int intValue(Object value) {

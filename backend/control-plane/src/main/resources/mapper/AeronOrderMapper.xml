@@ -36,10 +36,23 @@
     <insert id="insertOrderFromAeron">
         INSERT INTO orders (client_order_id, account_id, instrument_id, side, offset_flag,
                             price, qty, filled_qty, status, source, venue, strategy_id,
-                            request_id, ors_id, trading_day)
-        VALUES (#{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
-                #{price}, #{qty}, 0, 'NEW', 'strategy', #{venue}, #{strategyId},
-                #{requestId}, #{orsId}, #{tradingDay}::date)
+                            request_id, ors_id, route_id, fencing_token, deployment_id,
+                            deployment_generation, order_epoch, trading_day, book_id,
+                            counterparty_id, exchange, environment)
+        SELECT #{clientOrderId}, #{accountId}, #{instrumentId}, #{side}, #{offsetFlag},
+               #{price}, #{qty}, 0, 'NEW', 'strategy', #{venue}, #{strategyId},
+               #{requestId}, #{orsId}, #{routeId}, #{fencingToken}, #{deploymentId},
+               #{deploymentGeneration}, #{orderEpoch}, #{tradingDay}::date,
+               CASE WHEN #{strategyId} IS NULL
+                    THEN manual.book_id ELSE strategy_book.book_id END,
+               a.venue_id, i.exchange, 'SHADOW'
+        FROM accounts a
+        JOIN instruments i ON i.id = #{instrumentId}
+        LEFT JOIN books manual ON manual.account_id = a.id AND manual.book_type = 'MANUAL'
+        LEFT JOIN books strategy_book
+               ON strategy_book.book_type = 'STRATEGY'
+              AND strategy_book.display_name = #{strategyId}
+        WHERE a.id = #{accountId}
         ON CONFLICT (client_order_id) DO NOTHING
     </insert>
 
@@ -64,16 +77,31 @@
     </update>
 
     <select id="findOrder" resultType="java.util.Map">
-        SELECT account_id, instrument_id, side, offset_flag, strategy_id, request_id,
-               price, qty, trading_day
-        FROM orders WHERE client_order_id = #{clientOrderId}
+        SELECT o.account_id, o.instrument_id, o.side, o.offset_flag, o.strategy_id, o.request_id,
+               o.price, o.qty, o.trading_day, o.book_id, o.counterparty_id, o.exchange,
+               o.status, o.fencing_token, o.deployment_id, o.deployment_generation,
+               o.order_epoch, b.book_type
+        FROM orders o
+        LEFT JOIN books b ON b.book_id = o.book_id
+        WHERE o.client_order_id = #{clientOrderId}
     </select>
+
+    <update id="markRejectedUpdate">
+        UPDATE orders
+        SET status = #{status}, error_msg = #{reason}
+        WHERE client_order_id = #{clientOrderId}
+          AND status NOT IN ('FILLED', 'CANCELED', 'REJECTED', 'FAILED')
+    </update>
 
     <insert id="insertTradeIfAbsent">
         INSERT INTO trades (trade_id, account_id, trading_day, client_order_id,
-                            instrument_id, side, price, qty, fee, request_id)
-        VALUES (#{tradeId}, #{accountId}, #{tradingDay}::date, #{clientOrderId},
-                #{instrumentId}, #{side}, #{price}, #{qty}, #{fee}, #{requestId})
+                            instrument_id, side, price, qty, fee, request_id,
+                            book_id, strategy_id, counterparty_id, exchange, environment)
+        SELECT #{tradeId}, #{accountId}, #{tradingDay}::date, o.client_order_id,
+               #{instrumentId}, #{side}, #{price}, #{qty}, #{fee}, #{requestId},
+               o.book_id, o.strategy_id, o.counterparty_id, o.exchange, o.environment
+        FROM orders o
+        WHERE o.client_order_id = #{clientOrderId}
         ON CONFLICT (account_id, trading_day, trade_id) DO NOTHING
     </insert>
 

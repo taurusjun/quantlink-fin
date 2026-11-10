@@ -23,12 +23,15 @@ public class StrategyOrderController {
     private final StrategyOrderService orders;
     private final StrategyOrderMapper mapper;
     private final ManualOrderPublisher publisher;
+    private final AccountAccessService accountAccess;
 
     public StrategyOrderController(StrategyOrderService orders, StrategyOrderMapper mapper,
-                                   ManualOrderPublisher publisher) {
+                                   ManualOrderPublisher publisher,
+                                   AccountAccessService accountAccess) {
         this.orders = orders;
         this.mapper = mapper;
         this.publisher = publisher;
+        this.accountAccess = accountAccess;
     }
 
     @PostMapping
@@ -43,10 +46,16 @@ public class StrategyOrderController {
     }
 
     @PostMapping("/{id}/cancel")
-    public Map<String, Object> cancel(@PathVariable long id) {
+    public Map<String, Object> cancel(@PathVariable long id, Principal principal) {
         Map<String, Object> order = mapper.findOrder(id);
         if (order == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown order: " + id);
+        }
+        String username = principal == null ? null : principal.getName();
+        String accountId = String.valueOf(order.get("account_id"));
+        if (username != null && !username.isBlank() && !username.equals("system")
+            && !username.startsWith("runtime-") && !username.startsWith("agent-")) {
+            accountAccess.requireTrade(username, accountId);
         }
         String status = String.valueOf(order.get("status"));
         if (List.of("FILLED", "CANCELED", "REJECTED", "SEND_FAILED").contains(status)) {
