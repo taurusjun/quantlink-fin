@@ -172,8 +172,11 @@
     </select>
 
     <update id="markFailed">
+        <!-- Keep `status` (ACTIVE/INACTIVE) intact: it is the activation intent and
+             decides whether the agent keeps supervising. Only the observed state
+             is marked, so a later ack can recover without manual repair. -->
         UPDATE strategy_deployments
-        SET status = 'FAILED', error = #{error}, updated_at = now()
+        SET actual_state = 'FAILED', error = #{error}, updated_at = now()
         WHERE deployment_id = #{deploymentId}
     </update>
 

@@ -43,6 +43,7 @@ public final class HeartbeatClient implements AutoCloseable {
     private final Map<Long, String> lastReported = new LinkedHashMap<>();
     private final Map<String, Long> appliedGeneration = new LinkedHashMap<>();
     private final Map<String, String> appliedVersion = new LinkedHashMap<>();
+    private final Map<Long, Long> lastReportedAt = new LinkedHashMap<>();
     private volatile boolean registered;
 
     public HeartbeatClient(AgentConfig.Config config, ProcessManager processes,
@@ -208,13 +209,20 @@ public final class HeartbeatClient implements AutoCloseable {
 
     private void report(Deployment deployment, String actualState, String error) {
         String key = actualState + ":" + deployment.generation();
-        if (key.equals(lastReported.get(deployment.id()))) {
+        long now = System.currentTimeMillis();
+        // Re-send an unchanged ack at least every 30s: activate/deploy resets
+        // actual_state to UNKNOWN, and a permanent dedupe left the row stranded
+        // until the ACK monitor marked the deployment FAILED.
+        boolean unchanged = key.equals(lastReported.get(deployment.id()))
+            && now - lastReportedAt.getOrDefault(deployment.id(), 0L) < 30_000;
+        if (unchanged) {
             return;
         }
         String json = "{\"generation\":" + deployment.generation()
             + ",\"actualState\":\"" + actualState + "\",\"error\":\"" + escape(error) + "\"}";
         if (send("/api/v1/strategy-deployments/" + deployment.id() + "/ack", json)) {
             lastReported.put(deployment.id(), key);
+            lastReportedAt.put(deployment.id(), now);
         }
     }
 

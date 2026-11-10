@@ -1,0 +1,10 @@
+[Unit]
+Description=quantlink-fin market open data watch (1h)
+After=network.target quantlink-fin-control.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/python3 /opt/quantlink-fin/bin/market_watch.py 3600 60
+TimeoutStartSec=0
+Nice=5

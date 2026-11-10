@@ -129,7 +129,17 @@ public final class RuntimeRunnerMain {
         IndicatorPublisher indicators = config.aeronDir() == null || config.aeronDir().isBlank()
             ? null : new IndicatorPublisher(config.aeronDir(), config.strategyId());
         long nextIndicatorPublish = 0;
-        Strategy strategy = StrategyFactory.create(config);
+        Strategy strategy;
+        try {
+            strategy = StrategyFactory.create(config);
+        } catch (RuntimeException ex) {
+            // Aeron client threads are already alive at this point, so a thrown
+            // exception would leave a half-started runner behind. Exit hard so
+            // the agent sees a dead process and reports the real error.
+            log.error("[runner] invalid strategy config: " + ex.getMessage());
+            System.exit(2);
+            return;
+        }
         RuntimeEngine engine = new RuntimeEngine(portfolio, List.of(), List.of(strategy),
             new ModeAwareOrderSink(controlPlane, orderGateway, metrics, deployment,
                 commonConfig, config.orderThrottleMillis()));
@@ -256,7 +266,7 @@ public final class RuntimeRunnerMain {
                 }
                 closeout.drain();
                 if (indicators != null && now >= nextIndicatorPublish) {
-                    indicators.publish(System.nanoTime());
+                    indicators.publish(System.currentTimeMillis() * 1_000_000L);
                     nextIndicatorPublish = now + 1000;
                 }
                 if (pnlPublisher != null && now >= nextPnlPublish) {

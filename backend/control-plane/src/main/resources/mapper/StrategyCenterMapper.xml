@@ -514,4 +514,38 @@
             config_json = EXCLUDED.config_json,
             change_note = EXCLUDED.change_note
     </insert>
+
+    <select id="countActiveDeployments" resultType="long">
+        SELECT count(*) FROM strategy_deployments
+        WHERE strategy_id = #{strategyId} AND status = 'ACTIVE'
+    </select>
+
+    <select id="countOpenPositions" resultType="long">
+        SELECT count(*) FROM strategy_positions
+        WHERE strategy_id = #{strategyId} AND (long_qty &lt;&gt; 0 OR short_qty &lt;&gt; 0)
+    </select>
+
+    <!-- P1: delete only a strategy that has no execution history. All dependent
+         rows go in one statement so the transaction cannot leave orphans. -->
+    <delete id="purgeStrategy">
+        WITH
+        d1 AS (DELETE FROM shadow_orders WHERE strategy_id = #{strategyId}),
+        d2 AS (DELETE FROM strategy_alerts WHERE strategy_id = #{strategyId}),
+        d3 AS (DELETE FROM pair_state WHERE strategy_id = #{strategyId}),
+        d4 AS (DELETE FROM strategy_daily_state WHERE strategy_id = #{strategyId}),
+        d5 AS (DELETE FROM strategy_pair_configs WHERE strategy_id = #{strategyId}),
+        d6 AS (DELETE FROM strategy_common_configs WHERE strategy_id = #{strategyId}),
+        d7 AS (DELETE FROM strategy_versions WHERE strategy_id = #{strategyId}),
+        d8 AS (DELETE FROM strategy_pnl_snapshot WHERE strategy_id = #{strategyId}),
+        d9 AS (DELETE FROM strategy_positions WHERE strategy_id = #{strategyId}),
+        d10 AS (DELETE FROM strategy_deployment_history WHERE deployment_id IN
+                  (SELECT deployment_id FROM strategy_deployments WHERE strategy_id = #{strategyId})),
+        d11 AS (DELETE FROM strategy_deployments WHERE strategy_id = #{strategyId}),
+        d12 AS (DELETE FROM agent_strategy_bindings WHERE strategy_id = #{strategyId}),
+        d13 AS (DELETE FROM runtime_instances WHERE strategy_id = #{strategyId}),
+        d14 AS (DELETE FROM deployments WHERE strategy_id = #{strategyId}),
+        d15 AS (DELETE FROM indicator_defs WHERE strategy_id = #{strategyId}),
+        d16 AS (DELETE FROM books WHERE book_type = 'STRATEGY' AND display_name = #{strategyId})
+        DELETE FROM strategies WHERE id = #{strategyId}
+    </delete>
 </mapper>

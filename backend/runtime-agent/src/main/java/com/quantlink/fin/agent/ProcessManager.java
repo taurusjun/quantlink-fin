@@ -38,6 +38,9 @@ public final class ProcessManager implements AutoCloseable {
         /** P1-01: a runner that survived an agent restart, tracked by pid. */
         Long adoptedPid;
         Instant startedAt;
+        long lastStartAt;
+        /** Consecutive exits within 10s; stops the restart storm on bad config. */
+        int rapidFailures;
         String status = "STOPPED";
         String error = "";
     }
@@ -64,13 +67,24 @@ public final class ProcessManager implements AutoCloseable {
             managed = new Managed();
             instances.put(id, managed);
         }
+        boolean configChanged = managed.config == null || !managed.config.equals(config);
         managed.config = config;
+        if (configChanged) {
+            managed.rapidFailures = 0;
+        }
         return start(id);
     }
 
     public synchronized Snapshot start(String id) {
         Managed managed = required(id);
         if (managed.process != null && managed.process.isAlive()) {
+            return snapshot(managed);
+        }
+        if (managed.rapidFailures >= 3) {
+            managed.status = "FAILED";
+            managed.error = "runner exited " + managed.rapidFailures
+                + " times within 10s (bad config or crash); see log "
+                + logDir.resolve(id + ".log");
             return snapshot(managed);
         }
         Long orphan = livePid(id);
@@ -100,6 +114,7 @@ public final class ProcessManager implements AutoCloseable {
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             managed.process = builder.start();
             managed.startedAt = Instant.now();
+            managed.lastStartAt = System.currentTimeMillis();
             managed.status = "UP";
             managed.error = "";
         } catch (Exception ex) {
@@ -147,6 +162,8 @@ public final class ProcessManager implements AutoCloseable {
 
     public synchronized Snapshot reload(String id) {
         stop(id);
+        Managed managed = instances.get(id);
+        if (managed != null) managed.rapidFailures = 0;
         return start(id);
     }
 
@@ -161,6 +178,14 @@ public final class ProcessManager implements AutoCloseable {
     public synchronized boolean isRunning(String id) {
         Managed managed = instances.get(id);
         if (managed == null) return false;
+        if (managed.process != null && !managed.process.isAlive()) {
+            // Count the death here too: superviseStrategies asks isRunning()
+            // before snapshots() would have noticed the exit.
+            long lifetime = System.currentTimeMillis() - managed.lastStartAt;
+            managed.rapidFailures = lifetime < 10_000 ? managed.rapidFailures + 1 : 0;
+            managed.process = null;
+            managed.status = "DOWN";
+        }
         if (managed.process != null && managed.process.isAlive()) return true;
         if (managed.adoptedPid != null) {
             boolean alive = ProcessHandle.of(managed.adoptedPid)
@@ -178,6 +203,9 @@ public final class ProcessManager implements AutoCloseable {
         List<Snapshot> out = new ArrayList<>();
         instances.values().forEach(managed -> {
             if (managed.process != null && !managed.process.isAlive()) {
+                long lifetime = System.currentTimeMillis() - managed.lastStartAt;
+                managed.rapidFailures = lifetime < 10_000 ? managed.rapidFailures + 1 : 0;
+                managed.process = null;
                 managed.status = "DOWN";
             }
             if (managed.adoptedPid != null && !ProcessHandle.of(managed.adoptedPid)

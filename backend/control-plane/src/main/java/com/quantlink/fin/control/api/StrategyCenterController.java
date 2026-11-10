@@ -7,6 +7,7 @@ import com.quantlink.fin.control.market.StrategyRuntimeCache;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.security.Principal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +81,43 @@ public class StrategyCenterController {
             "unassignedQty", openUnassigned
         ));
         return result;
+    }
+
+    /**
+     * Deletes a strategy only when it has no live deployment, no open position and
+     * no execution history. Anything else is refused with the reason, so a delete
+     * can never orphan orders, trades or audit attribution.
+     */
+    @DeleteMapping("/strategies/{id}")
+    public Map<String, Object> deleteStrategy(@PathVariable String id, Principal principal) {
+        Map<String, Object> strategy = mapper.findStrategy(id);
+        if (strategy == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
+        }
+        long active = mapper.countActiveDeployments(id);
+        if (active > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "策略处于 ACTIVE，请先停用后再删除");
+        }
+        long openPositions = mapper.countOpenPositions(id);
+        if (openPositions > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "策略仍有持仓，请先平仓后再删除");
+        }
+        long orders = mapper.countOrders(id);
+        long trades = mapper.countTrades(id);
+        if (orders > 0 || trades > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "策略存在订单/成交历史（orders=" + orders + ", trades=" + trades
+                    + "），删除会破坏归属，已拒绝");
+        }
+        int deleted = mapper.purgeStrategy(id);
+        if (deleted == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
+        }
+        String operator = principal == null ? "system" : principal.getName();
+        audit.insert(operator, "STRATEGY_DELETE", id, "{}");
+        return Map.of("strategyId", id, "deleted", true);
     }
 
     @GetMapping("/strategies/{id}")

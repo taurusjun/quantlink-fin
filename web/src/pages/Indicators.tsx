@@ -218,7 +218,7 @@ export default function Indicators() {
         ...row,
         value: live.value,
         status: live.status,
-        value_ts: new Date(live.timestampMs).toISOString(),
+        value_ts: live.timestampMs > 0 ? new Date(live.timestampMs).toISOString() : '',
       }
     }))
   }, [liveIndicators])

@@ -28,9 +28,16 @@ public final class StrategyFactory {
     }
 
     private static Strategy optionQuoting(RunnerConfig config) {
+        String optionId = config.get("optionId", "");
+        if (optionId.isBlank()) {
+            // Refuse to start instead of emitting an order with no instrument on
+            // every loop iteration.
+            throw new IllegalArgumentException("option_quoting requires optionId: strategy="
+                + config.strategyId());
+        }
         return new OptionQuotingStrategy(new OptionQuotingStrategy.Config(
             config.strategyId(),
-            config.get("optionId", ""),
+            optionId,
             config.get("underlyingId", "au2612"),
             config.getDouble("strike", 0),
             config.getDouble("years", 0.05),
@@ -45,6 +52,12 @@ public final class StrategyFactory {
     }
 
     private static Strategy futuresPair(RunnerConfig config) {
+        String leg1 = config.get("leg1", "");
+        String leg2 = config.get("leg2", "");
+        if (leg1.isBlank() || leg2.isBlank() || leg1.equals(leg2)) {
+            throw new IllegalArgumentException(
+                "futures_pair requires two distinct legs: leg1=" + leg1 + " leg2=" + leg2);
+        }
         double dailyInitAvg = config.getDouble("dailyInitAvg", 0);
         String dailyInitFile = config.get("dailyInitFile", "");
         if (dailyInitAvg == 0 && !dailyInitFile.isBlank()) {
@@ -116,6 +129,10 @@ public final class StrategyFactory {
 
     private static Strategy simpleHedging(RunnerConfig config) {
         String hedgeInstrument = config.get("hedgeInstrumentId", "au2612");
+        if (hedgeInstrument.isBlank()) {
+            throw new IllegalArgumentException(
+                "simple_hedging requires hedgeInstrumentId: strategy=" + config.strategyId());
+        }
         Map<String, Double> deltas = new LinkedHashMap<>();
         Properties properties = config.properties();
         for (String key : properties.stringPropertyNames()) {

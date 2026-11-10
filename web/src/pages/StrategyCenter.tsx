@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { apiGet, apiPost, apiPut } from '../api/client'
+import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import { useMarketData, type StrategyPnl } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
 import {
@@ -1511,6 +1511,19 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
           <Button size="small" color="error" variant="outlined"
             onClick={() => liveAck(onEmergency, '停止并平仓')}
             disabled={busy}>停止并平仓</Button>
+          <Button size="small" color="error" variant="text"
+            disabled={busy || actionBusy || deploymentActive}
+            onClick={async () => {
+              if (!window.confirm(`删除策略 ${strategy.id}？仅当无持仓、无订单/成交历史时可删除。`)) return
+              setActionBusy(true); setActionMessage('')
+              try {
+                await apiDelete(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}`)
+                setActionMessage('策略已删除')
+                onRefresh()
+              } catch (ex) {
+                setActionMessage(ex instanceof Error ? ex.message : '删除失败')
+              } finally { setActionBusy(false) }
+            }}>删除策略</Button>
         </Stack>
       </Stack>
       <Stack direction="row" spacing={1} flexWrap="wrap">
@@ -1628,7 +1641,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
                 const value = live?.value ?? indicator.value
                 const status = live?.status ?? indicator.status
                 const valueTs = live
-                  ? new Date(live.timestampMs).toLocaleString('zh-CN')
+                  ? (live.timestampMs > 0 ? new Date(live.timestampMs).toLocaleString('zh-CN') : '-')
                   : indicator.value_ts
                 return (
                   <TableRow key={indicator.id}>

@@ -1,0 +1,58 @@
+# 夜间运维与修复记录（2026-11-11 凌晨）
+
+用户 00:30 离开，要求：修完所有问题、08:30 开盘后观察 1 小时、确认数据正常。
+
+## 1. 部署（190，均已备份）
+
+| 组件 | 部署时间 | 备份 |
+|---|---|---|
+| control-plane.jar | 02:12 | `app/control-plane.jar.bak-20261111-021216` |
+| runtime-runner | 02:50 | `runtime-runner.old` |
+| runtime-agent | 03:0x | `runtime-agent.bak-20261111-002944`（内含旧版本） |
+| web | 00:29 | `web.bak-20261111-002944` |
+
+重启顺序：control-plane → simvenue → simnow → shengli。控制面 23s 就绪，三个 agent active，SimNow ORS `loggedIn=true`。
+
+## 2. 夜间发现并修复的问题
+
+| # | 现象 | 根因 | 修复 |
+|---|---|---|---|
+| 1 | 消息页跨日后看不到任何消息；详情页消息永远为空 | `/strategy/alerts` 的 `today` 默认 `true`；详情页未传参 | 消息页默认近 7 天；详情页 `today=false` |
+| 2 | 详情页点消息进不去「消息」tab | `initialTab` 只在组件首次挂载生效 | 增加 `initialTab` 同步 effect |
+| 3 | 消息无法确认、无法激活 | 消息 tab 只有展示列 | 增加逐条/全部确认 + 激活策略按钮 |
+| 4 | 指标更新时间显示 1970/1/1 08:00 | runner 把 `System.nanoTime()` 当 epoch 纳秒发布 | 改发 `currentTimeMillis()*1e6`；消费端对 <1e12 兜底；前端对 0 显示 `-` |
+| 5 | 策略没有删除入口 | 后端从未实现 DELETE | 新增 `DELETE /strategy-center/strategies/{id}`：ACTIVE / 有持仓 / 有订单成交一律 409；否则事务内清依赖后删除，并写审计 |
+| 6 | `STRAT-SIMNOW-PAIR2-VFKM4` 等部署 FAIL | `activate` 把 `actual_state` 重置为 UNKNOWN，而 agent 的 ack 按 `state:generation` 永久去重 → 不再上报 → 60s 后 ACK 超时 | agent 每 30s 重发一次 ack；`markFailed` 不再改写 `status`（保留激活性，可自愈） |
+| 7 | `SIMNOW-NIGHT-OPT` 每 500ms 刷 `instrumentId is required` | `option_quoting` 缺 `optionId`，策略持续产出空合约订单 | 启动期校验：option_quoting 必须有 optionId、futures_pair 必须两个不同 leg、simple_hedging 必须有 hedgeInstrumentId |
+| 8 | 校验失败后仍留下「半启动」runner 进程 | Aeron client 线程是非 daemon，main 抛异常后 JVM 不退出 | 校验失败 `System.exit(2)` |
+| 9 | agent 对同一坏配置无限重启 | 动态 `start(id, config)` 每轮重置失败计数 | 仅配置变化时重置；连续 3 次 10s 内退出 → `FAILED` 并停止重启 |
+
+## 3. 当前状态（04:00）
+
+```text
+23 SIMNOW-NIGHT-OPT          INACTIVE / FAILED   optionId 未配置（预期）
+24 SIMVENUE-OPT-01           INACTIVE / RUNNING
+25 PAIR-SIMVENUE-MW9C01BR    ACTIVE   / RUNNING
+27 STRAT-SIMNOW-PAIR-VEDO8   INACTIVE / RUNNING
+28 STRAT-SIMNOW-PAIR2-VFKM4  ACTIVE   / RUNNING
+```
+
+策略持仓 0，挂单 0；`indicator_values` 近 5 分钟 1800+ 行，时间戳正常（非 1970）。
+
+## 4. 开盘观察
+
+`quantlink-fin-market-watch.timer` 已启用：**工作日 08:30 启动，持续 1 小时，每分钟采样**。
+
+- 明细：`/var/log/quantlink-fin/market-watch-YYYYMMDD.jsonl`
+- 结论：`/var/log/quantlink-fin/market-watch-YYYYMMDD.summary.txt`
+
+采样项：CP 健康、agent 数、runner 数、ORS 登录数、指标 5 分钟行数与最新时间、PnL 快照时间、当日订单/成交数、NEW 告警数、策略持仓数、ACTIVE 部署失败数。判定规则：CP 非 200、agent < 3、指标超过 3 分钟未更新、ACTIVE 部署失败，任一出现即 `verdict=CHECK`。
+
+脚本：`tools/ops/market_watch.py`；单元：`deploy/quantlink-fin-market-watch.{service,timer}`。
+
+## 5. 仍未处理（不影响今日开盘）
+
+1. `SIMNOW-NIGHT-OPT` 需要补 `optionId` 后才能激活（当前 INACTIVE + FAILED 是预期）。
+2. 期权 IV Rank 仍无生产者：ATM IV 已由 Agent 发布，IV Rank 需要定时任务从 `indicator_daily_history` 计算。
+3. 组合 DELTA/VEGA 仍在控制面聚合（`24-边界` 允许）。
+4. 策略循环里 `toMessage(tick)`、`lastTicks.put`、`lastTimestamp` 装箱仍是每 tick 分配（既有问题）。

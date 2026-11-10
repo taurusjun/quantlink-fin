@@ -81,7 +81,12 @@ public class IndicatorStreamConsumer {
             double value = decoder.value();
             boolean stale = decoder.stale() != 0;
             indicators.insertValue(id, value, stale ? "STALE" : "OK", "");
-            long timestampMs = decoder.timestamp() / 1_000_000L;
+            long epochNanos = decoder.timestamp();
+            if (epochNanos < 1_000_000_000_000L) {
+                // Old producer or a monotonic clock leaked through: never render 1970.
+                epochNanos = System.currentTimeMillis() * 1_000_000L;
+            }
+            long timestampMs = epochNanos / 1_000_000L;
             Map<String, Object> event = new LinkedHashMap<>();
             event.put("type", "indicator");
             event.put("id", id);
