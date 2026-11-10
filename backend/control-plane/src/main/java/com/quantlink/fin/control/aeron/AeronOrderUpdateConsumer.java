@@ -426,7 +426,7 @@ public class AeronOrderUpdateConsumer {
      * Reject updates from an old ORS instance or an older deployment generation.
      * v1 producers that do not populate these fields send 0/0 and remain valid.
      */
-    private boolean rejectIfStale(OrderUpdateV2Decoder decoder) {
+    boolean rejectIfStale(OrderUpdateV2Decoder decoder) {
         Map<String, Object> order = orders.findOrder(decoder.clientOrderId());
         if (order == null) return false;
         long fencing = number(order.get("fencing_token"));
