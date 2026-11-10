@@ -45,6 +45,7 @@ type Strategy = {
   currentVersion: string
   deploymentStatus: string
   deploymentState?: string | null
+  environment?: string | null
   deploymentId?: number | null
   generation?: number | null
   actualState?: string | null
@@ -664,6 +665,9 @@ export default function StrategyCenter() {
                         <Typography variant="body2" fontWeight={600}>{strategy.name}</Typography>
                         <Typography variant="caption" color="text.secondary">{strategy.id}</Typography>
                       </Box>
+                      <Chip size="small"
+                        label={strategy.environment ?? 'SHADOW'}
+                        color={(strategy.environment ?? 'SHADOW').toUpperCase() === 'LIVE' ? 'error' : 'default'} />
                       {contextWarning(strategy) && <WarningAmberIcon color="warning" fontSize="small" />}
                     </Stack>
                   </TableCell>
@@ -1027,6 +1031,11 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
   const warning = contextWarning(strategy)
+  const live = String(strategy.environment ?? 'SHADOW').toUpperCase() === 'LIVE'
+  const liveAck = (action: () => void, label: string) => {
+    if (live && !window.confirm(`LIVE 实盘策略：${label}\n确认继续？`)) return
+    action()
+  }
 
   useEffect(() => {
     if (tab !== 3 || pnlHistory.length) return
@@ -1062,7 +1071,8 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
           <Button size="small" onClick={() => navigate(`/orders?strategyId=${encodeURIComponent(strategy.id)}`)}>
             订单 / 成交
           </Button>
-          <Button size="small" variant="contained" onClick={onEdit} disabled={busy}>编辑策略</Button>
+          <Button size="small" variant="contained" onClick={() => liveAck(onEdit, '编辑策略')}
+            disabled={busy}>编辑策略</Button>
           <Button size="small" variant="contained" color="success"
             disabled={busy || actionBusy || deploymentActive || !strategy.deploymentId}
             onClick={async () => {
@@ -1089,14 +1099,16 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
                 setActionMessage(ex instanceof Error ? ex.message : '停用失败')
               } finally { setActionBusy(false) }
             }}>停用策略</Button>
-          <Button size="small" variant="outlined" onClick={() => setVersionOpen(true)}
+          <Button size="small" variant="outlined" onClick={() => liveAck(() => setVersionOpen(true), '更新版本')}
             disabled={busy}>更新版本</Button>
           <Button size="small" variant="outlined" onClick={onCopy} disabled={busy}>复制策略</Button>
-          <Button size="small" color="error" variant="outlined" onClick={onEmergency}
+          <Button size="small" color="error" variant="outlined"
+            onClick={() => liveAck(onEmergency, '停止并平仓')}
             disabled={busy}>停止并平仓</Button>
         </Stack>
       </Stack>
       <Stack direction="row" spacing={1} flexWrap="wrap">
+        <Chip size="small" label={strategy.environment ?? 'SHADOW'} color={live ? 'error' : 'default'} />
         <Chip size="small" label={`策略 ${strategy.status}`} color={statusColor(strategy.status)} />
         <Chip size="small" label={`部署 ${strategy.deploymentState ?? strategy.deploymentStatus}`}
           color={statusColor(strategy.deploymentState ?? strategy.deploymentStatus)} />
@@ -1107,6 +1119,10 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
 
       {actionMessage && <Alert severity={actionMessage.includes('失败') ? 'error' : 'success'}
         onClose={() => setActionMessage('')}>{actionMessage}</Alert>}
+
+      {live && <Alert severity="error">
+        LIVE 实盘策略：编辑、版本更新、停止平仓均需二次确认；订单/成交环境以柜台回报为准。
+      </Alert>}
 
       {warning && <Alert severity="warning">
         最新部署目标与绑定规则/账户不一致。已部署策略不可迁移，请使用“复制策略”。

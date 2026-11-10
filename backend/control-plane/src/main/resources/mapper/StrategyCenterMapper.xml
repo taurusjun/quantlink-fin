@@ -42,7 +42,7 @@
                s.parent_strategy_id, s.forked_from_version,
                s.bound_agent_id, s.bound_account_id, s.bound_counterparty_id, s.bound_ors_id,
                a.name AS account_name, v.name AS counterparty_name,
-               d.deployment_id, d.generation, d.status AS deployment_state,
+               d.deployment_id, d.generation, d.status AS deployment_state, d.mode AS deployment_mode,
                d.actual_state, d.target_agent_id, d.target_ors_id,
                COALESCE((
                    SELECT sum(p.long_qty - p.short_qty) FROM strategy_positions p

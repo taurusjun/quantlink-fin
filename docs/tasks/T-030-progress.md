@@ -147,6 +147,11 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 日终结算同步 `strategy_positions/book_positions` 的 today→yesterday
   - 单测：`StrategyPositionServiceTest`、`SettlementServiceTest`
   - 仍未做：部分成交跨多笔的逐笔 FIFO 明细（当前按策略均价汇总）
+- [x] P1-04 环境标签：
+  - 策略列表/详情显示 SHADOW/LIVE chip；LIVE 红色并提示实盘
+  - 编辑、版本更新、停止平仓在 LIVE 下要求二次确认
+  - 订单/成交已有 environment 列；手工单确认显示 SHADOW
+  - 仍未做：服务端 `LIVE_ACK` 签发与强制校验；当前为前端确认
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

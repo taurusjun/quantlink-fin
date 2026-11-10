@@ -311,6 +311,8 @@ public class StrategyCenterController {
         out.put("currentVersion", row.get("current_version"));
         out.put("deploymentStatus", row.get("deployment_status"));
         out.put("deploymentState", row.get("deployment_state"));
+        out.put("environment", row.get("deployment_mode") == null
+            ? "SHADOW" : String.valueOf(row.get("deployment_mode")));
         out.put("deploymentId", row.get("deployment_id"));
         out.put("generation", row.get("generation"));
         out.put("actualState", row.get("actual_state"));
