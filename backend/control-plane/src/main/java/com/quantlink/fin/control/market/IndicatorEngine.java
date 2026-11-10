@@ -385,10 +385,9 @@ public class IndicatorEngine {
         } catch (RuntimeException ignored) {
             // definition can be removed while the market loop is running
         }
-        String jsonValue = value == null ? "null" : value.toString();
-        broadcaster.broadcast("{\"type\":\"indicator\",\"id\":\"" + id + "\",\"value\":"
-            + jsonValue + ",\"unit\":\"" + unit + "\",\"status\":\"" + status
-            + "\",\"timestampMs\":" + now + "}");
+        broadcaster.broadcast(WsJson.event("indicator", WsJson.fields(
+            "id", id, "value", value, "unit", unit, "status", status,
+            "timestampMs", now)));
         if (value != null) {
             signals.onIndicator(id, value, tick);
         }

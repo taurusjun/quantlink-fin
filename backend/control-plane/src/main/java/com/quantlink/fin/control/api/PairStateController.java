@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.market.WsJson;
+
 import com.quantlink.fin.control.mapper.PairStateMapper;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import org.springframework.http.HttpStatus;
@@ -39,9 +41,8 @@ public class PairStateController {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 ex.getMessage() == null ? ex.toString() : ex.getMessage());
         }
-        broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\""
-            + String.valueOf(strategyId).replace("\"", "\\\"")
-            + "\",\"reason\":\"pair-state\"}");
+        broadcaster.broadcast(WsJson.event("strategy-view", WsJson.fields(
+            "strategyId", String.valueOf(strategyId), "reason", "pair-state")));
         return Map.of("updated", true, "strategyId", strategyId);
     }
 

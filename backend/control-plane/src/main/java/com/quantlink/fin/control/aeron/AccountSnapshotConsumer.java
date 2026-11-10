@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.fin.control.market.WsJson;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.market.AccountSnapshotService;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
@@ -71,13 +73,11 @@ public class AccountSnapshotConsumer {
                     long ts = decoder.timestamp();
                     String asOf = java.time.Instant.ofEpochSecond(ts / 1_000_000_000L,
                         ts % 1_000_000_000L).toString();
-                    broadcaster.broadcast("{\"type\":\"account_snapshot\",\"accountId\":\""
-                        + accountId.replace("\"", "\\\"") + "\",\"equity\":"
-                        + decoder.balance() + ",\"available\":" + decoder.available()
-                        + ",\"margin\":" + decoder.margin() + ",\"commission\":"
-                        + decoder.commission() + ",\"deposit\":" + decoder.deposit()
-                        + ",\"withdraw\":" + decoder.withdraw() + ",\"asOf\":\""
-                        + asOf + "\",\"source\":\"COUNTER\"}");
+                    broadcaster.broadcast(WsJson.event("account_snapshot", WsJson.fields(
+                        "accountId", accountId, "equity", decoder.balance(),
+                        "available", decoder.available(), "margin", decoder.margin(),
+                        "commission", decoder.commission(), "deposit", decoder.deposit(),
+                        "withdraw", decoder.withdraw(), "asOf", asOf, "source", "COUNTER")));
                 } catch (RuntimeException ex) {
                     System.err.println("[account-snapshot] " + ex.getMessage());
                 }

@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.fin.control.market.WsJson;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
@@ -108,15 +110,7 @@ public class StrategyRuntimeConsumer {
             value.put("asOf", asOf);
             value.put("positions", positions.getOrDefault(strategyId, List.of()));
             cache.putPnl(strategyId, value);
-            broadcaster.broadcast("{\"type\":\"strategy_pnl\",\"strategyId\":\""
-                + strategyId.replace("\"", "\\\"") + "\",\"cashFlow\":" + decoder.cashFlow()
-                + ",\"realized\":" + decoder.realized()
-                + ",\"unrealized\":" + decoder.unrealized()
-                + ",\"fees\":" + decoder.fees()
-                + ",\"pnl\":" + decoder.pnl()
-                + ",\"markSource\":\"" + decoder.markSource().name()
-                + "\",\"stale\":" + (decoder.stale() != 0)
-                + ",\"source\":\"AGENT\",\"asOf\":\"" + asOf + "\"}");
+            broadcaster.broadcast(WsJson.event("strategy_pnl", value));
         } catch (Exception ex) {
             // malformed/duplicate message: keep the last cache value
         }

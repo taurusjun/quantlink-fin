@@ -83,8 +83,8 @@ public class StrategySignalService {
                     String instrument = target.isBlank() ? tick.instrumentId() : target;
                     shadowOrders.record(strategyId, instrument, "B",
                         Math.max(0.01, tick.bidPrice()), 1, signal);
-                    broadcaster.broadcast("{\"type\":\"strategy-view\",\"strategyId\":\""
-                        + strategyId + "\",\"reason\":\"shadow\"}");
+                    broadcaster.broadcast(WsJson.event("strategy-view", WsJson.fields(
+                        "strategyId", strategyId, "reason", "shadow")));
                 }
             }
         }

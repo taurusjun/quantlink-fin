@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.fin.control.market.WsJson;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -91,16 +93,14 @@ public class PositionSnapshotConsumer {
                                 decoder.avgPrice(), decoder.longAvgPrice(),
                                 decoder.shortAvgPrice(), decoder.settlementPrice(),
                                 decoder.timestamp()));
-                        broadcaster.broadcast("{\"type\":\"account_position\",\"accountId\":\""
-                            + account.replace("\"", "\\\"") + "\",\"instrumentId\":\""
-                            + instrument.replace("\"", "\\\"") + "\",\"exchange\":\""
-                            + trim(decoder.exchange()).replace("\"", "\\\"")
-                            + "\",\"counterpartyId\":\""
-                            + trim(decoder.counterpartyId()).replace("\"", "\\\"")
-                            + "\",\"longQty\":" + decoder.longQty()
-                            + ",\"shortQty\":" + decoder.shortQty()
-                            + ",\"avgPrice\":" + decoder.avgPrice()
-                            + ",\"source\":\"COUNTER\"}");
+                        broadcaster.broadcast(WsJson.event("account_position", WsJson.fields(
+                            "accountId", account, "instrumentId", instrument,
+                            "exchange", trim(decoder.exchange()),
+                            "counterpartyId", trim(decoder.counterpartyId()),
+                            "longQty", decoder.longQty(),
+                            "shortQty", decoder.shortQty(),
+                            "avgPrice", decoder.avgPrice(),
+                            "source", "COUNTER")));
                     }
                 } catch (RuntimeException ex) {
                     log.error("[position-snapshot] failed", ex);

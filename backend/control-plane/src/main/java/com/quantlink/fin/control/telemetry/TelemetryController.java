@@ -1,4 +1,6 @@
 package com.quantlink.fin.control.telemetry;
+
+import com.quantlink.fin.control.market.WsJson;
 import java.util.LinkedHashMap;
 
 import com.quantlink.fin.telemetry.AlertEngine;
@@ -67,8 +69,8 @@ public class TelemetryController {
 
     @PostMapping("/broadcast")
     public Map<String, Object> broadcast(@RequestBody BroadcastRequest request) {
-        broadcaster.broadcast("{\"type\":\"" + request.type() + "\",\"message\":\""
-            + request.message().replace("\"", "\\\"") + "\"}");
+        broadcaster.broadcast(WsJson.event(request.type(), WsJson.fields(
+            "message", request.message())));
         return Map.of("broadcast", true, "sessions", broadcaster.sessions());
     }
 }
