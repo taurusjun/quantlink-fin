@@ -78,6 +78,25 @@
         LIMIT 1
     </select>
 
+    <select id="dailyHistory" resultType="java.lang.Double">
+        SELECT value::double precision
+        FROM indicator_daily_history
+        WHERE indicator_id = #{indicatorId}
+        ORDER BY trading_day DESC
+        LIMIT #{limit}
+    </select>
+
+    <insert id="captureDaily">
+        INSERT INTO indicator_daily_history (indicator_id, trading_day, value, source)
+        SELECT #{indicatorId}, CURRENT_DATE, v.value, 'INDICATOR_ENGINE'
+        FROM indicator_values v
+        WHERE v.indicator_id = #{indicatorId}
+        ORDER BY v.ts DESC
+        LIMIT 1
+        ON CONFLICT (indicator_id, trading_day) DO UPDATE SET
+            value = EXCLUDED.value, as_of = now()
+    </insert>
+
     <insert id="insertValue">
         INSERT INTO indicator_values (indicator_id, value, status, message)
         VALUES (#{indicatorId}, #{value}, #{status}, #{message})

@@ -26,4 +26,9 @@ public interface IndicatorMapper {
                     @Param("message") String message);
 
     Double latestFillLatency(@Param("strategyId") String strategyId);
+
+    List<Double> dailyHistory(@Param("indicatorId") String indicatorId,
+                              @Param("limit") int limit);
+
+    int captureDaily(@Param("indicatorId") String indicatorId);
 }

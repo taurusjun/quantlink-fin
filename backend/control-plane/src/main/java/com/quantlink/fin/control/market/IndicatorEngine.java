@@ -46,6 +46,8 @@ public class IndicatorEngine {
     private final BlockingQueue<MarketDataService.Tick> queue = new ArrayBlockingQueue<>(8192);
     private final AtomicLong droppedTicks = new AtomicLong();
     private volatile List<Map<String, Object>> definitions = List.of();
+    private volatile List<Double> ivHistory = List.of();
+    private long ivHistoryAt;
     private volatile boolean running;
     private Thread worker;
     private long definitionsAt;
@@ -55,8 +57,7 @@ public class IndicatorEngine {
     private long lastIvAt;
     private long lastRrAt;
     private static final Set<String> LEGACY_IDS = Set.of(
-        "spread_au", "fut_ema_au", "iv_atm_au", "iv_rank_au", "rr25_au",
-        "delta_pf", "vega_pf");
+        "spread_au", "fut_ema_au", "delta_pf", "vega_pf");
     private static final Pattern OPTION = Pattern.compile("^au(\\d{4})([CP])([0-9.]+)$");
 
     public IndicatorEngine(IndicatorMapper indicatorMapper, MarketDataBroadcaster broadcaster,
@@ -164,10 +165,8 @@ public class IndicatorEngine {
         lastIv = atmIv * 100;
         lastIvAt = System.currentTimeMillis();
         emit("iv_atm_au", lastIv, "%", tick);
-        // No N-day IV history is stored yet; do not fabricate a percentile.
+        // IV Rank is evaluated by evaluateDefinitions from daily history.
         lastIvRank = null;
-        emitDefinition("iv_rank_au", null, "0-100", "NO_HISTORY",
-            "requires N-day IV history", tick);
         // Find the closest call/put delta pair to +25Δ/-25Δ.
         Double callIv = null;
         Double putIv = null;
@@ -240,9 +239,24 @@ public class IndicatorEngine {
                     message = "no recent option quote";
                 }
             } else if ("OPT_IV_RANK".equals(type)) {
-                value = lastIvRank;
-                status = "NO_HISTORY";
-                message = "requires N-day IV history";
+                if (now - ivHistoryAt >= 300_000) {
+                    try {
+                        ivHistory = indicatorMapper.dailyHistory("iv_atm_au", 20);
+                    } catch (RuntimeException ignored) {
+                        ivHistory = List.of();
+                    }
+                    ivHistoryAt = now;
+                }
+                if (lastIv == null || ivHistory.size() < 20) {
+                    value = null;
+                    status = "NO_HISTORY";
+                    message = "samples=" + ivHistory.size() + "/20";
+                } else {
+                    long below = ivHistory.stream().filter(sample -> sample <= lastIv).count();
+                    value = below * 100.0 / ivHistory.size();
+                    status = "OK";
+                    message = "samples=" + ivHistory.size();
+                }
             } else if ("OPT_25D_RR".equals(type)) {
                 value = lastRr25;
                 if (value == null || now - lastRrAt > 5_000) {
