@@ -43,6 +43,7 @@ public class AeronOrderUpdateConsumer {
     private final TelemetryService telemetry;
     private final MarketDataBroadcaster broadcaster;
     private final TradingCalendarService tradingCalendar;
+    private final com.quantlink.fin.control.mapper.SystemAlertMapper alerts;
     private final boolean enabled;
     private final String aeronDir;
     private Aeron aeron;
@@ -77,6 +78,7 @@ public class AeronOrderUpdateConsumer {
                                     TelemetryService telemetry,
                                     MarketDataBroadcaster broadcaster,
                                     TradingCalendarService tradingCalendar,
+                                    com.quantlink.fin.control.mapper.SystemAlertMapper alerts,
                                     @Value("${qf.aeron.enabled:false}") boolean enabled,
                                     @Value("${qf.aeron.dir:}") String aeronDir) {
         this.orders = orders;
@@ -85,6 +87,7 @@ public class AeronOrderUpdateConsumer {
         this.telemetry = telemetry;
         this.broadcaster = broadcaster;
         this.tradingCalendar = tradingCalendar;
+        this.alerts = alerts;
         this.enabled = enabled;
         this.aeronDir = aeronDir;
     }
@@ -429,26 +432,40 @@ public class AeronOrderUpdateConsumer {
         long fencing = number(order.get("fencing_token"));
         long incomingFencing = decoder.fencingToken();
         if (fencing > 0 && incomingFencing > 0 && fencing != incomingFencing) {
-            orders.markRejectedUpdate(decoder.clientOrderId(), "FENCED",
-                "fencing token mismatch: expected=" + fencing + " got=" + incomingFencing);
+            String message = "fencing token mismatch: order=" + decoder.clientOrderId()
+                + " expected=" + fencing + " got=" + incomingFencing;
+            orders.markRejectedUpdate(decoder.clientOrderId(), "FENCED", message);
+            raiseOrderAlert("ORDER_FENCED", message, decoder.clientOrderId());
             return true;
         }
         long generation = number(order.get("deployment_generation"));
         long incomingGeneration = decoder.deploymentGeneration();
         if (generation > 0 && incomingGeneration > 0 && incomingGeneration < generation) {
-            orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE",
-                "deployment generation behind: expected=" + generation
-                    + " got=" + incomingGeneration);
+            String message = "deployment generation behind: order=" + decoder.clientOrderId()
+                + " expected=" + generation + " got=" + incomingGeneration;
+            orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE", message);
+            raiseOrderAlert("ORDER_STALE_UPDATE", message, decoder.clientOrderId());
             return true;
         }
         long epoch = number(order.get("order_epoch"));
         long incomingEpoch = decoder.orderEpoch();
         if (epoch > 0 && incomingEpoch > 0 && incomingEpoch < epoch) {
-            orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE",
-                "order epoch behind: expected=" + epoch + " got=" + incomingEpoch);
+            String message = "order epoch behind: order=" + decoder.clientOrderId()
+                + " expected=" + epoch + " got=" + incomingEpoch;
+            orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE", message);
+            raiseOrderAlert("ORDER_STALE_UPDATE", message, decoder.clientOrderId());
             return true;
         }
         return false;
+    }
+
+    private void raiseOrderAlert(String name, String message, long clientOrderId) {
+        try {
+            alerts.raise(name, "P1", message, clientOrderId,
+                "/runbooks/system-alerts#orders");
+        } catch (RuntimeException ex) {
+            log.error("[order] alert raise failed: " + name + " " + message, ex);
+        }
     }
 
     private static long number(Object value) {
