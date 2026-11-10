@@ -95,7 +95,19 @@ public final class AeronOrderGateway implements OrderGateway {
     private final Map<String, InstrumentRule> instruments = new ConcurrentHashMap<>();
     private final Map<String, List<SessionWindow>> sessions = new ConcurrentHashMap<>();
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
-    private final Set<String> seenTrades = ConcurrentHashMap.newKeySet();
+    /**
+     * P1-11: bounded LRU. The DB trade insert is the durable dedup; this set
+     * only absorbs Aeron redelivery, so it must not grow without limit.
+     */
+    private static final int TRADE_DEDUP_MAX = 100_000;
+    private final Set<String> seenTrades = java.util.Collections.newSetFromMap(
+        new java.util.LinkedHashMap<>(1024, 0.75f, false) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                return size() > TRADE_DEDUP_MAX;
+            }
+        });
+    private volatile boolean tradeDedupDirty;
     private final Path tradeDedupFile;
     private final Path cacheDir;
     private final Path contextCache;
@@ -809,6 +821,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 }
                 writeCache(riskCache, snapshot);
                 reconcileOpenOrders();
+                checkpointSeenTrades();
                 lastRiskRefreshMs = System.currentTimeMillis();
                 if (!riskLoaded) {
                     log.info("[risk] snapshot loaded: positions=" + positions.size()
@@ -936,7 +949,12 @@ public final class AeronOrderGateway implements OrderGateway {
             allocateClientOrderIdBlock();
         }
         long id = idBlockNext++;
-        saveClientOrderIdBlock();
+        // P1-11: persisting on every id was a file write per order. The block
+        // is leased in millions, so a periodic checkpoint loses nothing that a
+        // restart cannot recover by leasing a fresh block.
+        if ((id & 0x3FF) == 0 || idBlockNext >= idBlockBase + idBlockSize - 100) {
+            saveClientOrderIdBlock();
+        }
         if (id > 999_999_999_999L) {
             throw new IllegalStateException("client order id space exhausted");
         }
@@ -982,6 +1000,7 @@ public final class AeronOrderGateway implements OrderGateway {
     @Override
     public void close() {
         running = false;
+        checkpointSeenTrades();
         if (pollThread != null) pollThread.interrupt();
         if (riskThread != null) riskThread.interrupt();
         try {
@@ -1011,12 +1030,22 @@ public final class AeronOrderGateway implements OrderGateway {
 
     private void rememberTrade(String tradeId) {
         if (tradeId == null || tradeId.isBlank()) return;
+        tradeDedupDirty = true;
+    }
+
+    /** Checkpoint the dedup window; called from the 5s risk thread and on close. */
+    private void checkpointSeenTrades() {
+        if (!tradeDedupDirty) return;
         try {
             Files.createDirectories(tradeDedupFile.toAbsolutePath().getParent());
-            Files.writeString(tradeDedupFile, tradeId + System.lineSeparator(),
-                StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            Path tmp = tradeDedupFile.resolveSibling(
+                tradeDedupFile.getFileName().toString() + ".tmp");
+            Files.write(tmp, seenTrades, StandardCharsets.UTF_8);
+            Files.move(tmp, tradeDedupFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            tradeDedupDirty = false;
         } catch (Exception ex) {
-            System.err.println("[order] trade dedup persist failed: " + ex.getMessage());
+            System.err.println("[order] trade dedup checkpoint failed: " + ex.getMessage());
         }
     }
 
