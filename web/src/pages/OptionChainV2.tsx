@@ -62,7 +62,7 @@ const ageColor = (value: number | null) => {
 export default function OptionChainV2() {
   const [underlying, setUnderlying] = useState('au2612')
   const [expiry, setExpiry] = useState('202612')
-  const [counterpartyId, setCounterpartyId] = useState('SIMNOW')
+  const [counterpartyId, setCounterpartyId] = useState('SIMVENUE')
   const [exchange, setExchange] = useState('SHFE')
   const [greek, setGreek] = useState<Greek>('Delta')
   const [rows, setRows] = useState<Row[]>([])
@@ -84,6 +84,7 @@ export default function OptionChainV2() {
 
   const expiryDate = rows[0]?.expiryDate
   const daysToExpiry = rows[0]?.daysToExpiry
+  const quotedStrikes = rows.filter((row) => row.callBid != null || row.putBid != null).length
 
   return (
     <Box>
@@ -98,8 +99,12 @@ export default function OptionChainV2() {
           onChange={(event) => setUnderlying(event.target.value)} sx={{ width: 140 }} />
         <TextField size="small" label="到期月" value={expiry}
           onChange={(event) => setExpiry(event.target.value)} sx={{ width: 120 }} />
-        <TextField size="small" label="柜台" value={counterpartyId}
-          onChange={(event) => setCounterpartyId(event.target.value)} sx={{ width: 140 }} />
+        <TextField select size="small" label="柜台" value={counterpartyId}
+          onChange={(event) => setCounterpartyId(event.target.value)} sx={{ width: 170 }}>
+          {['SIMVENUE', 'SIMNOW', 'SIMSHENGLI'].map((venue) => (
+            <MenuItem key={venue} value={venue}>{venue}</MenuItem>
+          ))}
+        </TextField>
         <TextField size="small" label="交易所" value={exchange}
           onChange={(event) => setExchange(event.target.value)} sx={{ width: 100 }} />
         <TextField select size="small" label="Greeks" value={greek}
@@ -111,6 +116,16 @@ export default function OptionChainV2() {
         </TextField>
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {!loading && rows.length > 0 && quotedStrikes === 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          当前柜台 {counterpartyId} 没有期权报价。SimNow 当前 ORS 已 HALTED；请切换到 SIMVENUE 查看可用报价。
+        </Alert>
+      )}
+      {!loading && rows.length > 0 && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+          {counterpartyId} · {underlying} · {expiry} · 有报价行权价 {quotedStrikes}/{rows.length}
+        </Typography>
+      )}
       {loading ? <PageSkeleton /> : (
         <Card variant="outlined">
           <CardContent sx={{ pb: 0 }}>
