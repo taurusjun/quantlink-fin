@@ -71,6 +71,7 @@
         <where>
             <include refid="timeRange"/>
             <if test="accountId != null">AND account_id = #{accountId}</if>
+            <if test="strategyId != null">AND strategy_id = #{strategyId}</if>
         </where>
     </select>
 
@@ -79,18 +80,20 @@
         <where>
             <include refid="timeRange"/>
             <if test="accountId != null">AND account_id = #{accountId}</if>
+            <if test="strategyId != null">AND strategy_id = #{strategyId}</if>
             <include refid="orderStatusFilter"/>
         </where>
     </select>
 
     <select id="pageOrders" resultType="java.util.Map">
-        SELECT client_order_id, account_id, instrument_id, side, offset_flag, price, qty,
-               filled_qty, status, source, venue,
+        SELECT client_order_id, account_id, strategy_id, instrument_id, side, offset_flag, price, qty,
+               filled_qty, status, source, venue, book_id, environment,
                to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
         FROM orders
         <where>
             <include refid="timeRange"/>
             <if test="accountId != null">AND account_id = #{accountId}</if>
+            <if test="strategyId != null">AND strategy_id = #{strategyId}</if>
             <include refid="orderStatusFilter"/>
         </where>
         ORDER BY created_at DESC, client_order_id DESC LIMIT #{limit} OFFSET #{offset}

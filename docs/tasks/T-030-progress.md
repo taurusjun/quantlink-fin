@@ -129,6 +129,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 提交时按当前字段重新预览，避免旧预览覆盖改价/改量
   - 证据：`docs/evidence/T-030/p1-02-manual-order-preview.png`；`tools/e2e/t030-manual-preview.mjs`
   - 仍未做：服务端 previewId/accountVersion 绑定；当前由提交前重校验兜底
+- [x] P1-03 订单/成交复盘入口：
+  - 策略筛选 + URL `strategyId` 深链；策略详情“订单/成交”直接跳转
+  - 默认今日，可切全部；显示 asOf；当前页 CSV 导出
+  - 订单/成交显示 environment；新增“总持仓”Tab，按账户分组
+  - 证据：`docs/evidence/T-030/p1-03-orders-filters.png`；`tools/e2e/t030-orders-filters.mjs`
+  - 仍未做：独立 `/positions` 路由、跨页全量 CSV、排序/列配置
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

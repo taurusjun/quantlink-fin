@@ -1018,6 +1018,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const [auditRows, setAuditRows] = useState<AuditRow[]>([])
   const [tabLoading, setTabLoading] = useState(false)
   const [tabError, setTabError] = useState('')
+  const navigate = useNavigate()
   const strategy = detail.strategy
   const deploymentActive = ['ACTIVE'].includes(
     String(strategy.deploymentState ?? strategy.actualState ?? strategy.deploymentStatus ?? '').toUpperCase())
@@ -1058,6 +1059,9 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
         </Box>
         <Stack direction="row" spacing={1} flexWrap="wrap" justifyContent="flex-end">
           <Button size="small" onClick={onRefresh} disabled={busy}>刷新</Button>
+          <Button size="small" onClick={() => navigate(`/orders?strategyId=${encodeURIComponent(strategy.id)}`)}>
+            订单 / 成交
+          </Button>
           <Button size="small" variant="contained" onClick={onEdit} disabled={busy}>编辑策略</Button>
           <Button size="small" variant="contained" color="success"
             disabled={busy || actionBusy || deploymentActive || !strategy.deploymentId}

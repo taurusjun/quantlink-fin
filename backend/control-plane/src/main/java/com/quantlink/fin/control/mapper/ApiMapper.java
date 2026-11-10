@@ -29,17 +29,20 @@ public interface ApiMapper {
 
     Map<String, Object> orderCounts(@Param("startTs") Timestamp startTs,
                                     @Param("endTs") Timestamp endTs,
-                                    @Param("accountId") String accountId);
+                                    @Param("accountId") String accountId,
+                                    @Param("strategyId") String strategyId);
 
     long countOrders(@Param("status") String status,
                      @Param("startTs") Timestamp startTs,
                      @Param("endTs") Timestamp endTs,
-                     @Param("accountId") String accountId);
+                     @Param("accountId") String accountId,
+                     @Param("strategyId") String strategyId);
 
     List<Map<String, Object>> pageOrders(@Param("status") String status,
                                          @Param("startTs") Timestamp startTs,
                                          @Param("endTs") Timestamp endTs,
                                          @Param("accountId") String accountId,
+                                         @Param("strategyId") String strategyId,
                                          @Param("limit") int limit,
                                          @Param("offset") int offset);
 

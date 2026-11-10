@@ -116,20 +116,23 @@ public class ApiController {
                                           @RequestParam(defaultValue = "ALL") String status,
                                           @RequestParam(required = false) Long startMs,
                                           @RequestParam(required = false) Long endMs,
-                                          @RequestParam(required = false) String accountId) {
+                                          @RequestParam(required = false) String accountId,
+                                          @RequestParam(required = false) String strategyId) {
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(1, page);
         String normalized = status == null ? "ALL" : status.toUpperCase();
         String accountFilter = accountId == null || accountId.isBlank() ? null : accountId;
+        String strategyFilter = strategyId == null || strategyId.isBlank() ? null : strategyId;
         Timestamp startTs = startMs == null ? null : new Timestamp(startMs);
         Timestamp endTs = endMs == null ? null : new Timestamp(endMs);
 
-        Map<String, Object> counts = mapper.orderCounts(startTs, endTs, accountFilter);
-        long total = mapper.countOrders(normalized, startTs, endTs, accountFilter);
+        Map<String, Object> counts = mapper.orderCounts(startTs, endTs, accountFilter, strategyFilter);
+        long total = mapper.countOrders(normalized, startTs, endTs, accountFilter, strategyFilter);
         List<Map<String, Object>> items = mapper.pageOrders(normalized, startTs, endTs, accountFilter,
-            safeSize, (safePage - 1) * safeSize);
+            strategyFilter, safeSize, (safePage - 1) * safeSize);
         return Map.of("items", items, "total", total, "page", safePage,
-            "size", safeSize, "status", normalized, "counts", counts);
+            "size", safeSize, "status", normalized, "counts", counts,
+            "asOf", java.time.Instant.now().toString());
     }
 
     @GetMapping("/trades/page")
@@ -148,7 +151,8 @@ public class ApiController {
         long total = mapper.countTrades(startTs, endTs, account, strategy);
         List<Map<String, Object>> items = mapper.pageTrades(startTs, endTs, account, strategy,
             safeSize, (safePage - 1) * safeSize);
-        return Map.of("items", items, "total", total, "page", safePage, "size", safeSize);
+        return Map.of("items", items, "total", total, "page", safePage, "size", safeSize,
+            "asOf", java.time.Instant.now().toString());
     }
 
     @GetMapping("/strategies")
