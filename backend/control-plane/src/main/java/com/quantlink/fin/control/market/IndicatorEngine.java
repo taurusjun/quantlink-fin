@@ -4,14 +4,10 @@ import com.quantlink.fin.control.mapper.IndicatorMapper;
 import com.quantlink.fin.control.mapper.SystemAlertMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
-import com.quantlink.fin.runtime.option.OptionPricing;
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
@@ -22,8 +18,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Minimal market-to-indicator pipeline. It consumes live ticks and writes
@@ -42,7 +36,6 @@ public class IndicatorEngine {
     private final Map<String, Double> emaSlow = new HashMap<>();
     private double basePrice = 873.86;
     private double lastAuPrice = 873.86;
-    private final Map<String, Double> optionIv = new HashMap<>();
     private final Map<String, MarketDataService.Tick> lastTicks = new HashMap<>();
     private final Map<String, Deque<Double>> pairHistory = new HashMap<>();
     private final Map<String, Long> latencyChecked = new HashMap<>();
@@ -56,14 +49,8 @@ public class IndicatorEngine {
     private volatile boolean running;
     private Thread worker;
     private long definitionsAt;
-    private Double lastIv;
-    private Double lastIvRank;
-    private Double lastRr25;
-    private long lastIvAt;
-    private long lastRrAt;
     private static final Set<String> LEGACY_IDS = Set.of(
         "spread_au", "fut_ema_au", "delta_pf", "vega_pf");
-    private static final Pattern OPTION = Pattern.compile("^au(\\d{4})([CP])([0-9.]+)$");
 
     public IndicatorEngine(IndicatorMapper indicatorMapper, MarketDataBroadcaster broadcaster,
                            StrategySignalService signals, SystemAlertMapper alerts) {
@@ -117,9 +104,7 @@ public class IndicatorEngine {
 
     private void processTick(MarketDataService.Tick tick) {
         lastTicks.put(tick.instrumentId(), tick);
-        if (tick.instrumentId().startsWith("au") && tick.instrumentId().length() > 8) {
-            onOptionTick(tick);
-        } else if ("au2612".equals(tick.instrumentId())) {
+        if ("au2612".equals(tick.instrumentId())) {
             double price = tick.lastPrice();
             lastAuPrice = price;
             double fast = ema(emaFast, "au2612", price, 2.0 / 13.0);
@@ -133,90 +118,6 @@ public class IndicatorEngine {
         evaluateDefinitions(tick);
     }
 
-    private void onOptionTick(MarketDataService.Tick tick) {
-        Matcher matcher = OPTION.matcher(tick.instrumentId());
-        if (!matcher.matches() || lastAuPrice <= 0 || tick.lastPrice() <= 0) {
-            return;
-        }
-        int expiry = Integer.parseInt(matcher.group(1));
-        boolean call = "C".equals(matcher.group(2));
-        double strike = Double.parseDouble(matcher.group(3));
-        double years = yearsToExpiry(expiry, tick.timestampMs());
-        double iv = OptionPricing.impliedVol(tick.lastPrice(), lastAuPrice, strike, years, 0.02, call);
-        if (!Double.isFinite(iv) || iv <= 0.01 || iv >= 5) {
-            return;
-        }
-        optionIv.put(tick.instrumentId(), iv);
-        recomputeOptionIndicators(tick, expiry, years);
-    }
-
-    /**
-     * ATM IV is the nearest quoted strike, not a futures-price formula. 25Δ RR
-     * is only emitted when both wings actually contain a quote close to 25Δ.
-     */
-    private void recomputeOptionIndicators(MarketDataService.Tick tick, int expiry, double years) {
-        double bestDistance = Double.MAX_VALUE;
-        Double atmIv = null;
-        for (Map.Entry<String, Double> entry : optionIv.entrySet()) {
-            Matcher matcher = OPTION.matcher(entry.getKey());
-            if (!matcher.matches()) continue;
-            double strike = Double.parseDouble(matcher.group(3));
-            double distance = Math.abs(strike - lastAuPrice);
-            if (distance < bestDistance && entry.getValue() > 0.01 && entry.getValue() < 5) {
-                bestDistance = distance;
-                atmIv = entry.getValue();
-            }
-        }
-        if (atmIv == null) return;
-        lastIv = atmIv * 100;
-        lastIvAt = System.currentTimeMillis();
-        emit("iv_atm_au", lastIv, "%", tick);
-        // IV Rank is evaluated by evaluateDefinitions from daily history.
-        lastIvRank = null;
-        // Find the closest call/put delta pair to +25Δ/-25Δ.
-        Double callIv = null;
-        Double putIv = null;
-        double callDeltaDistance = Double.MAX_VALUE;
-        double putDeltaDistance = Double.MAX_VALUE;
-        for (Map.Entry<String, Double> entry : optionIv.entrySet()) {
-            Matcher matcher = OPTION.matcher(entry.getKey());
-            if (!matcher.matches()) continue;
-            double strike = Double.parseDouble(matcher.group(3));
-            boolean call = "C".equals(matcher.group(2));
-            OptionPricing.Greeks greeks = OptionPricing.greeks(
-                lastAuPrice, strike, years, 0.02, entry.getValue(), call);
-            double delta = greeks.delta();
-            if (call && delta > 0) {
-                double distance = Math.abs(delta - 0.25);
-                if (distance < callDeltaDistance) {
-                    callDeltaDistance = distance;
-                    callIv = entry.getValue();
-                }
-            } else if (!call && delta < 0) {
-                double distance = Math.abs(delta + 0.25);
-                if (distance < putDeltaDistance) {
-                    putDeltaDistance = distance;
-                    putIv = entry.getValue();
-                }
-            }
-        }
-        if (callIv != null && putIv != null
-            && callDeltaDistance <= 0.15 && putDeltaDistance <= 0.15) {
-            lastRr25 = (callIv - putIv) * 100;
-            lastRrAt = System.currentTimeMillis();
-            emit("rr25_au", lastRr25, "vol pt", tick);
-        } else {
-            lastRr25 = null;
-            emitDefinition("rr25_au", null, "vol pt", "NO_QUOTE",
-                "no call/put near 25Δ", tick);
-        }
-    }
-
-    /**
-     * Evaluate every configured strategy/global indicator from the same tick.
-     * The old implementation wrote only hard-coded IDs, so definitions created
-     * by the strategy wizard never received a value.
-     */
     private void evaluateDefinitions(MarketDataService.Tick tick) {
         long now = System.currentTimeMillis();
         if (now - definitionsAt >= 5_000) {
@@ -237,39 +138,11 @@ public class IndicatorEngine {
             Double value = null;
             String status = "OK";
             String message = "";
-            if ("OPT_ATM_IV".equals(type)) {
-                value = lastIv;
-                if (value == null || now - lastIvAt > 5_000) {
-                    status = "STALE";
-                    value = null;
-                    message = "no recent option quote";
-                }
-            } else if ("OPT_IV_RANK".equals(type)) {
-                if (now - ivHistoryAt >= 300_000) {
-                    try {
-                        ivHistory = indicatorMapper.dailyHistory("iv_atm_au", 20);
-                    } catch (RuntimeException ignored) {
-                        ivHistory = List.of();
-                    }
-                    ivHistoryAt = now;
-                }
-                if (lastIv == null || ivHistory.size() < 20) {
-                    value = null;
-                    status = "NO_HISTORY";
-                    message = "samples=" + ivHistory.size() + "/20";
-                } else {
-                    long below = ivHistory.stream().filter(sample -> sample <= lastIv).count();
-                    value = below * 100.0 / ivHistory.size();
-                    status = "OK";
-                    message = "samples=" + ivHistory.size();
-                }
-            } else if ("OPT_25D_RR".equals(type)) {
-                value = lastRr25;
-                if (value == null || now - lastRrAt > 5_000) {
-                    status = "NO_QUOTE";
-                    value = null;
-                    message = "no call/put near 25Δ";
-                }
+            if ("OPT_ATM_IV".equals(type) || "OPT_IV_RANK".equals(type)
+                || "OPT_25D_RR".equals(type)) {
+                // P1-03 phase 2: option IV / IV rank / 25Δ RR are computed by the
+                // Agent from its scoped option quotes and arrive on Aeron 2012.
+                continue;
             } else if ("PAIR_SPREAD".equals(type)) {
                 value = pairSpread(symbol);
                 if (value == null) status = "STALE";
@@ -395,15 +268,6 @@ public class IndicatorEngine {
 
     private static String text(Object value) {
         return value == null ? "" : String.valueOf(value);
-    }
-
-    private static double yearsToExpiry(int expiry, long timestampMs) {
-        LocalDate valuationDate = timestampMs > 0
-            ? Instant.ofEpochMilli(timestampMs).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate()
-            : LocalDate.now();
-        YearMonth yearMonth = OptionPricing.expiryMonth(expiry);
-        long days = Math.max(1, ChronoUnit.DAYS.between(valuationDate, yearMonth.atEndOfMonth()));
-        return days / 365.0;
     }
 
     private double ema(Map<String, Double> values, String instrument, double price, double alpha) {
