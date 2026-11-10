@@ -240,6 +240,21 @@ type AuditRow = {
   created_at: string
 }
 
+type ManualPreview = {
+  allowed: boolean
+  reasons: string[]
+  warnings: string[]
+  requiresConfirmation: boolean
+  notional: number
+  margin: number
+  available: number
+  instrumentType?: string
+  tickSize?: number
+  lotSize?: number
+  resolvedOffset?: string
+  exchange?: string
+}
+
 type StrategyDetail = {
   strategy: Strategy
   positions: Position[]
@@ -331,6 +346,9 @@ export default function StrategyCenter() {
   const [manualOffset, setManualOffset] = useState('OPEN')
   const [manualPrice, setManualPrice] = useState('0')
   const [manualQty, setManualQty] = useState('1')
+  const [manualTif, setManualTif] = useState('DAY')
+  const [manualPreview, setManualPreview] = useState<ManualPreview | null>(null)
+  const [manualConfirm, setManualConfirm] = useState(false)
   const [manualBusy, setManualBusy] = useState(false)
   const [claimBook, setClaimBook] = useState('')
   const [claimReason, setClaimReason] = useState('manual claim')
@@ -439,26 +457,64 @@ export default function StrategyCenter() {
     setManualOpen(true)
   }
 
-  const submitManual = async () => {
+  const manualPayload = () => {
     const account = overview?.accounts.find((item) => item.id === manualAccount)
-    if (!account?.counterpartyId) {
-      setError('账户缺少规则')
-      return
+    if (!account?.counterpartyId) throw new Error('账户缺少规则')
+    return {
+      accountId: account.id,
+      instrumentId: manualInstrument,
+      side: manualSide,
+      price: Number(manualPrice),
+      qty: Number(manualQty),
+      exchange: account.counterpartyId,
+      offset: manualOffset,
+      timeInForce: manualTif,
+      orderType: 'LIMIT',
+      reduceOnly: false,
     }
+  }
+
+  const previewManual = async () => {
     setManualBusy(true)
     try {
+      const preview = await apiPost<ManualPreview>('/api/v1/manual/orders/preview', manualPayload())
+      setManualPreview(preview)
+      setManualConfirm(false)
+      if (!preview.allowed) {
+        setError(`预览未通过：${preview.reasons.join('；')}`)
+      } else {
+        setError('')
+      }
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '手工单预览失败')
+    } finally {
+      setManualBusy(false)
+    }
+  }
+
+  const submitManual = async () => {
+    setManualBusy(true)
+    try {
+      // Never trust a stale preview: revalidate the exact payload immediately
+      // before publishing. The server remains the authority for risk checks.
+      const payload = manualPayload()
+      const preview = await apiPost<ManualPreview>('/api/v1/manual/orders/preview', payload)
+      setManualPreview(preview)
+      if (!preview.allowed) {
+        setError(`禁止提交：${preview.reasons.join('；')}`)
+        return
+      }
+      if (preview.requiresConfirmation && !manualConfirm) {
+        setError(`名义金额 ${money(preview.notional)} 超过阈值，请勾选二次确认后再提交`)
+        return
+      }
       const result = await apiPost<{ clientOrderId: number; status: string }>('/api/v1/manual/orders', {
-        accountId: account.id,
-        instrumentId: manualInstrument,
-        side: manualSide,
-        price: Number(manualPrice),
-        qty: Number(manualQty),
-        exchange: account.counterpartyId,
-        offset: manualOffset,
-        timeInForce: 'DAY',
+        ...payload,
         confirm: true,
       })
       setManualOpen(false)
+      setManualPreview(null)
+      setManualConfirm(false)
       setError(`手工单 ${result.clientOrderId} 已提交：${result.status}`)
       load()
     } catch (ex) {
@@ -467,6 +523,11 @@ export default function StrategyCenter() {
       setManualBusy(false)
     }
   }
+
+  useEffect(() => {
+    setManualPreview(null)
+    setManualConfirm(false)
+  }, [manualAccount, manualInstrument, manualSide, manualOffset, manualPrice, manualQty, manualTif])
 
   const load = useCallback(() => {
     setLoading(true)
@@ -853,15 +914,48 @@ export default function StrategyCenter() {
             <Stack direction="row" spacing={1}>
               <TextField label="价格" value={manualPrice} onChange={(event) => setManualPrice(event.target.value)} fullWidth />
               <TextField label="数量" value={manualQty} onChange={(event) => setManualQty(event.target.value)} sx={{ width: 140 }} />
+              <TextField select label="TIF" value={manualTif} onChange={(event) => setManualTif(event.target.value)} sx={{ width: 120 }}>
+                <MenuItem value="DAY">DAY</MenuItem><MenuItem value="FAK">FAK</MenuItem>
+                <MenuItem value="FOK">FOK</MenuItem><MenuItem value="IOC">IOC</MenuItem>
+              </TextField>
             </Stack>
             <Typography variant="caption" color="text.secondary">
-              规则：{overview?.accounts.find((item) => item.id === manualAccount)?.counterpartyId ?? '-'} · 交易簿：MANUAL
+              规则：{overview?.accounts.find((item) => item.id === manualAccount)?.counterpartyId ?? '-'}
+              {' · '}订单类型：LIMIT
+              {' · '}环境：SHADOW
+              {' · '}交易簿：MANUAL
             </Typography>
+            {manualPreview && (
+              <Alert severity={!manualPreview.allowed ? 'error'
+                : manualPreview.requiresConfirmation ? 'warning' : 'success'}>
+                <Typography variant="body2">
+                  名义 {money(manualPreview.notional)} · 保证金 {money(manualPreview.margin)}
+                  {' · '}可用 {money(manualPreview.available)}
+                </Typography>
+                <Typography variant="caption" display="block">
+                  合约 {manualPreview.instrumentType ?? '-'} · 交易所 {manualPreview.exchange ?? '-'}
+                  {' · '}解析开平 {manualPreview.resolvedOffset ?? manualOffset}
+                  {' · '}最小变动 {manualPreview.tickSize ?? '-'} / 手数 {manualPreview.lotSize ?? '-'}
+                </Typography>
+                {manualPreview.warnings.map((warning) => (
+                  <Typography key={warning} variant="caption" display="block">{warning}</Typography>
+                ))}
+                {manualPreview.reasons.map((reason) => (
+                  <Typography key={reason} variant="caption" display="block">{reason}</Typography>
+                ))}
+              </Alert>
+            )}
+            {manualPreview?.requiresConfirmation && (
+              <FormControlLabel control={<Switch checked={manualConfirm}
+                onChange={(event) => setManualConfirm(event.target.checked)} />}
+                label="我已确认名义金额与方向，允许提交" />
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setManualOpen(false)}>取消</Button>
-          <Button variant="contained" disabled={manualBusy || !manualAccount}
+          <Button onClick={previewManual} disabled={manualBusy || !manualAccount}>预览</Button>
+          <Button variant="contained" disabled={manualBusy || !manualAccount || !manualPreview?.allowed}
             onClick={submitManual}>提交</Button>
         </DialogActions>
       </Dialog>

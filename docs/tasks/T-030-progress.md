@@ -123,6 +123,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 对账：`reconciliation_status` 的 passed/issue/连续失败/差异明细
   - 日志：`audit_log` 按策略目标与 payload.strategyId 过滤
   - 证据：`docs/evidence/T-030/p1-01-strategy-detail-tabs.png`；`tools/e2e/t030-detail-tabs.mjs`
+- [x] P1-02 手工单提交前预览：
+  - 预览显示名义/保证金/可用/合约类型/交易所/解析开平/TIF/环境
+  - 未通过预览禁止提交；名义 >=5 万需勾选二次确认
+  - 提交时按当前字段重新预览，避免旧预览覆盖改价/改量
+  - 证据：`docs/evidence/T-030/p1-02-manual-order-preview.png`；`tools/e2e/t030-manual-preview.mjs`
+  - 仍未做：服务端 previewId/accountVersion 绑定；当前由提交前重校验兜底
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
