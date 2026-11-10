@@ -251,11 +251,11 @@ public class TradingController {
         String offset = normalizeOffset(request.offset());
         String resolvedOffset = String.valueOf(preview.getOrDefault("resolvedOffset", offset));
         String venue = request.exchange() == null || request.exchange().isBlank()
-            ? "SIMLOCAL" : request.exchange().toUpperCase();
+            ? "SIMVENUE" : request.exchange().toUpperCase();
         if ("CTP".equals(venue)) {
             venue = "SIMNOW";
         } else if ("SIM".equals(venue)) {
-            venue = "SIMLOCAL";
+            venue = "SIMVENUE";
         } else if ("SHENGLI".equals(venue)) {
             venue = "SIMSHENGLI";
         }
@@ -468,9 +468,9 @@ public class TradingController {
         }
         if ("OPEN".equals(resolvedOffset)) {
             String venue = request.exchange() == null || request.exchange().isBlank()
-                ? "SIMLOCAL" : request.exchange().trim().toUpperCase();
+                ? "SIMVENUE" : request.exchange().trim().toUpperCase();
             String gateVenue = switch (venue) {
-                case "SIM", "SIMLOCAL", "REPLAY" -> "SIMLOCAL";
+                case "SIM", "SIMLOCAL", "REPLAY" -> "SIMVENUE";
                 case "SIMNOW" -> "SIMNOW";
                 case "SHENGLI", "SIMSHENGLI" -> "SIMSHENGLI";
                 default -> venue;

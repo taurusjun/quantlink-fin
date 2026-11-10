@@ -391,6 +391,7 @@ export default function StrategyCenter() {
   const [copySource, setCopySource] = useState<Strategy | null>(null)
   const [copyName, setCopyName] = useState('')
   const [copyBusy, setCopyBusy] = useState(false)
+  const [rowActionBusy, setRowActionBusy] = useState('')
   const [manualOpen, setManualOpen] = useState(false)
   const [manualAccount, setManualAccount] = useState('')
   const [manualInstrument, setManualInstrument] = useState('ag2612')
@@ -500,7 +501,10 @@ export default function StrategyCenter() {
   }
 
   const openManual = () => {
-    const first = overview?.accounts[0]
+    const accounts = (overview?.accounts ?? [])
+      .filter((item) => item.counterpartyId !== 'SIMLOCAL')
+    const first = accounts.find((item) => item.counterpartyId === 'SIMVENUE')
+      ?? accounts[0]
     setManualAccount(first?.id ?? '')
     setManualPrice('0')
     setManualQty('1')
@@ -844,6 +848,42 @@ export default function StrategyCenter() {
                     </Button>
                     <Button size="small" onClick={() => openEdit(strategy)}>编辑</Button>
                     <Button size="small" onClick={() => openCopy(strategy)}>复制</Button>
+                    {strategy.deploymentId ? (
+                      <Button size="small" color="success"
+                        disabled={rowActionBusy === strategy.id
+                          || String(strategy.deploymentState ?? strategy.deploymentStatus).toUpperCase() === 'ACTIVE'}
+                        onClick={async () => {
+                          if (!window.confirm(`激活策略 ${strategy.id}？`)) return
+                          setRowActionBusy(strategy.id)
+                          try {
+                            await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/activate`, {})
+                            setError(`策略 ${strategy.id} 已激活`)
+                            load()
+                          } catch (ex) {
+                            setError(ex instanceof Error ? ex.message : '激活失败')
+                          } finally {
+                            setRowActionBusy('')
+                          }
+                        }}>激活</Button>
+                    ) : null}
+                    {strategy.deploymentId
+                      && String(strategy.deploymentState ?? strategy.deploymentStatus).toUpperCase() === 'ACTIVE' ? (
+                        <Button size="small" color="warning"
+                          disabled={rowActionBusy === strategy.id}
+                          onClick={async () => {
+                            if (!window.confirm(`停用策略 ${strategy.id}？`)) return
+                            setRowActionBusy(strategy.id)
+                            try {
+                              await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/deactivate`, {})
+                              setError(`策略 ${strategy.id} 已停用`)
+                              load()
+                            } catch (ex) {
+                              setError(ex instanceof Error ? ex.message : '停用失败')
+                            } finally {
+                              setRowActionBusy('')
+                            }
+                          }}>停用</Button>
+                      ) : null}
                   </TableCell>
                 </TableRow>
               ))}
@@ -1042,12 +1082,14 @@ export default function StrategyCenter() {
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Alert severity="info">手工单进入 MANUAL book，不进入策略排名或策略自动收盘。</Alert>
             <TextField select label="账户" value={manualAccount}
-              onChange={(event) => setManualAccount(event.target.value)}>
-              {(overview?.accounts ?? []).map((account) => (
-                <MenuItem key={account.id} value={account.id}>
-                  {account.name} · {account.counterpartyName ?? account.counterpartyId}
-                </MenuItem>
-              ))}
+              onChange={(event) => { setManualAccount(event.target.value); setManualPreview(null) }}>
+              {(overview?.accounts ?? [])
+                .filter((account) => account.counterpartyId !== 'SIMLOCAL')
+                .map((account) => (
+                  <MenuItem key={account.id} value={account.id}>
+                    {account.name} · {account.counterpartyName ?? account.counterpartyId}
+                  </MenuItem>
+                ))}
             </TextField>
             <Stack direction="row" spacing={1}>
               <TextField label="合约" value={manualInstrument} onChange={(event) => setManualInstrument(event.target.value)} fullWidth />

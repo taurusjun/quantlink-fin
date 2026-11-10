@@ -7,6 +7,7 @@ import { useAppUpdate } from '../hooks/useAppUpdate'
 import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
+  Alert,
   AppBar,
   Badge,
   Box,
@@ -19,11 +20,14 @@ import {
   Divider,
   Drawer,
   List,
+  Menu,
+  MenuItem,
   ListItemButton,
   ListItemIcon,
   ListItemText,
   ListSubheader,
   Snackbar,
+  Stack,
   TextField,
   Toolbar,
   Typography,
@@ -95,6 +99,13 @@ export default function AppShell() {
     nextTradingDay: string
     nextGapDays: number | null
   }>(null)
+  const [sessionClock, setSessionClock] = useState<null | {
+    closed: boolean
+    message: string
+    activeSession: string | null
+    minutesToClose: number | null
+    sessions: Array<{ type: string; label: string; start: string; end: string; active: boolean }>
+  }>(null)
   const [connected, setConnected] = useState(false)
   type SystemStatus = {
     environment?: string
@@ -108,6 +119,22 @@ export default function AppShell() {
   const navigate = useNavigate()
   const [reduceOnly, setReduceOnly] = useState(false)
   const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
+  const [emergencyAnchor, setEmergencyAnchor] = useState<null | HTMLElement>(null)
+  const [clockOpen, setClockOpen] = useState(false)
+  const [postClose, setPostClose] = useState<null | {
+    asOf: string
+    positionCount: number
+    positions: Array<{
+      account_id: string
+      instrument_id: string
+      long_qty: number
+      short_qty: number
+      avg_price: number
+      updated_at?: string
+    }>
+    accounts: Array<{ id: string; name: string; balance: number; available: number; margin: number }>
+    sessions: Array<{ type: string; label: string; start: string; end: string; active: boolean }>
+  }>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -141,6 +168,23 @@ export default function AppShell() {
     }
     loadCalendar()
     const timer = window.setInterval(loadCalendar, 3_600_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const loadClock = () => {
+      apiGet<{
+        closed: boolean
+        message: string
+        activeSession: string | null
+        minutesToClose: number | null
+        sessions: Array<{ type: string; label: string; start: string; end: string; active: boolean }>
+      }>('/api/v1/calendar/session-clock?instrumentId=au2612')
+        .then(setSessionClock)
+        .catch(() => setSessionClock(null))
+    }
+    loadClock()
+    const timer = window.setInterval(loadClock, 30_000)
     return () => window.clearInterval(timer)
   }, [])
 
@@ -198,6 +242,14 @@ export default function AppShell() {
       setBusy(false)
     }
   }
+  const openPostClose = () => {
+    setClockOpen(true)
+    setPostClose(null)
+    apiGet<NonNullable<typeof postClose>>('/api/v1/calendar/post-close')
+      .then(setPostClose)
+      .catch(() => setPostClose(null))
+  }
+
   const location = useLocation()
   const kiosk = new URLSearchParams(location.search).get('kiosk') === '1'
 
@@ -250,7 +302,7 @@ export default function AppShell() {
             期权/期货交易平台
           </Typography>
           <Box sx={{ flex: 1 }} />
-          <Box sx={{ display: { xs: 'none', lg: 'flex' }, flexShrink: 0 }}>
+          <Box sx={{ display: { xs: 'none', xl: 'flex' }, flexShrink: 0 }}>
             <MarketTicker />
           </Box>
           <Chip
@@ -263,10 +315,10 @@ export default function AppShell() {
           <Chip
             size="small"
             color={!online ? 'warning' : connected ? 'success' : 'error'}
-            label={!online ? '离线只读'
-              : !connected ? '交易通道断开'
+            label={!online ? '离线'
+              : !connected ? '通道断开'
               : system && !system.marketFresh ? `行情延迟 ${system.marketAgeMs ?? '—'}ms`
-              : '交易通道已连接'}
+              : '通道正常'}
             sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
           />
           {calendar && (
@@ -278,22 +330,38 @@ export default function AppShell() {
                 ? `下一交易日 ${calendar.nextTradingDay}`
                 : `休市 · 下一交易日 ${calendar.nextTradingDay} (${calendar.nextGapDays ?? '—'}天)`}
               onClick={() => navigate('/calendar')}
-              sx={{ display: { xs: 'none', lg: 'inline-flex' }, flexShrink: 0 }}
+              sx={{ display: { xs: 'none', xl: 'inline-flex' }, flexShrink: 0 }}
             />
           )}
-          <Box sx={{ display: { xs: 'none', md: canTrade ? 'flex' : 'none' }, gap: 1, flexShrink: 0 }}>
-            <Button size="small" variant="outlined" color="warning"
-              onClick={() => setEmergency('cancel')} data-testid="kill-cancel-all">
-              全撤
-            </Button>
+          {sessionClock && (
+            <Chip
+              size="small"
+              variant={sessionClock.closed ? 'outlined' : 'filled'}
+              color={sessionClock.closed ? 'default'
+                : (sessionClock.minutesToClose ?? 99) <= 15 ? 'warning' : 'success'}
+              label={sessionClock.closed
+                ? '日盘已收盘 15:00'
+                : sessionClock.message}
+              onClick={openPostClose}
+              sx={{ display: { xs: 'none', md: 'inline-flex' }, flexShrink: 0 }}
+            />
+          )}
+          <Box sx={{ display: { xs: 'none', md: canTrade ? 'block' : 'none' }, flexShrink: 0 }}>
             <Button size="small" variant="outlined" color="error"
-              onClick={() => setEmergency('stop')} data-testid="kill-stop-all">
-              停全部并平仓
+              onClick={(event) => setEmergencyAnchor(event.currentTarget)}>
+              应急
             </Button>
-            <Button size="small" variant={reduceOnly ? 'contained' : 'outlined'} color="warning"
-              onClick={() => setEmergency('reduce')} data-testid="kill-reduce-only">
-              {reduceOnly ? '只减仓中' : '只减仓'}
-            </Button>
+            <Menu anchorEl={emergencyAnchor} open={Boolean(emergencyAnchor)}
+              onClose={() => setEmergencyAnchor(null)}>
+              <MenuItem onClick={() => { setEmergencyAnchor(null); setEmergency('cancel') }}
+                data-testid="kill-cancel-all">全撤</MenuItem>
+              <MenuItem onClick={() => { setEmergencyAnchor(null); setEmergency('stop') }}
+                data-testid="kill-stop-all">停全部并平仓</MenuItem>
+              <MenuItem onClick={() => { setEmergencyAnchor(null); setEmergency('reduce') }}
+                data-testid="kill-reduce-only">
+                {reduceOnly ? '恢复双边交易' : '切换只减仓'}
+              </MenuItem>
+            </Menu>
           </Box>
         </Toolbar>
       </AppBar>}
@@ -379,7 +447,8 @@ export default function AppShell() {
         </Box>
       </Drawer>}
 
-      <Box component="main" id="main-content" sx={{ flex: 1, minWidth: 0, width: '100%', maxWidth: 1680, mx: 'auto', p: 2, mt: kiosk ? 0 : 6 }}>
+      <Box component="main" id="main-content"
+        sx={{ flex: 1, minWidth: 0, width: '100%', maxWidth: 'none', mx: 'auto', p: { xs: 1.5, md: 2.5 }, mt: kiosk ? 0 : 6 }}>
         <Outlet />
       </Box>
 
@@ -403,6 +472,41 @@ export default function AppShell() {
               ))}
           </List>
         </DialogContent>
+      </Dialog>
+
+      <Dialog open={clockOpen} onClose={() => setClockOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>盘后查询</DialogTitle>
+        <DialogContent>
+          {!postClose ? <Typography variant="body2">加载中…</Typography> : (
+            <Stack spacing={1.5}>
+              <Typography variant="body2" color="text.secondary">
+                {postClose.asOf} · 持仓 {postClose.positionCount} 行 · 来自存储快照
+              </Typography>
+              {postClose.sessions?.map((session) => (
+                <Chip key={session.type} size="small"
+                  color={session.active ? 'success' : 'default'}
+                  label={`${session.label} ${session.start}-${session.end}${session.active ? ' · 交易中' : ''}`} />
+              ))}
+              {postClose.accounts.map((account) => (
+                <Box key={account.id} sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }}>
+                  <Typography variant="subtitle2">{account.name} · {account.id}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    权益 {account.balance?.toFixed(2)} · 可用 {account.available?.toFixed(2)} · 保证金 {account.margin?.toFixed(2)}
+                  </Typography>
+                </Box>
+              ))}
+              {postClose.positions.length ? postClose.positions.map((position) => (
+                <Typography key={`${position.account_id}-${position.instrument_id}`} variant="body2">
+                  {position.account_id} · {position.instrument_id} · 多 {position.long_qty} / 空 {position.short_qty}
+                  {' '}· 均价 {Number(position.avg_price ?? 0).toFixed(3)}
+                </Typography>
+              )) : <Alert severity="info">当前没有持仓记录。</Alert>}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClockOpen(false)}>关闭</Button>
+        </DialogActions>
       </Dialog>
 
       <Dialog open={emergency !== null} onClose={() => !busy && setEmergency(null)} fullWidth maxWidth="xs">

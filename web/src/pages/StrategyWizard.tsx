@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
+import CommonConfigFields, {
+  commonConfigToValues,
+  commonValuesToPayload,
+  type CommonConfigData,
+} from '../components/CommonConfigFields'
 import {
-  Alert, Box, Button, Card, CardContent, MenuItem, Stack, Step, StepLabel,
-  Stepper, TextField, Typography,
+  Alert, Box, Button, Card, CardContent, Checkbox, Chip, Divider,
+  FormControlLabel, MenuItem, Stack, Step, StepLabel, Stepper, Switch,
+  TextField, Typography,
 } from '@mui/material'
 
 type Context = {
@@ -21,31 +27,21 @@ type Indicator = {
   name: string
   indicator_type: string
   symbol: string
-  strategyId: string
+  strategy_id?: string | null
   unit: string
-  warning?: number
-  critical?: number
+  params_json?: string
+  warning_threshold?: number | null
+  critical_threshold?: number | null
+  enabled: boolean
 }
 
-const STEPS = ['基本信息', '标的与合约', '风险与模式', '账户与规则']
+const STEPS = ['基本信息', '标的与合约', '风险与模式', '指标与通用配置', '账户与部署']
 
 const TYPES = [
   ['option_quoting', '期权做市'],
   ['simple_hedging', 'Delta 对冲'],
   ['futures_pair', '期货价差'],
   ['custom', '自定义'],
-]
-
-const OPTION_INDICATORS: Indicator[] = [
-  { id: '', name: '平值 IV', indicator_type: 'OPT_ATM_IV', symbol: '', strategyId: '', unit: '%', warning: 35, critical: 50 },
-  { id: '', name: 'IV Rank', indicator_type: 'OPT_IV_RANK', symbol: '', strategyId: '', unit: '', warning: 70, critical: 90 },
-  { id: '', name: '25Δ 风险逆转', indicator_type: 'OPT_25D_RR', symbol: '', strategyId: '', unit: '', warning: 0, critical: 0 },
-]
-
-const PAIR_INDICATORS: Indicator[] = [
-  { id: '', name: '价差', indicator_type: 'PAIR_SPREAD', symbol: '', strategyId: '', unit: '', warning: 0, critical: 0 },
-  { id: '', name: '价差 Z-Score', indicator_type: 'PAIR_ZSCORE', symbol: '', strategyId: '', unit: '', warning: 2, critical: 3 },
-  { id: '', name: '对冲延迟', indicator_type: 'PAIR_HEDGE_LATENCY', symbol: '', strategyId: '', unit: 'ms', warning: 1000, critical: 3000 },
 ]
 
 function systemStrategyId(name: string) {
@@ -70,17 +66,46 @@ export default function StrategyWizard() {
   const [mode, setMode] = useState('SHADOW')
   const [contexts, setContexts] = useState<Context[]>([])
   const [orsId, setOrsId] = useState('')
+  const [indicators, setIndicators] = useState<Indicator[]>([])
+  const [selectedIndicators, setSelectedIndicators] = useState<string[]>([])
+  const [overrideEnabled, setOverrideEnabled] = useState(false)
+  const [overrideValues, setOverrideValues] = useState<Record<string, string>>({})
+  const [globalLoaded, setGlobalLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     apiGet<Context[]>('/api/v1/execution/contexts')
       .then((rows) => {
-        const running = rows.filter((row) => row.status === 'RUNNING')
+        const running = rows
+          .filter((row) => row.status === 'RUNNING' && row.venue_id !== 'SIMLOCAL')
+          .sort((left, right) => {
+            if (left.venue_id === 'SIMVENUE' && right.venue_id !== 'SIMVENUE') return -1
+            if (right.venue_id === 'SIMVENUE' && left.venue_id !== 'SIMVENUE') return 1
+            return left.venue_id.localeCompare(right.venue_id)
+          })
         setContexts(running)
         if (running[0]) setOrsId(running[0].ors_id)
       })
       .catch(() => setContexts([]))
+  }, [])
+
+  useEffect(() => {
+    apiGet<Indicator[]>('/api/v1/indicators')
+      .then((rows) => {
+        const enabled = rows.filter((row) => row.enabled !== false)
+        setIndicators(enabled)
+        setSelectedIndicators((current) => current.length
+          ? current
+          : enabled.filter((row) => !row.strategy_id).slice(0, 3).map((row) => row.id))
+      })
+      .catch(() => setIndicators([]))
+    apiGet<CommonConfigData>('/api/v1/common-config/defaults')
+      .then((data) => {
+        setOverrideValues(commonConfigToValues(data))
+        setGlobalLoaded(true)
+      })
+      .catch(() => setGlobalLoaded(false))
   }, [])
 
   const selected = useMemo(() => contexts.find((row) => row.ors_id === orsId), [contexts, orsId])
@@ -93,8 +118,15 @@ export default function StrategyWizard() {
       maxPosition: Number(maxPosition) || 20,
       maxLoss: Number(maxLoss) || 0,
     },
+    indicators: selectedIndicators,
     mode,
-  }), [underlying, expiry, type, leg2, maxPosition, maxLoss, mode])
+  }), [underlying, expiry, type, leg2, maxPosition, maxLoss, mode, selectedIndicators])
+
+  const toggleIndicator = (id: string, checked: boolean) => {
+    setSelectedIndicators((current) => checked
+      ? [...current, id]
+      : current.filter((item) => item !== id))
+  }
 
   const create = async () => {
     if (!name.trim()) return
@@ -105,7 +137,7 @@ export default function StrategyWizard() {
       await apiPost('/api/v1/strategies', {
         name: strategyId,
         strategyType: type,
-        status: mode === 'LIVE' ? 'ACTIVE' : 'DRAFT',
+        status: 'DRAFT',
         version: 'v0.1.0',
         configJson: JSON.stringify({ ...config, displayName: name.trim() }),
       })
@@ -119,6 +151,32 @@ export default function StrategyWizard() {
           entrySpread: 0.2,
           exitSpread: 0.1,
         })
+      }
+      if (overrideEnabled) {
+        await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/common-config`,
+          commonValuesToPayload(overrideValues))
+      }
+      // Attach copies of the selected indicator definitions to this strategy.
+      // This keeps the shared indicator center unchanged while preserving the
+      // selected type/threshold/params for the new strategy.
+      let index = 0
+      for (const id of selectedIndicators) {
+        const source = indicators.find((row) => row.id === id)
+        if (!source) continue
+        index += 1
+        await apiPost('/api/v1/indicators', {
+          id: `${strategyId}-${source.indicator_type.toLowerCase()}-${index}`,
+          name: `${name.trim()} · ${source.name}`,
+          indicatorType: source.indicator_type,
+          symbol: underlying,
+          strategyId,
+          timeframe: '1m',
+          paramsJson: source.params_json ?? '{}',
+          unit: source.unit,
+          warningThreshold: source.warning_threshold ?? null,
+          criticalThreshold: source.critical_threshold ?? null,
+          enabled: true,
+        }).catch(() => undefined)
       }
       if (selected) {
         await apiPost(`/api/v1/agents/${encodeURIComponent(selected.agent_id)}/strategies`, {
@@ -134,22 +192,6 @@ export default function StrategyWizard() {
           orsId: selected.ors_id,
         })
       }
-      const indicators = type === 'futures_pair' ? PAIR_INDICATORS : OPTION_INDICATORS
-      for (const indicator of indicators) {
-        await apiPost('/api/v1/indicators', {
-          id: `${strategyId}-${indicator.indicator_type.toLowerCase()}`,
-          name: `${name.trim()} · ${indicator.name}`,
-          indicatorType: indicator.indicator_type,
-          symbol: underlying,
-          strategyId,
-          timeframe: '1m',
-          paramsJson: JSON.stringify({ window: 20 }),
-          unit: indicator.unit,
-          warningThreshold: indicator.warning,
-          criticalThreshold: indicator.critical,
-          enabled: true,
-        }).catch(() => undefined)
-      }
       navigate('/strategy-center')
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '创建策略失败')
@@ -158,13 +200,17 @@ export default function StrategyWizard() {
     }
   }
 
-  const canNext = step === 0 ? name.trim().length > 0 : true
+  const canNext = step === 0
+    ? name.trim().length > 0
+    : step === 1
+      ? underlying.trim().length > 0 && (type !== 'futures_pair' || leg2.trim().length > 0)
+      : true
 
   return (
-    <Box sx={{ maxWidth: 920, mx: 'auto' }}>
+    <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
       <Typography variant="h5">新建策略</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        策略 ID 由系统分配；你只需要填写名称。创建后选择账户与规则。
+        策略 ID 由系统分配；指标从指标中心选择，通用执行/风控参数可继承或覆盖。
       </Typography>
       <Stepper activeStep={step} alternativeLabel sx={{ mb: 3 }}>
         {STEPS.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
@@ -206,6 +252,44 @@ export default function StrategyWizard() {
           )}
           {step === 3 && (
             <Stack spacing={2}>
+              <Box>
+                <Typography variant="subtitle2">引用指标</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  从指标中心选择；创建时复制为策略私有指标，不修改共享定义。
+                </Typography>
+                {!indicators.length && <Alert severity="info">指标中心暂无可用指标。</Alert>}
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 0.5 }}>
+                  {indicators.map((indicator) => (
+                    <FormControlLabel key={indicator.id}
+                      control={<Checkbox size="small"
+                        checked={selectedIndicators.includes(indicator.id)}
+                        onChange={(event) => toggleIndicator(indicator.id, event.target.checked)} />}
+                      label={<Stack direction="row" spacing={1} alignItems="center">
+                        <span>{indicator.name}</span>
+                        <Chip size="small" variant="outlined" label={indicator.indicator_type} />
+                        {indicator.strategy_id && <Chip size="small" label="策略私有" />}
+                      </Stack>} />
+                  ))}
+                </Box>
+              </Box>
+              <Divider />
+              <FormControlLabel
+                control={<Switch checked={overrideEnabled}
+                  onChange={(event) => setOverrideEnabled(event.target.checked)} />}
+                label={globalLoaded ? '覆盖全局通用配置' : '通用配置加载中…'} />
+              <Typography variant="body2" color="text.secondary">
+                关闭时继承「通用配置 → 全局默认」；打开后本策略保存自己的执行/风控参数。
+              </Typography>
+              {overrideEnabled && (
+                <CommonConfigFields
+                  values={overrideValues}
+                  onChange={(key, value) => setOverrideValues((current) => ({ ...current, [key]: value }))}
+                />
+              )}
+            </Stack>
+          )}
+          {step === 4 && (
+            <Stack spacing={2}>
               <TextField select label="账户与规则" value={orsId} onChange={(e) => setOrsId(e.target.value)}>
                 <MenuItem value="">暂不部署</MenuItem>
                 {contexts.map((context) => (
@@ -215,13 +299,15 @@ export default function StrategyWizard() {
                 ))}
               </TextField>
               <Alert severity="info">
-                策略 ID 将在提交时由系统生成；默认创建 3 个指标。绑定后不可迁移，换账户/规则请复制策略。
+                创建后部署为 INACTIVE；到策略中心/详情点击「激活」才会开始运行。SimLocal 已从可选柜台移除。
               </Alert>
               <Typography variant="body2">名称：{name || '-'}</Typography>
               <Typography variant="body2">类型：{type}</Typography>
               <Typography variant="body2">标的：{underlying}</Typography>
               {type === 'futures_pair' && <Typography variant="body2">第二腿：{leg2}</Typography>}
               <Typography variant="body2">模式：{mode}</Typography>
+              <Typography variant="body2">指标：{selectedIndicators.length} 个</Typography>
+              <Typography variant="body2">通用配置：{overrideEnabled ? '策略覆盖' : '继承全局'}</Typography>
             </Stack>
           )}
         </CardContent>

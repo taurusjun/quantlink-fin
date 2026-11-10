@@ -117,6 +117,17 @@ export default function ManualBook() {
   const [closePreview, setClosePreview] = useState<ManualPreview | null>(null)
   const [closeConfirm, setCloseConfirm] = useState(false)
   const [closeBusy, setCloseBusy] = useState(false)
+  const [newOpen, setNewOpen] = useState(false)
+  const [newAccount, setNewAccount] = useState('')
+  const [newInstrument, setNewInstrument] = useState('au2612')
+  const [newSide, setNewSide] = useState('B')
+  const [newOffset, setNewOffset] = useState('OPEN')
+  const [newPrice, setNewPrice] = useState('0')
+  const [newQty, setNewQty] = useState('1')
+  const [newTif, setNewTif] = useState('DAY')
+  const [newPreview, setNewPreview] = useState<ManualPreview | null>(null)
+  const [newConfirm, setNewConfirm] = useState(false)
+  const [newBusy, setNewBusy] = useState(false)
   const [ticks, setTicks] = useState<Record<string, { lastPrice: number }>>({})
   const [reduceAccount, setReduceAccount] = useState('')
   const [reduceState, setReduceState] = useState<Record<string, string>>({})
@@ -152,7 +163,13 @@ export default function ManualBook() {
   const openOrders = useMemo(
     () => (data?.orders ?? []).filter((order) => isOpen(order.status)), [data])
   const manualAccounts = useMemo(
-    () => [...new Set((data?.books ?? []).map((book) => book.account_id))].sort(),
+    () => [...new Set((data?.books ?? []).map((book) => book.account_id))]
+      .filter((account) => account !== 'SIMLOCAL-001')
+      .sort((left, right) => {
+        if (left === 'SIMVENUE-001' && right !== 'SIMVENUE-001') return -1
+        if (right === 'SIMVENUE-001' && left !== 'SIMVENUE-001') return 1
+        return left.localeCompare(right)
+      }),
     [data])
 
   const cancel = async (order: Order) => {
@@ -259,6 +276,77 @@ export default function ManualBook() {
     }
   }
 
+  const venueForAccount = (account: string) => {
+    if (account.startsWith('SIMVENUE')) return 'SIMVENUE'
+    if (account.startsWith('SIMSHENGLI') || account === 'TEST-SHENGLI') return 'SIMSHENGLI'
+    if (account.startsWith('SIMNOW') || account === 'TEST-001') return 'SIMNOW'
+    return 'SIMVENUE'
+  }
+
+  const newOrderPayload = () => ({
+    accountId: newAccount,
+    instrumentId: newInstrument,
+    side: newSide,
+    price: Number(newPrice),
+    qty: Number(newQty),
+    exchange: venueForAccount(newAccount),
+    offset: newOffset,
+    timeInForce: newTif,
+    orderType: 'LIMIT',
+  })
+
+  const openNewOrder = () => {
+    const preferred = manualAccounts.find((account) => account === 'SIMVENUE-001')
+      ?? manualAccounts[0] ?? ''
+    setNewAccount(preferred)
+    setNewInstrument('au2612')
+    setNewSide('B')
+    setNewOffset('OPEN')
+    setNewPrice(String(ticks.au2612?.lastPrice ?? 0))
+    setNewQty('1')
+    setNewTif('DAY')
+    setNewPreview(null)
+    setNewConfirm(false)
+    setNewOpen(true)
+  }
+
+  const previewNewOrder = async () => {
+    if (!newAccount) return
+    setNewBusy(true)
+    setError('')
+    try {
+      const preview = await apiPost<ManualPreview>('/api/v1/manual/orders/preview', newOrderPayload())
+      setNewPreview(preview)
+      setNewConfirm(false)
+      if (!preview.allowed) setError(`预览未通过：${preview.reasons.join('；')}`)
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '手工单预览失败')
+    } finally {
+      setNewBusy(false)
+    }
+  }
+
+  const submitNewOrder = async () => {
+    if (!newPreview?.allowed) return
+    if (newPreview.requiresConfirmation && !newConfirm) {
+      setError('名义金额超过阈值，请勾选二次确认')
+      return
+    }
+    setNewBusy(true)
+    try {
+      const result = await apiPost<{ clientOrderId: number; status: string }>(
+        '/api/v1/manual/orders', { ...newOrderPayload(), confirm: true })
+      setMessage(`手工单 ${result.clientOrderId}: ${result.status}`)
+      setNewOpen(false)
+      setNewPreview(null)
+      load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '手工单提交失败')
+    } finally {
+      setNewBusy(false)
+    }
+  }
+
   const reduceOn = reduceState[`reduce_only:account:${reduceAccount}`] === 'true'
     || reduceState['reduce_only'] === 'true'
 
@@ -275,6 +363,7 @@ export default function ManualBook() {
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
           <Chip size="small" label={`${data?.books.length ?? 0} 个手工簿`} />
           <Chip size="small" label={`${openOrders.length} 个未完成订单`} />
+          <Button size="small" variant="contained" onClick={openNewOrder}>新建手工单</Button>
           <Button size="small" variant="outlined" onClick={load}>刷新</Button>
         </Stack>
       </Stack>
@@ -403,6 +492,79 @@ export default function ManualBook() {
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
         asOf {data?.asOf ? new Date(data.asOf).toLocaleString('zh-CN') : '-'}
       </Typography>
+
+      <Dialog open={newOpen} onClose={() => !newBusy && setNewOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>新建手工单</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Alert severity="info">手工单进入 MANUAL book，不进入策略排名或策略自动收盘。</Alert>
+            <TextField select label="账户" value={newAccount}
+              onChange={(event) => { setNewAccount(event.target.value); setNewPreview(null) }} fullWidth>
+              {manualAccounts.map((account) => (
+                <MenuItem key={account} value={account}>{account}</MenuItem>
+              ))}
+            </TextField>
+            <TextField label="合约" value={newInstrument}
+              onChange={(event) => {
+                const instrument = event.target.value
+                setNewInstrument(instrument)
+                const tick = ticks[instrument]
+                if (tick?.lastPrice) setNewPrice(String(tick.lastPrice))
+                setNewPreview(null)
+              }} fullWidth />
+            <Stack direction="row" spacing={1}>
+              <TextField select label="方向" value={newSide}
+                onChange={(event) => { setNewSide(event.target.value); setNewPreview(null) }} sx={{ width: 120 }}>
+                <MenuItem value="B">买</MenuItem>
+                <MenuItem value="S">卖</MenuItem>
+              </TextField>
+              <TextField select label="开平" value={newOffset}
+                onChange={(event) => { setNewOffset(event.target.value); setNewPreview(null) }} sx={{ width: 140 }}>
+                <MenuItem value="OPEN">开仓</MenuItem>
+                <MenuItem value="CLOSE">平仓</MenuItem>
+                <MenuItem value="CLOSE_TODAY">平今</MenuItem>
+              </TextField>
+              <TextField label="价格" value={newPrice}
+                onChange={(event) => { setNewPrice(event.target.value); setNewPreview(null) }} fullWidth />
+            </Stack>
+            <Stack direction="row" spacing={1}>
+              <TextField label="数量" value={newQty}
+                onChange={(event) => { setNewQty(event.target.value); setNewPreview(null) }} sx={{ width: 140 }} />
+              <TextField select label="TIF" value={newTif}
+                onChange={(event) => { setNewTif(event.target.value); setNewPreview(null) }} sx={{ width: 120 }}>
+                <MenuItem value="DAY">DAY</MenuItem>
+                <MenuItem value="IOC">IOC</MenuItem>
+                <MenuItem value="FOK">FOK</MenuItem>
+              </TextField>
+              <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
+                规则：{venueForAccount(newAccount)} · 交易所 SHFE
+              </Typography>
+            </Stack>
+            {newPreview && (
+              <Alert severity={!newPreview.allowed ? 'error'
+                : newPreview.requiresConfirmation ? 'warning' : 'success'}>
+                名义 {money(newPreview.notional)} · 保证金 {money(newPreview.margin)}
+                {' · '}可用 {money(newPreview.available)}
+                <br />
+                解析开平 {newPreview.resolvedOffset ?? newOffset} · 交易所 {newPreview.exchange ?? '-'}
+                {newPreview.reasons.map((reason) => <div key={reason}>{reason}</div>)}
+                {newPreview.warnings.map((warning) => <div key={warning}>{warning}</div>)}
+              </Alert>
+            )}
+            {newPreview?.requiresConfirmation && (
+              <FormControlLabel control={<Switch checked={newConfirm}
+                onChange={(event) => setNewConfirm(event.target.checked)} />}
+                label="名义金额超过阈值，确认提交" />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setNewOpen(false)} disabled={newBusy}>取消</Button>
+          <Button onClick={previewNewOrder} disabled={newBusy || !newAccount}>预览</Button>
+          <Button variant="contained" onClick={submitNewOrder}
+            disabled={newBusy || !newPreview?.allowed}>提交</Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={Boolean(close)} onClose={() => !closeBusy && setClose(null)} fullWidth maxWidth="sm">
         <DialogTitle>手工簿平仓 · {close?.instrument_id}</DialogTitle>

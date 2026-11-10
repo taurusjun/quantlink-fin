@@ -290,6 +290,25 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [ ] P1-11 E2E 测试数据清理/隔离未完成
 - [ ] P2-01~07 体验项未全部完成
 
+## 2026-11-10 交易员体验修复
+
+- [x] 新建策略向导按 V1 引导补齐：
+  - 5 步：基本信息、标的与合约、风险与模式、指标与通用配置、账户与部署
+  - 指标从指标中心多选，创建时复制为策略私有指标
+  - 通用配置支持继承全局或策略覆盖；覆盖走 `/strategies/{id}/common-config`
+  - 创建后部署为 INACTIVE，需人工激活
+- [x] 策略列表行增加「激活 / 停用」入口，调用 deployment activate/deactivate
+- [x] 手工簿增加「新建手工单」入口，支持账户/合约/方向/开平/价格/数量/TIF、预览、二次确认、提交
+- [x] 顶部全撤/停全部并平仓/只减仓收进「应急」菜单，不再占用页面开头
+- [x] 主内容取消 1680px 宽度上限；顶部状态缩短并在窄屏自动隐藏次要项，900/760px 无横向裁切
+- [x] SimLocal 从新建策略、手工下单、手工簿账户选择中移除；手工单默认 SIMVENUE，后端空交易所默认也改为 SIMVENUE
+- [x] 收盘时间管理：
+  - `/api/v1/calendar/session-clock` 返回日盘/夜盘起止、当前活跃时段、剩余收盘分钟
+  - 顶栏显示「日盘已收盘 15:00」或「日盘/夜盘 xx:xx 收盘，剩余 N 分钟」
+  - 点击收盘状态打开盘后查询
+- [x] 盘后查询：`/api/v1/calendar/post-close` 返回账户权益/可用/保证金和存储持仓；SIMVENUE-001 当前返回 au2612C920 多 1
+- [x] 验证：`t030-trader-ux`、`t030-smoke` 通过，页面 900/760px 无横向溢出
+
 ## Anti-stop hook
 
 `/Users/wangjun/.config/opencode/plugins/anti-stop/index.js` subscribes to `session.idle`, reads this
