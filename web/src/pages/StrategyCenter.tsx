@@ -410,7 +410,7 @@ export default function StrategyCenter() {
   const [error, setError] = useState('')
   const [tab, setTab] = useState(0)
   const [detailInitialTab, setDetailInitialTab] = useState(0)
-  const deepLinkOpened = useRef(false)
+  const deepLinkOpened = useRef('')
   const [detail, setDetail] = useState<StrategyDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [accountDetail, setAccountDetail] = useState<AccountDetail | null>(null)
@@ -766,8 +766,12 @@ export default function StrategyCenter() {
 
   useEffect(() => {
     const strategyId = searchParams.get('strategyId')
-    if (!strategyId || deepLinkOpened.current) return
-    deepLinkOpened.current = true
+    if (!strategyId) {
+      deepLinkOpened.current = ''
+      return
+    }
+    if (deepLinkOpened.current === strategyId) return
+    deepLinkOpened.current = strategyId
     openStrategy(strategyId, searchParams.get('tab') === 'messages' ? 8 : 0)
     setSearchParams((current) => {
       const next = new URLSearchParams(current)

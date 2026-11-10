@@ -575,7 +575,10 @@ export default function AppShell() {
         action={count > 0 ? (
           <Button color="inherit" size="small" onClick={() => {
             setMessage('')
-            navigate('/strategy-center')
+            const strategyId = alerts[0]?.strategy_id
+            navigate(strategyId
+              ? `/strategy-center?strategyId=${encodeURIComponent(strategyId)}&tab=messages`
+              : '/strategy-center')
           }}>
             查看策略
           </Button>

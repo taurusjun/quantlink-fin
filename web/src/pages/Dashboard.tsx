@@ -229,7 +229,7 @@ export default function Dashboard() {
               <StrategyCard key={strategy.id} strategy={strategy} live={live}
                 source={source} pnl={pnl} indicators={indicators}
                 liveIndicators={liveIndicators} alerts={alerts.filter((alert) => alert.strategy_id === strategy.id)}
-                onOpen={() => navigate('/strategy-center')} />
+                onOpen={() => navigate(`/strategy-center?strategyId=${encodeURIComponent(strategy.id)}`)} />
             ))}
           </Box>
 
