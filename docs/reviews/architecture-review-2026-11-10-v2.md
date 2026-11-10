@@ -383,3 +383,15 @@ sequence 改成“启动时读一次 + 内存自增 + 定期异步落盘”；or
 | P0-05 / P0-07 | CTP Adapter 回传 deployment 上下文 + 严格 fencing；回调不再阻塞 Aeron（有界队列/计数）、去同步落盘与每 tick 日志 | 190 构建机 `tools/build_ctp_aeron.sh` 编译通过 |
 
 最终状态：**21 项全部关闭**（P0 8/8、P1 13/13、P2 7/7）。全量 `gradlew test` 通过，影子库可从零建立并包含 `position_ledger` / `trade_dlq` / `position_reconciliation`。
+
+## 8. 环境核查结果（190，2026-11-10）
+
+只读 SQL 与配置键比对，未输出任何密钥。
+
+| 检查 | 结果 | 结论 |
+|---|---|---|
+| `books` 旧规则行 | `legacy=0 / total=3` | P0-02 的 book_id 冲突在该库未发生 |
+| `instrument_fees` 覆盖 | 已交易 `(account, instrument)` 缺失 = 0，费率行 18 条 | P0-01 的手续费触发概率低 |
+| `control.env` 环境 | `QF_ENVIRONMENT=SHADOW`、`QF_AERON_ENABLED=true`、`QF_MARKET_AUTO=false`、`QF_AGENT_TOKEN` 已配置 | P2-01/P2-04 的前置条件满足 |
+| `control.env` 键差异 | 190 多出 `QF_STRATEGY_CANARY`（无代码读取，属遗留）；示例缺 `QF_SIM_ENABLED`、`QF_CALENDAR_FILE` | 已补进 `deploy/control.env.example` |
+| agent 配置 | `runtime-agent-simnow.properties` 仍用显式 `instance.*` 静态实例，而示例是空 `instances` + 按部署表生成 | 两种机制并存，迁移到部署表前不要清空 |
