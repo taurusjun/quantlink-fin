@@ -95,7 +95,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] T-030-43 策略 PnL 快照与 WebSocket 推送
 - [x] T-030-46 Pair 真实双腿 E2E
 - [x] T-030-47 SimNow 账户定时查询（CTP adapter 30s，`account_pnl_snapshot` 持续更新）
-- [ ] T-030-48 费率/保证金定时刷新验收：服务已修 WorkingDirectory，timer 已为工作日 15:05；需在 15:05 或维护窗确认 `instrument_fees/instrument_margins.updated_at` 刷新（当前 CTP ORS HALTED，最近 15:40/15:56 执行失败）
+- [ ] T-030-48 费率/保证金定时刷新验收：服务已修 WorkingDirectory，timer 已为工作日 15:05 + 夜盘后 02:35；需在窗口确认 `instrument_fees/instrument_margins.updated_at` 刷新（当前 CTP ORS HALTED，最近 15:40/15:56 执行失败）
 - [ ] T-030-44 驾驶舱完全数据驱动（组合层仍 2 秒轮询；T-018 图表/数据龄未完整）
 - [ ] T-030-45 SimNow 资金流水/preBalance 与非零出入金验收
 
@@ -403,6 +403,16 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - `iv_atm_au=16.633419`、`iv_rank_au=35.000000 samples=20`、`rr25_au=0.023727 OK`
   - 修复 YYMM 到期解析（2612→2026-12）和期权指标估值日
   - 明细：`docs/evidence/T-030/iv_rank_25d_history_20261110.csv`
+
+## 2026-11-10 日终结算任务
+
+- [x] SBE `PositionSnapshotV2` 增加 `settlementPrice`
+- [x] CTP adapter 从 `CThostFtdcInvestorPositionField.SettlementPrice` 回传结算价
+- [x] `instrument_settlement_prices` + `SettlementPriceMapper`
+- [x] `SettlementTask`：只处理 CTP 账户；15:20 日盘后执行；缺任一持仓结算价则 fail-closed
+- [x] 调度器注册 `settlement`（`0 20 15 * * MON-FRI`），运行历史可见
+- [ ] 真实验收：等待 CTP 15:00 后发布当日结算价，确认 `instrument_settlement_prices` 有值、`SettlementService` 完成 rollover
+- 夜盘 02:35 的费率刷新不会做持仓 rollover；rollover 仍只发生在日终结算
 
 ## Anti-stop hook
 
