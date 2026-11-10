@@ -397,6 +397,7 @@ public class StrategyCenterController {
         out.put("margin", snapshot == null ? null : snapshot.get("margin"));
         out.put("snapshotSource", snapshot == null ? "NO_SNAPSHOT" : snapshot.get("source"));
         out.put("snapshotAsOf", snapshot == null ? null : snapshot.get("as_of"));
+        out.put("preCloseEquity", snapshot == null ? null : snapshot.get("pre_close_equity"));
         out.put("stale", snapshot == null || Boolean.TRUE.equals(snapshot.get("stale")));
         out.put("active", row.get("active"));
         out.put("status", row.get("status"));

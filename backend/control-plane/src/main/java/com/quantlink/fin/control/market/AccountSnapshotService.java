@@ -41,8 +41,9 @@ public class AccountSnapshotService {
             return;
         }
         String tradingDay = calendar.tradingDayForNow().toString();
+        Double preCloseEquity = mapper.previousEquity(accountId, tradingDay);
         mapper.insertPnlSnapshot(accountId, tradingDay, balance, available, margin, commission,
-            realized, unrealized, fees, deposit, withdraw, snapshotAtNanos);
+            realized, unrealized, fees, deposit, withdraw, preCloseEquity, snapshotAtNanos);
     }
 
     public Map<String, Object> latest(String accountId) {

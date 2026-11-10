@@ -12,13 +12,22 @@
 
     <insert id="insertPnlSnapshot">
         INSERT INTO account_pnl_snapshot
-            (account_id, trading_day, as_of, equity, cash, available, margin, deposit, withdraw,
-             realized, unrealized, fees, source, stale)
+            (account_id, trading_day, as_of, equity, cash, available, margin, pre_close_equity,
+             deposit, withdraw, realized, unrealized, fees, source, stale)
         VALUES (#{accountId}, #{tradingDay}::date, to_timestamp(#{snapshotAt} / 1000000000.0),
-                #{balance}, 0, #{available}, #{margin}, #{deposit}, #{withdraw},
+                #{balance}, 0, #{available}, #{margin}, #{preCloseEquity}, #{deposit}, #{withdraw},
                 #{realized}, #{unrealized}, #{fees}, 'COUNTER', FALSE)
         ON CONFLICT (account_id, trading_day, as_of) DO NOTHING
     </insert>
+
+    <select id="previousEquity" resultType="java.lang.Double">
+        SELECT equity
+        FROM account_pnl_snapshot
+        WHERE account_id = #{accountId}
+          AND trading_day &lt; #{tradingDay}::date
+        ORDER BY as_of DESC
+        LIMIT 1
+    </select>
 
     <select id="pnlComponents" resultType="java.util.Map">
         SELECT

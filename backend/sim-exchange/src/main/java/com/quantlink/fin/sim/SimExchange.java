@@ -358,6 +358,14 @@ public final class SimExchange {
             .toList();
     }
 
+    public synchronized double markPrice(String instrumentId) {
+        Book book = books.get(instrumentId);
+        if (book == null || book.bidPrices.length == 0 || book.askPrices.length == 0) return 0;
+        double bid = book.bidPrices[0];
+        double ask = book.askPrices[0];
+        return bid > 0 && ask > 0 ? (bid + ask) / 2 : 0;
+    }
+
     public synchronized double cash() {
         return cash;
     }

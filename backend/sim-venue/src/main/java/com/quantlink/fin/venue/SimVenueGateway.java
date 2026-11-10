@@ -3,6 +3,7 @@ package com.quantlink.fin.venue;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.quantlink.fin.aeron.AccountSnapshotPublisher;
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataPublisher;
 import com.quantlink.fin.aeron.MarketDataSubscriber;
@@ -67,6 +68,8 @@ public final class SimVenueGateway implements AutoCloseable {
     private final Subscription cancelRequests;
     private final Publication orderUpdates;
     private final Publication trades;
+    private final AccountSnapshotPublisher accountSnapshots;
+    private long lastAccountSnapshotAt;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[8192]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
     private static final int RECENT_ORDER_LIMIT = 10_000;
@@ -101,6 +104,7 @@ public final class SimVenueGateway implements AutoCloseable {
         this.cancelRequests = aeron.addSubscription(config.cancelChannel(), config.cancelStream());
         this.orderUpdates = aeron.addPublication(config.updateChannel(), config.updateStream());
         this.trades = aeron.addPublication(config.tradeChannel(), config.tradeStream());
+        this.accountSnapshots = new AccountSnapshotPublisher(aeron);
         seedRecentOrders();
     }
 
@@ -139,7 +143,28 @@ public final class SimVenueGateway implements AutoCloseable {
             cancels[0]++;
         }, fragmentLimit);
         writeHealth();
+        publishAccountSnapshot();
         return work + orders[0] + cancels[0];
+    }
+
+    private void publishAccountSnapshot() {
+        long now = System.currentTimeMillis();
+        if (now - lastAccountSnapshotAt < 1000) return;
+        lastAccountSnapshotAt = now;
+        SimExchange.SimAccount account = exchange.account();
+        double marketValue = 0;
+        double positionProfit = 0;
+        for (SimExchange.SimPosition position : exchange.positionsSnapshot()) {
+            if (position.netQty() == 0) continue;
+            double mark = exchange.markPrice(position.instrumentId());
+            if (mark <= 0) mark = position.avgPrice();
+            marketValue += position.netQty() * mark;
+            positionProfit += position.netQty() * (mark - position.avgPrice());
+        }
+        double equity = account.cash() + marketValue;
+        accountSnapshots.publish(config.accountId(), equity, equity, 0, 0,
+            account.fees(), account.realisedPnl(), positionProfit, 0, 0,
+            System.currentTimeMillis() * 1_000_000L);
     }
 
     private void onMarketData(MarketDataMessage message) {
@@ -355,5 +380,6 @@ public final class SimVenueGateway implements AutoCloseable {
         cancelRequests.close();
         orderUpdates.close();
         trades.close();
+        accountSnapshots.close();
     }
 }

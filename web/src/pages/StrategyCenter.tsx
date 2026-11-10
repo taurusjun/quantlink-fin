@@ -81,6 +81,7 @@ type Account = {
   margin?: number
   snapshotSource?: string
   snapshotAsOf?: string
+  preCloseEquity?: number
   stale?: boolean
   active?: boolean
   status?: string
@@ -1800,6 +1801,9 @@ function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
         快照 {detail.account.snapshotSource ?? 'NO_SNAPSHOT'}
         {detail.account.snapshotAsOf ? ` · ${new Date(detail.account.snapshotAsOf).toLocaleString('zh-CN')}` : ''}
         {detail.account.stale ? ' · STALE' : ''}
+        {detail.account.preCloseEquity != null && detail.account.equity != null
+          ? ` · 上日权益 ${money(detail.account.preCloseEquity)} · 日变动 ${money(detail.account.equity - detail.account.preCloseEquity)}`
+          : ' · 上日权益 N/A'}
       </Typography>
       <Alert severity={difference === 0 ? 'success' : 'warning'}>
         账户 {detail.summary.accountNet} = 策略 {detail.summary.strategyNet} + 手工 {detail.summary.manualNet}

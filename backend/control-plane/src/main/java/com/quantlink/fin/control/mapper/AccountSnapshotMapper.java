@@ -26,7 +26,11 @@ public interface AccountSnapshotMapper {
                           @Param("fees") double fees,
                           @Param("deposit") double deposit,
                           @Param("withdraw") double withdraw,
+                          @Param("preCloseEquity") Double preCloseEquity,
                           @Param("snapshotAt") long snapshotAtNanos);
+
+    Double previousEquity(@Param("accountId") String accountId,
+                          @Param("tradingDay") String tradingDay);
 
     Map<String, Object> pnlComponents(@Param("accountId") String accountId,
                                       @Param("snapshotAt") long snapshotAtNanos);

@@ -219,13 +219,14 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] P0-01 账户快照口径：
   - 账户列表/详情 `equity/available/margin` 只读最新 `account_pnl_snapshot`；无快照显示 N/A，不再用 `accounts.balance` 冒充
   - 显示 snapshot source/as_of/stale
-  - TEST-001/TEST-SHENGLI 从柜台快照回填 available/margin；SIMVENUE/SIMLOCAL 明确 N/A
-  - 仍未做：为 SimVenue/SimLocal 增加柜台快照发布（当前 N/A 是诚实降级）
+  - SimVenue/SimLocal 已通过 `AccountSnapshotPublisher` 每秒发布柜台快照；实测四账户均有 COUNTER 快照：
+    `SIMLOCAL-001 9,823,010.49`、`SIMVENUE-001 9,999,998.16`、`TEST-001 22,579,969.04`、`TEST-SHENGLI 951,444.92`
+  - 模拟柜台当前为现金账户模型：`margin=0, available=equity`
 - [x] P0-03 账户 PnL 字段分离（部分）：
   - `cash` 不再写 available；新增 `available/margin/pre_close_equity` 列
   - 最新行从 `account_snapshots` 回填 available/margin
-  - 仍未做：pre_close_equity 基准与 AccountRegister 资金流水
-- [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL 无柜台快照源（显示 N/A）。
+  - `pre_close_equity` 已接入上一交易日快照查询；当前历史同日，暂无上一日样本
+  - 仍未做：AccountRegister 资金流水与非零出入金 E2E
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
 
