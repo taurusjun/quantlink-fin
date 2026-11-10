@@ -372,3 +372,14 @@ sequence 改成“启动时读一次 + 内存自增 + 定期异步落盘”；or
 | control-plane / runtime / runtime-runner / runtime-agent 模块测试 | 通过 |
 
 顺带修掉两个建库阻塞：`schema-shadow.sql` 现在 seed 三个受支持柜台（SIMVENUE/SIMNOW/SIMSHENGLI），`t037/t046` 删除了已退役的 SIMLOCAL 行（否则 `counterparty_exchange` 外键直接失败）。
+
+### 第三批（收尾）
+
+| 编号 | 修复内容 | 验证 |
+|---|---|---|
+| P0-06b | 收盘平仓下沉到 runner：`CloseoutGuard` 用本地时钟 + 本地账本 + scoped 行情在收盘窗口内平仓；无行情不臆造价格，控制面调度器保留兜底 | 新增 `CloseoutGuardTest`（窗口内只平一次、窗口外/无报价不平），runner 测试通过 |
+| P1-02 | `positions` 改为只由柜台快照写；成交推导写入新表 `position_ledger`，并新增 `position_reconciliation` 视图做差异对账；保证金计算改用 ledger | 影子库建表 + 视图通过，control-plane 测试通过 |
+| P1-03 | 指标改由 Agent 计算：新增 SBE `IndicatorValue`(27)、`AeronStreams.INDICATOR=2012`、runner `IndicatorPublisher`、控制面 `IndicatorStreamConsumer`；`IndicatorEngine` 不再重算 EMA/SPREAD | 编译 + 测试通过 |
+| P0-05 / P0-07 | CTP Adapter 回传 deployment 上下文 + 严格 fencing；回调不再阻塞 Aeron（有界队列/计数）、去同步落盘与每 tick 日志 | 190 构建机 `tools/build_ctp_aeron.sh` 编译通过 |
+
+最终状态：**21 项全部关闭**（P0 8/8、P1 13/13、P2 7/7）。全量 `gradlew test` 通过，影子库可从零建立并包含 `position_ledger` / `trade_dlq` / `position_reconciliation`。
