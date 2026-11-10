@@ -4,7 +4,10 @@ import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.ScopedReconciliationService;
+import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import com.quantlink.fin.control.market.StrategyRuntimeCache;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.server.ResponseStatusException;
 import com.quantlink.fin.control.market.SimLocalVenueReconciler;
 import com.quantlink.fin.control.market.SimVenueReconciler;
 import com.quantlink.fin.control.market.CtpVenueReconciler;
@@ -25,6 +28,7 @@ public class StrategyRuntimeController {
     private final CommonConfigStore commonConfigStore;
     private final StrategyPositionService positions;
     private final StrategyRuntimeCache runtime;
+    private final StrategyCenterMapper accessMapper;
     private final StrategyOrderMapper orders;
     private final ReconciliationController reconciliation;
     private final SimLocalVenueReconciler venueReconciler;
@@ -39,6 +43,7 @@ public class StrategyRuntimeController {
     public StrategyRuntimeController(CommonConfigStore commonConfigStore,
                                      StrategyPositionService positions,
                                      StrategyRuntimeCache runtime,
+                                     StrategyCenterMapper accessMapper,
                                      StrategyOrderMapper orders,
                                      ReconciliationController reconciliation,
                                      SimLocalVenueReconciler venueReconciler,
@@ -53,6 +58,7 @@ public class StrategyRuntimeController {
         this.commonConfigStore = commonConfigStore;
         this.positions = positions;
         this.runtime = runtime;
+        this.accessMapper = accessMapper;
         this.orders = orders;
         this.reconciliation = reconciliation;
         this.venueReconciler = venueReconciler;
@@ -63,6 +69,20 @@ public class StrategyRuntimeController {
         this.accountRiskLimits = accountRiskLimits;
         this.scopedReconciliation = scopedReconciliation;
         this.reconciliationGateEnabled = reconciliationGateEnabled;
+    }
+
+    private void requireAccount(Authentication authentication, String accountId) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED,
+                "authentication required");
+        }
+        String username = authentication.getName();
+        if (accessMapper.userIsAdmin(username) > 0) return;
+        java.util.List<String> allowed = accessMapper.allowedAccountIds(username);
+        if (allowed == null || !allowed.contains(accountId)) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,
+                "account permission denied");
+        }
     }
 
     @GetMapping("/common")
@@ -76,7 +96,8 @@ public class StrategyRuntimeController {
      * not publish risk-increasing orders when this snapshot is stale.
      */
     @GetMapping("/risk")
-    public Map<String, Object> risk(@RequestParam String strategyId) {
+    public Map<String, Object> risk(@RequestParam String strategyId,
+                                    Authentication authentication) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("strategyId", strategyId);
         out.put("limits", commonConfigStore.effective(strategyId));
@@ -101,6 +122,9 @@ public class StrategyRuntimeController {
         out.put("maxPosition", maxPosition == null ? 0 : maxPosition);
         Map<String, Object> account = orders.findStrategyAccount(strategyId);
         String accountId = account == null ? null : String.valueOf(account.get("account_id"));
+        // P1-09: the risk snapshot exposes positions, PnL and available funds.
+        // Enforce the same account-level permission as the strategy center.
+        requireAccount(authentication, accountId);
         out.put("accountId", accountId);
         out.put("available", account == null ? null : account.get("available"));
         String venueType = account == null || account.get("venue_type") == null
