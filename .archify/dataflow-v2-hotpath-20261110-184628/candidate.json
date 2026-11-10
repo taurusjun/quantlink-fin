@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "quantlink-fin V2 热路径：行情 → 决策 → 报单 → 回报 → 账本",
+    "locale": "zh-CN",
+    "output": ".archify/dataflow-v2-hotpath-20261110-184628/quantlink-fin-v2-hotpath.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/taurusjun/quantlink-fin.git",
+      "provider": "github",
+      "revision": "0c9aace9173dd2364975e81b804b6a36521d308f"
+    },
+    "views": [
+      {
+        "id": "market",
+        "label": "行情链路",
+        "focus": ["ctp_md", "sim_md", "md_lane", "runner"],
+        "note": "行情只经 Aeron 直达 Runner，每个 tick 不落库"
+      },
+      {
+        "id": "order",
+        "label": "报单与回报",
+        "focus": ["runner", "order_lane", "ors", "simvenue", "ledger"],
+        "note": "本地风控通过后直发执行流，回报回到本地账本"
+      }
+    ]
+  },
+  "stages": [
+    { "label": "行情源" },
+    { "label": "Aeron 行情流" },
+    { "label": "策略与本地风控" },
+    { "label": "Aeron 执行流" },
+    { "label": "柜台执行与回报" }
+  ],
+  "nodes": [
+    {
+      "id": "ctp_md",
+      "type": "backend",
+      "label": "CTP 行情",
+      "sublabel": "ORS 内 CTP Adapter",
+      "tag": "1100 / 1110",
+      "stage": 0,
+      "row": 0,
+      "sources": [
+        { "path": "ctp-adapter/src/ctp_aeron_bridge.h", "line": 336, "end_line": 353 }
+      ]
+    },
+    {
+      "id": "sim_md",
+      "type": "backend",
+      "label": "SimVenue 行情",
+      "sublabel": "撮合行情 · 账户快照",
+      "tag": "1001 / 2007",
+      "stage": 0,
+      "row": 2,
+      "sources": [
+        { "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueMain.java", "line": 17, "end_line": 25 },
+        { "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueGateway.java", "line": 105, "end_line": 107 }
+      ]
+    },
+    {
+      "id": "md_lane",
+      "type": "messagebus",
+      "label": "Aeron 行情流",
+      "sublabel": "MarketData",
+      "tag": "stream 1001",
+      "stage": 1,
+      "row": 1,
+      "sources": [
+        { "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java", "line": 3, "end_line": 5 },
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronMarketData.java", "line": 20, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Strategy Runner",
+      "sublabel": "tick → 决策 → 风控",
+      "tag": "hot path",
+      "stage": 2,
+      "row": 1,
+      "sources": [
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java", "line": 195, "end_line": 217 },
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java", "line": 44, "end_line": 52 }
+      ]
+    },
+    {
+      "id": "ledger",
+      "type": "backend",
+      "label": "Agent 账本",
+      "sublabel": "FIFO PnL · 持仓归属",
+      "tag": "2010 / 2011",
+      "stage": 2,
+      "row": 3,
+      "sources": [
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/StrategyPnlPublisher.java", "line": 19, "end_line": 28 },
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java", "line": 113, "end_line": 120 }
+      ]
+    },
+    {
+      "id": "order_lane",
+      "type": "messagebus",
+      "label": "Aeron 执行流",
+      "sublabel": "报单 / 撤单 / 回报 / 成交",
+      "tag": "2100 / 3140",
+      "stage": 3,
+      "row": 1,
+      "sources": [
+        { "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java", "line": 6, "end_line": 23 }
+      ]
+    },
+    {
+      "id": "ors",
+      "type": "backend",
+      "label": "ORS · CTP Adapter",
+      "sublabel": "CTP 报单 / 回报",
+      "tag": "1 账户 = 1 ORS",
+      "stage": 4,
+      "row": 0,
+      "sources": [
+        { "path": "deploy/runtime-agent-simnow.properties.example", "line": 18, "end_line": 22 },
+        { "path": "ctp-adapter/src/ctp_aeron_bridge.h", "line": 209, "end_line": 224 }
+      ]
+    },
+    {
+      "id": "simvenue",
+      "type": "backend",
+      "label": "SimVenue",
+      "sublabel": "撮合 · 成交回报",
+      "tag": "3140-3143",
+      "stage": 4,
+      "row": 2,
+      "sources": [
+        { "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueMain.java", "line": 17, "end_line": 25 }
+      ]
+    }
+  ],
+  "flows": [
+    { "id": "ctp-md", "from": "ctp_md", "to": "md_lane", "label": "行情 tick", "classification": "5 档盘口", "variant": "emphasis" },
+    { "id": "sim-md", "from": "sim_md", "to": "md_lane", "label": "行情 tick", "classification": "撮合行情", "variant": "emphasis" },
+    { "id": "md-runner", "from": "md_lane", "to": "runner", "label": "MarketData", "classification": "订阅", "variant": "emphasis" },
+    { "id": "runner-order", "from": "runner", "to": "order_lane", "label": "OrderRequestV2", "classification": "含 requestId", "variant": "emphasis" },
+    { "id": "order-ors", "from": "order_lane", "to": "ors", "label": "报单 / 撤单", "classification": "fencing", "variant": "emphasis" },
+    { "id": "order-simvenue", "from": "order_lane", "to": "simvenue", "label": "报单 / 撤单", "classification": "fencing", "variant": "emphasis" },
+    { "id": "ors-fill", "from": "ors", "to": "order_lane", "label": "OrderUpdate / Trade", "classification": "柜台回报" },
+    { "id": "simvenue-fill", "from": "simvenue", "to": "order_lane", "label": "OrderUpdate / Trade", "classification": "撮合回报" },
+    { "id": "fill-runner", "from": "order_lane", "to": "runner", "label": "回报 → 本地风控", "classification": "持仓 / 可用" },
+    { "id": "fill-ledger", "from": "order_lane", "to": "ledger", "label": "成交 → 持仓 / PnL", "classification": "FIFO 归属" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "时延与背压",
+      "items": [
+        "tick 到达 → 策略决策 p99 < 5ms；决策 → Aeron 发出 p99 < 1ms",
+        "行情流是丢包容忍流：无订阅者时丢弃 tick，不阻塞 CTP 回调",
+        "Runner 队列深度、Aeron 背压、控制面 lag 每 30 秒输出"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "全链路关联",
+      "items": [
+        "OrderRequestV2 携带 requestId、strategyKey、fencingToken",
+        "Adapter 校验 targetAgentId / accountId / fencingToken，不匹配即 REJECTED",
+        "requestId 贯穿 HTTP、订单、成交、持仓归属与审计"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "失败语义",
+      "items": [
+        "本地风控快照过期：禁止 OPEN，允许 CLOSE / CANCEL",
+        "控制面不可用不影响行情消费、决策、撤单与平仓",
+        "无行情时不出价，不用全局行情 fallback 计算策略价格"
+      ]
+    }
+  ]
+}

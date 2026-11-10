@@ -1,0 +1,565 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "quantlink-fin V2 运行架构",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-quantlink-fin-v2-20261110-184628/quantlink-fin-v2-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/taurusjun/quantlink-fin.git",
+      "provider": "github",
+      "revision": "0c9aace9173dd2364975e81b804b6a36521d308f"
+    },
+    "views": [
+      {
+        "id": "hot",
+        "label": "热路径",
+        "focus": [
+          "agent",
+          "runner",
+          "aeron",
+          "ors",
+          "simvenue",
+          "venue"
+        ],
+        "note": "行情与报单只经 Aeron，控制面不在 tick / 订单同步路径上"
+      },
+      {
+        "id": "ownership",
+        "label": "数据所有权",
+        "focus": [
+          "runner",
+          "aeron",
+          "control",
+          "pg",
+          "ch",
+          "jobs"
+        ],
+        "note": "策略 PnL / 持仓由 Agent 计算，管理面只读消费"
+      },
+      {
+        "id": "deploy",
+        "label": "部署与监管",
+        "focus": [
+          "web",
+          "control",
+          "agent",
+          "ors",
+          "runner",
+          "pg"
+        ],
+        "note": "Agent 拉部署并拉起 Runner / ORS，Runner 直读部署配置"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web / Desktop UI",
+      "sublabel": "驾驶舱 · 策略中心 · 手工单",
+      "tag": "operator",
+      "pos": [
+        40,
+        55
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "web/src/hooks/useMarketData.tsx",
+          "line": 147
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "type": "backend",
+      "label": "Control Plane",
+      "sublabel": "配置 · 权限 · WS 转发",
+      "tag": "管理面 · 只读",
+      "pos": [
+        260,
+        55
+      ],
+      "size": [
+        180,
+        70
+      ],
+      "sources": [
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/StrategyRuntimeConsumer.java",
+          "line": 59,
+          "end_line": 60
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/market/MarketWebSocketConfig.java",
+          "line": 26,
+          "end_line": 30
+        },
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/AccountSnapshotConsumer.java",
+          "line": 74
+        }
+      ]
+    },
+    {
+      "id": "ch",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "遥测与成交事件表",
+      "tag": "telemetry",
+      "pos": [
+        40,
+        310
+      ],
+      "size": [
+        155,
+        68
+      ],
+      "sources": [
+        {
+          "path": "tools/db/clickhouse-init.sql",
+          "line": 3,
+          "end_line": 14
+        },
+        {
+          "path": "tools/db/clickhouse-init.sql",
+          "line": 58,
+          "end_line": 70
+        }
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "配置 · 部署 · 归属 · 审计",
+      "tag": "state",
+      "pos": [
+        270,
+        190
+      ],
+      "size": [
+        170,
+        70
+      ],
+      "sources": [
+        {
+          "path": "tools/db/schema-shadow.sql",
+          "line": 258,
+          "end_line": 270
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/DeploymentConfigLoader.java",
+          "line": 30,
+          "end_line": 45
+        }
+      ]
+    },
+    {
+      "id": "jobs",
+      "type": "backend",
+      "label": "定时数据任务",
+      "sublabel": "费用 · 日历 · 对账 · 归档",
+      "tag": "data job",
+      "pos": [
+        270,
+        310
+      ],
+      "size": [
+        170,
+        68
+      ],
+      "sources": [
+        {
+          "path": "deploy/quantlink-fin-fee-refresh.timer",
+          "line": 1,
+          "end_line": 10
+        },
+        {
+          "path": "deploy/quantlink-fin-calendar-check.timer",
+          "line": 1,
+          "end_line": 10
+        }
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Runtime Agent",
+      "sublabel": "心跳 · 拉起 ORS / Runner",
+      "tag": "1 策略 = 1 Agent",
+      "pos": [
+        740,
+        40
+      ],
+      "size": [
+        175,
+        66
+      ],
+      "sources": [
+        {
+          "path": "backend/runtime-agent/src/main/java/com/quantlink/fin/agent/HeartbeatClient.java",
+          "line": 84,
+          "end_line": 95
+        },
+        {
+          "path": "backend/runtime-agent/src/main/java/com/quantlink/fin/agent/AgentServer.java",
+          "line": 23,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Strategy Runner",
+      "sublabel": "策略 · 本地风控 · PnL 账本",
+      "tag": "hot path",
+      "pos": [
+        540,
+        300
+      ],
+      "size": [
+        185,
+        78
+      ],
+      "sources": [
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 113,
+          "end_line": 120
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/AeronOrderGateway.java",
+          "line": 44,
+          "end_line": 52
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/StrategyPnlPublisher.java",
+          "line": 19,
+          "end_line": 28
+        }
+      ]
+    },
+    {
+      "id": "aeron",
+      "type": "messagebus",
+      "label": "Aeron IPC",
+      "sublabel": "aeron:ipc · SBE V2",
+      "tag": "1001 · 21xx · 2010",
+      "pos": [
+        830,
+        300
+      ],
+      "size": [
+        185,
+        78
+      ],
+      "sources": [
+        {
+          "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java",
+          "line": 3,
+          "end_line": 23
+        }
+      ]
+    },
+    {
+      "id": "simvenue",
+      "type": "backend",
+      "label": "SimVenue",
+      "sublabel": "独立撮合 · 账户快照",
+      "tag": "SIMVENUE-001",
+      "pos": [
+        1100,
+        303
+      ],
+      "size": [
+        185,
+        72
+      ],
+      "sources": [
+        {
+          "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueMain.java",
+          "line": 17,
+          "end_line": 25
+        },
+        {
+          "path": "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueGateway.java",
+          "line": 105,
+          "end_line": 107
+        }
+      ]
+    },
+    {
+      "id": "ors",
+      "type": "backend",
+      "label": "ORS · CTP Adapter",
+      "sublabel": "qf-ctp-aeron · 账户会话",
+      "tag": "1 账户 = 1 ORS",
+      "pos": [
+        1080,
+        170
+      ],
+      "size": [
+        185,
+        74
+      ],
+      "sources": [
+        {
+          "path": "deploy/runtime-agent-simnow.properties.example",
+          "line": 18,
+          "end_line": 22
+        },
+        {
+          "path": "backend/runtime-agent/src/main/java/com/quantlink/fin/agent/OrsProcessManager.java",
+          "line": 15,
+          "end_line": 22
+        }
+      ]
+    },
+    {
+      "id": "venue",
+      "type": "external",
+      "label": "CTP 柜台",
+      "sublabel": "SimNow · 国盛仿真",
+      "tag": "external",
+      "pos": [
+        1330,
+        170
+      ],
+      "size": [
+        150,
+        74
+      ],
+      "sources": [
+        {
+          "path": "deploy/runtime-agent-shengli.properties.example",
+          "line": 1,
+          "end_line": 12
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "Aeron:ipc 共享内存数据面",
+      "wraps": [
+        "runner",
+        "aeron",
+        "ors",
+        "simvenue"
+      ],
+      "pad": 18
+    }
+  ],
+  "connections": [
+    {
+      "from": "web",
+      "to": "control",
+      "label": "REST + WS",
+      "variant": "emphasis"
+    },
+    {
+      "from": "control",
+      "to": "pg",
+      "label": "配置 / 归属 / 审计"
+    },
+    {
+      "from": "control",
+      "to": "agent",
+      "label": "部署指令 / 心跳 ack",
+      "variant": "emphasis"
+    },
+    {
+      "from": "pg",
+      "to": "runner",
+      "label": "部署配置",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "via": [
+        [
+          490,
+          225
+        ],
+        [
+          490,
+          339
+        ]
+      ]
+    },
+    {
+      "from": "agent",
+      "to": "runner",
+      "label": "拉起",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "via": [
+        [
+          827.5,
+          130
+        ],
+        [
+          632.5,
+          130
+        ]
+      ]
+    },
+    {
+      "from": "agent",
+      "to": "ors",
+      "label": "拉起 / 监管",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "top",
+      "via": [
+        [
+          1172.5,
+          73
+        ]
+      ]
+    },
+    {
+      "from": "runner",
+      "to": "aeron",
+      "label": "行情 / 报单",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "from": "aeron",
+      "to": "ors",
+      "label": "报单 / 行情",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "via": [
+        [
+          922.5,
+          272
+        ],
+        [
+          1172.5,
+          272
+        ]
+      ]
+    },
+    {
+      "from": "aeron",
+      "to": "simvenue",
+      "label": "行情 / 报单",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "from": "ors",
+      "to": "venue",
+      "label": "CTP",
+      "variant": "emphasis"
+    },
+    {
+      "from": "aeron",
+      "to": "control",
+      "label": "异步消费 · WS 源",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "via": [
+        [
+          922.5,
+          470
+        ],
+        [
+          24,
+          470
+        ],
+        [
+          24,
+          25
+        ],
+        [
+          350,
+          25
+        ]
+      ],
+      "labelAt": [
+        620,
+        452
+      ]
+    },
+    {
+      "from": "control",
+      "to": "ch",
+      "label": "遥测",
+      "variant": "dashed",
+      "fromSide": "left",
+      "toSide": "top",
+      "via": [
+        [
+          215,
+          90
+        ],
+        [
+          215,
+          278
+        ],
+        [
+          117.5,
+          278
+        ]
+      ]
+    },
+    {
+      "from": "jobs",
+      "to": "pg",
+      "label": "对账 / 结算",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "from": "jobs",
+      "to": "ch",
+      "label": "指标",
+      "fromSide": "left",
+      "toSide": "right"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "热路径（控制面不可进入）",
+      "items": [
+        "行情：CTP / SimVenue → Aeron 1001 → Runner 直接订阅",
+        "报单：Runner 本地风控 → Aeron → ORS / SimVenue → 柜台",
+        "控制面只做异步消费，宕机不阻断下单、撤单与平仓"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "数据所有权（V2 硬约束）",
+      "items": [
+        "策略 PnL / 持仓由 Agent 计算，经 Aeron 2010 / 2011 回传",
+        "账户权益与账户持仓来自柜台快照（2007 / 2006），管理面只读",
+        "管理面禁止请求时现算 PnL、权益、指标或对账差异"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "部署、故障与恢复",
+      "items": [
+        "Agent 每 5 秒心跳，按部署表拉起 / 停止策略进程",
+        "Runner 按 deploymentId 直读 PostgreSQL 取策略与流配置",
+        "ORS 连续 3 次异常退出后进入 HALTED，等待人工处理",
+        "Aeron Archive 录制行情与执行流，供启动重放与排障"
+      ]
+    }
+  ]
+}

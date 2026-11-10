@@ -1,0 +1,241 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "quantlink-fin V2 数据所有权：谁计算，谁只读，谁推送",
+    "locale": "zh-CN",
+    "output": ".archify/dataflow-v2-ownership-20261110-184628/quantlink-fin-v2-ownership.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/taurusjun/quantlink-fin.git",
+      "provider": "github",
+      "revision": "0c9aace9173dd2364975e81b804b6a36521d308f"
+    },
+    "views": [
+      {
+        "id": "strategy",
+        "label": "策略 PnL",
+        "focus": ["agent", "pnl_lane", "control", "ws", "web"],
+        "note": "Agent 计算 → Aeron 2010/2011 → 控制面缓存 → WS"
+      },
+      {
+        "id": "account",
+        "label": "账户与组合",
+        "focus": ["adapter", "acct_lane", "control", "ws", "web", "pg"],
+        "note": "账户权益只读柜台快照，管理面不重算"
+      },
+      {
+        "id": "history",
+        "label": "落库与历史",
+        "focus": ["jobs", "tables", "control", "pg", "ch", "rest"],
+        "note": "定时任务写数据表，管理面只查不算"
+      }
+    ]
+  },
+  "stages": [
+    { "label": "权威计算方" },
+    { "label": "传输 / 数据表" },
+    { "label": "控制面只读层" },
+    { "label": "分发" },
+    { "label": "页面与留存" }
+  ],
+  "nodes": [
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Agent 账本",
+      "sublabel": "策略 PnL / 持仓 / 风险",
+      "tag": "2010 / 2011",
+      "stage": 0,
+      "row": 0,
+      "sources": [
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/StrategyPnlPublisher.java", "line": 19, "end_line": 28 },
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java", "line": 209, "end_line": 214 }
+      ]
+    },
+    {
+      "id": "adapter",
+      "type": "backend",
+      "label": "柜台 Adapter",
+      "sublabel": "账户权益 / 持仓 / 健康",
+      "tag": "2007 / 2006 / 2005",
+      "stage": 0,
+      "row": 2,
+      "sources": [
+        { "path": "ctp-adapter/src/ctp_aeron_bridge.h", "line": 120, "end_line": 137 },
+        { "path": "ctp-adapter/src/ctp_aeron_bridge.h", "line": 79, "end_line": 102 }
+      ]
+    },
+    {
+      "id": "jobs",
+      "type": "backend",
+      "label": "定时数据任务",
+      "sublabel": "指标 / 对账 / 结算",
+      "tag": "data job",
+      "stage": 0,
+      "row": 4,
+      "sources": [
+        { "path": "deploy/quantlink-fin-fee-refresh.timer", "line": 1, "end_line": 10 },
+        { "path": "deploy/quantlink-fin-calendar-check.timer", "line": 1, "end_line": 10 }
+      ]
+    },
+    {
+      "id": "pnl_lane",
+      "type": "messagebus",
+      "label": "StrategyPnl 流",
+      "sublabel": "aeron:ipc",
+      "tag": "2010 / 2011",
+      "stage": 1,
+      "row": 0,
+      "sources": [
+        { "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java", "line": 13, "end_line": 23 }
+      ]
+    },
+    {
+      "id": "acct_lane",
+      "type": "messagebus",
+      "label": "Account 流",
+      "sublabel": "账户 / 持仓 / 健康",
+      "tag": "2005-2007",
+      "stage": 1,
+      "row": 2,
+      "sources": [
+        { "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java", "line": 8, "end_line": 12 }
+      ]
+    },
+    {
+      "id": "tables",
+      "type": "database",
+      "label": "数据表",
+      "sublabel": "指标值 · 对账状态",
+      "tag": "PostgreSQL",
+      "stage": 1,
+      "row": 4,
+      "sources": [
+        { "path": "tools/db/schema-shadow.sql", "line": 148, "end_line": 158 },
+        { "path": "tools/db/schema-shadow.sql", "line": 623 }
+      ]
+    },
+    {
+      "id": "control",
+      "type": "backend",
+      "label": "控制面只读层",
+      "sublabel": "消费者 · 缓存 · 查询 API",
+      "tag": "不重算",
+      "stage": 2,
+      "row": 1,
+      "sources": [
+        { "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/StrategyRuntimeConsumer.java", "line": 59, "end_line": 60 },
+        { "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/api/StrategyPnlController.java", "line": 11, "end_line": 22 },
+        { "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/AccountSnapshotConsumer.java", "line": 44, "end_line": 44 }
+      ]
+    },
+    {
+      "id": "ws",
+      "type": "messagebus",
+      "label": "WebSocket",
+      "sublabel": "/ws/market · /ws/telemetry",
+      "tag": "事件信封",
+      "stage": 3,
+      "row": 1,
+      "sources": [
+        { "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/market/MarketWebSocketConfig.java", "line": 26, "end_line": 30 },
+        { "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/aeron/StrategyRuntimeConsumer.java", "line": 111 }
+      ]
+    },
+    {
+      "id": "rest",
+      "type": "backend",
+      "label": "REST 首屏",
+      "sublabel": "快照 / 历史 / 审计",
+      "tag": "HTTP",
+      "stage": 3,
+      "row": 3,
+      "sources": [
+        { "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/api/StrategyPnlController.java", "line": 21, "end_line": 26 },
+        { "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/api/StrategyCenterController.java", "line": 137, "end_line": 150 }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web / Desktop",
+      "sublabel": "首屏 + 增量",
+      "tag": "operator",
+      "stage": 4,
+      "row": 0,
+      "sources": [
+        { "path": "web/src/hooks/useMarketData.tsx", "line": 147 }
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "orders / trades / PnL 快照",
+      "tag": "state",
+      "stage": 4,
+      "row": 2,
+      "sources": [
+        { "path": "tools/db/schema-shadow.sql", "line": 220, "end_line": 240 },
+        { "path": "tools/db/migrate-t038-strategy-pnl-snapshot.sql", "line": 1, "end_line": 14 }
+      ]
+    },
+    {
+      "id": "ch",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "遥测 / 成交事件",
+      "tag": "telemetry",
+      "stage": 4,
+      "row": 4,
+      "sources": [
+        { "path": "tools/db/clickhouse-init.sql", "line": 42, "end_line": 58 }
+      ]
+    }
+  ],
+  "flows": [
+    { "id": "agent-pnl", "from": "agent", "to": "pnl_lane", "label": "StrategyPnl / Position", "classification": "Agent 计算", "variant": "emphasis" },
+    { "id": "adapter-acct", "from": "adapter", "to": "acct_lane", "label": "30s 账户 / 持仓", "classification": "柜台权威", "variant": "emphasis" },
+    { "id": "jobs-tables", "from": "jobs", "to": "tables", "label": "指标 / 对账结果", "classification": "只写数据表", "variant": "dashed" },
+    { "id": "pnl-control", "from": "pnl_lane", "to": "control", "label": "只读消费", "classification": "不重算", "variant": "emphasis" },
+    { "id": "acct-control", "from": "acct_lane", "to": "control", "label": "只读消费", "classification": "不重算", "variant": "emphasis" },
+    { "id": "tables-control", "from": "tables", "to": "control", "label": "读取已算好的值", "classification": "SQL 只读" },
+    { "id": "control-ws", "from": "control", "to": "ws", "label": "事件信封", "classification": "asOf / source / stale", "variant": "emphasis" },
+    { "id": "control-rest", "from": "control", "to": "rest", "label": "缓存 / 查询", "classification": "无现算" },
+    { "id": "control-pg", "from": "control", "to": "pg", "label": "批量落库", "classification": "异步" },
+    { "id": "control-ch", "from": "control", "to": "ch", "label": "遥测落库", "classification": "异步" },
+    { "id": "ws-web", "from": "ws", "to": "web", "label": "增量", "classification": "全量唯一 WS", "variant": "emphasis" },
+    { "id": "rest-web", "from": "rest", "to": "web", "label": "首屏快照", "classification": "带 asOf / stale" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "权威来源三分",
+      "items": [
+        "Agent：策略订单、成交、持仓、PnL、Greeks、风险占用",
+        "Adapter：账户权益、可用、保证金、账户持仓、柜台健康",
+        "定时任务：指标值、PnL 快照、对账结果、日终结算、费率"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "管理面禁止项",
+      "items": [
+        "禁止请求时从 trades / positions 现算策略 PnL",
+        "禁止用 accounts.balance + 浮动 PnL 冒充账户权益",
+        "禁止浏览器周期轮询 PnL、持仓、组合权益与指标",
+        "禁止用全局行情或公式 fallback 生成 IV / Greeks"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "失败语义",
+      "items": [
+        "无行情：MARK_STALE，PnL / Greeks 显示 N/A，不 fallback 价格",
+        "账户快照过期：ACCOUNT_STALE，禁止新开仓",
+        "无 WS：DISCONNECTED，保留最后一次快照并标 STALE，不自动轮询"
+      ]
+    }
+  ]
+}

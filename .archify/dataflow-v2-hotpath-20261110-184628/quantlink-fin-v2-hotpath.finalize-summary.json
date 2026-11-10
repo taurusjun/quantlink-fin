@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/candidate.json",
+    "sha256": "fbfb036e06be448f7c9df31f8dc2e5cf6dce37d118db479f20710c21849d7209",
+    "bytes": 7022
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/quantlink-fin-v2-hotpath.html",
+    "sha256": "65a2c3336e76bc2fb7aed4dba4274b7ad4fc8a6f819919719d5a6f43e4bf6cdc",
+    "bytes": 845188
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/quantlink-fin-v2-hotpath.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/quantlink-fin-v2-hotpath.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/quantlink-fin-v2-hotpath.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4271,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedBends": 2
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "id": "runner-order",
+            "from": "runner",
+            "to": "order_lane",
+            "label": "OrderRequestV2",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "bends": 4,
+          "stretch": 1.287
+        },
+        {
+          "relationship": {
+            "id": "fill-runner",
+            "from": "order_lane",
+            "to": "runner",
+            "label": "回报 → 本地风控",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "bends": 4,
+          "stretch": 1.287
+        }
+      ],
+      "truncated": false
+    },
+    "repair": "Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings."
+  }
+}
