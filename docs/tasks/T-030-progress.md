@@ -170,6 +170,10 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - `POST /strategies/{id}/status` 拒绝 ACTIVE/PAUSED，必须走 deployment activate/deactivate
   - 部署回滚同步更新 `strategies.current_version/version`
   - 仍未做：完整 drain/审批/失败回滚状态机演练
+- [x] P0-09 固定种子行情隔离：
+  - 删除启动时 `seedFixedTicks`，不再把固定 au/ag 价格注入驾驶舱/PnL
+  - 策略 PnL 估算移除全局 instrument fallback；无 scoped tick 按成本计价（零浮盈），不跨柜台借价
+  - 仍未做：驾驶舱逐值 age 颜色/冻结报价全量覆盖；行情断线整页降级
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

@@ -100,17 +100,6 @@ public class MarketDataService {
         basePrices.put("ag2706", 11850.0);
     }
 
-    @PostConstruct
-    public synchronized void seedFixedTicks() {
-        if (autoSimulate) {
-            return;
-        }
-        long now = Instant.now().toEpochMilli();
-        accept(new Tick("au2612", 873.86, 873.84, 873.88, 15, 18, now, "fixed", 0));
-        accept(new Tick("ag2612", 11800.0, 11799.0, 11801.0, 20, 22, now, "fixed", 0));
-        accept(new Tick("ag2706", 11850.0, 11849.0, 11851.0, 12, 14, now, "fixed", 0));
-    }
-
     public synchronized void accept(Tick tick) {
         Tick existing = latest.get(tick.instrumentId());
         if (isSyntheticSource(tick.source()) && existing != null

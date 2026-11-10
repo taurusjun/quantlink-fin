@@ -63,7 +63,9 @@ public class StrategyPnlService {
             MarketDataService.Tick tick = counterparty != null && exchange != null
                 ? marketData.tick(counterparty, exchange, instrumentId)
                 : null;
-            if (tick == null) tick = marketData.tick(instrumentId);
+            // No global-instrument fallback: a quote from another venue must
+            // not be used as this strategy's mark. Missing scoped tick marks
+            // at cost (zero unrealized) rather than inventing a price.
             double last = tick == null || tick.lastPrice() <= 0 ? avg : tick.lastPrice();
             double value = net * last * multiplier;
             marketValue += value;
