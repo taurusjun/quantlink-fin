@@ -539,7 +539,9 @@ account positions 增加/回退一致
   （`ctp-adapter/src/fee_refresh_main.cpp`、`tools/build_ctp_fee.sh`），
   systemd 只使用 `/opt/quantlink-fin/bin/qf-fee-refresh` 和
   `/opt/quantlink-fin/ctp_flow/fee_refresh`，不依赖外部目录。
-  下一次 timer 为次日 15:40，未在夜盘抢占 ORS 的 CTP 会话。
+  timer 已调整为工作日 15:05（`NextElapse=2026-11-11 15:05:00 CST`），scheduler 的
+  `fee_refresh` 只读记录同一时间。11-10 的 15:40/15:56 是旧 timer/手工执行，
+  服务仍失败；CTP ORS 当前 HALTED，需在可用 CTP 会话窗口复验。
 - 仍待验收：修复后的 fee/margin 刷新必须产生新的 `updated_at`，且费率/保证金不为空。
 
 ### SimNow 出入金

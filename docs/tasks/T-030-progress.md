@@ -95,7 +95,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] T-030-43 策略 PnL 快照与 WebSocket 推送
 - [x] T-030-46 Pair 真实双腿 E2E
 - [x] T-030-47 SimNow 账户定时查询（CTP adapter 30s，`account_pnl_snapshot` 持续更新）
-- [ ] T-030-48 费率/保证金定时刷新验收：服务已修 WorkingDirectory，需等 15:40 或维护窗执行并确认 `instrument_fees/instrument_margins.updated_at` 刷新
+- [ ] T-030-48 费率/保证金定时刷新验收：服务已修 WorkingDirectory，timer 已为工作日 15:05；需在 15:05 或维护窗确认 `instrument_fees/instrument_margins.updated_at` 刷新（当前 CTP ORS HALTED，最近 15:40/15:56 执行失败）
 - [ ] T-030-44 驾驶舱完全数据驱动（组合层仍 2 秒轮询；T-018 图表/数据龄未完整）
 - [ ] T-030-45 SimNow 资金流水/preBalance 与非零出入金验收
 
