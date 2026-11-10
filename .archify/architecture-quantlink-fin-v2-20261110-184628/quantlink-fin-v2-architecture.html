@@ -5266,30 +5266,45 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <path data-edge-from="control" data-edge-to="agent" data-edge-label="部署指令 / 心跳 ack" data-edge-key="2" data-composition-points="440,90;740,90" data-composition-crossover="halo" data-composition-independent="true" d="M 440 90 L 740 90" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <path data-edge-from="pg" data-edge-to="runner" data-edge-label="部署配置" data-edge-key="3" data-composition-points="440,225;490,225;490,339;540,339" d="M 440 225 L 482 225 Q 490 225 490 233 L 490 331 Q 490 339 498 339 L 540 339" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="agent" data-edge-to="runner" data-edge-label="拉起" data-edge-key="4" data-composition-points="827.5,106;827.5,130;632.5,130;632.5,300" d="M 827.5 106 L 827.5 122 Q 827.5 130 819.5 130 L 640.5 130 Q 632.5 130 632.5 138 L 632.5 300" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="agent" data-edge-to="ors" data-edge-label="拉起 / 监管" data-edge-key="5" data-composition-points="915,73;1172.5,73;1172.5,170" d="M 915 73 L 1164.5 73 Q 1172.5 73 1172.5 81 L 1172.5 170" class="a-dashed" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 725 339 L 830 339" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="runner" data-edge-to="aeron" data-edge-label="行情 / 报单" data-edge-key="6" data-composition-points="725,339;830,339" data-composition-crossover="halo" data-composition-independent="true" d="M 725 339 L 830 339" class="a-emphasis" data-animate="edge" style="--step:6" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <g data-graph-role="automatic-crossover" style="--step:4">
+          <path data-graph-role="automatic-crossover-underlay" d="M 725 348.1 L 830 348.1" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="runner" data-edge-to="aeron" data-edge-label="报单 / 撤单" data-edge-key="4" data-composition-points="725,348.1;830,348.1" data-composition-crossover="halo" data-composition-independent="true" d="M 725 348.1 L 830 348.1" class="a-emphasis" data-animate="edge" style="--step:4" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
-        <path data-edge-from="aeron" data-edge-to="ors" data-edge-label="报单 / 行情" data-edge-key="7" data-composition-points="922.5,300;922.5,272;1172.5,272;1172.5,244" d="M 922.5 300 L 922.5 280 Q 922.5 272 930.5 272 L 1164.5 272 Q 1172.5 272 1172.5 264 L 1172.5 244" class="a-emphasis" data-animate="edge" style="--step:7" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <g data-graph-role="automatic-crossover" style="--step:5">
+          <path data-graph-role="automatic-crossover-underlay" d="M 830 332 L 725 332" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="aeron" data-edge-to="runner" data-edge-label="tick 1001" data-edge-key="5" data-composition-points="830,332;725,332" data-composition-crossover="halo" data-composition-independent="true" d="M 830 332 L 725 332" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:6">
+          <path data-graph-role="automatic-crossover-underlay" d="M 1180.55 244 L 1180.55 264 Q 1180.55 272 1172.55 272 L 938.55 272 Q 930.55 272 930.55 280 L 930.55 300" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ors" data-edge-to="aeron" data-edge-label="行情 1100 / 1110" data-edge-key="6" data-composition-points="1180.55,244;1180.55,272;930.55,272;930.55,300" data-composition-crossover="halo" data-composition-independent="true" d="M 1180.55 244 L 1180.55 264 Q 1180.55 272 1172.55 272 L 938.55 272 Q 930.55 272 930.55 280 L 930.55 300" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:7">
+          <path data-graph-role="automatic-crossover-underlay" d="M 915.5 300 L 915.5 284 Q 915.5 276 923.5 276 L 1157.5 276 Q 1165.5 276 1165.5 268 L 1165.5 244" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="aeron" data-edge-to="ors" data-edge-label="报单 2100" data-edge-key="7" data-composition-points="915.5,300;915.5,276;1165.5,276;1165.5,244" data-composition-crossover="halo" data-composition-independent="true" d="M 915.5 300 L 915.5 284 Q 915.5 276 923.5 276 L 1157.5 276 Q 1165.5 276 1165.5 268 L 1165.5 244" class="a-emphasis" data-animate="edge" style="--step:7" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1015 339 L 1100 339" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="aeron" data-edge-to="simvenue" data-edge-label="行情 / 报单" data-edge-key="8" data-composition-points="1015,339;1100,339" data-composition-crossover="halo" data-composition-independent="true" d="M 1015 339 L 1100 339" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1100 347.05 L 1015 347.05" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="simvenue" data-edge-to="aeron" data-edge-label="行情 1001" data-edge-key="8" data-composition-points="1100,347.05;1015,347.05" data-composition-crossover="halo" data-composition-independent="true" d="M 1100 347.05 L 1015 347.05" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1265 207 L 1330 207" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ors" data-edge-to="venue" data-edge-label="CTP" data-edge-key="9" data-composition-points="1265,207;1330,207" data-composition-crossover="halo" data-composition-independent="true" d="M 1265 207 L 1330 207" class="a-emphasis" data-animate="edge" style="--step:9" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1015 332 L 1100 332" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="aeron" data-edge-to="simvenue" data-edge-label="报单 3140" data-edge-key="9" data-composition-points="1015,332;1100,332" data-composition-crossover="halo" data-composition-independent="true" d="M 1015 332 L 1100 332" class="a-emphasis" data-animate="edge" style="--step:9" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
-        <path data-edge-from="aeron" data-edge-to="control" data-edge-label="异步消费 · WS 源" data-edge-key="10" data-composition-points="922.5,378;922.5,470;24,470;24,25;350,25;350,55" d="M 922.5 378 L 922.5 462 Q 922.5 470 914.5 470 L 32 470 Q 24 470 24 462 L 24 33 Q 24 25 32 25 L 342 25 Q 350 25 350 33 L 350 55" class="a-dashed" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="control" data-edge-to="ch" data-edge-label="遥测" data-edge-key="11" data-composition-points="260,90;215,90;215,278;117.5,278;117.5,310" d="M 260 90 L 223 90 Q 215 90 215 98 L 215 270 Q 215 278 207 278 L 125.5 278 Q 117.5 278 117.5 286 L 117.5 310" class="a-dashed" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="agent" data-edge-to="runner" data-edge-label="拉起" data-edge-key="10" data-composition-points="827.5,106;827.5,130;632.5,130;632.5,300" d="M 827.5 106 L 827.5 122 Q 827.5 130 819.5 130 L 640.5 130 Q 632.5 130 632.5 138 L 632.5 300" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="agent" data-edge-to="ors" data-edge-label="拉起 / 监管" data-edge-key="11" data-composition-points="915,73;1172.5,73;1172.5,170" d="M 915 73 L 1164.5 73 Q 1172.5 73 1172.5 81 L 1172.5 170" class="a-dashed" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <g data-graph-role="automatic-crossover" style="--step:12">
-          <path data-graph-role="automatic-crossover-underlay" d="M 355 310 L 355 260" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="jobs" data-edge-to="pg" data-edge-label="对账 / 结算" data-edge-key="12" data-composition-points="355,310;355,260" data-composition-crossover="halo" data-composition-independent="true" d="M 355 310 L 355 260" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1265 207 L 1330 207" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ors" data-edge-to="venue" data-edge-label="CTP" data-edge-key="12" data-composition-points="1265,207;1330,207" data-composition-crossover="halo" data-composition-independent="true" d="M 1265 207 L 1330 207" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
-        <g data-graph-role="automatic-crossover" style="--step:13">
+        <path data-edge-from="aeron" data-edge-to="control" data-edge-label="异步消费 · WS 源" data-edge-key="13" data-composition-points="922.5,378;922.5,470;24,470;24,25;350,25;350,55" d="M 922.5 378 L 922.5 462 Q 922.5 470 914.5 470 L 32 470 Q 24 470 24 462 L 24 33 Q 24 25 32 25 L 342 25 Q 350 25 350 33 L 350 55" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="control" data-edge-to="ch" data-edge-label="遥测" data-edge-key="14" data-composition-points="260,90;215,90;215,278;117.5,278;117.5,310" d="M 260 90 L 223 90 Q 215 90 215 98 L 215 270 Q 215 278 207 278 L 125.5 278 Q 117.5 278 117.5 286 L 117.5 310" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <g data-graph-role="automatic-crossover" style="--step:15">
+          <path data-graph-role="automatic-crossover-underlay" d="M 355 310 L 355 260" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="jobs" data-edge-to="pg" data-edge-label="对账 / 结算" data-edge-key="15" data-composition-points="355,310;355,260" data-composition-crossover="halo" data-composition-independent="true" d="M 355 310 L 355 260" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:16">
           <path data-graph-role="automatic-crossover-underlay" d="M 270 344 L 195 344" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="jobs" data-edge-to="ch" data-edge-label="指标" data-edge-key="13" data-composition-points="270,344;195,344" data-composition-crossover="halo" data-composition-independent="true" d="M 270 344 L 195 344" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="jobs" data-edge-to="ch" data-edge-label="指标" data-edge-key="16" data-composition-points="270,344;195,344" data-composition-crossover="halo" data-composition-independent="true" d="M 270 344 L 195 344" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
 
         <!-- Components -->
@@ -5385,7 +5400,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <g id="node-aeron" data-node-id="aeron" data-node-label="Aeron IPC" tabindex="0" role="button" aria-label="聚焦Aeron IPC，aeron:ipc · SBE V2, Aeron:ipc 共享内存数据面" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="aeron:ipc · SBE V2" data-node-tag="1001 · 21xx · 2010" data-node-context="Aeron:ipc 共享内存数据面">
           <title>Aeron IPC · aeron:ipc · SBE V2 · Aeron:ipc 共享内存数据面 · 1001 · 21xx · 2010</title>
           <rect x="830" y="300" width="185" height="78" rx="8" class="c-mask"/>
-          <rect x="830" y="300" width="185" height="78" rx="8" class="c-messagebus" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <rect x="830" y="300" width="185" height="78" rx="8" class="c-messagebus" data-animate="node" style="--step:5" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(836 306) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
@@ -5400,7 +5415,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <g id="node-simvenue" data-node-id="simvenue" data-node-label="SimVenue" tabindex="0" role="button" aria-label="聚焦SimVenue，独立撮合 · 账户快照, Aeron:ipc 共享内存数据面" aria-pressed="false" data-node-kind="backend" data-node-sublabel="独立撮合 · 账户快照" data-node-tag="SIMVENUE-001" data-node-context="Aeron:ipc 共享内存数据面">
           <title>SimVenue · 独立撮合 · 账户快照 · Aeron:ipc 共享内存数据面 · SIMVENUE-001</title>
           <rect x="1100" y="303" width="185" height="72" rx="8" class="c-mask"/>
-          <rect x="1100" y="303" width="185" height="72" rx="8" class="c-backend" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <rect x="1100" y="303" width="185" height="72" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1106 309) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
@@ -5424,7 +5439,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <g id="node-venue" data-node-id="venue" data-node-label="CTP 柜台" tabindex="0" role="button" aria-label="聚焦CTP 柜台，SimNow · 国盛仿真, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="SimNow · 国盛仿真" data-node-tag="external" data-node-context="架构组件">
           <title>CTP 柜台 · SimNow · 国盛仿真 · 架构组件 · external</title>
           <rect x="1330" y="170" width="150" height="74" rx="8" class="c-mask"/>
-          <rect x="1330" y="170" width="150" height="74" rx="8" class="c-external" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <rect x="1330" y="170" width="150" height="74" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1336 176) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
@@ -5451,43 +5466,55 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="465.8" y="262" width="48.4" height="14" rx="3" class="c-mask"/>
           <text x="490" y="272" class="t-edge-emphasis" font-size="8" text-anchor="middle">部署配置</text>
         </g>
-        <g data-detail="context" data-edge-from="agent" data-edge-to="runner" data-edge-label="拉起" data-edge-key="4">
+        <g data-detail="context" data-edge-from="runner" data-edge-to="aeron" data-edge-label="报单 / 撤单" data-edge-key="4">
+          <rect x="746.1" y="358.1" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="777.5" y="368.1" class="t-edge-emphasis" font-size="8" text-anchor="middle">报单 / 撤单</text>
+        </g>
+        <g data-detail="context" data-edge-from="aeron" data-edge-to="runner" data-edge-label="tick 1001" data-edge-key="5">
+          <rect x="750.9" y="312" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="777.5" y="322" class="t-edge-emphasis" font-size="8" text-anchor="middle">tick 1001</text>
+        </g>
+        <g data-detail="context" data-edge-from="ors" data-edge-to="aeron" data-edge-label="行情 1100 / 1110" data-edge-key="6">
+          <rect x="1012.15" y="282" width="86.8" height="14" rx="3" class="c-mask"/>
+          <text x="1055.55" y="292" class="t-edge-default" font-size="8" text-anchor="middle">行情 1100 / 1110</text>
+        </g>
+        <g data-detail="context" data-edge-from="aeron" data-edge-to="ors" data-edge-label="报单 2100" data-edge-key="7">
+          <rect x="1013.9" y="248" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="1040.5" y="258" class="t-edge-emphasis" font-size="8" text-anchor="middle">报单 2100</text>
+        </g>
+        <g data-detail="context" data-edge-from="simvenue" data-edge-to="aeron" data-edge-label="行情 1001" data-edge-key="8">
+          <rect x="1030.9" y="357.05" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="1057.5" y="367.05" class="t-edge-default" font-size="8" text-anchor="middle">行情 1001</text>
+        </g>
+        <g data-detail="context" data-edge-from="aeron" data-edge-to="simvenue" data-edge-label="报单 3140" data-edge-key="9">
+          <rect x="1030.9" y="312" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="1057.5" y="322" class="t-edge-emphasis" font-size="8" text-anchor="middle">报单 3140</text>
+        </g>
+        <g data-detail="context" data-edge-from="agent" data-edge-to="runner" data-edge-label="拉起" data-edge-key="10">
           <rect x="715" y="110" width="30" height="14" rx="3" class="c-mask"/>
           <text x="730" y="120" class="t-edge-default" font-size="8" text-anchor="middle">拉起</text>
         </g>
-        <g data-detail="context" data-edge-from="agent" data-edge-to="ors" data-edge-label="拉起 / 监管" data-edge-key="5">
+        <g data-detail="context" data-edge-from="agent" data-edge-to="ors" data-edge-label="拉起 / 监管" data-edge-key="11">
           <rect x="1141.1" y="101.5" width="62.8" height="14" rx="3" class="c-mask"/>
           <text x="1172.5" y="111.5" class="t-edge-dashed" font-size="8" text-anchor="middle">拉起 / 监管</text>
         </g>
-        <g data-detail="context" data-edge-from="runner" data-edge-to="aeron" data-edge-label="行情 / 报单" data-edge-key="6">
-          <rect x="746.1" y="319" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="777.5" y="329" class="t-edge-emphasis" font-size="8" text-anchor="middle">行情 / 报单</text>
-        </g>
-        <g data-detail="context" data-edge-from="aeron" data-edge-to="ors" data-edge-label="报单 / 行情" data-edge-key="7">
-          <rect x="1016.1" y="252" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="1047.5" y="262" class="t-edge-emphasis" font-size="8" text-anchor="middle">报单 / 行情</text>
-        </g>
-        <g data-detail="context" data-edge-from="aeron" data-edge-to="simvenue" data-edge-label="行情 / 报单" data-edge-key="8">
-          <rect x="1026.1" y="319" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="1057.5" y="329" class="t-edge-emphasis" font-size="8" text-anchor="middle">行情 / 报单</text>
-        </g>
-        <g data-detail="context" data-edge-from="ors" data-edge-to="venue" data-edge-label="CTP" data-edge-key="9">
+        <g data-detail="context" data-edge-from="ors" data-edge-to="venue" data-edge-label="CTP" data-edge-key="12">
           <rect x="1282.5" y="187" width="30" height="14" rx="3" class="c-mask"/>
           <text x="1297.5" y="197" class="t-edge-emphasis" font-size="8" text-anchor="middle">CTP</text>
         </g>
-        <g data-detail="context" data-edge-from="aeron" data-edge-to="control" data-edge-label="异步消费 · WS 源" data-edge-key="10">
+        <g data-detail="context" data-edge-from="aeron" data-edge-to="control" data-edge-label="异步消费 · WS 源" data-edge-key="13">
           <rect x="576.6" y="442" width="86.8" height="14" rx="3" class="c-mask"/>
           <text x="620" y="452" class="t-edge-dashed" font-size="8" text-anchor="middle">异步消费 · WS 源</text>
         </g>
-        <g data-detail="context" data-edge-from="control" data-edge-to="ch" data-edge-label="遥测" data-edge-key="11">
+        <g data-detail="context" data-edge-from="control" data-edge-to="ch" data-edge-label="遥测" data-edge-key="14">
           <rect x="200" y="164" width="30" height="14" rx="3" class="c-mask"/>
           <text x="215" y="174" class="t-edge-dashed" font-size="8" text-anchor="middle">遥测</text>
         </g>
-        <g data-detail="context" data-edge-from="jobs" data-edge-to="pg" data-edge-label="对账 / 结算" data-edge-key="12">
+        <g data-detail="context" data-edge-from="jobs" data-edge-to="pg" data-edge-label="对账 / 结算" data-edge-key="15">
           <rect x="323.6" y="290" width="62.8" height="14" rx="3" class="c-mask"/>
           <text x="355" y="300" class="t-edge-default" font-size="8" text-anchor="middle">对账 / 结算</text>
         </g>
-        <g data-detail="context" data-edge-from="jobs" data-edge-to="ch" data-edge-label="指标" data-edge-key="13">
+        <g data-detail="context" data-edge-from="jobs" data-edge-to="ch" data-edge-label="指标" data-edge-key="16">
           <rect x="217.5" y="324" width="30" height="14" rx="3" class="c-mask"/>
           <text x="232.5" y="334" class="t-edge-default" font-size="8" text-anchor="middle">指标</text>
         </g>
@@ -5707,6 +5734,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>行情：CTP / SimVenue → Aeron 1001 → Runner 直接订阅</li>
           <li>报单：Runner 本地风控 → Aeron → ORS / SimVenue → 柜台</li>
+          <li>回报：OrderUpdate / Trade 沿执行流回到 Runner，更新持仓与 PnL</li>
           <li>控制面只做异步消费，宕机不阻断下单、撤单与平仓</li>
         </ul>
       </div>

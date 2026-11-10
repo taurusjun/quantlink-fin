@@ -395,6 +395,52 @@
       ]
     },
     {
+      "from": "runner",
+      "to": "aeron",
+      "label": "报单 / 撤单",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "from": "aeron",
+      "to": "runner",
+      "label": "tick 1001",
+      "variant": "emphasis",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "from": "ors",
+      "to": "aeron",
+      "label": "行情 1100 / 1110",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "aeron",
+      "to": "ors",
+      "label": "报单 2100",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "from": "simvenue",
+      "to": "aeron",
+      "label": "行情 1001",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "from": "aeron",
+      "to": "simvenue",
+      "label": "报单 3140",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
       "from": "agent",
       "to": "runner",
       "label": "拉起",
@@ -426,40 +472,6 @@
       ]
     },
     {
-      "from": "runner",
-      "to": "aeron",
-      "label": "行情 / 报单",
-      "variant": "emphasis",
-      "fromSide": "right",
-      "toSide": "left"
-    },
-    {
-      "from": "aeron",
-      "to": "ors",
-      "label": "报单 / 行情",
-      "variant": "emphasis",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "via": [
-        [
-          922.5,
-          272
-        ],
-        [
-          1172.5,
-          272
-        ]
-      ]
-    },
-    {
-      "from": "aeron",
-      "to": "simvenue",
-      "label": "行情 / 报单",
-      "variant": "emphasis",
-      "fromSide": "right",
-      "toSide": "left"
-    },
-    {
       "from": "ors",
       "to": "venue",
       "label": "CTP",
@@ -472,6 +484,10 @@
       "variant": "dashed",
       "fromSide": "bottom",
       "toSide": "top",
+      "labelAt": [
+        620,
+        452
+      ],
       "via": [
         [
           922.5,
@@ -489,10 +505,6 @@
           350,
           25
         ]
-      ],
-      "labelAt": [
-        620,
-        452
       ]
     },
     {
@@ -539,6 +551,7 @@
       "items": [
         "行情：CTP / SimVenue → Aeron 1001 → Runner 直接订阅",
         "报单：Runner 本地风控 → Aeron → ORS / SimVenue → 柜台",
+        "回报：OrderUpdate / Trade 沿执行流回到 Runner，更新持仓与 PnL",
         "控制面只做异步消费，宕机不阻断下单、撤单与平仓"
       ]
     },
