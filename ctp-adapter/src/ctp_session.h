@@ -52,6 +52,12 @@ struct OrderRequest {
     double stopPrice{0.0};
     std::string contingentCondition{"IMMEDIATE"};
     std::string exchangeId;
+    // P0-05: deployment context echoed back on every report.
+    std::uint64_t deploymentId{0};
+    std::uint64_t deploymentGeneration{0};
+    std::uint64_t orderEpoch{0};
+    std::string routeId;
+    std::string environment{"SHADOW"};
 };
 
 struct OrderReport {
@@ -64,6 +70,11 @@ struct OrderReport {
     int remainingQty{};
     double avgPrice{};
     std::string reason;
+    std::uint64_t deploymentId{0};
+    std::uint64_t deploymentGeneration{0};
+    std::uint64_t orderEpoch{0};
+    std::string routeId;
+    std::string environment{"SHADOW"};
 };
 
 using ReportHandler = std::function<void(const OrderReport&)>;
@@ -78,6 +89,11 @@ struct TradeReport {
     double price{};
     int qty{};
     long timestampNanos{};
+    std::uint64_t deploymentId{0};
+    std::uint64_t deploymentGeneration{0};
+    std::uint64_t orderEpoch{0};
+    std::string routeId;
+    std::string environment{"SHADOW"};
 };
 
 using TickHandler = std::function<void(const Tick&)>;

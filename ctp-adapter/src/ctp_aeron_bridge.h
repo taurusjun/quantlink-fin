@@ -255,6 +255,11 @@ public:
         order.clientOrderId = request.clientOrderId();
         order.requestId = fixed(request.requestId(), 64);
         order.strategyKey = fixed(request.strategyKey(), 64);
+        order.deploymentId = request.deploymentId();
+        order.deploymentGeneration = request.deploymentGeneration();
+        order.orderEpoch = request.orderEpoch();
+        order.routeId = fixed(request.routeId(), 32);
+        order.environment = fixed(request.environment(), 8);
         order.instrumentId = fixed(request.instrumentId(), 32);
         order.side = request.side() == quantlink_fin_sbe::Side::BUY ? Side::BUY : Side::SELL;
         const auto offsetValue = request.offsetFlag();
@@ -410,12 +415,12 @@ private:
             .putStrategyKey(report.strategyKey)
             .sequence(nextOrderSequence())
             .putAccountId(boundAccount_)
-            .deploymentId(0)
-            .deploymentGeneration(0)
-            .putRouteId("")
-            .orderEpoch(0)
+            .deploymentId(report.deploymentId)
+            .deploymentGeneration(report.deploymentGeneration)
+            .putRouteId(report.routeId.c_str())
+            .orderEpoch(report.orderEpoch)
             .fencingToken(expectedFencingToken_)
-            .putEnvironment("SHADOW");
+            .putEnvironment(report.environment.c_str());
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
 
@@ -439,12 +444,12 @@ private:
             .putRequestId(trade.requestId)
             .putStrategyKey(trade.strategyKey)
             .putAccountId(boundAccount_)
-            .deploymentId(0)
-            .deploymentGeneration(0)
-            .putRouteId("")
-            .orderEpoch(0)
+            .deploymentId(trade.deploymentId)
+            .deploymentGeneration(trade.deploymentGeneration)
+            .putRouteId(trade.routeId.c_str())
+            .orderEpoch(trade.orderEpoch)
             .fencingToken(expectedFencingToken_)
-            .putEnvironment("SHADOW");
+            .putEnvironment(trade.environment.c_str());
         offer(*tradePub_, buffer, message.encodedLength() + 8);
     }
 

@@ -123,8 +123,17 @@ public:
             copy(field.ExchangeID, request.exchangeId);
         }
         copy(field.OrderRef, orderRef(request.clientOrderId));
-        orderMeta_[request.clientOrderId] = OrderMeta{
-            request.instrumentId, request.exchangeId, request.requestId, request.strategyKey};
+        OrderMeta meta;
+        meta.instrumentId = request.instrumentId;
+        meta.exchangeId = request.exchangeId;
+        meta.requestId = request.requestId;
+        meta.strategyKey = request.strategyKey;
+        meta.deploymentId = request.deploymentId;
+        meta.deploymentGeneration = request.deploymentGeneration;
+        meta.orderEpoch = request.orderEpoch;
+        meta.routeId = request.routeId;
+        meta.environment = request.environment;
+        orderMeta_[request.clientOrderId] = meta;
         orderMetaDirty_.store(true, std::memory_order_relaxed);
         field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
         field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
@@ -551,6 +560,11 @@ private:
             if (meta != owner_.orderMeta_.end()) {
                 report.requestId = meta->second.requestId;
                 report.strategyKey = meta->second.strategyKey;
+                report.deploymentId = meta->second.deploymentId;
+                report.deploymentGeneration = meta->second.deploymentGeneration;
+                report.orderEpoch = meta->second.orderEpoch;
+                report.routeId = meta->second.routeId;
+                report.environment = meta->second.environment;
             }
         }
 
@@ -620,10 +634,6 @@ private:
             if (trade == nullptr) {
                 return;
             }
-            std::cout << "[ctp] trade id=" << trade->TradeID
-                      << " ref=" << trade->OrderRef
-                      << " price=" << trade->Price
-                      << " volume=" << trade->Volume << "\n";
             if (owner_.tradeHandler_) {
                 TradeReport report;
                 report.clientOrderId = std::strtoull(trade->OrderRef, nullptr, 10);
@@ -636,6 +646,11 @@ private:
                 if (meta != owner_.orderMeta_.end()) {
                     report.requestId = meta->second.requestId;
                     report.strategyKey = meta->second.strategyKey;
+                    report.deploymentId = meta->second.deploymentId;
+                    report.deploymentGeneration = meta->second.deploymentGeneration;
+                    report.orderEpoch = meta->second.orderEpoch;
+                    report.routeId = meta->second.routeId;
+                    report.environment = meta->second.environment;
                 }
                 owner_.tradeHandler_(report);
             }
@@ -921,6 +936,12 @@ private:
         std::string strategyKey;
         int frontId{0};
         int sessionId{0};
+        // P0-05: echoed on every order update / trade.
+        std::uint64_t deploymentId{0};
+        std::uint64_t deploymentGeneration{0};
+        std::uint64_t orderEpoch{0};
+        std::string routeId;
+        std::string environment{"SHADOW"};
     };
     static constexpr const char* kOrderMetaFile = "./ctp_order_meta.tsv";
 
@@ -938,6 +959,9 @@ private:
             // Older files do not contain FrontID/SessionID. Reading them is
             // optional; the next ReqQryOrder fills them in.
             row >> meta.frontId >> meta.sessionId;
+            // Older files end here; the deployment context then stays at 0.
+            row >> meta.deploymentId >> meta.deploymentGeneration >> meta.orderEpoch
+                >> meta.routeId >> meta.environment;
             orderMeta_[id] = std::move(meta);
         }
     }
@@ -955,7 +979,10 @@ private:
         for (const auto& [id, meta] : orderMeta_) {
             out << id << ' ' << meta.instrumentId << ' ' << meta.exchangeId << ' '
                 << meta.requestId << ' ' << meta.strategyKey << ' '
-                << meta.frontId << ' ' << meta.sessionId << '\n';
+                << meta.frontId << ' ' << meta.sessionId << ' '
+                << meta.deploymentId << ' ' << meta.deploymentGeneration << ' '
+                << meta.orderEpoch << ' ' << meta.routeId << ' '
+                << meta.environment << '\n';
         }
         out.flush();
         if (out.good()) {

@@ -440,7 +440,9 @@ public class AeronOrderUpdateConsumer {
         }
         long generation = number(order.get("deployment_generation"));
         long incomingGeneration = decoder.deploymentGeneration();
-        if (generation > 0 && incomingGeneration > 0 && incomingGeneration < generation) {
+        // P0-05: the CTP adapter and SimVenue now echo the deployment context,
+        // so any mismatch (including a 0 from an old producer) is stale.
+        if (generation > 0 && incomingGeneration != generation) {
             String message = "deployment generation behind: order=" + decoder.clientOrderId()
                 + " expected=" + generation + " got=" + incomingGeneration;
             orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE", message);
@@ -449,7 +451,7 @@ public class AeronOrderUpdateConsumer {
         }
         long epoch = number(order.get("order_epoch"));
         long incomingEpoch = decoder.orderEpoch();
-        if (epoch > 0 && incomingEpoch > 0 && incomingEpoch < epoch) {
+        if (epoch > 0 && incomingEpoch != epoch) {
             String message = "order epoch behind: order=" + decoder.clientOrderId()
                 + " expected=" + epoch + " got=" + incomingEpoch;
             orders.markRejectedUpdate(decoder.clientOrderId(), "STALE_UPDATE", message);
