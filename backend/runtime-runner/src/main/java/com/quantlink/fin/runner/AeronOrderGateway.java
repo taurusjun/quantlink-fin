@@ -11,7 +11,7 @@ import com.quantlink.fin.sbe.CancelRequestEncoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import com.quantlink.fin.sbe.Offset;
-import com.quantlink.fin.sbe.OrderRequestEncoder;
+import com.quantlink.fin.sbe.OrderRequestV2Encoder;
 import com.quantlink.fin.sbe.OrderType;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
 import com.quantlink.fin.sbe.TradeDecoder;
@@ -243,7 +243,7 @@ public final class AeronOrderGateway implements OrderGateway {
         ensureNoSelfTrade(intent);
         long clientOrderId = nextClientOrderId();
         String requestId = UUID.randomUUID().toString();
-        OrderRequestEncoder encoder = new OrderRequestEncoder()
+        OrderRequestV2Encoder encoder = new OrderRequestV2Encoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
             .clientOrderId(clientOrderId)
             .instrumentId(intent.instrumentId())

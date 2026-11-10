@@ -13,6 +13,8 @@ import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.OrderRequestDecoder;
+import com.quantlink.fin.sbe.OrderRequestV2Decoder;
+import com.quantlink.fin.sbe.OrderRequestV2Encoder;
 import com.quantlink.fin.sbe.OrderUpdateDecoder;
 import com.quantlink.fin.sbe.TradeDecoder;
 import io.aeron.Aeron;
@@ -130,9 +132,14 @@ public class AeronOrderUpdateConsumer {
                     byte[] raw = new byte[length];
                     buffer.getBytes(offset, raw, 0, length);
                     try {
-                        OrderRequestDecoder decoder = new OrderRequestDecoder()
-                            .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                        applyOrderRequest(decoder);
+                        MessageHeaderDecoder messageHeader = new MessageHeaderDecoder().wrap(buffer, offset);
+                        if (messageHeader.templateId() == OrderRequestV2Encoder.TEMPLATE_ID) {
+                            applyOrderRequest(new OrderRequestV2Decoder()
+                                .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder()));
+                        } else {
+                            applyOrderRequest(new OrderRequestDecoder()
+                                .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder()));
+                        }
                     } catch (RuntimeException ex) {
                         System.err.println("[order-request] failed; queued for retry: "
                             + ex.getMessage());
@@ -232,11 +239,20 @@ public class AeronOrderUpdateConsumer {
         while ((raw = pendingOrderRequests.poll()) != null) {
             try {
                 UnsafeBuffer buffer = new UnsafeBuffer(raw);
-                OrderRequestDecoder request = new OrderRequestDecoder().wrapAndApplyHeader(
-                    buffer, 0, new MessageHeaderDecoder());
-                applyOrderRequest(request);
-                orders.resolveConsumerFailure("ORDER_REQUEST",
-                    Long.toString(request.clientOrderId()));
+                MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, 0);
+                long clientOrderId;
+                if (header.templateId() == OrderRequestV2Encoder.TEMPLATE_ID) {
+                    OrderRequestV2Decoder request = new OrderRequestV2Decoder().wrapAndApplyHeader(
+                        buffer, 0, new MessageHeaderDecoder());
+                    applyOrderRequest(request);
+                    clientOrderId = request.clientOrderId();
+                } else {
+                    OrderRequestDecoder request = new OrderRequestDecoder().wrapAndApplyHeader(
+                        buffer, 0, new MessageHeaderDecoder());
+                    applyOrderRequest(request);
+                    clientOrderId = request.clientOrderId();
+                }
+                orders.resolveConsumerFailure("ORDER_REQUEST", Long.toString(clientOrderId));
             } catch (RuntimeException ex) {
                 if (pendingOrderRequests.size() < 1000) pendingOrderRequests.add(raw);
                 System.err.println("[order-request] retry failed: " + ex.getMessage());
@@ -327,6 +343,11 @@ public class AeronOrderUpdateConsumer {
     private static String clientOrderId(byte[] raw) {
         try {
             UnsafeBuffer buffer = new UnsafeBuffer(raw);
+            MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, 0);
+            if (header.templateId() == OrderRequestV2Encoder.TEMPLATE_ID) {
+                return Long.toString(new OrderRequestV2Decoder().wrapAndApplyHeader(
+                    buffer, 0, new MessageHeaderDecoder()).clientOrderId());
+            }
             return Long.toString(new OrderRequestDecoder().wrapAndApplyHeader(
                 buffer, 0, new MessageHeaderDecoder()).clientOrderId());
         } catch (RuntimeException ex) {
@@ -365,22 +386,39 @@ public class AeronOrderUpdateConsumer {
     }
 
     private void applyOrderRequest(OrderRequestDecoder request) {
-        long clientOrderId = request.clientOrderId();
+        applyOrderRequest(request.clientOrderId(), request.requestId(), request.accountId(),
+            request.strategyKey(), request.instrumentId(), request.side(), request.offsetFlag(),
+            request.price(), request.qty(), request.routeId(), request.fencingToken(),
+            request.deploymentId(), request.deploymentGeneration(), request.orderEpoch());
+    }
+
+    private void applyOrderRequest(OrderRequestV2Decoder request) {
+        applyOrderRequest(request.clientOrderId(), request.requestId(), request.accountId(),
+            request.strategyKey(), request.instrumentId(), request.side(), request.offsetFlag(),
+            request.price(), request.qty(), request.routeId(), request.fencingToken(),
+            request.deploymentId(), request.deploymentGeneration(), request.orderEpoch());
+    }
+
+    private void applyOrderRequest(long clientOrderId, String requestId, String accountId,
+                                   String strategyKey, String instrumentId,
+                                   com.quantlink.fin.sbe.Side sideEnum,
+                                   com.quantlink.fin.sbe.Offset offsetEnum,
+                                   double price, int qty, String requestRouteId,
+                                   long fencingToken, long deploymentId,
+                                   long deploymentGeneration, long orderEpoch) {
         if (orders.findOrder(clientOrderId) != null) {
             replayPending(clientOrderId);
             return;
         }
-        String accountId = request.accountId();
         Map<String, Object> route = orders.findRunningRoute(accountId);
         if (route == null) {
             log.error("[order-request] no RUNNING ORS for account " + accountId
                 + " clientOrderId=" + clientOrderId);
             return;
         }
-        String strategyKey = request.strategyKey();
         String strategyId = strategyKey == null || strategyKey.isBlank() ? null : strategyKey;
-        String side = request.side() == com.quantlink.fin.sbe.Side.BUY ? "B" : "S";
-        String offset = switch (request.offsetFlag()) {
+        String side = sideEnum == com.quantlink.fin.sbe.Side.BUY ? "B" : "S";
+        String offset = switch (offsetEnum) {
             case CLOSE -> "CLOSE";
             case CLOSE_TODAY -> "CLOSE_TODAY";
             case CLOSE_YESTERDAY -> "CLOSE_YESTERDAY";
@@ -388,16 +426,15 @@ public class AeronOrderUpdateConsumer {
         };
         String venue = route.get("venue_id") == null ? "SIM" : String.valueOf(route.get("venue_id"));
         String orsId = route.get("route_id") == null ? null : String.valueOf(route.get("route_id"));
-        String routeId = request.routeId() == null || request.routeId().isBlank()
-            ? null : request.routeId();
-        int inserted = orders.insertOrderFromAeron(clientOrderId, request.requestId(), strategyId,
-            accountId, request.instrumentId(), side, offset, request.price(), request.qty(),
-            venue, orsId, routeId, request.fencingToken(), request.deploymentId(),
-            request.deploymentGeneration(), request.orderEpoch(),
+        String routeId = requestRouteId == null || requestRouteId.isBlank() ? null : requestRouteId;
+        int inserted = orders.insertOrderFromAeron(clientOrderId, requestId, strategyId,
+            accountId, instrumentId, side, offset, price, qty,
+            venue, orsId, routeId, fencingToken, deploymentId,
+            deploymentGeneration, orderEpoch,
             tradingCalendar.tradingDayForNow().toString());
-        if (inserted > 0 && request.requestId() != null && !request.requestId().isBlank()) {
+        if (inserted > 0 && requestId != null && !requestId.isBlank()) {
             auditMapper.insertWithRequest("runtime-runner", "STRATEGY_ORDER",
-                strategyId == null ? "" : strategyId, "{}", request.requestId());
+                strategyId == null ? "" : strategyId, "{}", requestId);
         }
         replayPending(clientOrderId);
         emitOrder(clientOrderId, "NEW", "");

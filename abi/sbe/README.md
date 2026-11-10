@@ -17,6 +17,11 @@
 | 6 | AccountSnapshot | 资金快照 |
 | 7 | PositionSnapshot | 持仓快照 |
 | 8 | GatewayHealth | 网关健康 |
+| 20 | OrderRequestV2 | V2 下单请求（fencing/generation/epoch） |
+| 21 | OrderUpdateV2 | V2 订单回报 |
+| 22 | TradeV2 | V2 成交 |
+| 23 | CancelRequestV2 | V2 撤单 |
+| 24 | PositionSnapshotV2 | V2 持仓快照 |
 
 ## 规则
 
