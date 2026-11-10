@@ -20,13 +20,19 @@ public final class MarketDataPublisher implements AutoCloseable {
 
     public long publish(MarketDataMessage message) {
         int length = MarketDataCodec.encode(message, buffer, 0);
-        long result;
-        do {
+        long result = Publication.NOT_CONNECTED;
+        for (int attempt = 0; attempt < 100; attempt++) {
             result = publication.offer(buffer, 0, length);
-            if (result < 0) {
-                idle.idle();
+            if (result >= 0) {
+                return result;
             }
-        } while (result < 0);
+            if (result == Publication.NOT_CONNECTED || result == Publication.CLOSED) {
+                // A stopped/restarted consumer must never wedge the feed thread.
+                // Drop this sample; the next tick will retry.
+                return result;
+            }
+            idle.idle();
+        }
         return result;
     }
 

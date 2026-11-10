@@ -1376,16 +1376,41 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const strategy = detail.strategy
   const deploymentActive = ['ACTIVE'].includes(
     String(strategy.deploymentState ?? strategy.actualState ?? strategy.deploymentStatus ?? '').toUpperCase())
-  const { strategyPnl, indicators: liveIndicators } = useMarketData()
+  const { strategyPnl, indicators: liveIndicators, connected } = useMarketData()
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
   const warning = contextWarning(strategy)
+  const refreshRef = useRef(onRefresh)
+  useEffect(() => { refreshRef.current = onRefresh }, [onRefresh])
+  useEffect(() => {
+    // WS is the primary path. This snapshot refresh is a fallback for a
+    // disconnected/slow feed and also makes stale data visible faster.
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refreshRef.current()
+    }, 10_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const live = String(strategy.environment ?? 'SHADOW').toUpperCase() === 'LIVE'
   const liveAck = (action: () => void, label: string) => {
     if (live && !window.confirm(`LIVE 实盘策略：${label}\n确认继续？`)) return
     action()
   }
+  const indicatorTimestamp = (indicator: Indicator) => {
+    const liveValue = liveIndicators[indicator.id]
+    if (liveValue?.timestampMs) return liveValue.timestampMs
+    if (!indicator.value_ts) return 0
+    const parsed = new Date(indicator.value_ts.replace(' ', 'T')).getTime()
+    return Number.isFinite(parsed) ? parsed : 0
+  }
+  const staleIndicators = (detail.indicators ?? []).filter((indicator) => {
+    const ts = indicatorTimestamp(indicator)
+    return ts > 0 && Date.now() - ts > 60_000
+  })
+  const staleSeconds = staleIndicators.reduce((oldest, indicator) => {
+    const ts = indicatorTimestamp(indicator)
+    return Math.max(oldest, ts > 0 ? Math.floor((Date.now() - ts) / 1000) : 0)
+  }, 0)
 
   useEffect(() => {
     if (tab !== 3 || pnlHistory.length) return
@@ -1536,8 +1561,19 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
       <Card variant="outlined"><CardContent>
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
           <Typography variant="subtitle2">策略指标</Typography>
-          <Chip size="small" label={`${detail.indicators?.length ?? 0} 个`} />
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Chip size="small" label={connected ? 'WS 已连接' : 'WS 未连接'}
+              color={connected ? 'success' : 'default'} />
+            <Chip size="small" label={`${detail.indicators?.length ?? 0} 个`} />
+          </Stack>
         </Stack>
+        {staleIndicators.length > 0 && (
+          <Alert severity="warning" sx={{ mb: 1 }}>
+            有 {staleIndicators.length} 个指标超过 60 秒没有更新
+            {staleSeconds > 0 ? `（最久 ${staleSeconds} 秒）` : ''}，行情源可能中断。
+            WS 连接正常时请检查 CTP MD 行情推送。
+          </Alert>
+        )}
         {detail.indicators?.length ? (
           <Table size="small">
             <TableHead>

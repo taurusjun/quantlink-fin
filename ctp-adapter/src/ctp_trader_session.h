@@ -80,8 +80,23 @@ public:
 
     bool subscribe(const std::vector<std::string>& instruments) override {
         instruments_ = instruments;
+        return ensureMarketData();
+    }
+
+    bool ensureMarketData() override {
         if (state_ != SessionState::READY) {
             return false;
+        }
+        if (mdReady_) {
+            return true;
+        }
+        if (md_ != nullptr) {
+            md_->Release();
+            md_ = nullptr;
+        }
+        if (mdSpi_ != nullptr) {
+            delete mdSpi_;
+            mdSpi_ = nullptr;
         }
 #ifdef QF_CTP_LEGACY_API
         md_ = CThostFtdcMdApi::CreateFtdcMdApi("./ctp_md_flow/", false, false);
@@ -97,7 +112,7 @@ public:
         md_->Init();
 
         std::unique_lock<std::mutex> lock(mutex_);
-        return cv_.wait_for(lock, std::chrono::seconds(20),
+        return cv_.wait_for(lock, std::chrono::seconds(10),
             [this] { return mdReady_ || state_ == SessionState::DOWN; }) && mdReady_;
     }
 
@@ -839,12 +854,27 @@ private:
         }
 
         void OnFrontConnected() override {
+            std::cerr << "[ctp] md front connected\n";
             CThostFtdcReqUserLoginField field;
             std::memset(&field, 0, sizeof(field));
             copy(field.BrokerID, owner_.config_.brokerId);
             copy(field.UserID, owner_.config_.investorId);
             copy(field.Password, owner_.config_.password);
             owner_.md_->ReqUserLogin(&field, owner_.nextRequestId());
+        }
+
+        void OnFrontDisconnected(int reason) override {
+            std::cerr << "[ctp] md front disconnected reason=" << reason << "\n";
+            owner_.mdReady_ = false;
+            owner_.cv_.notify_all();
+        }
+
+        void OnHeartBeatWarning(int timeLapse) override {
+            std::cerr << "[ctp] md heartbeat warning " << timeLapse << "s; re-subscribing\n";
+            // Some CTP MD fronts drop the subscription table while the TCP
+            // session remains connected. Re-issue the subscription on the
+            // existing session; do not create a second login.
+            subscribeAll();
         }
 
         void OnRspUserLogin(CThostFtdcRspUserLoginField*, CThostFtdcRspInfoField* info,
@@ -854,14 +884,7 @@ private:
                 owner_.cv_.notify_all();
                 return;
             }
-            std::vector<char*> names;
-            names.reserve(owner_.instruments_.size());
-            for (auto& instrument : owner_.instruments_) {
-                names.push_back(const_cast<char*>(instrument.c_str()));
-            }
-            if (!names.empty()) {
-                owner_.md_->SubscribeMarketData(names.data(), static_cast<int>(names.size()));
-            }
+            subscribeAll();
             owner_.mdReady_ = true;
             owner_.cv_.notify_all();
         }
@@ -882,6 +905,18 @@ private:
         }
 
     private:
+        void subscribeAll() {
+            if (owner_.md_ == nullptr) return;
+            std::vector<char*> names;
+            names.reserve(owner_.instruments_.size());
+            for (auto& instrument : owner_.instruments_) {
+                names.push_back(const_cast<char*>(instrument.c_str()));
+            }
+            if (!names.empty()) {
+                owner_.md_->SubscribeMarketData(names.data(), static_cast<int>(names.size()));
+            }
+        }
+
         CtpLiveSession& owner_;
     };
 
@@ -913,7 +948,7 @@ private:
     std::atomic<int> requestId_{0};
     int frontId_{0};
     int sessionId_{0};
-    bool mdReady_{false};
+    std::atomic<bool> mdReady_{false};
     bool accountReady_{false};
     bool positionsReady_{false};
     bool feeReady_{false};

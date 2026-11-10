@@ -180,6 +180,11 @@ public:
     virtual bool login() = 0;
     virtual void logout() = 0;
     virtual bool subscribe(const std::vector<std::string>& instruments) = 0;
+    /**
+     * Re-arm the venue market-data session after a silent front disconnect.
+     * Implementations that do not use a separate MD front return true.
+     */
+    virtual bool ensureMarketData() { return true; }
     virtual OrderReport placeOrder(const OrderRequest& request) = 0;
     virtual OrderReport cancelOrder(std::uint64_t clientOrderId) = 0;
     virtual AccountSnapshot queryAccount() = 0;

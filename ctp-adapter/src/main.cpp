@@ -7,6 +7,7 @@
 #include "ctp_trader_session.h"
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
@@ -68,6 +69,7 @@ int main(int argc, char** argv) {
     int orderSnapshotStream = 2008;
     int tradeSnapshotStream = 2009;
     int positionIntervalSeconds = 30;
+    int mdQueryIntervalSeconds = 10;
     std::string agentId;
     std::string boundAccount;
     std::string healthFile;
@@ -121,6 +123,8 @@ int main(int argc, char** argv) {
             tradeSnapshotStream = std::atoi(argv[++i]);
         } else if (arg == "--position-interval" && i + 1 < argc) {
             positionIntervalSeconds = std::atoi(argv[++i]);
+        } else if (arg == "--md-query-interval" && i + 1 < argc) {
+            mdQueryIntervalSeconds = std::atoi(argv[++i]);
         } else if (arg == "--agent-id" && i + 1 < argc) {
             agentId = argv[++i];
         } else if (arg == "--account" && i + 1 < argc) {
@@ -198,8 +202,10 @@ int main(int argc, char** argv) {
         }
         if (!skipMd) {
             if (!session->subscribe(instruments)) {
-                std::cerr << "[ctp] subscribe failed\n";
-                return 5;
+                // Keep the trader/bridge process alive. The MD front can be
+                // rate-limited or still draining a previous session; the main
+                // loop retries its own MD session every 10 seconds.
+                std::cerr << "[ctp] market-data subscribe failed; will retry\n";
             }
             std::cout << "[ctp] subscribed " << instruments.size() << " instruments\n";
         } else {
@@ -334,9 +340,23 @@ int main(int argc, char** argv) {
                 bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
             };
             loadSchedule();
+            auto nextMdQuery = std::chrono::steady_clock::now()
+                + std::chrono::seconds(std::max(1, mdQueryIntervalSeconds));
             for (long i = 0; i < iterations; i++) {
                 if (bridge) bridge->poll();
                 session->poll();
+                if (!skipMd && i % 100 == 0 && !session->ensureMarketData()) {
+                    std::cerr << "[ctp] market-data reconnect failed\n";
+                }
+                if (!skipMd && !instruments.empty() && mdQueryIntervalSeconds > 0
+                    && std::chrono::steady_clock::now() >= nextMdQuery) {
+                    // CTP MD push can silently stop while the trader session is
+                    // still READY (SimNow front disconnect 4097). Re-query through
+                    // the existing trader session; never create a second login.
+                    session->queryDepthMarketData(instruments);
+                    nextMdQuery = std::chrono::steady_clock::now()
+                        + std::chrono::seconds(std::max(1, mdQueryIntervalSeconds));
+                }
                 if (i % 10 == 0) {
                     writeHealthFile(healthFile, session->state() == qf::SessionState::READY,
                         boundAccount, lastAccountQueryAt, lastPositionQueryAt);
