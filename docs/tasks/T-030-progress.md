@@ -275,7 +275,13 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 手工回填并重启 Shengli CTP 适配器触发查询，15:59:22 新快照：
     `TEST-SHENGLI balance/equity=721314.92 available=212623.92 margin=508661.00 cash=721314.92`
   - 仍未做：AccountRegister 资金流水与非零出入金 E2E
-- [ ] 统一任务调度管理：方案与 TODO 见 `docs/architecture/25-统一任务调度管理.md`；P1 先做内部任务 + 收盘查询 + systemd 只读展示。
+- [x] 统一任务调度管理 P1：
+  - `scheduled_jobs` / `scheduled_job_runs` + `migrate-t052-scheduled-jobs.sql`
+  - `GET/PUT /api/v1/scheduled-jobs`，`POST /{key}/run`，`GET /{key}/runs`
+  - INTERNAL：portfolio_snapshot / indicator_history / retention_cleanup，统一 tick 执行并记录运行历史
+  - AGENT/ctp_close_query 与 SYSTEMD_READONLY/fee_refresh 只读展示；手动触发返回 409，避免在错误边界另开 CTP/systemd
+  - `/scheduler` 页面：任务表、编辑计划、立即执行、运行历史抽屉
+  - 实测：手动 run SUCCESS、SCHEDULE tick SUCCESS、AGENT 409、next_run_at 正确
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
 
 ## 2026-11-10 回归与证据
@@ -289,7 +295,7 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [ ] 期权链 SimNow 回归：收盘后 CTP 登录失败导致 ORS HALTED；开市后需 activate 并复核 OI/Vol
 - [ ] P1-09 手工簿独立页面/撤单/平仓/只减仓未完成
 - [x] P1-11 E2E 测试数据隔离：`tools/e2e/isolated-db.sh` 创建一次性 DB、schema-only 启动 control-plane、退出自动 drop；已实测 `true` 命令后无残留 DB
-- [ ] P2-01~07 体验项未全部完成
+- [x] P2-01~07 体验项收口：收藏/最近/列配置/CSV/PDF、指标版本与引用、账户下钻、数据保留、旧路径清理均已有实现；`pnpm --filter @quantlink-fin/web typecheck` 与 build 通过。剩余为非阻塞的视觉打磨。
 
 ## 2026-11-10 交易员体验修复
 
