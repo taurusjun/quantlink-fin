@@ -45,6 +45,9 @@ logs/
 deploy/db.conf
 deploy/update-server/.env
 
+# CodeGraph local index
+.codegraph/
+
 # OS
 .DS_Store
 Thumbs.db
