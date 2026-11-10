@@ -86,20 +86,23 @@ the block at the end of the final report. Do not stop to ask whether to continue
 ## Authoritative venue / account mapping
 
 ```text
-SimLocal     SIMLOCAL-001
+SimVenue     SIMVENUE-001   （SimLocal 已退役，不再使用）
 SimNow       TEST-001
 SimShengli   TEST-SHENGLI
 ```
 
-### SimLocal
+### SimVenue（SimLocal 已退役）
 
 ```text
-venue_id:   SIMLOCAL
-account_id: SIMLOCAL-001
-adapter:    SIM (in-process ORS)
-agent:      agent-control-local
-ors:        ors-simlocal-001
+venue_id:   SIMVENUE
+account_id: SIMVENUE-001
+adapter:    SIM (独立进程 sim-venue，自带撮合与状态文件)
+agent:      agent-simvenue-01
+ors:        ors-simvenue-001
+streams:    order 3140 / cancel 3141 / update 3142 / trade 3143 / md 1001
 ```
+
+SimLocal 的进程内 ORS 与 `ors-simlocal-001` 已删除；`SIMLOCAL` 仅作为历史数据标识保留。
 
 ### SimNow
 
@@ -158,7 +161,7 @@ validation. Do not commit or echo secrets.
 ```
 
 - SimLocal and SimNow must never share an account.
-- `agent-control-local` only hosts `ors-simlocal-001`.
+- `agent-simvenue-01` only hosts `ors-simvenue-001`.
 - `agent-simnow-01` only hosts `ors-simnow-test-001`.
 - `agent-shengli-01` only hosts `ors-shengli-test-shengli`.
 - Strategies must run on the same host as their ORS.

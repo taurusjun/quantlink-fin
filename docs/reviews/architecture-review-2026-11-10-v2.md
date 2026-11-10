@@ -305,3 +305,44 @@ sequence 改成“启动时读一次 + 内存自增 + 定期异步落盘”；or
 - 前端 UI 正确性、视觉与交互（只核对了数据获取方式）。
 - CTP 柜台真实回报时序、SimNow/SimShengli 实盘联调结果。
 - 性能压测数据（文档中的 4.3~4.9ms 因 P1-13 的口径问题不能直接采信）。
+
+---
+
+## 7. 修复状态（2026-11-10 晚）
+
+按评审清单逐项修复，每项都有单测或编译验证。
+
+### 已修复
+
+| 编号 | 修复内容 | 验证 |
+|---|---|---|
+| P0-01 | 手续费缺失改为记 0 + 一次性告警；未知订单成交写 `unassigned_trade`；重试耗尽写 `trade_dlq`（`migrate-t050`），成交不再丢弃 | `ExecutionLedgerServiceTest` 3 例通过 |
+| P0-02 | `books` 以 `display_name`（=strategy_id）为自然键：`findContext` 反查真实 book、`ensureStrategyBook` 按需建、迁移脚本统一 `md5(id)` | control-plane 全量测试通过 |
+| P0-03 | `/strategy-runtime/risk` 与下单校验只读 Agent 发布缓存，缺失返回 `pnlKnown=false`；删除 `StrategyPnlService`；runner 对未知 PnL fail-closed | 编译 + 测试通过 |
+| P0-04 | runner 账本只由成交累积，管理面快照仅在空账本时 bootstrap，之后只报 drift 不覆盖 | 编译通过 |
+| P0-05（一半） | runner 发真实 `deploymentId/generation/orderEpoch/environment`；SimVenue 回传同样字段 | 编译通过 |
+| P0-06（一半） | 收盘调度器 `return` → `break`，单轮可处理全部策略 | 编译通过 |
+| P0-08 | 删除 `HttpOrderGateway` 与静默回落；drain 查询失败视为 UNKNOWN，不再当已平 | 编译通过 |
+| P1-13 | tick→decision 改用本地到达时间 `System.nanoTime()` | 编译通过 |
+| P2-02 | 控制面移除 `sim-exchange` 主依赖（仅测试保留） | 编译通过 |
+| P2-03 | 同 P0-06 调度器循环 | 编译通过 |
+| P2-06 | `AGENTS.md` 柜台清单补 SIMVENUE，标注 SimLocal 退役 | 文档 |
+
+### 未完成（需单独一轮，已评估风险）
+
+| 编号 | 原因 |
+|---|---|
+| P0-05 剩余 | CTP Adapter（C++）需把 deployment 上下文存进 `OrderMeta` 并回传；仓库无 CMake/Makefile，无法在本机编译验证。在它回传前把控制面改成严格拒绝会让 CTP 成交全部被 FENCED |
+| P0-06 剩余 | 收盘平仓下沉到 Agent/runner 是新增能力（本地时钟 + 本地账本 + 兜底开关），不是改一行能完成 |
+| P0-07 | CTP adapter 热路径改造（异步落盘、去 busy-spin、去 per-tick 日志、行情丢包计数）同为 C++，且需要 CTP SDK 联调 |
+| P1-01 | runner/agent 单实例锁与孤儿进程 adopt：需要设计 pidfile/端口探活，涉及部署脚本 |
+| P1-02 | `positions` 双写收敛：需要新增 `position_ledger` 表并迁移读路径 |
+| P1-03 | 指标从控制面移到 Agent/数据任务：跨模块重构 |
+| P1-04/06/07/08/09/10/11/12 | 分别为 cancel fencing、幽灵撤单、前端轮询改 WS、行情键、risk 鉴权、epoch/标记、ID 块、审批策略；均可独立提交 |
+| P2-01/04/05/07 | 假行情打包、token 强制、baseline schema 合并、无 mark 时 PnL stale |
+
+### 仍需你确认
+
+1. 现网 `books` 是否已有两套 book_id 并存（跑 `migrate-t051` 里的校验 SQL）。
+2. `instrument_fees` 覆盖率（现在缺失不再丢单，但会记 0 手续费，需要补数据）。
+3. 生产 systemd 实际 env 是否等于 `deploy/*.example`。

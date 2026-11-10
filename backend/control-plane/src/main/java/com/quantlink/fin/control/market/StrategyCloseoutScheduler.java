@@ -91,7 +91,10 @@ public class StrategyCloseoutScheduler {
                             log.error("[closeout] flatten failed " + strategyId
                                 + ": " + ex.getMessage());
                         }
-                        return;
+                        // P0-06/P2-03: keep scanning the remaining strategies.
+                        // Returning here let one strategy block every later
+                        // closeout in the same 30s pass.
+                        break;
                     }
                 }
             }

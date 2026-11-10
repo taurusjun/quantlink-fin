@@ -187,6 +187,9 @@ public final class RuntimeRunnerMain {
                     nextPairState = now + 2000;
                 }
                 for (ControlPlaneClient.Tick tick : marketData.ticks()) {
+                    // P1-13: latency is measured from local receipt, not from the
+                    // exchange clock (which adds venue skew and network delay).
+                    long receivedNanos = System.nanoTime();
                     if (tick.instrumentId() == null || tick.instrumentId().isBlank()) {
                         continue;
                     }
@@ -204,7 +207,7 @@ public final class RuntimeRunnerMain {
                     portfolio.mark(tick.instrumentId(), tick.lastPrice());
                     metrics.beginDecision();
                     engine.onMarketData(message);
-                    metrics.recordTickToDecision(tick.timestampMs() * 1_000_000L);
+                    metrics.recordTickToDecision(receivedNanos);
                 }
                 if (pnlPublisher != null && now >= nextPnlPublish) {
                     ControlPlaneClient.DeploymentState state = deployment.get();

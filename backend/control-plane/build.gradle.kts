@@ -18,7 +18,6 @@ dependencies {
     implementation(project(":backend:shared:sbe"))
     implementation(project(":backend:reconciliation"))
     implementation(project(":backend:runtime"))
-    implementation(project(":backend:sim-exchange"))
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.testcontainers:postgresql:1.20.4")
