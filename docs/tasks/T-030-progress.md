@@ -275,6 +275,7 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 手工回填并重启 Shengli CTP 适配器触发查询，15:59:22 新快照：
     `TEST-SHENGLI balance/equity=721314.92 available=212623.92 margin=508661.00 cash=721314.92`
   - 仍未做：AccountRegister 资金流水与非零出入金 E2E
+- [ ] 统一任务调度管理：方案与 TODO 见 `docs/architecture/25-统一任务调度管理.md`；P1 先做内部任务 + 收盘查询 + systemd 只读展示。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
 
 ## 2026-11-10 回归与证据
