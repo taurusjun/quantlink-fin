@@ -77,6 +77,10 @@ public final class AeronOrderGateway implements OrderGateway {
     private final String counterpartyId;
     private final String bookId;
     private final long fencingToken;
+    private final long deploymentId;
+    private final long orderEpoch;
+    private final String environment;
+    private volatile long deploymentGeneration;
     private final long riskMaxAgeMillis;
     private final long riskRefreshMillis;
 
@@ -170,6 +174,11 @@ public final class AeronOrderGateway implements OrderGateway {
         this.bookId = bookId(strategyId);
         this.fencingToken = config.getLong("fencingToken",
             longValue(context.get("fencing_token"), 0));
+        this.deploymentId = config.getLong("deploymentId", 0);
+        this.orderEpoch = config.getLong("orderEpoch", 0);
+        this.deploymentGeneration = config.getLong("deploymentGeneration", 0);
+        this.environment = config.get("environment",
+            System.getenv().getOrDefault("QF_ENVIRONMENT", "SHADOW")).toUpperCase(java.util.Locale.ROOT);
         this.riskMaxAgeMillis = config.getLong("riskMaxAgeMillis", 15_000);
         this.riskRefreshMillis = config.getLong("riskRefreshMillis", 5_000);
         String dedup = config.get("tradeDedupFile",
@@ -265,10 +274,10 @@ public final class AeronOrderGateway implements OrderGateway {
             .bookId(bookId)
             .counterpartyId(counterpartyId)
             .exchange(exchange(intent.instrumentId()))
-            .deploymentId(0)
-            .deploymentGeneration(0)
-            .orderEpoch(0)
-            .environment("SHADOW");
+            .deploymentId(deploymentId)
+            .deploymentGeneration(deploymentGeneration)
+            .orderEpoch(orderEpoch)
+            .environment(environment);
         long result = orderPublication.offer(buffer, 0,
             encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         if (result < 0) {
@@ -431,8 +440,8 @@ public final class AeronOrderGateway implements OrderGateway {
                 + intent.instrumentId());
         }
         if (opening && rule.option() && rule.expiry() > 0) {
-            java.time.YearMonth expiryMonth = java.time.YearMonth.of(
-                rule.expiry() / 100, rule.expiry() % 100);
+            java.time.YearMonth expiryMonth =
+                com.quantlink.fin.runtime.option.OptionPricing.expiryMonth(rule.expiry());
             java.time.LocalDate expiry = expiryMonth.atEndOfMonth();
             if (!LocalDate.now(ZONE).isBefore(expiry.minusDays(3))) {
                 throw new IllegalStateException("option near/after expiry: only CLOSE allowed: "
@@ -788,6 +797,13 @@ public final class AeronOrderGateway implements OrderGateway {
             try {
                 Map<String, Object> snapshot = client.riskSnapshot();
                 applyRiskSnapshot(snapshot);
+                try {
+                    ControlPlaneClient.DeploymentState state = client.deploymentState();
+                    if (state.generation() > 0) deploymentGeneration = state.generation();
+                } catch (Exception ignored) {
+                    // Keep the last known generation; the deployment lease is
+                    // refreshed on the next cycle.
+                }
                 writeCache(riskCache, snapshot);
                 reconcileOpenOrders();
                 lastRiskRefreshMs = System.currentTimeMillis();

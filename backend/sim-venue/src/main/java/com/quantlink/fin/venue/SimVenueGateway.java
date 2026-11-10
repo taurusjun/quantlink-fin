@@ -75,6 +75,12 @@ public final class SimVenueGateway implements AutoCloseable {
     private static final int RECENT_ORDER_LIMIT = 10_000;
     private static final long PUBLISH_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
     private final Map<Long, SimOrderUpdate> recentUpdates = new LinkedHashMap<>();
+    /** P0-05: deployment context captured from each order request. */
+    private record DeployCtx(long deploymentId, long generation, long orderEpoch,
+                             String routeId, String environment) {
+        static final DeployCtx DEFAULT = new DeployCtx(0, 0, 0, "", "SHADOW");
+    }
+    private final Map<Long, DeployCtx> deployCtx = new java.util.concurrent.ConcurrentHashMap<>();
     private long sequence;
     private final java.util.concurrent.atomic.AtomicLong updateSequence;
     private volatile long lastEventAt = System.currentTimeMillis();
@@ -188,11 +194,14 @@ public final class SimVenueGateway implements AutoCloseable {
         }
         for (SimExchange.SimResult result : results) {
             remember(result.update());
+            DeployCtx ctx = ctx(result.update().clientOrderId());
             publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0,
-                config.accountId(), config.venueId(), "SHADOW"));
+                config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
+                ctx.generation(), ctx.orderEpoch(), ctx.routeId()));
             for (SimFill fill : result.fills()) {
                 publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0,
-                    config.accountId(), config.venueId(), "SHADOW"));
+                    config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
+                    ctx.generation(), ctx.orderEpoch(), ctx.routeId()));
             }
         }
         if (!results.isEmpty()) {
@@ -230,6 +239,9 @@ public final class SimVenueGateway implements AutoCloseable {
             return;
         }
         ordersReceived++;
+        deployCtx.put(request.clientOrderId(), new DeployCtx(request.deploymentId(),
+            request.deploymentGeneration(), request.orderEpoch(), request.routeId(),
+            request.environment()));
         long matchStart = System.nanoTime();
         SimExchange.SimResult result;
         try {
@@ -242,14 +254,21 @@ public final class SimVenueGateway implements AutoCloseable {
         if (result.update().status() == SimOrderStatus.REJECTED) ordersRejected++;
         tradesFilled += result.fills().size();
         remember(result.update());
+        DeployCtx ctx = ctx(result.update().clientOrderId());
         publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0,
-            config.accountId(), config.venueId(), "SHADOW"));
+            config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
+            ctx.generation(), ctx.orderEpoch(), ctx.routeId()));
         for (SimFill fill : result.fills()) {
             publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0,
-                config.accountId(), config.venueId(), "SHADOW"));
+                config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
+                ctx.generation(), ctx.orderEpoch(), ctx.routeId()));
         }
         lastEventAt = System.currentTimeMillis();
         persist();
+    }
+
+    private DeployCtx ctx(long clientOrderId) {
+        return deployCtx.getOrDefault(clientOrderId, DeployCtx.DEFAULT);
     }
 
     private void onCancel(CancelRequestV2Decoder request) {
