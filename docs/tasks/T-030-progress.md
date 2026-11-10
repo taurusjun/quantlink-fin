@@ -425,3 +425,13 @@ It has a 60-second cooldown and a 20-nudge safety cap per session.
 Record here only if a task cannot proceed without external action:
 
 - [ ] Account PnL deposits/withdrawals source: SBE/CTP account snapshot has no cash-flow event; need a counter deposit/withdraw contract before this can be authoritative.
+
+## 2026-11-10 行情中断与指标刷新
+
+- [x] 定位：WS `sessions=1` 正常；行情中断时 `indicator` 消息为 0，手工注入 tick 后立即恢复，确认不是 WS 未连接。
+- [x] CTP MD 前端增加 `OnFrontDisconnected`、心跳告警日志，心跳 61s 时在现有会话上重新 `SubscribeMarketData`。
+- [x] CTP adapter 增加 `ensureMarketData()`，MD 断线/订阅失败时重建 MD 会话；trader 会话保持，不创建第二套登录。
+- [x] `ReqQryDepthMarketData` 每 10s 走现有 trader 会话兜底；不依赖缓存快照伪造时间戳。
+- [x] 模拟行情 `MarketDataPublisher` 改为断连时丢弃当前样本，避免发布线程永久忙等。
+- [x] 策略详情增加 10s 存储快照兜底刷新、WS 状态和“指标超过 60 秒未更新”告警。
+- [x] 验收：行情恢复后 15s WS 窗口收到 `tick=208`、`indicator=163`；`indicator_values` 与 tick 时间同步更新。
