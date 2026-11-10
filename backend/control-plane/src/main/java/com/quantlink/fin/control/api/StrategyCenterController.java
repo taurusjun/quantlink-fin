@@ -390,10 +390,14 @@ public class StrategyCenterController {
         out.put("broker", row.get("broker"));
         out.put("counterpartyId", row.get("counterparty_id"));
         out.put("counterpartyName", row.get("counterparty_name"));
+        Map<String, Object> snapshot = mapper.latestAccountPnl(String.valueOf(row.get("id")));
         out.put("balance", row.get("balance"));
-        out.put("equity", row.get("balance"));
-        out.put("available", row.get("available"));
-        out.put("margin", row.get("margin"));
+        out.put("equity", snapshot == null ? null : snapshot.get("equity"));
+        out.put("available", snapshot == null ? null : snapshot.get("available"));
+        out.put("margin", snapshot == null ? null : snapshot.get("margin"));
+        out.put("snapshotSource", snapshot == null ? "NO_SNAPSHOT" : snapshot.get("source"));
+        out.put("snapshotAsOf", snapshot == null ? null : snapshot.get("as_of"));
+        out.put("stale", snapshot == null || Boolean.TRUE.equals(snapshot.get("stale")));
         out.put("active", row.get("active"));
         out.put("status", row.get("status"));
         out.put("accountType", row.get("account_type"));

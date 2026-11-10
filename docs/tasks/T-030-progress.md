@@ -216,7 +216,16 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 策略 PnL 卡片显示 asOf age：>1s 黄、>5s 红
   - WS 断开显示整页红色告警“报价/PnL 可能过期”
   - 仍未做：逐持仓/逐指标 age 与冻结报价全量覆盖
-- [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
+- [x] P0-01 账户快照口径：
+  - 账户列表/详情 `equity/available/margin` 只读最新 `account_pnl_snapshot`；无快照显示 N/A，不再用 `accounts.balance` 冒充
+  - 显示 snapshot source/as_of/stale
+  - TEST-001/TEST-SHENGLI 从柜台快照回填 available/margin；SIMVENUE/SIMLOCAL 明确 N/A
+  - 仍未做：为 SimVenue/SimLocal 增加柜台快照发布（当前 N/A 是诚实降级）
+- [x] P0-03 账户 PnL 字段分离（部分）：
+  - `cash` 不再写 available；新增 `available/margin/pre_close_equity` 列
+  - 最新行从 `account_snapshots` 回填 available/margin
+  - 仍未做：pre_close_equity 基准与 AccountRegister 资金流水
+- [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL 无柜台快照源（显示 N/A）。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
 

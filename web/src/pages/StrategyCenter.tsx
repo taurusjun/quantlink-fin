@@ -79,6 +79,9 @@ type Account = {
   equity?: number
   available?: number
   margin?: number
+  snapshotSource?: string
+  snapshotAsOf?: string
+  stale?: boolean
   active?: boolean
   status?: string
   positionRows?: number
@@ -838,9 +841,9 @@ export default function StrategyCenter() {
                     <Typography variant="caption" color="text.secondary">{account.id}</Typography>
                   </TableCell>
                   <TableCell>{account.counterpartyName ?? account.counterpartyId ?? '-'}</TableCell>
-                  <TableCell align="right">{money(account.equity ?? account.balance)}</TableCell>
-                  <TableCell align="right">{money(account.available)}</TableCell>
-                  <TableCell align="right">{money(account.margin)}</TableCell>
+                  <TableCell align="right">{account.equity == null ? 'N/A' : money(account.equity)}</TableCell>
+                  <TableCell align="right">{account.available == null ? 'N/A' : money(account.available)}</TableCell>
+                  <TableCell align="right">{account.margin == null ? 'N/A' : money(account.margin)}</TableCell>
                   <TableCell align="right">{account.positionRows ?? 0}</TableCell>
                   <TableCell align="right">
                     <Chip size="small" label={account.unassignedCount ?? 0}
@@ -1788,11 +1791,16 @@ function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
       </Box>
       {emergencyMessage && <Alert severity="info">{emergencyMessage}</Alert>}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1 }}>
-        <Summary label="权益" value={money(detail.account.equity ?? detail.account.balance)} />
-        <Summary label="可用" value={money(detail.account.available)} />
-        <Summary label="保证金" value={money(detail.account.margin)} />
+        <Summary label="权益" value={detail.account.equity == null ? 'N/A' : money(detail.account.equity)} />
+        <Summary label="可用" value={detail.account.available == null ? 'N/A' : money(detail.account.available)} />
+        <Summary label="保证金" value={detail.account.margin == null ? 'N/A' : money(detail.account.margin)} />
         <Summary label="账户净持仓" value={detail.summary.accountNet} />
       </Box>
+      <Typography variant="caption" color="text.secondary">
+        快照 {detail.account.snapshotSource ?? 'NO_SNAPSHOT'}
+        {detail.account.snapshotAsOf ? ` · ${new Date(detail.account.snapshotAsOf).toLocaleString('zh-CN')}` : ''}
+        {detail.account.stale ? ' · STALE' : ''}
+      </Typography>
       <Alert severity={difference === 0 ? 'success' : 'warning'}>
         账户 {detail.summary.accountNet} = 策略 {detail.summary.strategyNet} + 手工 {detail.summary.manualNet}
         {detail.summary.unassignedNet ? ` + 未分配 ${detail.summary.unassignedNet}` : ''}

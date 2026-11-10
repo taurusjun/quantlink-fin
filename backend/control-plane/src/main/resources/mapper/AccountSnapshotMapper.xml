@@ -12,10 +12,11 @@
 
     <insert id="insertPnlSnapshot">
         INSERT INTO account_pnl_snapshot
-            (account_id, trading_day, as_of, equity, cash, deposit, withdraw,
+            (account_id, trading_day, as_of, equity, cash, available, margin, deposit, withdraw,
              realized, unrealized, fees, source, stale)
         VALUES (#{accountId}, #{tradingDay}::date, to_timestamp(#{snapshotAt} / 1000000000.0),
-                #{balance}, #{available}, #{deposit}, #{withdraw}, #{realized}, #{unrealized}, #{fees}, 'COUNTER', FALSE)
+                #{balance}, 0, #{available}, #{margin}, #{deposit}, #{withdraw},
+                #{realized}, #{unrealized}, #{fees}, 'COUNTER', FALSE)
         ON CONFLICT (account_id, trading_day, as_of) DO NOTHING
     </insert>
 
