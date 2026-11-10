@@ -175,6 +175,13 @@ struct TradeSnapshot {
 class CtpSession {
 public:
     virtual void queryDepthMarketData(const std::vector<std::string>&) {}
+    virtual std::vector<FeeRateSnapshot> queryFeeRates(const std::vector<std::string>&) {
+        return {};
+    }
+    virtual std::vector<MarginRateSnapshot> queryMarginRates(
+        const std::vector<std::string>&) {
+        return {};
+    }
 public:
     virtual ~CtpSession() = default;
     virtual bool login() = 0;

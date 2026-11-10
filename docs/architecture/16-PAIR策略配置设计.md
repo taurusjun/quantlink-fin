@@ -214,8 +214,13 @@ multiplier = 15
 费率来源：
 
 ```text
-trading 的 fee_refresh（CTP 直查）→ CSV → import API → instrument_fees
+CTP adapter（Agent 已登录会话）15:05/02:35 查询
+→ /var/lib/quantlink-fin/fee/<account>-fees.csv / -margins.csv
+→ systemd fee-refresh 脚本只做 import API
+→ instrument_fees / instrument_margins
 ```
+
+不允许 `qf-fee-refresh` 或任何其他进程再开第二个 CTP 登录；第二次登录会踢掉 Agent 的 trader session。
 
 ## 12. 禁止手写文件
 

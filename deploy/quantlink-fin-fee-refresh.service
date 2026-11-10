@@ -5,5 +5,5 @@ After=network.target quantlink-fin-control.service
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/quantlink-fin
-ExecStartPre=/bin/mkdir -p /opt/quantlink-fin/ctp_flow/fee_refresh
+ExecStartPre=/bin/mkdir -p /var/lib/quantlink-fin/fee
 ExecStart=/usr/local/bin/quantlink-fin-fee-refresh.sh

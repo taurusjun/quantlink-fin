@@ -41,6 +41,32 @@ void writeHealthFile(const std::string& path, bool loggedIn, const std::string& 
     }
 }
 
+std::string csvField(const std::string& value) {
+    if (value.find_first_of(",\"\n") == std::string::npos) return value;
+    std::string escaped = "\"";
+    for (char c : value) {
+        if (c == '"') escaped += '"';
+        escaped += c;
+    }
+    escaped += '"';
+    return escaped;
+}
+
+bool containsTime(const std::string& times, const std::string& hhmm) {
+    std::size_t start = 0;
+    while (start <= times.size()) {
+        std::size_t end = times.find(',', start);
+        std::string item = times.substr(start, end == std::string::npos
+            ? std::string::npos : end - start);
+        while (!item.empty() && item.front() == ' ') item.erase(item.begin());
+        while (!item.empty() && item.back() == ' ') item.pop_back();
+        if (item == hhmm) return true;
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    return false;
+}
+
 void usage() {
     std::cout << "usage: qf-ctp-adapter --config <ors_server.cfg> [--simulate] "
                  "[--instrument au2612] [--instrument ag2612]\n";
@@ -70,6 +96,9 @@ int main(int argc, char** argv) {
     int tradeSnapshotStream = 2009;
     int positionIntervalSeconds = 30;
     int mdQueryIntervalSeconds = 10;
+    std::string feeOutputDir = "/var/lib/quantlink-fin/fee";
+    std::string feeRefreshTimes = "15:05,02:35";
+    bool feeRefreshNow = false;
     std::string agentId;
     std::string boundAccount;
     std::string healthFile;
@@ -125,6 +154,12 @@ int main(int argc, char** argv) {
             positionIntervalSeconds = std::atoi(argv[++i]);
         } else if (arg == "--md-query-interval" && i + 1 < argc) {
             mdQueryIntervalSeconds = std::atoi(argv[++i]);
+        } else if (arg == "--fee-dir" && i + 1 < argc) {
+            feeOutputDir = argv[++i];
+        } else if (arg == "--fee-refresh-times" && i + 1 < argc) {
+            feeRefreshTimes = argv[++i];
+        } else if (arg == "--fee-refresh-now") {
+            feeRefreshNow = true;
         } else if (arg == "--agent-id" && i + 1 < argc) {
             agentId = argv[++i];
         } else if (arg == "--account" && i + 1 < argc) {
@@ -153,6 +188,9 @@ int main(int argc, char** argv) {
         std::cerr << "--config is required\n";
         usage();
         return 2;
+    }
+    if (const char* feeDirEnv = std::getenv("QF_FEE_OUTPUT_DIR")) {
+        if (*feeDirEnv != '\0') feeOutputDir = feeDirEnv;
     }
 
     try {
@@ -313,6 +351,7 @@ int main(int argc, char** argv) {
             std::string dayClose = "15:00";
             std::string nightClose = "02:30";
             std::string lastTrigger;
+            std::string lastFeeTrigger;
             auto loadSchedule = [&]() {
                 std::ifstream input(scheduleFile);
                 if (!input) return;
@@ -325,6 +364,7 @@ int main(int argc, char** argv) {
                     if (key == "enabled") queryEnabled = value != "false" && value != "0";
                     if (key == "dayClose") dayClose = value;
                     if (key == "nightClose") nightClose = value;
+                    if (key == "feeRefreshTimes") feeRefreshTimes = value;
                 }
             };
             auto publishQuery = [&]() {
@@ -338,6 +378,82 @@ int main(int argc, char** argv) {
                 bridge->publishAccount(boundAccount, session->queryAccount());
                 bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
                 bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
+            };
+            // The CTP adapter is the only process holding the live login. At
+            // fee-refresh time it writes authoritative snapshots for the
+            // management plane; no second CTP login is ever created.
+            auto refreshFees = [&]() {
+                if (boundAccount.empty() || instruments.empty()) return;
+                try {
+                    std::filesystem::create_directories(feeOutputDir);
+                    const auto fees = session->queryFeeRates(instruments);
+                    const auto margins = session->queryMarginRates(instruments);
+                    if (fees.empty() && margins.empty()) {
+                        std::cerr << "[ctp] fee refresh returned no rows\n";
+                        return;
+                    }
+                    auto writeAtomic = [&](const std::string& suffix,
+                                           const std::string& header,
+                                           const auto& rows,
+                                           auto writeRow) {
+                        std::filesystem::path out =
+                            std::filesystem::path(feeOutputDir) / (boundAccount + suffix);
+                        std::filesystem::path tmp = out;
+                        tmp += ".tmp";
+                        std::ofstream file(tmp, std::ios::trunc);
+                        file << header;
+                        for (const auto& row : rows) writeRow(file, row);
+                        file.flush();
+                        file.close();
+                        if (!file) {
+                            std::cerr << "[ctp] fee refresh write failed " << tmp << "\n";
+                            return false;
+                        }
+                        std::error_code ec;
+                        std::filesystem::rename(tmp, out, ec);
+                        if (ec) {
+                            std::cerr << "[ctp] fee refresh rename failed " << out
+                                      << ": " << ec.message() << "\n";
+                            return false;
+                        }
+                        return true;
+                    };
+                    if (!fees.empty()) {
+                        writeAtomic("-fees.csv",
+                            "instrument,exchange,fee_money_buy,fee_money_sell,"
+                            "fee_volume_buy,fee_volume_sell,multiplier,prevSettle\n",
+                            fees, [](std::ofstream& out, const qf::FeeRateSnapshot& fee) {
+                                out << csvField(fee.instrumentId) << ','
+                                    << csvField(fee.exchangeId) << ','
+                                    << fee.openRatioByMoney << ','
+                                    << fee.closeRatioByMoney << ','
+                                    << fee.openRatioByVolume << ','
+                                    << fee.closeRatioByVolume << ",1,0\n";
+                            });
+                    }
+                    if (!margins.empty()) {
+                        writeAtomic("-margins.csv",
+                            "instrument,exchange,hedge_flag,"
+                            "long_margin_ratio_by_money,long_margin_ratio_by_volume,"
+                            "short_margin_ratio_by_money,short_margin_ratio_by_volume,"
+                            "is_relative\n",
+                            margins, [](std::ofstream& out, const qf::MarginRateSnapshot& margin) {
+                                out << csvField(margin.instrumentId) << ','
+                                    << csvField(margin.exchangeId) << ','
+                                    << csvField(margin.hedgeFlag) << ','
+                                    << margin.longMarginRatioByMoney << ','
+                                    << margin.longMarginRatioByVolume << ','
+                                    << margin.shortMarginRatioByMoney << ','
+                                    << margin.shortMarginRatioByVolume << ','
+                                    << (margin.isRelative ? "true" : "false") << '\n';
+                            });
+                    }
+                    std::cout << "[ctp] fee refresh account=" << boundAccount
+                              << " fees=" << fees.size()
+                              << " margins=" << margins.size() << std::endl;
+                } catch (const std::exception& ex) {
+                    std::cerr << "[ctp] fee refresh failed: " << ex.what() << "\n";
+                }
             };
             loadSchedule();
             auto nextMdQuery = std::chrono::steady_clock::now()
@@ -365,6 +481,28 @@ int main(int argc, char** argv) {
                 if (bridge && !boundAccount.empty() && positionIntervalSeconds > 0
                     && i > 0 && i % (positionIntervalSeconds * 10L) == 0) {
                     publishQuery();
+                }
+                if (i % 10 == 0) {
+                    std::error_code requestError;
+                    auto request = std::filesystem::path(feeOutputDir) / "refresh.request";
+                    if (std::filesystem::exists(request, requestError)) {
+                        std::filesystem::remove(request, requestError);
+                        feeRefreshNow = true;
+                    }
+                    std::time_t now = std::time(nullptr);
+                    std::tm local = *std::localtime(&now);
+                    char hhmm[6];
+                    char day[9];
+                    std::strftime(hhmm, sizeof(hhmm), "%H:%M", &local);
+                    std::strftime(day, sizeof(day), "%Y%m%d", &local);
+                    std::string feeKey = std::string(day) + ":" + hhmm;
+                    if (feeRefreshNow
+                        || (containsTime(feeRefreshTimes, hhmm) && feeKey != lastFeeTrigger)) {
+                        lastFeeTrigger = feeKey;
+                        feeRefreshNow = false;
+                        std::cout << "[ctp] fee refresh " << hhmm << std::endl;
+                        refreshFees();
+                    }
                 }
                 if (queryEnabled && i % 10 == 0) {
                     std::time_t now = std::time(nullptr);

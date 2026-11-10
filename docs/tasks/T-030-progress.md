@@ -95,7 +95,7 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] T-030-43 策略 PnL 快照与 WebSocket 推送
 - [x] T-030-46 Pair 真实双腿 E2E
 - [x] T-030-47 SimNow 账户定时查询（CTP adapter 30s，`account_pnl_snapshot` 持续更新）
-- [ ] T-030-48 费率/保证金定时刷新验收：服务已修 WorkingDirectory，timer 已为工作日 15:05 + 夜盘后 02:35；需在窗口确认 `instrument_fees/instrument_margins.updated_at` 刷新（当前 CTP ORS HALTED，最近 15:40/15:56 执行失败）
+- [ ] T-030-48 费率/保证金定时刷新验收：已改为复用 Agent 现有 CTP 会话生成快照，systemd 只做导入，不再另开 CTP 登录；timer 为工作日 15:05 + 夜盘后 02:35。当前 SimNow 查询返回 0 行（adapter 日志 `fee refresh returned no rows`），仍需柜台返回 commission/margin 数据。
 - [ ] T-030-44 驾驶舱完全数据驱动（组合层仍 2 秒轮询；T-018 图表/数据龄未完整）
 - [ ] T-030-45 SimNow 资金流水/preBalance 与非零出入金验收
 
@@ -117,6 +117,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] OPS-01 fee/margin 工具收回本仓库：
   `ctp-adapter/src/fee_refresh_main.cpp` + `tools/build_ctp_fee.sh`；
   运行路径 `/opt/quantlink-fin/bin/qf-fee-refresh`，不再引用 quantlink-trading。
+- [x] 2026-11-10 fee/margin 复用 Agent CTP 会话：
+  CTP adapter 在 15:05/02:35 用现有登录查询 fee/margin，原子写
+  `/var/lib/quantlink-fin/fee/<account>-fees.csv` / `-margins.csv`；
+  `quantlink-fin-fee-refresh.sh` 只等待新快照并调用现有 import API，不再执行
+  `qf-fee-refresh` 独立 CTP 登录。手动触发验证得到
+  `fee refresh returned no rows`，说明链路已走到 CTP，但 SimNow 柜台未返回查询结果。
 - [x] P1-01 策略详情补齐 PnL / 风险 / 对账 / 日志 Tab：
   - PnL：Agent 快照曲线、已实现/浮动/费用拆分、来源/估值/数据龄
   - 风险：账户权益/保证金占用、策略净数量、名义敞口、最大单合约敞口
