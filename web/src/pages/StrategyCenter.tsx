@@ -16,6 +16,7 @@ import {
   DialogTitle,
   Divider,
   Drawer,
+  Menu,
   MenuItem,
   Stack,
   Tab,
@@ -336,6 +337,20 @@ function contextWarning(strategy: Strategy) {
 
 const favoriteKey = 'qf_strategy_favorites'
 const recentKey = 'qf_strategy_recent'
+const columnsKey = 'qf_strategy_columns'
+
+type VisibleColumns = { target: boolean; exchanges: boolean; version: boolean }
+const defaultColumns: VisibleColumns = { target: true, exchanges: true, version: true }
+
+function readColumns(): VisibleColumns {
+  try {
+    const value = JSON.parse(localStorage.getItem(columnsKey) ?? 'null')
+    return value && typeof value === 'object'
+      ? { ...defaultColumns, ...value } : defaultColumns
+  } catch {
+    return defaultColumns
+  }
+}
 
 function readIds(key: string): string[] {
   try {
@@ -356,6 +371,8 @@ export default function StrategyCenter() {
   const [recentOnly, setRecentOnly] = useState(false)
   const [favorites, setFavorites] = useState<string[]>(() => readIds(favoriteKey))
   const [recent, setRecent] = useState<string[]>(() => readIds(recentKey))
+  const [columns, setColumns] = useState<VisibleColumns>(() => readColumns())
+  const [columnAnchor, setColumnAnchor] = useState<HTMLElement | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [tab, setTab] = useState(0)
@@ -582,6 +599,14 @@ export default function StrategyCenter() {
     setSearchParams(next, { replace: true })
   }, [query, favoriteOnly, setSearchParams])
 
+  const toggleColumn = (key: keyof VisibleColumns) => {
+    setColumns((current) => {
+      const next = { ...current, [key]: !current[key] }
+      localStorage.setItem(columnsKey, JSON.stringify(next))
+      return next
+    })
+  }
+
   const toggleFavorite = (id: string) => {
     setFavorites((current) => {
       const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
@@ -724,8 +749,20 @@ export default function StrategyCenter() {
         <Button size="small" variant={recentOnly ? 'contained' : 'outlined'}
           onClick={() => setRecentOnly((value) => !value)} disabled={!recent.length}>最近</Button>
         <Button size="small" variant="outlined" onClick={exportStrategies}>导出 CSV</Button>
+        <Button size="small" variant="outlined" onClick={(event) => setColumnAnchor(event.currentTarget)}>
+          列配置
+        </Button>
+        <Button size="small" variant="outlined" onClick={() => window.print()}>打印 / PDF</Button>
         <Chip size="small" label={`${filteredStrategies.length} / ${overview?.strategies.length ?? 0}`} />
       </Stack>
+      <Menu open={Boolean(columnAnchor)} anchorEl={columnAnchor}
+        onClose={() => setColumnAnchor(null)}>
+        {([['target', '标的'], ['exchanges', '交易所'], ['version', '版本']] as const).map(([key, label]) => (
+          <MenuItem key={key} onClick={() => toggleColumn(key)}>
+            {columns[key] ? '✓ ' : '　'}{label}
+          </MenuItem>
+        ))}
+      </Menu>
 
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
           <Tab label="策略" />
@@ -740,13 +777,13 @@ export default function StrategyCenter() {
             <TableHead>
               <TableRow>
                 <TableCell>策略</TableCell>
-                <TableCell>标的</TableCell>
+                {columns.target && <TableCell>标的</TableCell>}
                 <TableCell>规则 / 账户</TableCell>
-                <TableCell>交易所</TableCell>
+                {columns.exchanges && <TableCell>交易所</TableCell>}
                 <TableCell align="right">持仓</TableCell>
                 <TableCell align="right">PnL</TableCell>
                 <TableCell>部署 / 策略状态</TableCell>
-                <TableCell>版本</TableCell>
+                {columns.version && <TableCell>版本</TableCell>}
                 <TableCell align="right">操作</TableCell>
               </TableRow>
             </TableHead>
@@ -766,20 +803,20 @@ export default function StrategyCenter() {
                       {contextWarning(strategy) && <WarningAmberIcon color="warning" fontSize="small" />}
                     </Stack>
                   </TableCell>
-                  <TableCell>{strategy.target ?? '-'}</TableCell>
+                  {columns.target && <TableCell>{strategy.target ?? '-'}</TableCell>}
                   <TableCell>
                     <Typography variant="body2">{strategy.counterpartyName ?? strategy.counterpartyId ?? '-'}</Typography>
                     <Typography variant="caption" color="text.secondary">
                       {strategy.accountName ?? strategy.accountId ?? '未绑定账户'}
                     </Typography>
                   </TableCell>
-                  <TableCell>
+                  {columns.exchanges && <TableCell>
                     <Stack direction="row" spacing={0.5} flexWrap="wrap">
                       {(strategy.exchanges.length ? strategy.exchanges : ['-']).map((exchange) => (
                         <Chip key={exchange} size="small" label={exchange} variant="outlined" />
                       ))}
                     </Stack>
-                  </TableCell>
+                  </TableCell>}
                   <TableCell align="right">{strategy.positionQty ?? 0}</TableCell>
                   <TableCell align="right">
                     <Typography variant="body2" color={pnlColor(strategyPnl[strategy.id]?.pnl ?? strategy.pnl)}>
@@ -797,7 +834,7 @@ export default function StrategyCenter() {
                       {strategy.openOrders ? <Chip size="small" label={`挂单 ${strategy.openOrders}`} /> : null}
                     </Stack>
                   </TableCell>
-                  <TableCell>{strategy.currentVersion ?? strategy.version}</TableCell>
+                  {columns.version && <TableCell>{strategy.currentVersion ?? strategy.version}</TableCell>}
                   <TableCell align="right" onClick={(event) => event.stopPropagation()}>
                     <Button size="small" title="收藏"
                       onClick={() => toggleFavorite(strategy.id)}>
@@ -810,8 +847,8 @@ export default function StrategyCenter() {
                   </TableCell>
                 </TableRow>
               ))}
-              {!overview?.strategies.length && (
-                <TableRow><TableCell colSpan={9}>
+              {!filteredStrategies.length && (
+                <TableRow><TableCell colSpan={6 + Number(columns.target) + Number(columns.exchanges) + Number(columns.version)}>
                   <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
                     没有可见策略。请检查账户权限或部署绑定。
                   </Typography>

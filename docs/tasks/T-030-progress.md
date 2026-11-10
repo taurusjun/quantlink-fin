@@ -210,8 +210,8 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 证据：`docs/evidence/T-030/p2-03-indicator-detail.png`；`tools/e2e/t030-indicator-detail.mjs`
 - [x] P2-01 策略列表体验（部分）：
   - 搜索、收藏（localStorage）、最近（打开策略记录）、URL `q/favorite` 同步、CSV 导出
+  - 列配置（标的/交易所/版本，localStorage 保存）、打印/PDF
   - 证据：`docs/evidence/T-030/p2-01-strategy-list.png`；`tools/e2e/t030-strategy-list.mjs`
-  - 仍未做：列配置/保存视图/PDF
 - [x] P0-09 驾驶舱数据龄（部分）：
   - 策略 PnL 卡片显示 asOf age：>1s 黄、>5s 红
   - 策略指标 chip 显示 age 颜色；账户组合快照 chip 显示 age 颜色
