@@ -36,15 +36,14 @@ public class StrategyOrderExpiryService {
         List<Map<String, Object>> stale = executions.listStaleOrders(orderTtlSeconds);
         for (Map<String, Object> row : stale) {
             long clientOrderId = ((Number) row.get("client_order_id")).longValue();
-            String venue = String.valueOf(row.get("venue"));
-            if ("SIM".equals(venue) || "SIMLOCAL".equals(venue)) {
-                executions.cancelOrder(clientOrderId);
-            } else {
-                ManualOrderPublisher.Result result = orderPublisher.publishCancel(
-                    clientOrderId, String.valueOf(row.get("account_id")), String.valueOf(row.get("instrument_id")));
-                executions.updateOrderStatus(
-                    result.published() ? "CANCEL_REQUESTED" : "CANCEL_FAILED", clientOrderId);
-            }
+            // P1-06: never fake a cancel by flipping the DB row. SimVenue and
+            // CTP both consume the same CancelRequestV2 stream, so the venue is
+            // the only place the order state may change.
+            ManualOrderPublisher.Result result = orderPublisher.publishCancel(
+                clientOrderId, String.valueOf(row.get("account_id")),
+                String.valueOf(row.get("instrument_id")));
+            executions.updateOrderStatus(
+                result.published() ? "CANCEL_REQUESTED" : "CANCEL_FAILED", clientOrderId);
         }
         if (!stale.isEmpty()) {
             broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"ttl-cancel\"}");
