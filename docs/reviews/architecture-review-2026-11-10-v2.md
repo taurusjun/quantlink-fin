@@ -395,3 +395,23 @@ sequence 改成“启动时读一次 + 内存自增 + 定期异步落盘”；or
 | `control.env` 环境 | `QF_ENVIRONMENT=SHADOW`、`QF_AERON_ENABLED=true`、`QF_MARKET_AUTO=false`、`QF_AGENT_TOKEN` 已配置 | P2-01/P2-04 的前置条件满足 |
 | `control.env` 键差异 | 190 多出 `QF_STRATEGY_CANARY`（无代码读取，属遗留）；示例缺 `QF_SIM_ENABLED`、`QF_CALENDAR_FILE` | 已补进 `deploy/control.env.example` |
 | agent 配置 | `runtime-agent-simnow.properties` 仍用显式 `instance.*` 静态实例，而示例是空 `instances` + 按部署表生成 | 两种机制并存，迁移到部署表前不要清空 |
+
+## 9. 行情 / 交易热路径复核（2026-11-10 晚）
+
+按线程逐项核对本轮改动，结论：**新增代码不引入阻塞 IO，per-tick 分配已消除**。
+
+| 路径 | 线程 | 本轮改动 | 成本 |
+|---|---|---|---|
+| `OnRtnDepthMarketData` | CTP 回调 | 删除每 tick `std::cout<<endl`；`mdPub_->offer` 失败计数 | 非阻塞 offer + 一次原子自增 |
+| `OnRtnOrder` / `OnRtnTrade` | CTP 回调 | 删除每笔 `cout`；回报改入有界队列 | 每笔一次 vector 拷贝（低频），无阻塞 |
+| `nextOrderSequence` | CTP 回调 | 去同步文件 IO | 原子自增 |
+| `saveOrderMeta` | CTP 回调 → poll | 去同步落盘 | 1s checkpoint |
+| `bridge.poll()` | 主循环 | 排空队列 + 序列号/元数据 flush + 丢包报告 | 每轮一次 mutex + 空队列检查 |
+| tick 循环 | 策略线程 | `IndicatorPublisher.onTick`（EMA/SPREAD/IV/25Δ RR） | 预热后零分配：OptionRef 缓存、years 按日缓存、holder 复用 |
+| tick 循环 | 策略线程 | `closeout.drain()` | 空队列 poll |
+| 1Hz | 策略线程 | `closeout.updatePositions(snapshot)` | 每秒一次列表分配（可接受） |
+| 1Hz | 策略线程 | 指标/PnL 发布 | 编码器复用 |
+| 每轮 | 策略线程 | `queueDepth()` | 改为计数，不再构建 openOrders 列表 |
+| 收盘检测 | `qf-closeout` daemon | 全部判断 | 与策略线程隔离 |
+
+仍存在的**既有** per-tick 分配（非本轮引入，建议后续处理）：`toMessage(tick)` 每 tick 建 record+数组、`lastTicks.put`、`lastTimestamp.getOrDefault` 的 Long 装箱。
