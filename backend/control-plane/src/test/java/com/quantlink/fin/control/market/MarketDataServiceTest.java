@@ -10,15 +10,15 @@ import static org.mockito.Mockito.mock;
 class MarketDataServiceTest {
     private final MarketDataService service = new MarketDataService(
         mock(MarketDataBroadcaster.class), mock(IndicatorEngine.class),
-        mock(SimExchangeService.class), mock(TelemetryService.class), false, 10);
+        mock(TelemetryService.class), false, 10);
 
     @Test
     void scopedTicksDoNotBleedAcrossCounterparties() {
         service.accept(tick("au2612", 100.0), "SIMVENUE", "SHFE");
-        service.accept(tick("au2612", 200.0), "SIMLOCAL", "SHFE");
+        service.accept(tick("au2612", 200.0), "SIMSHENGLI", "SHFE");
 
         assertEquals(100.0, service.tick("SIMVENUE", "SHFE", "au2612").lastPrice());
-        assertEquals(200.0, service.tick("SIMLOCAL", "SHFE", "au2612").lastPrice());
+        assertEquals(200.0, service.tick("SIMSHENGLI", "SHFE", "au2612").lastPrice());
         assertNull(service.tick("SIMNOW", "SHFE", "au2612"));
     }
 

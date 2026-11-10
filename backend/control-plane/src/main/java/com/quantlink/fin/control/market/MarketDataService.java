@@ -74,7 +74,6 @@ public class MarketDataService {
 
     private final MarketDataBroadcaster broadcaster;
     private final IndicatorEngine indicatorEngine;
-    private final SimExchangeService simExchange;
     private final TelemetryService telemetry;
     private final int tickSample;
     private final AtomicLong tickCounter = new AtomicLong();
@@ -86,12 +85,11 @@ public class MarketDataService {
     private final Random random = new Random(42);
 
     public MarketDataService(MarketDataBroadcaster broadcaster, IndicatorEngine indicatorEngine,
-                             SimExchangeService simExchange, TelemetryService telemetry,
+                             TelemetryService telemetry,
                              @Value("${qf.market.auto:false}") boolean autoSimulate,
                              @Value("${qf.telemetry.tick-sample:10}") int tickSample) {
         this.broadcaster = broadcaster;
         this.indicatorEngine = indicatorEngine;
-        this.simExchange = simExchange;
         this.telemetry = telemetry;
         this.tickSample = Math.max(1, tickSample);
         this.autoSimulate = autoSimulate;
@@ -114,7 +112,9 @@ public class MarketDataService {
         }
         latest.put(tick.instrumentId(), tick);
         broadcaster.broadcast(toJson(tick));
-        simExchange.onTick(tick);
+        // SimLocal is retired. SimVenue owns its matching in its own service;
+        // the management plane must not feed venue ticks into an in-process
+        // SimExchange (that would create a hidden second matching venue).
         indicatorEngine.onTick(tick);
         if (tickCounter.incrementAndGet() % tickSample == 0) {
             boolean synthetic = tick.source() != null
