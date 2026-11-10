@@ -1,0 +1,372 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "新策略部署：Control Plane · Agent · Runner 时序",
+    "locale": "zh-CN",
+    "output": ".archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/taurusjun/quantlink-fin.git",
+      "provider": "github",
+      "revision": "0c9aace9173dd2364975e81b804b6a36521d308f"
+    }
+  },
+  "participants": [
+    {
+      "id": "trader",
+      "type": "frontend",
+      "label": "策略中心 UI",
+      "sublabel": "交易员操作",
+      "sources": [
+        {
+          "path": "web/src/pages/StrategyCenter.tsx",
+          "line": 1648,
+          "end_line": 1660
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "type": "backend",
+      "label": "Control Plane",
+      "sublabel": "部署 / 校验 / ack",
+      "sources": [
+        {
+          "path": "backend/control-plane/src/main/java/com/quantlink/fin/control/api/StrategyDeploymentController.java",
+          "line": 104,
+          "end_line": 168
+        }
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "strategy_deployments",
+      "sources": [
+        {
+          "path": "tools/db/schema-shadow.sql",
+          "line": 220,
+          "end_line": 240
+        }
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Runtime Agent",
+      "sublabel": "heartbeatSeconds=5",
+      "sources": [
+        {
+          "path": "backend/runtime-agent/src/main/java/com/quantlink/fin/agent/HeartbeatClient.java",
+          "line": 63,
+          "end_line": 78
+        },
+        {
+          "path": "backend/runtime-agent/src/main/java/com/quantlink/fin/agent/HeartbeatClient.java",
+          "line": 141,
+          "end_line": 172
+        }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Strategy Runner",
+      "sublabel": "--deployment-id N",
+      "sources": [
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java",
+          "line": 46,
+          "end_line": 60
+        },
+        {
+          "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/PairSpreadRunner.java",
+          "line": 290,
+          "end_line": 341
+        }
+      ]
+    },
+    {
+      "id": "aeron",
+      "type": "messagebus",
+      "label": "Aeron · ORS",
+      "sublabel": "行情 1001 / 执行 21xx",
+      "sources": [
+        {
+          "path": "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java",
+          "line": 3,
+          "end_line": 23
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 158,
+      "to": 300,
+      "label": "1 · 创建部署"
+    },
+    {
+      "from": 312,
+      "to": 655,
+      "label": "2 · Agent 轮询并拉起 Runner"
+    },
+    {
+      "from": 670,
+      "to": 792,
+      "label": "3 · 人工激活"
+    },
+    {
+      "from": 805,
+      "to": 948,
+      "label": "4 · 版本变更（不重启进程）"
+    }
+  ],
+  "messages": [
+    {
+      "id": "create",
+      "from": "trader",
+      "to": "control",
+      "y": 170,
+      "label": "POST /api/v1/strategy-deployments",
+      "variant": "emphasis"
+    },
+    {
+      "id": "validate",
+      "from": "control",
+      "to": "pg",
+      "y": 198,
+      "label": "校验 ORS=RUNNING / 绑定 / 版本",
+      "variant": "default"
+    },
+    {
+      "id": "validated",
+      "from": "pg",
+      "to": "control",
+      "y": 226,
+      "label": "通过",
+      "variant": "return"
+    },
+    {
+      "id": "insert",
+      "from": "control",
+      "to": "pg",
+      "y": 254,
+      "label": "INSERT gen=1 · INACTIVE（+审计）",
+      "variant": "emphasis"
+    },
+    {
+      "id": "created",
+      "from": "control",
+      "to": "trader",
+      "y": 282,
+      "label": "deploymentId · gen=1 · INACTIVE",
+      "variant": "return",
+      "note": "重复部署 gen+1；有持仓改版本需先平仓或 carry=true"
+    },
+    {
+      "id": "poll",
+      "from": "agent",
+      "to": "control",
+      "y": 330,
+      "label": "GET …/deployments/agent",
+      "variant": "default"
+    },
+    {
+      "id": "deployments",
+      "from": "control",
+      "to": "agent",
+      "y": 358,
+      "label": "部署列表 status / gen / version",
+      "variant": "return",
+      "note": "控制面不推送，Agent 每 heartbeatSeconds（示例 5s）轮询一次"
+    },
+    {
+      "id": "spawn",
+      "from": "agent",
+      "to": "runner",
+      "y": 410,
+      "label": "spawn runner --deployment-id N",
+      "variant": "emphasis",
+      "note": "前置：ORS 已 RUNNING、无 KILL、版本一致"
+    },
+    {
+      "id": "load",
+      "from": "runner",
+      "to": "pg",
+      "y": 486,
+      "label": "SELECT deployment + strategy + ors",
+      "variant": "emphasis"
+    },
+    {
+      "id": "config",
+      "from": "pg",
+      "to": "runner",
+      "y": 514,
+      "label": "RunnerConfig（流号 + 参数）",
+      "variant": "return"
+    },
+    {
+      "id": "hot-state",
+      "from": "runner",
+      "to": "control",
+      "y": 542,
+      "label": "reportHotState UP",
+      "variant": "default"
+    },
+    {
+      "id": "ack",
+      "from": "agent",
+      "to": "control",
+      "y": 570,
+      "label": "POST /{id}/ack {gen, RUNNING}",
+      "variant": "default"
+    },
+    {
+      "id": "ack-update",
+      "from": "control",
+      "to": "pg",
+      "y": 598,
+      "label": "UPDATE ack（gen 不符 → 409）",
+      "variant": "default"
+    },
+    {
+      "id": "subscribe",
+      "from": "runner",
+      "to": "aeron",
+      "y": 626,
+      "label": "订阅行情 1001 / 执行流 21xx",
+      "variant": "dashed",
+      "note": "进程已起但 mode=INACTIVE：只减仓，不新开仓"
+    },
+    {
+      "id": "activate",
+      "from": "trader",
+      "to": "control",
+      "y": 690,
+      "label": "POST /{id}/activate",
+      "variant": "emphasis"
+    },
+    {
+      "id": "active",
+      "from": "control",
+      "to": "pg",
+      "y": 718,
+      "label": "status=ACTIVE（gen 不变）",
+      "variant": "default"
+    },
+    {
+      "id": "state",
+      "from": "runner",
+      "to": "control",
+      "y": 746,
+      "label": "GET /state（每 2s）",
+      "variant": "default"
+    },
+    {
+      "id": "mode",
+      "from": "control",
+      "to": "runner",
+      "y": 774,
+      "label": "ACTIVE",
+      "variant": "return",
+      "note": "ACTIVE 才报单；控制面失联不改 mode，快照过期 fail-closed"
+    },
+    {
+      "id": "new-version",
+      "from": "trader",
+      "to": "control",
+      "y": 830,
+      "label": "POST 新版本部署",
+      "variant": "default"
+    },
+    {
+      "id": "gen2",
+      "from": "control",
+      "to": "pg",
+      "y": 858,
+      "label": "generation=2 · INACTIVE",
+      "variant": "default"
+    },
+    {
+      "id": "reload",
+      "from": "runner",
+      "to": "pg",
+      "y": 886,
+      "label": "每 5s 重读部署行",
+      "variant": "dashed"
+    },
+    {
+      "id": "hot-load",
+      "from": "runner",
+      "to": "control",
+      "y": 928,
+      "label": "PENDING → 热加载 → UP",
+      "variant": "return",
+      "note": "不重启进程；持仓≠0 时 gen 变更延后到平仓"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "control",
+      "from": 170,
+      "to": 292,
+      "type": "backend"
+    },
+    {
+      "participant": "pg",
+      "from": 192,
+      "to": 260,
+      "type": "database"
+    },
+    {
+      "participant": "agent",
+      "from": 330,
+      "to": 600,
+      "type": "backend"
+    },
+    {
+      "participant": "runner",
+      "from": 408,
+      "to": 930,
+      "type": "backend"
+    },
+    {
+      "participant": "aeron",
+      "from": 626,
+      "to": 780,
+      "type": "messagebus"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "两条时间线",
+      "items": [
+        "Agent 侧：每 5s 一轮 beat，负责发现部署、拉起 / 停止进程、回报 ack",
+        "Runner 侧：启动即直读部署表，之后每 5s 重读、每 2s 查状态",
+        "控制面只写部署行，不介入进程拉起与热加载"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "状态机",
+      "items": [
+        "创建：INACTIVE（进程可起，只减仓）",
+        "激活：ACTIVE（开始报单），generation 不变",
+        "版本变更：generation+1，Runner 热加载，不重启进程"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "失败与一致性",
+      "items": [
+        "ack 携带 generation，不匹配返回 409 STALE，防止旧 Agent 覆盖新状态",
+        "Agent 发现本地版本与部署版本不一致 → 停进程并报 FAILED",
+        "控制面不可用不影响 Runner 继续跑，风控快照过期后禁止开仓"
+      ]
+    }
+  ]
+}

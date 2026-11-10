@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "sequence",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+    "sha256": "1223e28386168537f39616dd00068fcd3a1aae47c2196cf5279f790c43eb2a27",
+    "bytes": 8567
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html"
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "sequence/note-overlap",
+      "severity": "error",
+      "message": "Note on message \"spawn runtime-runner --deployment-id N\" wraps to 3 lines (down to y=454) and reaches message \"SELECT deployment + strategy + ors_instances\" at y=456 — move \"SELECT deployment + strategy + ors_instances\" and later messages down so it sits at y=476 or below, or shorten the note.",
+      "subject": {
+        "diagramType": "sequence",
+        "message": "spawn runtime-runner --deployment-id N",
+        "path": "/messages/7/note",
+        "from": "agent",
+        "to": "runner"
+      },
+      "evidence": {
+        "lines": 3,
+        "note": {
+          "x": 560.9,
+          "y": 419.6,
+          "width": 100.8,
+          "height": 34.4
+        },
+        "blocker": {
+          "message": "SELECT deployment + strategy + ors_instances",
+          "path": "/messages/8/y",
+          "y": 456,
+          "kind": "message label",
+          "bounds": {
+            "x": 390.7,
+            "y": 436,
+            "width": 302.4,
+            "height": 18
+          }
+        },
+        "requiredY": 476
+      }
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.finalize-summary.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 294,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+    "constraint": "Preserve unaffected semantics and geometry; apply each diagnostic's supportedFixes, or the fix its message names, and do not replace the whole candidate.",
+    "then": "finalize-once"
+  }
+}

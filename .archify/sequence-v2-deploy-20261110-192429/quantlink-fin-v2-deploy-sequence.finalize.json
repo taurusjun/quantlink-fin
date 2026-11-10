@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "sequence",
+  "quality": "showcase",
+  "startedAt": "2026-11-10T11:25:01.856Z",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+    "sha256": "1223e28386168537f39616dd00068fcd3a1aae47c2196cf5279f790c43eb2a27",
+    "bytes": 8567
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html"
+  },
+  "stages": {
+    "validate": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": null,
+      "command": [
+        "/Users/wangjun/.nvm/versions/node/v22.22.3/bin/node",
+        "/Users/wangjun/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "sequence",
+        "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+        "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/wangjun/PG/quantlink-fin",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "deliver",
+        "receiptId": "b58c16cd-43e3-4627-ab4e-fb4da99cde71",
+        "stage": "render",
+        "type": "sequence",
+        "input": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+        "output": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+        "error": "Sequence layout validation failed:\n- Note on message \"spawn runtime-runner --deployment-id N\" wraps to 3 lines (down to y=454) and reaches message \"SELECT deployment + strategy + ors_instances\" at y=456 — move \"SELECT deployment + strategy + ors_instances\" and later messages down so it sits at y=476 or below, or shorten the note.",
+        "diagnostics": [
+          {
+            "code": "sequence/note-overlap",
+            "severity": "error",
+            "message": "Note on message \"spawn runtime-runner --deployment-id N\" wraps to 3 lines (down to y=454) and reaches message \"SELECT deployment + strategy + ors_instances\" at y=456 — move \"SELECT deployment + strategy + ors_instances\" and later messages down so it sits at y=476 or below, or shorten the note.",
+            "subject": {
+              "diagramType": "sequence",
+              "message": "spawn runtime-runner --deployment-id N",
+              "path": "/messages/7/note",
+              "from": "agent",
+              "to": "runner"
+            },
+            "evidence": {
+              "lines": 3,
+              "note": {
+                "x": 560.9,
+                "y": 419.6,
+                "width": 100.8,
+                "height": 34.4
+              },
+              "blocker": {
+                "message": "SELECT deployment + strategy + ors_instances",
+                "path": "/messages/8/y",
+                "y": 456,
+                "kind": "message label",
+                "bounds": {
+                  "x": 390.7,
+                  "y": 436,
+                  "width": 302.4,
+                  "height": 18
+                }
+              },
+              "requiredY": 476
+            },
+            "supportedFixes": []
+          }
+        ],
+        "provenance": "absent",
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      },
+      "execution": "embedded-in-deliver"
+    },
+    "deliver": {
+      "status": "not-run",
+      "execution": "blocked-by-validate"
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "sequence/note-overlap",
+      "severity": "error",
+      "message": "Note on message \"spawn runtime-runner --deployment-id N\" wraps to 3 lines (down to y=454) and reaches message \"SELECT deployment + strategy + ors_instances\" at y=456 — move \"SELECT deployment + strategy + ors_instances\" and later messages down so it sits at y=476 or below, or shorten the note.",
+      "subject": {
+        "diagramType": "sequence",
+        "message": "spawn runtime-runner --deployment-id N",
+        "path": "/messages/7/note",
+        "from": "agent",
+        "to": "runner"
+      },
+      "evidence": {
+        "lines": 3,
+        "note": {
+          "x": 560.9,
+          "y": 419.6,
+          "width": 100.8,
+          "height": 34.4
+        },
+        "blocker": {
+          "message": "SELECT deployment + strategy + ors_instances",
+          "path": "/messages/8/y",
+          "y": 456,
+          "kind": "message label",
+          "bounds": {
+            "x": 390.7,
+            "y": 436,
+            "width": 302.4,
+            "height": 18
+          }
+        },
+        "requiredY": 476
+      },
+      "supportedFixes": []
+    }
+  ],
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "validate",
+  "finishedAt": "2026-11-10T11:25:02.151Z",
+  "durationMs": 294,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

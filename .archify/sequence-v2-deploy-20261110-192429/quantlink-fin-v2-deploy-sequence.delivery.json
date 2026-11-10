@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "77cb9f20-8b8a-4fe6-a43d-86bf683a046d",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+  "output": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+  "specification": {
+    "sha256": "5443271b7ca6fd2d61cb490763f771e294c95d07481bbde0c085d8f0095c2de8",
+    "bytes": 8942
+  },
+  "artifact": {
+    "sha256": "5f5a6b9932937c5ad748aad03fb5c8bf85ef6d0b66e26fc1399da33856be76d7",
+    "bytes": 852453
+  }
+}
