@@ -26,6 +26,8 @@ class StrategyPositionServiceTest {
         when(mapper.findContext(anyString(), anyString(), anyString())).thenReturn(context());
         when(mapper.find(anyString(), anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(position(2, 0, 0, 0));
+        when(mapper.findForUpdate(anyString(), anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(position(2, 0, 0, 0));
         when(mapper.findAccountPosition(anyString(), anyString()))
             .thenReturn(position(8, 0, 0, 0));
 
@@ -36,7 +38,7 @@ class StrategyPositionServiceTest {
     @Test
     void applyFillRejectsCloseAboveAttribution() {
         when(mapper.findContext(anyString(), anyString(), anyString())).thenReturn(context());
-        when(mapper.find(anyString(), anyString(), anyString(), anyString(), anyLong()))
+        when(mapper.findForUpdate(anyString(), anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(position(2, 0, 0, 0));
         when(mapper.findAccountPosition(anyString(), anyString()))
             .thenReturn(position(10, 0, 0, 0));
@@ -53,12 +55,20 @@ class StrategyPositionServiceTest {
         when(mapper.findContext(anyString(), anyString(), anyString())).thenReturn(context());
         when(mapper.find(anyString(), anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(current);
+        when(mapper.findForUpdate(anyString(), anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(current);
         when(mapper.findAccountPosition(anyString(), anyString()))
             .thenReturn(position(10, 0, 0, 0));
 
-        service.applyFill("S-A", "ACC", "ag2612", "S", "CLOSE", 2, 100);
+        service.applyFill("S-A", "ACC", "ag2612", "S", "CLOSE", 2, 110, 5.0);
 
-        verify(mapper).upsert(any());
+        org.mockito.ArgumentCaptor<Map<String, Object>> captor =
+            org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(mapper).upsert(captor.capture());
+        assertEquals(20.0, (Double) captor.getValue().get("realizedPnl"), 1e-9);
+        assertEquals(5.0, (Double) captor.getValue().get("fees"), 1e-9);
+        assertEquals(0, ((Number) captor.getValue().get("todayLong")).intValue());
+        assertEquals(0, ((Number) captor.getValue().get("todayShort")).intValue());
     }
 
     private static Map<String, Object> context() {
@@ -66,6 +76,7 @@ class StrategyPositionServiceTest {
         context.put("book_id", "11111111-1111-1111-1111-111111111111");
         context.put("counterparty_id", "SIMVENUE");
         context.put("exchange", "SHFE");
+        context.put("multiplier", 1);
         context.put("position_epoch", 0);
         return context;
     }

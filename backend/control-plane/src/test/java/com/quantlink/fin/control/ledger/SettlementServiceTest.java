@@ -1,7 +1,9 @@
 package com.quantlink.fin.control.ledger;
 
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
+import com.quantlink.fin.control.mapper.BookPositionMapper;
 import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
+import com.quantlink.fin.control.mapper.StrategyPositionMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -21,8 +23,11 @@ import static org.mockito.Mockito.when;
 class SettlementServiceTest {
     private final AeronOrderMapper orders = mock(AeronOrderMapper.class);
     private final InstrumentMarginMapper margins = mock(InstrumentMarginMapper.class);
+    private final StrategyPositionMapper strategyPositions = mock(StrategyPositionMapper.class);
+    private final BookPositionMapper bookPositions = mock(BookPositionMapper.class);
     private final LedgerService ledger = mock(LedgerService.class);
-    private final SettlementService service = new SettlementService(orders, margins, ledger);
+    private final SettlementService service = new SettlementService(
+        orders, margins, strategyPositions, bookPositions, ledger);
 
     @Test
     void settlesLongAndShortSeparately() {
@@ -41,6 +46,8 @@ class SettlementServiceTest {
         verify(orders).upsertPosition("TEST-001", "ag2612", 2, 1,
             0, 0, 2, 1, 120.0, 120.0, 120.0);
         verify(orders).updateAccountMargin("TEST-001", 360.0);
+        verify(strategyPositions).rollover("TEST-001");
+        verify(bookPositions).rollover("TEST-001");
     }
 
     @Test

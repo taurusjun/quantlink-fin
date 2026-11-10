@@ -51,7 +51,8 @@ class ExecutionLedgerServiceTest {
         verify(ledger).recordFee(eq("SIMLOCAL-001"), anyString(), anyDouble());
         verify(ledger).recordRealizedPnl(eq("SIMLOCAL-001"), anyString(), anyDouble());
         verify(strategyPositions).applyFill(eq("TEST-STRAT-PAIR-01"),
-            eq("SIMLOCAL-001"), eq("ag2612"), eq("B"), eq("OPEN"), eq(15), eq(11800.0));
+            eq("SIMLOCAL-001"), eq("ag2612"), eq("B"), eq("OPEN"), eq(15), eq(11800.0),
+            anyDouble());
         verify(orders).upsertPosition(eq("SIMLOCAL-001"), eq("ag2612"),
             eq(15), eq(0), eq(15), eq(0), eq(0), eq(0),
             eq(11800.0), eq(11800.0), eq(0.0));

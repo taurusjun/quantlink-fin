@@ -141,6 +141,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 无报价/无样本显示 N/A；900/940/1050/1100 等无 tick 保持 N/A
   - 证据：`docs/evidence/T-030/p1-10-option-chain.png`；`tools/e2e/t030-option-chain.mjs`
   - 仍未做：合约实际到期日（当前按到期月月末估算）、IV chg 历史、Vega 单位统一为每 1 vol point
+- [x] P1-06 策略持仓已实现/费用/行锁/日终：
+  - `applyFill` 同事务写入 `strategy_positions.realized_pnl/fees`，按策略自身均价和合约乘数计算
+  - `findForUpdate` 行锁；成交事务内读取并更新，避免并发平仓超卖
+  - 日终结算同步 `strategy_positions/book_positions` 的 today→yesterday
+  - 单测：`StrategyPositionServiceTest`、`SettlementServiceTest`
+  - 仍未做：部分成交跨多笔的逐笔 FIFO 明细（当前按策略均价汇总）
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

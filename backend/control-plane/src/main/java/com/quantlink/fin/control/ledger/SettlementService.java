@@ -2,7 +2,9 @@ package com.quantlink.fin.control.ledger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
+import com.quantlink.fin.control.mapper.BookPositionMapper;
 import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
+import com.quantlink.fin.control.mapper.StrategyPositionMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,13 +22,18 @@ import java.util.Map;
 public class SettlementService {
     private final AeronOrderMapper orders;
     private final InstrumentMarginMapper margins;
+    private final StrategyPositionMapper strategyPositions;
+    private final BookPositionMapper bookPositions;
     private final LedgerService ledger;
     private final ObjectMapper json = new ObjectMapper();
 
     public SettlementService(AeronOrderMapper orders, InstrumentMarginMapper margins,
-                             LedgerService ledger) {
+                             StrategyPositionMapper strategyPositions,
+                             BookPositionMapper bookPositions, LedgerService ledger) {
         this.orders = orders;
         this.margins = margins;
+        this.strategyPositions = strategyPositions;
+        this.bookPositions = bookPositions;
         this.ledger = ledger;
     }
 
@@ -92,6 +99,11 @@ public class SettlementService {
                 "SETTLE-" + accountId + "-" + tradingDay + "-" + instrument, pnl);
         }
         orders.updateAccountMargin(accountId, margin);
+        // Strategy/book ledgers follow the same CTP today->yesterday boundary.
+        // Their average entry price is retained for attribution PnL; only the
+        // day bucket changes so close-today/close-yesterday stays truthful.
+        strategyPositions.rollover(accountId);
+        bookPositions.rollover(accountId);
         orders.insertSettlement(accountId, tradingDay, totalPnl, margin,
             json.valueToTree(settled).toString());
         return new Result(accountId, tradingDay, totalPnl, margin, settled.size());

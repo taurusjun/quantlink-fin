@@ -13,4 +13,6 @@ public interface BookPositionMapper {
                              @Param("instrumentId") String instrumentId);
 
     int upsert(@Param("row") Map<String, Object> row);
+
+    int rollover(@Param("accountId") String accountId);
 }

@@ -22,10 +22,20 @@ public class StrategyPositionService {
 
     public void applyFill(String strategyId, String accountId, String instrumentId,
                           String side, String offset, int qty, double price) {
+        applyFill(strategyId, accountId, instrumentId, side, offset, qty, price, 0);
+    }
+
+    /**
+     * Apply an attributed fill and keep realized PnL/fees in the same
+     * transaction as the position mutation. The close price is matched
+     * against the strategy's own average, not the account's average.
+     */
+    public void applyFill(String strategyId, String accountId, String instrumentId,
+                          String side, String offset, int qty, double price, double fee) {
         Map<String, Object> context = mapper.findContext(strategyId, accountId, instrumentId);
         String exchange = context == null ? "SIM" : String.valueOf(context.get("exchange"));
         long positionEpoch = context == null ? 0 : longValue(context, "position_epoch");
-        Map<String, Object> current = mapper.find(strategyId, accountId, exchange,
+        Map<String, Object> current = mapper.findForUpdate(strategyId, accountId, exchange,
             instrumentId, positionEpoch);
         if (!"OPEN".equalsIgnoreCase(offset) && qty > 0) {
             int available = closeable(strategyId, accountId, instrumentId, side, offset);
@@ -41,6 +51,14 @@ public class StrategyPositionService {
         double avg = number(current, "avg_price");
         int oldLong = intValue(current, "long_qty");
         int oldShort = intValue(current, "short_qty");
+        double multiplier = context == null ? 1 : number(context, "multiplier");
+        if (multiplier <= 0) multiplier = 1;
+        double realized = 0;
+        if (!"OPEN".equalsIgnoreCase(offset) && avg > 0 && qty > 0) {
+            realized = "B".equalsIgnoreCase(side)
+                ? (avg - price) * qty * multiplier
+                : (price - avg) * qty * multiplier;
+        }
 
         if ("B".equalsIgnoreCase(side)) {
             if ("OPEN".equals(offset)) {
@@ -83,8 +101,8 @@ public class StrategyPositionService {
         row.put("instrumentId", instrumentId);
         row.put("source", "LEDGER");
         row.put("stale", false);
-        row.put("realizedPnl", number(current, "realized_pnl"));
-        row.put("fees", number(current, "fees"));
+        row.put("realizedPnl", number(current, "realized_pnl") + realized);
+        row.put("fees", number(current, "fees") + fee);
         row.put("todayLong", todayLong);
         row.put("todayShort", todayShort);
         row.put("yesterdayLong", yesterdayLong);

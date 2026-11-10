@@ -14,6 +14,16 @@
           AND instrument_id = #{instrumentId}
     </select>
 
+    <update id="rollover">
+        UPDATE book_positions
+        SET yesterday_long = long_qty,
+            yesterday_short = short_qty,
+            today_long = 0,
+            today_short = 0,
+            updated_at = now()
+        WHERE account_id = #{accountId}
+    </update>
+
     <insert id="upsert">
         INSERT INTO book_positions
             (book_id, book_type, account_id, counterparty_id, exchange, instrument_id,

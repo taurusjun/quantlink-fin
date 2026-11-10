@@ -73,7 +73,7 @@ public class ExecutionLedgerService {
         ledger.recordRealizedPnl(accountId, storageTradeId, realized);
         if (strategyId != null && !strategyId.isBlank()) {
             strategyPositions.applyFill(strategyId, accountId, instrumentId,
-                side, offset, tradeQty, tradePrice);
+                side, offset, tradeQty, tradePrice, fee);
         }
         String bookId = string(order.get("book_id"));
         String bookType = string(order.get("book_type"));
