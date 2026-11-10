@@ -270,4 +270,32 @@
             avg_price = EXCLUDED.avg_price, long_avg_price = EXCLUDED.long_avg_price,
             short_avg_price = EXCLUDED.short_avg_price, updated_at = now()
     </insert>
+
+    <select id="findExchange" resultType="java.lang.String">
+        SELECT exchange FROM instruments WHERE id = #{instrumentId}
+    </select>
+
+    <select id="findCounterpartyForAccount" resultType="java.lang.String">
+        SELECT venue_id FROM ors_instances
+        WHERE account_id = #{accountId}
+        ORDER BY updated_at DESC
+        LIMIT 1
+    </select>
+
+    <!-- P0-01: a fill we cannot attribute is still recorded, never dropped. -->
+    <insert id="insertUnassignedTrade">
+        INSERT INTO unassigned_trade (trade_id, client_order_id, account_id, counterparty_id,
+                                      exchange, instrument_id, side, price, qty, source, status)
+        VALUES (#{tradeId}, #{clientOrderId}, #{accountId}, #{counterpartyId}, #{exchange},
+                #{instrumentId}, #{side}, #{price}, #{qty}, #{source}, 'OPEN')
+        ON CONFLICT (trade_id) DO NOTHING
+    </insert>
+
+    <insert id="insertTradeDlq">
+        INSERT INTO trade_dlq (trade_id, client_order_id, account_id, instrument_id, side,
+                               price, qty, request_id, reason, attempts)
+        VALUES (#{tradeId}, #{clientOrderId}, #{accountId}, #{instrumentId}, #{side},
+                #{price}, #{qty}, #{requestId}, #{reason}, #{attempts})
+        ON CONFLICT (trade_id, reason) DO NOTHING
+    </insert>
 </mapper>

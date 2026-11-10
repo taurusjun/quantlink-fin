@@ -6,12 +6,16 @@ import com.quantlink.fin.control.market.BookPositionService;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import com.quantlink.fin.telemetry.TelemetryEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Atomically applies one execution fill: trade row, fees/realised PnL ledger,
@@ -19,7 +23,10 @@ import java.util.Map;
  */
 @Service
 public class ExecutionLedgerService {
+    private static final Logger log = LoggerFactory.getLogger(ExecutionLedgerService.class);
+
     private final AeronOrderMapper orders;
+    private final Set<String> missingFeeWarned = ConcurrentHashMap.newKeySet();
     private final InstrumentMarginMapper margins;
     private final StrategyPositionService strategyPositions;
     private final BookPositionService bookPositions;
@@ -43,9 +50,16 @@ public class ExecutionLedgerService {
     @Transactional
     public boolean applyTrade(String tradeId, long clientOrderId, String tradeInstrument,
                               String tradeSide, double tradePrice, int tradeQty,
-                              String tradeRequestId) {
+                              String tradeRequestId, String accountIdFromMessage) {
         Map<String, Object> order = orders.findOrder(clientOrderId);
-        if (order == null) return false;
+        if (order == null) {
+            // The fill is real even if the order row is missing (external fill,
+            // manual trade, or a consumer that lost the order request). Record
+            // it as unassigned instead of dropping it.
+            recordUnassigned(tradeId, clientOrderId, tradeInstrument, tradeSide,
+                tradePrice, tradeQty, accountIdFromMessage);
+            return false;
+        }
         String accountId = String.valueOf(order.get("account_id"));
         String instrumentId = String.valueOf(order.get("instrument_id"));
         String side = String.valueOf(order.get("side"));
@@ -234,13 +248,70 @@ public class ExecutionLedgerService {
                           double price, int qty) {
         Map<String, Object> fee = orders.findFee(accountId, instrumentId);
         if (fee == null) {
-            throw new IllegalStateException("fee configuration missing: account="
-                + accountId + " instrument=" + instrumentId);
+            // A missing fee row must never block or roll back a fill. Book the
+            // trade with zero fee, warn once per account/instrument pair, and
+            // let the fee refresh job close the gap.
+            String key = accountId + "|" + instrumentId;
+            if (missingFeeWarned.add(key)) {
+                log.warn("[fee] configuration missing, booking fee=0 account={} instrument={}",
+                    accountId, instrumentId);
+            }
+            return 0;
         }
         double money = number(fee.get("B".equals(side) ? "fee_money_buy" : "fee_money_sell"));
         double volume = number(fee.get("B".equals(side) ? "fee_volume_buy" : "fee_volume_sell"));
         double multiplier = number(fee.getOrDefault("multiplier", 1));
         return Math.abs(money + volume * price * multiplier) * qty;
+    }
+
+    /**
+     * Records a fill that has no matching order row. The trade stays visible as
+     * UNASSIGNED until an operator assigns it to a book, instead of vanishing.
+     */
+    public void recordUnassigned(String tradeId, long clientOrderId, String instrumentId,
+                                  String side, double price, int qty, String accountId) {
+        String account = accountId == null ? "" : accountId.trim();
+        if (account.isEmpty()) {
+            recordDeadLetter(tradeId, clientOrderId, "", instrumentId, side, price, qty,
+                "", "UNKNOWN_ACCOUNT", 1);
+            return;
+        }
+        String counterparty = orders.findCounterpartyForAccount(account);
+        String exchange = orders.findExchange(instrumentId);
+        if (counterparty == null || counterparty.isBlank()
+            || exchange == null || exchange.isBlank()) {
+            recordDeadLetter(tradeId, clientOrderId, account, instrumentId, side, price, qty,
+                "", "UNKNOWN_VENUE", 1);
+            return;
+        }
+        try {
+            orders.insertUnassignedTrade(tradeId, clientOrderId, account, counterparty,
+                exchange, instrumentId, side, price, qty, "AERON");
+            log.warn("[trade] recorded UNASSIGNED trade={} order={} account={} instrument={}",
+                tradeId, clientOrderId, account, instrumentId);
+        } catch (RuntimeException ex) {
+            log.error("[trade] UNASSIGNED insert failed trade={}: {}", tradeId, ex.getMessage());
+            recordDeadLetter(tradeId, clientOrderId, account, instrumentId, side, price, qty,
+                "", "UNASSIGNED_INSERT_FAILED", 1);
+        }
+    }
+
+    /**
+     * Last-resort sink: a fill that cannot be attributed or retried is written
+     * to {@code trade_dlq} so it can be replayed or reconciled later.
+     */
+    public void recordDeadLetter(String tradeId, long clientOrderId, String accountId,
+                                 String instrumentId, String side, double price, int qty,
+                                 String requestId, String reason, int attempts) {
+        try {
+            orders.insertTradeDlq(tradeId, clientOrderId, accountId, instrumentId, side,
+                price, qty, requestId, reason, attempts);
+            log.error("[trade] dead-lettered trade={} reason={} attempts={}",
+                tradeId, reason, attempts);
+        } catch (RuntimeException ex) {
+            log.error("[trade] DLQ insert failed trade={} reason={}: {}",
+                tradeId, reason, ex.getMessage());
+        }
     }
 
     private double realizedPnl(String accountId, String instrumentId, String side,

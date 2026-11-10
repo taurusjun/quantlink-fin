@@ -44,7 +44,7 @@ class ExecutionLedgerServiceTest {
             .thenReturn(1);
 
         boolean applied = service.applyTrade("CTP-1", 1L, "ag2612", "B",
-            11800.0, 15, "req-1");
+            11800.0, 15, "req-1", "SIMLOCAL-001");
 
         org.junit.jupiter.api.Assertions.assertTrue(applied);
         verify(orders).reconcileOrderFillFromTrades(1L);
@@ -61,8 +61,45 @@ class ExecutionLedgerServiceTest {
             anyLong(), anyString(), anyString(), anyDouble(), anyInt(), anyDouble(),
             anyString())).thenReturn(0);
         org.junit.jupiter.api.Assertions.assertFalse(service.applyTrade(
-            "CTP-1", 1L, "ag2612", "B", 11800.0, 15, "req-1"));
+            "CTP-1", 1L, "ag2612", "B", 11800.0, 15, "req-1", "SIMLOCAL-001"));
         verify(ledger, never()).recordFee(eq("SIMLOCAL-001"), eq("CTP-1"), anyDouble());
+    }
+
+    @Test
+    void missingFeeBooksZeroAndStillAppliesTheFill() {
+        when(orders.findOrder(1L)).thenReturn(order());
+        when(orders.findFee("SIMLOCAL-001", "ag2612")).thenReturn(null);
+        when(orders.findMultiplier("ag2612")).thenReturn(15.0);
+        when(orders.findPosition("SIMLOCAL-001", "ag2612")).thenReturn(position(0, 0));
+        when(orders.listPositions("SIMLOCAL-001")).thenReturn(List.of(position(15, 0)));
+        when(orders.insertTradeIfAbsent(anyString(), eq("SIMLOCAL-001"), eq("2026-11-09"),
+            eq(1L), eq("ag2612"), eq("B"), eq(11800.0), eq(15), eq(0.0), eq("req-1")))
+            .thenReturn(1);
+
+        boolean applied = service.applyTrade("CTP-2", 1L, "ag2612", "B",
+            11800.0, 15, "req-1", "SIMLOCAL-001");
+
+        org.junit.jupiter.api.Assertions.assertTrue(applied);
+        verify(ledger).recordFee(eq("SIMLOCAL-001"), anyString(), eq(0.0));
+        verify(ledger).recordRealizedPnl(eq("SIMLOCAL-001"), anyString(), anyDouble());
+    }
+
+    @Test
+    void missingOrderRecordsUnassignedInsteadOfDroppingTheFill() {
+        when(orders.findOrder(9L)).thenReturn(null);
+        when(orders.findCounterpartyForAccount("SIMLOCAL-001")).thenReturn("SIMLOCAL");
+        when(orders.findExchange("ag2612")).thenReturn("SHFE");
+
+        boolean applied = service.applyTrade("CTP-9", 9L, "ag2612", "B",
+            11800.0, 5, "req-9", "SIMLOCAL-001");
+
+        org.junit.jupiter.api.Assertions.assertFalse(applied);
+        verify(orders).insertUnassignedTrade(eq("CTP-9"), eq(9L), eq("SIMLOCAL-001"),
+            eq("SIMLOCAL"), eq("SHFE"), eq("ag2612"), eq("B"), eq(11800.0), eq(5),
+            eq("AERON"));
+        verify(orders, never()).insertTradeIfAbsent(anyString(), anyString(), anyString(),
+            anyLong(), anyString(), anyString(), anyDouble(), anyInt(), anyDouble(),
+            anyString());
     }
 
     private static Map<String, Object> order() {

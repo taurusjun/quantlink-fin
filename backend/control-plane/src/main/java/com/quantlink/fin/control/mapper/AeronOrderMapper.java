@@ -142,4 +142,30 @@ public interface AeronOrderMapper {
                        @Param("avgPrice") double avgPrice,
                        @Param("longAvgPrice") double longAvgPrice,
                        @Param("shortAvgPrice") double shortAvgPrice);
+
+    String findExchange(@Param("instrumentId") String instrumentId);
+
+    String findCounterpartyForAccount(@Param("accountId") String accountId);
+
+    int insertUnassignedTrade(@Param("tradeId") String tradeId,
+                              @Param("clientOrderId") long clientOrderId,
+                              @Param("accountId") String accountId,
+                              @Param("counterpartyId") String counterpartyId,
+                              @Param("exchange") String exchange,
+                              @Param("instrumentId") String instrumentId,
+                              @Param("side") String side,
+                              @Param("price") double price,
+                              @Param("qty") int qty,
+                              @Param("source") String source);
+
+    int insertTradeDlq(@Param("tradeId") String tradeId,
+                       @Param("clientOrderId") long clientOrderId,
+                       @Param("accountId") String accountId,
+                       @Param("instrumentId") String instrumentId,
+                       @Param("side") String side,
+                       @Param("price") double price,
+                       @Param("qty") int qty,
+                       @Param("requestId") String requestId,
+                       @Param("reason") String reason,
+                       @Param("attempts") int attempts);
 }

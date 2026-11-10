@@ -60,7 +60,8 @@ public class AeronOrderUpdateConsumer {
     }
 
     private record PendingTrade(String tradeId, long clientOrderId, String instrumentId,
-                                String side, double price, int qty, String requestId) {
+                                String side, double price, int qty, String requestId,
+                                String accountId) {
     }
 
     private final Map<Long, PendingUpdate> pendingUpdates = new ConcurrentHashMap<>();
@@ -196,7 +197,7 @@ public class AeronOrderUpdateConsumer {
                     applyTrade(decoder.tradeId(), decoder.clientOrderId(),
                         decoder.instrumentId(), decoder.side() == com.quantlink.fin.sbe.Side.BUY
                             ? "B" : "S",
-                        decoder.price(), decoder.qty(), decoder.requestId());
+                        decoder.price(), decoder.qty(), decoder.requestId(), decoder.accountId());
                 } catch (RuntimeException ex) {
                     System.err.println("[trade] failed; queued for retry: " + ex.getMessage());
                     try {
@@ -207,7 +208,8 @@ public class AeronOrderUpdateConsumer {
                         if (queue.size() < 1000) {
                             queue.add(new PendingTrade(decoder.tradeId(), decoder.clientOrderId(),
                                 decoder.instrumentId(), decoder.side() == com.quantlink.fin.sbe.Side.BUY
-                                    ? "B" : "S", decoder.price(), decoder.qty(), decoder.requestId()));
+                                    ? "B" : "S", decoder.price(), decoder.qty(), decoder.requestId(),
+                                decoder.accountId()));
                         }
                         recordFailure("TRADE", decoder.tradeId(),
                             copy(buffer, offset, length), ex);
@@ -263,12 +265,17 @@ public class AeronOrderUpdateConsumer {
                 int attempts = tradeAttempts.merge(trade.tradeId(), 1, Integer::sum);
                 if (attempts > 5) {
                     tradeAttempts.remove(trade.tradeId());
-                    log.error("[trade] giving up after retries id={}", trade.tradeId());
+                    // Never drop a fill: park it as UNASSIGNED / dead letter so
+                    // it stays visible for attribution and reconciliation.
+                    executionLedger.recordUnassigned(trade.tradeId(), trade.clientOrderId(),
+                        trade.instrumentId(), trade.side(), trade.price(), trade.qty(),
+                        trade.accountId());
                     continue;
                 }
                 try {
                     applyTrade(trade.tradeId(), trade.clientOrderId(), trade.instrumentId(),
-                        trade.side(), trade.price(), trade.qty(), trade.requestId());
+                        trade.side(), trade.price(), trade.qty(), trade.requestId(),
+                        trade.accountId());
                     tradeAttempts.remove(trade.tradeId());
                     orders.resolveConsumerFailure("TRADE", trade.tradeId());
                 } catch (RuntimeException ex) {
@@ -471,14 +478,15 @@ public class AeronOrderUpdateConsumer {
             PendingTrade trade;
             while ((trade = trades.poll()) != null) {
                 applyTrade(trade.tradeId(), trade.clientOrderId(), trade.instrumentId(),
-                    trade.side(), trade.price(), trade.qty(), trade.requestId());
+                    trade.side(), trade.price(), trade.qty(), trade.requestId(),
+                    trade.accountId());
             }
         }
     }
 
     private void applyTrade(String tradeId, long clientOrderId, String tradeInstrument,
                             String tradeSide, double tradePrice, int tradeQty,
-                            String tradeRequestId) {
+                            String tradeRequestId, String accountId) {
         Map<String, Object> order = orders.findOrder(clientOrderId);
         if (order == null) {
             // Let retryPending keep this at the head of its queue; re-adding
@@ -487,7 +495,7 @@ public class AeronOrderUpdateConsumer {
         }
         // Trade + ledger + strategy/account positions are one transaction.
         if (!executionLedger.applyTrade(tradeId, clientOrderId, tradeInstrument,
-            tradeSide, tradePrice, tradeQty, tradeRequestId)) {
+            tradeSide, tradePrice, tradeQty, tradeRequestId, accountId)) {
             return;
         }
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"trade\"}");
