@@ -37,6 +37,7 @@ public final class RuntimeRunnerMain {
     public static void main(String[] args) throws Exception {
         Path configPath = null;
         Long deploymentId = null;
+        String instanceId = null;
         for (int i = 0; i < args.length; i++) {
             if ("--config".equals(args[i]) && i + 1 < args.length) {
                 configPath = Path.of(args[++i]);
@@ -44,8 +45,11 @@ public final class RuntimeRunnerMain {
                 configPath = Path.of(args[++i] + ".properties");
             } else if ("--deployment-id".equals(args[i]) && i + 1 < args.length) {
                 deploymentId = Long.parseLong(args[++i]);
+            } else if ("--instance-id".equals(args[i]) && i + 1 < args.length) {
+                instanceId = args[++i];
             }
         }
+        if (instanceId != null) System.setProperty("qf.instance.id", instanceId);
         if (configPath == null && deploymentId == null) {
             log.error("usage: runtime-runner --deployment-id <id>");
             System.exit(2);
@@ -53,11 +57,21 @@ public final class RuntimeRunnerMain {
         RunnerConfig config = deploymentId != null
             ? DeploymentConfigLoader.load(deploymentId)
             : RunnerConfig.load(configPath);
+        java.util.concurrent.atomic.AtomicReference<String> configFingerprint =
+            new java.util.concurrent.atomic.AtomicReference<>(config.fingerprint());
+        java.util.concurrent.atomic.AtomicReference<String> loadedVersion =
+            new java.util.concurrent.atomic.AtomicReference<>(config.version());
+        java.util.concurrent.atomic.AtomicReference<String> pendingVersion =
+            new java.util.concurrent.atomic.AtomicReference<>("");
         if ("futures_pair".equals(config.strategyType())) {
             PairSpreadRunner.run(config);
             return;
         }
         ControlPlaneClient controlPlane = new ControlPlaneClient(config);
+        String runtimeInstanceId = System.getProperty("qf.instance.id",
+            "deploy-" + config.strategyId());
+        controlPlane.reportHotState(runtimeInstanceId, config.strategyId(),
+            config.version(), "", config.fingerprint(), "UP");
         MarketDataProvider marketData = MarketDataProviderFactory.create(config, controlPlane);
         OrderGateway orderGateway = OrderGatewayFactory.create(config, controlPlane);
         ControlPlaneClient.DeploymentState initial = controlPlane.deploymentState();
@@ -123,6 +137,7 @@ public final class RuntimeRunnerMain {
         long nextPairState = 0;
         long nextMetricsLog = 0;
         long nextPnlPublish = 0;
+        long nextConfigCheck = 0;
         Path killFile = Path.of(config.localKillFile());
         while (!Thread.currentThread().isInterrupted()) {
             try {
@@ -133,6 +148,35 @@ public final class RuntimeRunnerMain {
                     break;
                 }
                 long now = System.currentTimeMillis();
+                if (deploymentId != null && now >= nextConfigCheck) {
+                    nextConfigCheck = now + 5_000;
+                    try {
+                        RunnerConfig next = DeploymentConfigLoader.load(deploymentId);
+                        if (!next.fingerprint().equals(configFingerprint.get())) {
+                            // Publish the pending version before building the new
+                            // strategy so the management panel can show it.
+                            pendingVersion.set(next.version());
+                            controlPlane.reportHotState(runtimeInstanceId, next.strategyId(),
+                                loadedVersion.get(), next.version(), next.fingerprint(), "PENDING");
+                            Strategy replacement = StrategyFactory.create(next);
+                            // Build first, then swap under the engine lock. The old
+                            // strategy is stopped and the new one starts in memory.
+                            engine.replaceStrategies(List.of(replacement));
+                            configFingerprint.set(next.fingerprint());
+                            loadedVersion.set(next.version());
+                            pendingVersion.set("");
+                            log.info("[runner] hot-swapped strategy=" + next.strategyId()
+                                + " version=" + next.version());
+                        }
+                        // Retry visibility every 5s; this also repairs a missed POST
+                        // during control-plane restart.
+                        controlPlane.reportHotState(runtimeInstanceId, config.strategyId(),
+                            loadedVersion.get(), pendingVersion.get(),
+                            configFingerprint.get(), pendingVersion.get().isBlank() ? "UP" : "PENDING");
+                    } catch (Exception ex) {
+                        log.error("[runner] hot reload failed; keeping current strategy", ex);
+                    }
+                }
                 if (now >= nextPositionRefresh) {
                     refreshPositions(portfolio, orderGateway);
                     nextPositionRefresh = now + config.positionRefreshMillis();

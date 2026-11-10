@@ -47,6 +47,8 @@ public final class DeploymentConfigLoader {
                 }
                 Map<String, String> out = new LinkedHashMap<>();
                 put(out, "strategyId", rs.getString("strategy_id"));
+                put(out, "instanceId", System.getProperty("qf.instance.id",
+                    "deploy-" + rs.getString("strategy_id")));
                 put(out, "strategyType", rs.getString("strategy_type"));
                 put(out, "version", rs.getString("strategy_version"));
                 put(out, "orsId", rs.getString("target_ors_id"));

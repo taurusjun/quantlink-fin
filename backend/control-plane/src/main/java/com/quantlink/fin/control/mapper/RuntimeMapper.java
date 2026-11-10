@@ -16,6 +16,13 @@ public interface RuntimeMapper {
 
     int stopOrsForOfflineAgents();
 
+    int upsertHotState(@Param("instanceId") String instanceId,
+                       @Param("strategyId") String strategyId,
+                       @Param("loadedVersion") String loadedVersion,
+                       @Param("pendingVersion") String pendingVersion,
+                       @Param("loadedConfigHash") String loadedConfigHash,
+                       @Param("status") String status);
+
     int upsertInstance(@Param("instanceId") String instanceId,
                        @Param("strategyId") String strategyId,
                        @Param("actualVersion") String actualVersion,

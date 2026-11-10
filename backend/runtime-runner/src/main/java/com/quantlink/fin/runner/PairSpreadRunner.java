@@ -162,6 +162,9 @@ public final class PairSpreadRunner {
         Runtime.getRuntime().addShutdownHook(drainHook);
         try {
             runner.refreshConfig();
+            runner.client.reportHotState(
+                config.get("instanceId", "deploy-" + config.strategyId()),
+                config.strategyId(), config.version(), "", config.fingerprint(), "UP");
             runner.mode = runner.client.deploymentState().status();
             runner.startStatePoller();
             runner.loop();

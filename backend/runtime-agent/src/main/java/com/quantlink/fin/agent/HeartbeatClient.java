@@ -156,15 +156,10 @@ public final class HeartbeatClient implements AutoCloseable {
                     instanceId, deployment.strategyId(), deployment.version(),
                     System.getProperty("qf.runner.command",
                         "/opt/quantlink-fin/runtime-runner/bin/runtime-runner")
-                        + " --deployment-id " + deployment.id(),
+                        + " --deployment-id " + deployment.id()
+                        + " --instance-id " + instanceId,
                     System.getProperty("qf.runner.workDir", "/opt/quantlink-fin"),
                     false);
-                boolean generationChanged = appliedGeneration.getOrDefault(instanceId, -1L)
-                    != deployment.generation()
-                    || !deployment.version().equals(appliedVersion.get(instanceId));
-                if (processes.isRunning(instanceId) && generationChanged) {
-                    processes.stop(instanceId);
-                }
                 if (!processes.isRunning(instanceId)) {
                     ProcessManager.Snapshot started = processes.start(instanceId, instance);
                     appliedGeneration.put(instanceId, deployment.generation());
@@ -172,6 +167,11 @@ public final class HeartbeatClient implements AutoCloseable {
                     report(deployment, "UP".equals(started.status()) ? "RUNNING" : "FAILED",
                         "UP".equals(started.status()) ? "" : started.error());
                 } else {
+                    // The runner polls the deployment row every 5s and swaps the
+                    // strategy in memory. Generation/version changes must not bounce
+                    // the process.
+                    appliedGeneration.put(instanceId, deployment.generation());
+                    appliedVersion.put(instanceId, deployment.version());
                     report(deployment, "RUNNING", "");
                 }
                 configured.add(deployment.strategyId());

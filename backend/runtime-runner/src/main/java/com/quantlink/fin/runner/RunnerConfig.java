@@ -178,6 +178,15 @@ public final class RunnerConfig {
         return properties;
     }
 
+    /** Deterministic fingerprint used to detect a hot-reload version/config change. */
+    public String fingerprint() {
+        java.util.TreeMap<String, String> sorted = new java.util.TreeMap<>();
+        for (String key : properties.stringPropertyNames()) {
+            sorted.put(key, properties.getProperty(key));
+        }
+        return sorted.toString();
+    }
+
     public long getLong(String key, long fallback) {
         String value = properties.getProperty(key);
         return value == null || value.isBlank() ? fallback : Long.parseLong(value.trim());

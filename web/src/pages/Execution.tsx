@@ -64,8 +64,12 @@ type RuntimeInstance = {
   instance_id: string
   strategy_id: string
   actual_version: string
+  loaded_version?: string | null
+  pending_version?: string | null
+  loaded_config_hash?: string | null
   status: string
   pid: number
+  hot_swap_at?: string | null
   last_heartbeat: string | null
 }
 
@@ -312,6 +316,53 @@ export default function Execution() {
                   ))}
                   {data.orsInstances.length === 0 && (
                     <TableRow><TableCell colSpan={11} align="center">暂无 ORS 实例</TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Agent 内存策略</Typography>
+              <Typography variant="caption" color="text.secondary">
+                已加载版本来自 runner 内存；等待加载版本表示观察到新配置、尚未完成热切换。
+              </Typography>
+              <Table size="small" sx={{ mt: 1 }}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>实例 / Agent</TableCell>
+                    <TableCell>策略</TableCell>
+                    <TableCell>内存版本</TableCell>
+                    <TableCell>等待加载</TableCell>
+                    <TableCell>配置指纹</TableCell>
+                    <TableCell>状态</TableCell>
+                    <TableCell>热切换</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.runtimeInstances.map((instance) => (
+                    <TableRow key={instance.instance_id} hover>
+                      <TableCell>{instance.instance_id}</TableCell>
+                      <TableCell>{instance.strategy_id}</TableCell>
+                      <TableCell>{instance.loaded_version || instance.actual_version || '-'}</TableCell>
+                      <TableCell>
+                        {instance.pending_version
+                          ? <Chip size="small" color="warning" label={instance.pending_version} />
+                          : <Typography variant="caption" color="text.secondary">无</Typography>}
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="caption">
+                          {instance.loaded_config_hash
+                            ? instance.loaded_config_hash.slice(0, 12) : '-'}
+                        </Typography>
+                      </TableCell>
+                      <TableCell><Chip size="small" color={statusColor(instance.status)} label={instance.status} /></TableCell>
+                      <TableCell>{instance.hot_swap_at ? age(instance.hot_swap_at) : '-'}</TableCell>
+                    </TableRow>
+                  ))}
+                  {!data.runtimeInstances.length && (
+                    <TableRow><TableCell colSpan={7}>没有运行中的内存策略</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>

@@ -4,8 +4,8 @@
 <mapper namespace="com.quantlink.fin.control.mapper.RuntimeMapper">
 
     <select id="listInstances" resultType="java.util.Map">
-        SELECT instance_id, strategy_id, actual_version, status, pid,
-               last_heartbeat, updated_at
+        SELECT instance_id, strategy_id, actual_version, loaded_version, pending_version,
+               loaded_config_hash, status, pid, hot_swap_at, last_heartbeat, updated_at
         FROM runtime_instances ORDER BY instance_id
     </select>
 
@@ -46,6 +46,27 @@
             version_hash = EXCLUDED.version_hash,
             status = EXCLUDED.status,
             pid = EXCLUDED.pid,
+            last_heartbeat = now(),
+            updated_at = now()
+    </insert>
+
+    <insert id="upsertHotState">
+        INSERT INTO runtime_instances
+            (instance_id, strategy_id, actual_version, version_hash,
+             loaded_version, pending_version, loaded_config_hash,
+             status, pid, hot_swap_at, last_heartbeat, updated_at)
+        VALUES (#{instanceId}, #{strategyId}, #{loadedVersion}, #{loadedConfigHash},
+                #{loadedVersion}, #{pendingVersion}, #{loadedConfigHash},
+                #{status}, 0, now(), now(), now())
+        ON CONFLICT (instance_id) DO UPDATE SET
+            strategy_id = EXCLUDED.strategy_id,
+            actual_version = EXCLUDED.actual_version,
+            version_hash = EXCLUDED.version_hash,
+            loaded_version = EXCLUDED.loaded_version,
+            pending_version = EXCLUDED.pending_version,
+            loaded_config_hash = EXCLUDED.loaded_config_hash,
+            status = EXCLUDED.status,
+            hot_swap_at = now(),
             last_heartbeat = now(),
             updated_at = now()
     </insert>

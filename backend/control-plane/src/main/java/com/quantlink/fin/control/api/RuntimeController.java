@@ -29,8 +29,18 @@ public class RuntimeController {
     ) {
     }
 
+    public record HotStateRequest(
+        String strategyId,
+        String loadedVersion,
+        String pendingVersion,
+        String loadedConfigHash,
+        String status
+    ) {
+    }
+
     private static final String[] INSTANCE_COLUMNS = {
-        "instance_id", "strategy_id", "actual_version", "version_hash", "status", "pid",
+        "instance_id", "strategy_id", "actual_version", "loaded_version", "pending_version",
+        "loaded_config_hash", "version_hash", "status", "pid", "hot_swap_at",
         "last_heartbeat", "updated_at"
     };
 
@@ -57,6 +67,19 @@ public class RuntimeController {
         // ORS is a child of the agent: if the agent is not online, its CTP
         // process cannot be running. SimLocal is in-process in the control plane.
         mapper.stopOrsForOfflineAgents();
+    }
+
+    @PostMapping("/instances/{id}/hot-state")
+    public Map<String, Object> hotState(@PathVariable String id,
+                                        @RequestBody HotStateRequest request) {
+        mapper.upsertHotState(id, request.strategyId(),
+            request.loadedVersion() == null ? "" : request.loadedVersion(),
+            request.pendingVersion() == null ? "" : request.pendingVersion(),
+            request.loadedConfigHash() == null ? "" : request.loadedConfigHash(),
+            request.status() == null ? "UP" : request.status());
+        return Map.of("instanceId", id, "loadedVersion",
+            request.loadedVersion() == null ? "" : request.loadedVersion(),
+            "pendingVersion", request.pendingVersion() == null ? "" : request.pendingVersion());
     }
 
     @PostMapping("/instances/{id}/heartbeat")
