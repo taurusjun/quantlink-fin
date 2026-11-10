@@ -319,8 +319,15 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 指标可勾选/取消；保存时复制新增指标、停用移除的策略私有指标
 - [x] 修复运行态：
   - runtime-runner 仍用 v1 OrderUpdate/Trade 解码，已改 V2；Pair deployment ACK timeout 修复
-  - Pair 补 `sim-venue-pair.properties` 与 agent instance；deployment 25 现为 ACTIVE/RUNNING
   - 详情页策略状态改用 `strategy_status`，不再显示遗留 `strategies.status`
+- [x] 部署改为数据库驱动：
+  - 新增 `GET /api/v1/strategy-deployments/by-strategy/{strategyId}/runtime-config`
+  - agent 按 `strategy_deployments + ors_instances + strategy config_json` 生成
+    `/var/lib/quantlink-fin/deployments/deploy-<strategyId>.properties`
+  - properties 只保留 agent/control-plane/ORS/Aeron 连接，不再配置 `instances`/策略命令
+  - SimVenue agent 实测动态拉起 `deploy-SIMVENUE-OPT-01` 与 `deploy-PAIR-SIMVENUE-MW9C01BR`
+  - deployment 24/25 均为 RUNNING；已删除 `/etc/quantlink-fin/strategies/sim-venue-opt.properties`
+    和 `sim-venue-pair.properties`
 
 ## Anti-stop hook
 

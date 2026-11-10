@@ -12,6 +12,8 @@ public interface StrategyDeploymentMapper {
 
     List<Map<String, Object>> forAgent(@Param("agentId") String agentId);
 
+    Map<String, Object> runtimeConfig(@Param("strategyId") String strategyId);
+
     List<Map<String, Object>> findState(@Param("strategyId") String strategyId,
                                         @Param("orsId") String orsId);
 

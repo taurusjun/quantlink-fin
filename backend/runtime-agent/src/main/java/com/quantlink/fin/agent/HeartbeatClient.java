@@ -141,13 +141,67 @@ public final class HeartbeatClient implements AutoCloseable {
             if (configured.contains(deployment.strategyId())) {
                 continue;
             }
-            if ("ACTIVE".equals(deployment.status())) {
-                report(deployment, "FAILED",
-                    "no runtime instance configured for " + deployment.strategyId());
-            } else if ("INACTIVE".equals(deployment.status())) {
-                report(deployment, "STOPPED", "");
+            String instanceId = "deploy-" + deployment.strategyId();
+            boolean shouldRun = !localKill && orsReady
+                && ("ACTIVE".equals(deployment.status())
+                    || "INACTIVE".equals(deployment.status()));
+            if (!shouldRun) {
+                if (processes.isRunning(instanceId)) processes.stop(instanceId);
+                if ("INACTIVE".equals(deployment.status())) report(deployment, "STOPPED", "");
+                continue;
+            }
+            try {
+                String runtime = get("/api/v1/strategy-deployments/by-strategy/"
+                    + deployment.strategyId() + "/runtime-config");
+                if (runtime == null || runtime.isBlank()) {
+                    report(deployment, "FAILED",
+                        "runtime config unavailable for " + deployment.strategyId());
+                    continue;
+                }
+                String path = writeRuntimeConfig(instanceId, runtime);
+                AgentConfig.Instance instance = new AgentConfig.Instance(
+                    instanceId, deployment.strategyId(), deployment.version(),
+                    System.getProperty("qf.runner.command",
+                        "/opt/quantlink-fin/runtime-runner/bin/runtime-runner")
+                        + " --config " + path,
+                    System.getProperty("qf.runner.workDir", "/opt/quantlink-fin"),
+                    false);
+                boolean generationChanged = appliedGeneration.getOrDefault(instanceId, -1L)
+                    != deployment.generation();
+                if (processes.isRunning(instanceId) && generationChanged) {
+                    processes.stop(instanceId);
+                }
+                if (!processes.isRunning(instanceId)) {
+                    ProcessManager.Snapshot started = processes.start(instanceId, instance);
+                    appliedGeneration.put(instanceId, deployment.generation());
+                    report(deployment, "UP".equals(started.status()) ? "RUNNING" : "FAILED",
+                        "UP".equals(started.status()) ? "" : started.error());
+                } else {
+                    report(deployment, "RUNNING", "");
+                }
+                configured.add(deployment.strategyId());
+            } catch (Exception ex) {
+                report(deployment, "FAILED", ex.getMessage() == null
+                    ? ex.toString() : ex.getMessage());
             }
         }
+    }
+
+    private String writeRuntimeConfig(String instanceId, String runtime) throws Exception {
+        String dir = System.getProperty("qf.runner.configDir",
+            "/var/lib/quantlink-fin/deployments");
+        java.nio.file.Path directory = java.nio.file.Path.of(dir);
+        java.nio.file.Files.createDirectories(directory);
+        String text = runtime
+            + "\ncontrolPlaneUrl=" + config.controlPlaneUrl()
+            + "\ncontrolPlaneUser=" + config.controlPlaneUser()
+            + "\ncontrolPlanePassword=" + config.controlPlanePassword()
+            + "\naeronDir=" + System.getProperty("qf.runner.aeronDir",
+                "/var/lib/quantlink-fin/aeron")
+            + "\n";
+        java.nio.file.Path path = directory.resolve(instanceId + ".properties");
+        java.nio.file.Files.writeString(path, text, StandardCharsets.UTF_8);
+        return path.toString();
     }
 
     private Map<String, Deployment> parseDeployments(String body) {
