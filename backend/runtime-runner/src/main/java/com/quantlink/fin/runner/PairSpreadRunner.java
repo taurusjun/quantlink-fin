@@ -93,6 +93,7 @@ public final class PairSpreadRunner {
     private long lastCloseAt;
     private boolean alertLatched;
     private boolean trading247;
+    private volatile String loadedVersion;
     private volatile Map<String, Object> pendingState = Map.of();
     private long lastMetricTickTimestampNanos;
     private final ConcurrentLinkedQueue<PendingAlert> pendingAlerts = new ConcurrentLinkedQueue<>();
@@ -154,6 +155,7 @@ public final class PairSpreadRunner {
         this.drainTimeoutMillis = Math.max(1_000,
             config.getLong("drainTimeoutMillis", 120_000));
         this.trading247 = config.getBoolean("trading247", false);
+        this.loadedVersion = config.version();
     }
 
     public static void run(RunnerConfig config) throws Exception {
@@ -289,8 +291,35 @@ public final class PairSpreadRunner {
         long refreshMillis = config.getLong("deploymentRefreshMillis", 2000);
         stateThread = new Thread(() -> {
             long lastMetricsLog = System.currentTimeMillis();
+            long nextConfigCheck = 0;
             while (stateRunning && !Thread.currentThread().isInterrupted()) {
                 try {
+                    long checkNow = System.currentTimeMillis();
+                    if (checkNow >= nextConfigCheck) {
+                        nextConfigCheck = checkNow + 5_000;
+                        String rawDeploymentId = config.get("deploymentId", "");
+                        if (!rawDeploymentId.isBlank()) {
+                            try {
+                                RunnerConfig next = DeploymentConfigLoader.load(
+                                    Long.parseLong(rawDeploymentId));
+                                if (!next.version().equals(loadedVersion)) {
+                                    String instanceId = config.get("instanceId",
+                                        "deploy-" + config.strategyId());
+                                    client.reportHotState(instanceId, config.strategyId(),
+                                        loadedVersion, next.version(), next.fingerprint(), "PENDING");
+                                    // Pair parameters are refreshed from the control
+                                    // plane; no process restart is required.
+                                    refreshConfig();
+                                    loadedVersion = next.version();
+                                    client.reportHotState(instanceId, config.strategyId(),
+                                        loadedVersion, "", next.fingerprint(), "UP");
+                                    log.info("[pair] hot-loaded version=" + loadedVersion);
+                                }
+                            } catch (Exception ignored) {
+                                // Keep running the current in-memory version.
+                            }
+                        }
+                    }
                     ControlPlaneClient.DeploymentState next = client.deploymentState();
                     // A control-plane failure is not a strategy stop signal. Keep
                     // the last known-good deployment lease; the local risk

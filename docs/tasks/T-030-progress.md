@@ -337,8 +337,10 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] runner 改为直接读数据库：
   - `runtime-runner --deployment-id <id>` 从 `strategy_deployments + strategies + ors_instances` 读取配置
   - agent 不再生成 `/var/lib/quantlink-fin/deployments/*.properties`
-  - runner 每 5s 读取部署版本/配置指纹；变化时先构建新 Strategy，再在 RuntimeEngine 内原子替换
-  - 实测版本 `v1 -> v1-hot -> v1`，runner PID 不变，日志出现 `hot-swapped`
+  - 通用 runner 每 5s 读取部署版本/配置指纹；变化时先构建新 Strategy，再在 RuntimeEngine 内原子替换
+  - Pair runner 每 5s 检查部署版本并刷新 pair 参数，不重启进程
+  - 实测通用 `v1 -> v1-hot -> v1`、Pair `v0.1.0 -> v0.1.1`，runner PID 不变；
+    日志分别出现 `hot-swapped` / `hot-loaded`
 - [x] 管理面板可见内存策略：
   - runner 上报 loaded/pending/configFingerprint/hotSwapAt
   - `/execution` 新增「Agent 内存策略」表，显示内存版本和等待加载版本

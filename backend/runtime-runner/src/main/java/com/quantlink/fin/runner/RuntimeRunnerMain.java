@@ -50,6 +50,7 @@ public final class RuntimeRunnerMain {
             }
         }
         if (instanceId != null) System.setProperty("qf.instance.id", instanceId);
+        if (deploymentId != null) System.setProperty("qf.deployment.id", String.valueOf(deploymentId));
         if (configPath == null && deploymentId == null) {
             log.error("usage: runtime-runner --deployment-id <id>");
             System.exit(2);
