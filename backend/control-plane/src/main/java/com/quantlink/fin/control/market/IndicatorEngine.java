@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.mapper.IndicatorMapper;
+import com.quantlink.fin.control.mapper.SystemAlertMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import com.quantlink.fin.runtime.option.OptionPricing;
@@ -32,6 +33,8 @@ public class IndicatorEngine {
     private final IndicatorMapper indicatorMapper;
     private final MarketDataBroadcaster broadcaster;
     private final StrategySignalService signals;
+    private final SystemAlertMapper alerts;
+    private final Map<String, String> lastAlertStatus = new HashMap<>();
     private final Map<String, Long> lastWrite = new HashMap<>();
     private final Map<String, Double> emaFast = new HashMap<>();
     private final Map<String, Double> emaSlow = new HashMap<>();
@@ -61,10 +64,11 @@ public class IndicatorEngine {
     private static final Pattern OPTION = Pattern.compile("^au(\\d{4})([CP])([0-9.]+)$");
 
     public IndicatorEngine(IndicatorMapper indicatorMapper, MarketDataBroadcaster broadcaster,
-                           StrategySignalService signals) {
+                           StrategySignalService signals, SystemAlertMapper alerts) {
         this.indicatorMapper = indicatorMapper;
         this.broadcaster = broadcaster;
         this.signals = signals;
+        this.alerts = alerts;
     }
 
     /** Hot-path call: bounded, non-blocking enqueue only. */
@@ -307,8 +311,41 @@ public class IndicatorEngine {
             } else {
                 continue;
             }
+            if (value != null && "OK".equals(status)) {
+                Double warning = threshold(definition.get("warning_threshold"));
+                Double critical = threshold(definition.get("critical_threshold"));
+                if (critical != null && value >= critical) {
+                    status = "CRIT";
+                    message = ">= critical " + critical;
+                } else if (warning != null && value >= warning) {
+                    status = "WARN";
+                    message = ">= warning " + warning;
+                }
+            }
+            updateIndicatorAlert(id, value, status, message);
             emitDefinition(id, value, unit, status, message, tick);
         }
+    }
+
+    private void updateIndicatorAlert(String id, Double value, String status, String message) {
+        try {
+            if ("WARN".equals(status) || "CRIT".equals(status)) {
+                String previous = lastAlertStatus.put(id, status);
+                if (!status.equals(previous)) {
+                    alerts.raise("INDICATOR_" + id, "CRIT".equals(status) ? "P1" : "P2",
+                        message, value == null ? 0 : value,
+                        "/runbooks/system-alerts#indicators");
+                }
+            } else if (lastAlertStatus.remove(id) != null) {
+                alerts.resolve("INDICATOR_" + id);
+            }
+        } catch (RuntimeException ignored) {
+            // alert persistence must not block the indicator stream
+        }
+    }
+
+    private static Double threshold(Object value) {
+        return value instanceof Number number ? number.doubleValue() : null;
     }
 
     private Double pairSpread(String symbol) {

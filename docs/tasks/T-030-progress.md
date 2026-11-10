@@ -156,6 +156,11 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 写入前校验 `|unrealized| > qf.account.pnl.max-abs`（默认 1 亿）直接拒绝并记录错误
   - 迁移 `migrate-t041` 将 14 条历史异常标记 `stale=TRUE, source=REJECTED_OUTLIER`，不删除
   - 新增 `(account_id, as_of DESC)` 索引
+- [x] P1-05 指标阈值服务端评估：
+  - `indicator_defs.warning_threshold/critical_threshold` 进入采集定义
+  - 值 >= critical 置 `CRIT` 并 raise P1；>= warning 置 `WARN` 并 raise P2；恢复正常后 resolve
+  - 指标中心原有 WARN/CRIT 颜色与计数生效
+  - 仍未做：指标版本/引用/停用保护；阈值方向目前统一按“越高越差”
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
