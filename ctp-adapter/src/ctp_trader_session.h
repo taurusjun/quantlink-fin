@@ -80,10 +80,29 @@ public:
 
     bool subscribe(const std::vector<std::string>& instruments) override {
         instruments_ = instruments;
-        return ensureMarketData();
+        return startMarketData(true);
     }
 
+    /**
+     * Runtime watchdog entry point. It must never block the order/tick loop:
+     * create/login in the MD API callback threads, then return immediately.
+     */
     bool ensureMarketData() override {
+        if (state_ != SessionState::READY) {
+            return false;
+        }
+        if (mdReady_) {
+            return true;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (md_ != nullptr && now - mdStartedAt_ < std::chrono::seconds(30)) {
+            return true; // login/subscription still in flight
+        }
+        startMarketData(false);
+        return md_ != nullptr;
+    }
+
+    bool startMarketData(bool wait) {
         if (state_ != SessionState::READY) {
             return false;
         }
@@ -110,10 +129,15 @@ public:
         md_->RegisterSpi(mdSpi_);
         md_->RegisterFront(const_cast<char*>(config_.frontAddrMd.c_str()));
         md_->Init();
+        mdStartedAt_ = std::chrono::steady_clock::now();
 
+        if (!wait) {
+            return true;
+        }
         std::unique_lock<std::mutex> lock(mutex_);
-        return cv_.wait_for(lock, std::chrono::seconds(10),
-            [this] { return mdReady_ || state_ == SessionState::DOWN; }) && mdReady_;
+        cv_.wait_for(lock, std::chrono::seconds(10),
+            [this] { return mdReady_ || state_ == SessionState::DOWN; });
+        return mdReady_;
     }
 
     OrderReport placeOrder(const OrderRequest& request) override {
@@ -949,6 +973,7 @@ private:
     int frontId_{0};
     int sessionId_{0};
     std::atomic<bool> mdReady_{false};
+    std::chrono::steady_clock::time_point mdStartedAt_{};
     bool accountReady_{false};
     bool positionsReady_{false};
     bool feeReady_{false};
