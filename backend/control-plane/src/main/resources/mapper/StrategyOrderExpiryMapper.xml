@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.StrategyOrderExpiryMapper">
+
+    <select id="listStaleOrders" resultType="java.util.Map">
+        SELECT client_order_id, account_id, instrument_id, venue
+        FROM orders
+        WHERE strategy_id IS NOT NULL
+          AND status IN ('NEW', 'OPEN', 'PARTIAL')
+          AND created_at &lt; now() - (#{orderTtlSeconds} * interval '1 second')
+        ORDER BY client_order_id
+        LIMIT 100
+    </select>
+
+    <update id="cancelOrder">
+        UPDATE orders SET status = 'CANCELED' WHERE client_order_id = #{clientOrderId}
+    </update>
+
+    <update id="updateOrderStatus">
+        UPDATE orders SET status = #{status} WHERE client_order_id = #{clientOrderId}
+    </update>
+</mapper>

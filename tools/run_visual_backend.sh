@@ -13,7 +13,7 @@ psql -d "$DB" -v ON_ERROR_STOP=1 -f tests/seed/shadow-seed.sql >/dev/null
 pkill -f 'control-plane-0.1.0-SNAPSHOT.jar' 2>/dev/null || true
 QF_PG_URL="jdbc:postgresql://127.0.0.1:5432/$DB" \
 QF_PG_USER="$(whoami)" QF_PG_PASSWORD="" \
-QF_HTTP_PORT=8080 QF_MARKET_AUTO=false QF_SIM_ENABLED=true QF_STRATEGY_CANARY=false \
+QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
   nohup "$JAVA_HOME/bin/java" \
     --add-opens java.base/jdk.internal.misc=ALL-UNNAMED \
     --add-opens java.base/sun.nio.ch=ALL-UNNAMED \
