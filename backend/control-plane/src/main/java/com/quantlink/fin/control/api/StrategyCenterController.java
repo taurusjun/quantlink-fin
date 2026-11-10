@@ -2,6 +2,7 @@ package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyCenterMapper;
+import com.quantlink.fin.control.mapper.StrategyPnlMapper;
 import com.quantlink.fin.control.market.StrategyRuntimeCache;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,12 +37,14 @@ import java.util.UUID;
 @RequestMapping("/api/v1/strategy-center")
 public class StrategyCenterController {
     private final StrategyCenterMapper mapper;
+    private final StrategyPnlMapper pnlMapper;
     private final StrategyRuntimeCache runtime;
     private final AuditMapper audit;
 
-    public StrategyCenterController(StrategyCenterMapper mapper, StrategyRuntimeCache runtime,
-                                    AuditMapper audit) {
+    public StrategyCenterController(StrategyCenterMapper mapper, StrategyPnlMapper pnlMapper,
+                                    StrategyRuntimeCache runtime, AuditMapper audit) {
         this.mapper = mapper;
+        this.pnlMapper = pnlMapper;
         this.runtime = runtime;
         this.audit = audit;
     }
@@ -124,6 +128,36 @@ public class StrategyCenterController {
         }
         result.put("reconciliation", mapper.latestReconciliation("STRATEGY", id));
         return result;
+    }
+
+    /**
+     * Agent-owned PnL snapshots, ascending for charting. Read-only: the
+     * management plane never recalculates strategy PnL here.
+     */
+    @GetMapping("/strategies/{id}/pnl/history")
+    public List<Map<String, Object>> pnlHistory(@PathVariable String id,
+                                                Authentication authentication,
+                                                @RequestParam(defaultValue = "300") int limit) {
+        Access access = access(authentication);
+        Map<String, Object> row = mapper.findStrategy(id);
+        if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
+        checkAccount(access, string(row.get("bound_account_id")));
+        int bounded = Math.max(2, Math.min(limit, 1000));
+        List<Map<String, Object>> history = new ArrayList<>(pnlMapper.history(id, bounded));
+        Collections.reverse(history);
+        return history;
+    }
+
+    /** Audit trail for this strategy; target or payload.strategyId matches. */
+    @GetMapping("/strategies/{id}/audit")
+    public List<Map<String, Object>> auditTrail(@PathVariable String id,
+                                                Authentication authentication,
+                                                @RequestParam(defaultValue = "100") int limit) {
+        Access access = access(authentication);
+        Map<String, Object> row = mapper.findStrategy(id);
+        if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
+        checkAccount(access, string(row.get("bound_account_id")));
+        return rows(mapper.listAudit(id, Math.max(1, Math.min(limit, 500))));
     }
 
     @GetMapping("/accounts/{id}")

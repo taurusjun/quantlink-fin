@@ -70,9 +70,13 @@ export type StrategyPnl = {
   asOf: string
   cashFlow: number
   marketValue: number
+  realized?: number
+  unrealized?: number
   fees: number
   pnl: number
   source: string
+  markSource?: string
+  stale?: boolean
   positions?: Array<Record<string, unknown>>
 }
 

@@ -117,6 +117,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] OPS-01 fee/margin 工具收回本仓库：
   `ctp-adapter/src/fee_refresh_main.cpp` + `tools/build_ctp_fee.sh`；
   运行路径 `/opt/quantlink-fin/bin/qf-fee-refresh`，不再引用 quantlink-trading。
+- [x] P1-01 策略详情补齐 PnL / 风险 / 对账 / 日志 Tab：
+  - PnL：Agent 快照曲线、已实现/浮动/费用拆分、来源/估值/数据龄
+  - 风险：账户权益/保证金占用、策略净数量、名义敞口、最大单合约敞口
+  - 对账：`reconciliation_status` 的 passed/issue/连续失败/差异明细
+  - 日志：`audit_log` 按策略目标与 payload.strategyId 过滤
+  - 证据：`docs/evidence/T-030/p1-01-strategy-detail-tabs.png`；`tools/e2e/t030-detail-tabs.mjs`
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。

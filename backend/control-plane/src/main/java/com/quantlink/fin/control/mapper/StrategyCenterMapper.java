@@ -28,6 +28,9 @@ public interface StrategyCenterMapper {
     Map<String, Object> latestReconciliation(@Param("scopeType") String scopeType,
                                              @Param("scopeId") String scopeId);
 
+    List<Map<String, Object>> listAudit(@Param("strategyId") String strategyId,
+                                        @Param("limit") int limit);
+
     int openPositionQty(@Param("strategyId") String strategyId);
 
     List<Map<String, Object>> pageOrders(@Param("strategyId") String strategyId,

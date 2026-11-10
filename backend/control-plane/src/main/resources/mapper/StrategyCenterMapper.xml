@@ -126,6 +126,16 @@
         WHERE scope_type = #{scopeType} AND scope_id = #{scopeId}
     </select>
 
+    <select id="listAudit" resultType="java.util.Map">
+        SELECT actor, action, target, payload_json::text AS payload_json, request_id,
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+        FROM audit_log
+        WHERE target = #{strategyId}
+           OR payload_json->>'strategyId' = #{strategyId}
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
     <select id="listIndicators" resultType="java.util.Map">
         SELECT d.id, d.name, d.indicator_type, d.symbol, d.unit, d.color,
                d.warning_threshold, d.critical_threshold,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
-import { useMarketData } from '../hooks/useMarketData'
+import { useMarketData, type StrategyPnl } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert,
@@ -204,11 +204,40 @@ type PairConfig = {
 type Pnl = {
   cashFlow: number
   marketValue: number
+  realized?: number
+  unrealized?: number
   fees: number
   pnl: number
   source: string
   asOf: string
+  markSource?: string
+  stale?: boolean
   positions: Array<Record<string, unknown>>
+}
+
+type PnlHistoryRow = {
+  as_of: string
+  cash_flow: number
+  market_value: number
+  fees: number
+  pnl: number
+  source: string
+}
+
+type ReconIssue = {
+  type?: string
+  instrumentId?: string
+  detail?: string
+  severity?: string
+}
+
+type AuditRow = {
+  actor: string
+  action: string
+  target?: string
+  payload_json?: string
+  request_id?: string
+  created_at: string
 }
 
 type StrategyDetail = {
@@ -731,7 +760,7 @@ export default function StrategyCenter() {
         PaperProps={{ sx: { width: { xs: '100%', md: 760 }, p: 0 } }}>
         <Box sx={{ p: 2.5 }}>
           {detailLoading && !detail && <PageSkeleton />}
-          {detail && <StrategyDetailPanel detail={detail}
+          {detail && <StrategyDetailPanel key={detail.strategy.id} detail={detail}
             onEdit={() => openEdit(detail.strategy)}
             onCopy={() => openCopy(detail.strategy)}
             onEmergency={() => stopStrategy(detail.strategy.id)}
@@ -891,6 +920,10 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const [versionMessage, setVersionMessage] = useState('')
   const [actionMessage, setActionMessage] = useState('')
   const [actionBusy, setActionBusy] = useState(false)
+  const [pnlHistory, setPnlHistory] = useState<PnlHistoryRow[]>([])
+  const [auditRows, setAuditRows] = useState<AuditRow[]>([])
+  const [tabLoading, setTabLoading] = useState(false)
+  const [tabError, setTabError] = useState('')
   const strategy = detail.strategy
   const deploymentActive = ['ACTIVE'].includes(
     String(strategy.deploymentState ?? strategy.actualState ?? strategy.deploymentStatus ?? '').toUpperCase())
@@ -899,6 +932,27 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
   const warning = contextWarning(strategy)
+
+  useEffect(() => {
+    if (tab !== 3 || pnlHistory.length) return
+    setTabLoading(true)
+    setTabError('')
+    apiGet<PnlHistoryRow[]>(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}/pnl/history?limit=300`)
+      .then(setPnlHistory)
+      .catch((ex) => setTabError(ex instanceof Error ? ex.message : 'PnL 历史加载失败'))
+      .finally(() => setTabLoading(false))
+  }, [tab, strategy.id, pnlHistory.length])
+
+  useEffect(() => {
+    if (tab !== 7 || auditRows.length) return
+    setTabLoading(true)
+    setTabError('')
+    apiGet<AuditRow[]>(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}/audit?limit=100`)
+      .then(setAuditRows)
+      .catch((ex) => setTabError(ex instanceof Error ? ex.message : '审计日志加载失败'))
+      .finally(() => setTabLoading(false))
+  }, [tab, strategy.id, auditRows.length])
+
   return (
     <Stack spacing={2}>
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
@@ -1133,13 +1187,23 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
         <Tab label={`持仓 (${detail.positions.length})`} />
         <Tab label={`订单 (${detail.orderCount})`} />
         <Tab label={`成交 (${detail.tradeCount})`} />
+        <Tab label="PnL" />
+        <Tab label="风险" />
+        <Tab label={`对账${detail.reconciliation?.passed === false ? ' !' : ''}`} />
         <Tab label="版本 / 部署" />
+        <Tab label="日志" />
       </Tabs>
+
+      {tabError && <Alert severity="error" onClose={() => setTabError('')}>{tabError}</Alert>}
 
       {tab === 0 && <PositionsTable positions={detail.positions} />}
       {tab === 1 && <OrdersTable orders={detail.orders} />}
       {tab === 2 && <TradesTable trades={detail.trades} />}
-      {tab === 3 && (
+      {tab === 3 && <PnlPanel detail={detail} livePnl={livePnl} history={pnlHistory}
+        loading={tabLoading} />}
+      {tab === 4 && <RiskPanel detail={detail} livePnl={livePnl} />}
+      {tab === 5 && <ReconciliationPanel row={detail.reconciliation} />}
+      {tab === 6 && (
         <Stack spacing={2}>
           <Box>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>版本</Typography>
@@ -1188,7 +1252,204 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
           </Box>
         </Stack>
       )}
+      {tab === 7 && <AuditPanel rows={auditRows} loading={tabLoading} />}
     </Stack>
+  )
+}
+
+function PnlPanel({ detail, livePnl, history, loading }: {
+  detail: StrategyDetail
+  livePnl?: StrategyPnl
+  history: PnlHistoryRow[]
+  loading: boolean
+}) {
+  const pnl = livePnl ?? detail.pnl
+  const realized = Number(livePnl?.realized ?? detail.pnl.realized ?? 0)
+  const unrealized = Number(livePnl?.unrealized ?? detail.pnl.unrealized ?? 0)
+  return (
+    <Stack spacing={2}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(4, 1fr)' }, gap: 1.5 }}>
+        <Summary label="总 PnL" value={money(pnl.pnl)} tone={pnlColor(pnl.pnl)} />
+        <Summary label="已实现" value={money(realized)} tone={pnlColor(realized)} />
+        <Summary label="浮动盈亏" value={money(unrealized)} tone={pnlColor(unrealized)} />
+        <Summary label="费用" value={money(pnl.fees)} />
+      </Box>
+      <Stack direction="row" spacing={2} flexWrap="wrap">
+        <Typography variant="caption" color="text.secondary">
+          来源 {pnl.source ?? '-'} · 估值 {livePnl?.markSource ?? detail.pnl.markSource ?? '-'} · 时间 {pnl.asOf ? new Date(pnl.asOf).toLocaleString('zh-CN') : '-'}
+        </Typography>
+        <Typography variant="caption" color={livePnl?.stale ? 'error.main' : 'text.secondary'}>
+          {livePnl?.stale ? '数据已过期' : '实时'}
+        </Typography>
+      </Stack>
+      <Card variant="outlined"><CardContent>
+        <Typography variant="subtitle2" sx={{ mb: 1 }}>PnL 曲线（Agent 快照）</Typography>
+        {loading ? <PageSkeleton /> : <PnlSparkline rows={history} />}
+      </CardContent></Card>
+      <Table size="small">
+        <TableHead><TableRow>
+          <TableCell>时间</TableCell><TableCell align="right">PnL</TableCell>
+          <TableCell align="right">现金流</TableCell><TableCell align="right">市值</TableCell>
+          <TableCell align="right">费用</TableCell><TableCell>来源</TableCell>
+        </TableRow></TableHead>
+        <TableBody>
+          {history.slice(-20).reverse().map((row) => (
+            <TableRow key={row.as_of}>
+              <TableCell>{new Date(row.as_of).toLocaleString('zh-CN')}</TableCell>
+              <TableCell align="right" sx={{ color: pnlColor(row.pnl) }}>{money(row.pnl)}</TableCell>
+              <TableCell align="right">{money(row.cash_flow)}</TableCell>
+              <TableCell align="right">{money(row.market_value)}</TableCell>
+              <TableCell align="right">{money(row.fees)}</TableCell>
+              <TableCell>{row.source}</TableCell>
+            </TableRow>
+          ))}
+          {!history.length && <TableRow><TableCell colSpan={6}>暂无 PnL 快照；Agent 发布后开始采集。</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+    </Stack>
+  )
+}
+
+function PnlSparkline({ rows }: { rows: PnlHistoryRow[] }) {
+  const values = rows.map((row) => Number(row.pnl)).filter(Number.isFinite)
+  if (values.length < 2) {
+    return <Alert severity="info">快照不足 2 条，暂不能绘制曲线。</Alert>
+  }
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = max - min || 1
+  const points = values.map((value, index) =>
+    `${(index / (values.length - 1)) * 100},${100 - ((value - min) / span) * 100}`).join(' ')
+  return (
+    <Box>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ width: '100%', height: 180 }}>
+        <polyline fill="none" stroke={values[values.length - 1] >= values[0] ? '#2e7d32' : '#c62828'}
+          strokeWidth="1.5" vectorEffect="non-scaling-stroke" points={points} />
+      </svg>
+      <Stack direction="row" justifyContent="space-between">
+        <Typography variant="caption" color="text.secondary">最低 {money(min)}</Typography>
+        <Typography variant="caption" color="text.secondary">最高 {money(max)}</Typography>
+        <Typography variant="caption" color="text.secondary">最新 {money(values[values.length - 1])}</Typography>
+      </Stack>
+    </Box>
+  )
+}
+
+function RiskPanel({ detail, livePnl }: { detail: StrategyDetail; livePnl?: StrategyPnl }) {
+  const rows = detail.positions.map((position) => {
+    const net = Number(position.long_qty ?? 0) - Number(position.short_qty ?? 0)
+    const multiplier = Number(position.multiplier ?? 1)
+    const notional = Math.abs(net) * Number(position.avg_price ?? 0) * multiplier
+    return { position, net, notional }
+  })
+  const gross = rows.reduce((sum, row) => sum + row.notional, 0)
+  const netQty = rows.reduce((sum, row) => sum + row.net, 0)
+  const equity = Number(detail.accountContext?.equity ?? 0)
+  const margin = Number(detail.accountContext?.margin ?? 0)
+  const top = rows.reduce((max, row) => Math.max(max, row.notional), 0)
+  return (
+    <Stack spacing={2}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(4, 1fr)' }, gap: 1.5 }}>
+        <Summary label="账户权益" value={money(equity)} />
+        <Summary label="保证金" value={money(margin)} />
+        <Summary label="保证金占用" value={equity > 0 ? `${(margin / equity * 100).toFixed(1)}%` : 'N/A'} />
+        <Summary label="策略净数量" value={String(netQty)} />
+        <Summary label="名义敞口（均价）" value={money(gross)} />
+        <Summary label="最大单合约敞口" value={money(top)} />
+        <Summary label="策略 PnL" value={money(livePnl?.pnl ?? detail.pnl.pnl)}
+          tone={pnlColor(livePnl?.pnl ?? detail.pnl.pnl)} />
+        <Summary label="数据龄" value={livePnl?.asOf ? new Date(livePnl.asOf).toLocaleTimeString('zh-CN') : '无实时快照'} />
+      </Box>
+      <Table size="small">
+        <TableHead><TableRow>
+          <TableCell>合约</TableCell><TableCell align="right">净数量</TableCell>
+          <TableCell align="right">均价</TableCell><TableCell align="right">名义敞口</TableCell>
+          <TableCell>来源</TableCell>
+        </TableRow></TableHead>
+        <TableBody>
+          {rows.map(({ position, net, notional }) => (
+            <TableRow key={`${position.exchange}-${position.instrument_id}-${position.position_epoch}`}>
+              <TableCell>{position.instrument_id}</TableCell>
+              <TableCell align="right">{net}</TableCell>
+              <TableCell align="right">{money(position.avg_price)}</TableCell>
+              <TableCell align="right">{money(notional)}</TableCell>
+              <TableCell>{position.source ?? '-'}</TableCell>
+            </TableRow>
+          ))}
+          {!rows.length && <TableRow><TableCell colSpan={5}>无持仓，风险敞口为 0。</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+      <Alert severity="info">
+        风险页只展示 Agent/账户快照与策略持仓，不在控制面重新计算 Greeks 或保证金。
+      </Alert>
+    </Stack>
+  )
+}
+
+function ReconciliationPanel({ row }: { row?: Record<string, unknown> }) {
+  if (!row) {
+    return <Alert severity="info">该策略尚无对账记录。</Alert>
+  }
+  let issues: ReconIssue[] = []
+  try {
+    issues = JSON.parse(String(row.issues_json ?? '[]')) as ReconIssue[]
+  } catch {
+    issues = []
+  }
+  const passed = row.passed === true
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" spacing={1} flexWrap="wrap">
+        <Chip size="small" label={passed ? '对账通过' : '对账失败'} color={passed ? 'success' : 'error'} />
+        <Chip size="small" label={`问题 ${row.issue_count ?? issues.length}`} />
+        <Chip size="small" label={`连续失败 ${row.consecutive_failures ?? 0}`} />
+        <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
+          最近成功 {row.last_success_at ? new Date(String(row.last_success_at)).toLocaleString('zh-CN') : '-'}
+          {' · '}更新 {row.updated_at ? new Date(String(row.updated_at)).toLocaleString('zh-CN') : '-'}
+        </Typography>
+      </Stack>
+      <Table size="small">
+        <TableHead><TableRow>
+          <TableCell>类型</TableCell><TableCell>合约</TableCell>
+          <TableCell>级别</TableCell><TableCell>详情</TableCell>
+        </TableRow></TableHead>
+        <TableBody>
+          {issues.map((issue, index) => (
+            <TableRow key={`${issue.type}-${issue.instrumentId}-${index}`}>
+              <TableCell>{issue.type ?? '-'}</TableCell>
+              <TableCell>{issue.instrumentId ?? '-'}</TableCell>
+              <TableCell><Chip size="small" label={issue.severity ?? 'P1'} color="error" /></TableCell>
+              <TableCell>{issue.detail ?? '-'}</TableCell>
+            </TableRow>
+          ))}
+          {!issues.length && <TableRow><TableCell colSpan={4}>无差异。</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+    </Stack>
+  )
+}
+
+function AuditPanel({ rows, loading }: { rows: AuditRow[]; loading: boolean }) {
+  if (loading) return <PageSkeleton />
+  return (
+    <Table size="small">
+      <TableHead><TableRow>
+        <TableCell>时间</TableCell><TableCell>操作者</TableCell><TableCell>动作</TableCell>
+        <TableCell>目标</TableCell><TableCell>详情</TableCell>
+      </TableRow></TableHead>
+      <TableBody>
+        {rows.map((row, index) => (
+          <TableRow key={`${row.created_at}-${index}`}>
+            <TableCell>{row.created_at}</TableCell>
+            <TableCell>{row.actor}</TableCell>
+            <TableCell>{row.action}</TableCell>
+            <TableCell>{row.target ?? '-'}</TableCell>
+            <TableCell><Typography variant="caption" sx={{ wordBreak: 'break-all' }}>{row.payload_json ?? ''}</Typography></TableCell>
+          </TableRow>
+        ))}
+        {!rows.length && <TableRow><TableCell colSpan={5}>该策略暂无审计记录。</TableCell></TableRow>}
+      </TableBody>
+    </Table>
   )
 }
 
