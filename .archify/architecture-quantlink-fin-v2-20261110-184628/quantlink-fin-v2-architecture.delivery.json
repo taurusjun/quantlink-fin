@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "db47f3bf-31e4-4d13-9e52-e2d5a679d3c8",
+  "receiptId": "9d0e2089-46e9-4292-b11e-e340d2a31834",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
   "input": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/candidate.json",
   "output": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/quantlink-fin-v2-architecture.html",
   "specification": {
-    "sha256": "2dc3e2a287f30d8aa70dcea38db99a7b238dd7c0d90f3a48b54c2f5040f9a54e",
-    "bytes": 10309
+    "sha256": "38553d9c3693e1128fea24bcc10f8d1a1cfd48c12e8ec754b5b783f85f767412",
+    "bytes": 13200
   },
   "artifact": {
-    "sha256": "64527efa92199b4792ed80fbda1c688dc4407bb4a4ab07975134014e0c3c1a0e",
+    "sha256": "c9dfd46e0f0bde63c5ba8e55a2e0e4ea86174ddf092cfcdca59f26fb5ba9de77",
     "bytes": 865248
   }
 }
