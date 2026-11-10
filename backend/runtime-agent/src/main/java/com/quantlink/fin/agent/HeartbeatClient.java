@@ -241,11 +241,16 @@ public final class HeartbeatClient implements AutoCloseable {
             return "null";
         }
         OrsProcessManager.Snapshot snapshot = ors.snapshot();
+        Map<String, String> health = ors.health();
         return "{\"orsId\":\"" + escape(snapshot.orsId())
             + "\",\"status\":\"" + escape(snapshot.status())
             + "\",\"pid\":" + snapshot.pid()
             + ",\"startedAt\":\"" + escape(snapshot.startedAt())
-            + "\",\"error\":\"" + escape(snapshot.error()) + "\"}";
+            + "\",\"error\":\"" + escape(snapshot.error())
+            + "\",\"loginStatus\":\"" + escape(health.getOrDefault("loggedIn", "false"))
+            + "\",\"loginAt\":\"" + escape(health.getOrDefault("updatedAt", ""))
+            + "\",\"lastAccountQuery\":\"" + escape(health.getOrDefault("lastAccountQuery", ""))
+            + "\",\"lastPositionQuery\":\"" + escape(health.getOrDefault("lastPositionQuery", "")) + "\"}";
     }
 
     private String get(String path) {

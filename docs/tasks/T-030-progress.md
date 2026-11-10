@@ -346,6 +346,11 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - Pair runner 每 5s 检查部署版本并刷新 pair 参数，不重启进程
   - 实测通用 `v1 -> v1-hot -> v1`、Pair `v0.1.0 -> v0.1.1`，runner PID 不变；
     日志分别出现 `hot-swapped` / `hot-loaded`
+- [x] 账户会话与收盘查询：
+  - CTP 适配器就是 agent 托管的 ORS 进程，账户/持仓查询在同一个登录会话内完成，不创建第二个 CTP session
+  - 新增 `QF_QUERY_SCHEDULE_FILE` 计划（日盘 15:00 / 夜盘 02:30），适配器热读取；管理页日历可直接配置
+  - CTP 适配器登录后写 health 文件；agent 心跳上报 `login_status/login_at`，`/execution` 显示已登录/未登录
+  - 费率刷新脚本检测到活跃 CTP 登录时跳过独立登录，避免把 agent 会话踢下线
 - [x] 管理面板可见内存策略：
   - runner 上报 loaded/pending/configFingerprint/hotSwapAt
   - `/execution` 新增「Agent 内存策略」表，显示内存版本和等待加载版本

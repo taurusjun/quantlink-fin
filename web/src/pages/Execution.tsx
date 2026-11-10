@@ -49,6 +49,8 @@ type OrsInstance = {
   update_stream: number
   trade_stream: number
   md_stream: number | null
+  login_status?: string | null
+  login_at?: string | null
   last_heartbeat: string | null
 }
 
@@ -265,6 +267,7 @@ export default function Execution() {
                     <TableCell>主机</TableCell>
                     <TableCell>版本</TableCell>
                     <TableCell>状态</TableCell>
+                    <TableCell>账户登录</TableCell>
                     <TableCell>心跳</TableCell>
                   </TableRow>
                 </TableHead>
@@ -311,6 +314,16 @@ export default function Execution() {
                       <TableCell>{ors.agent_id}</TableCell>
                       <TableCell>{ors.adapter_kind} · {ors.process_key}</TableCell>
                       <TableCell><Chip size="small" color={statusColor(ors.status)} label={ors.status} /></TableCell>
+                      <TableCell>
+                        <Chip size="small"
+                          color={ors.login_status === 'LOGGED_IN' ? 'success'
+                            : ors.login_status === 'NOT_LOGGED_IN' ? 'error' : 'default'}
+                          label={ors.login_status === 'LOGGED_IN' ? '已登录'
+                            : ors.login_status === 'NOT_LOGGED_IN' ? '未登录' : '不适用'} />
+                        {ors.login_at && <Typography variant="caption" display="block" color="text.secondary">
+                          {age(ors.login_at)}
+                        </Typography>}
+                      </TableCell>
                       <TableCell>{ors.pid || '—'}</TableCell>
                       <TableCell>{age(ors.last_heartbeat)}</TableCell>
                       <TableCell align="right">{ors.fencing_token}</TableCell>
@@ -319,7 +332,7 @@ export default function Execution() {
                     </TableRow>
                   ))}
                   {data.orsInstances.length === 0 && (
-                    <TableRow><TableCell colSpan={11} align="center">暂无 ORS 实例</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={12} align="center">暂无 ORS 实例</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>

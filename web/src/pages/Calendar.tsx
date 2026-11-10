@@ -84,6 +84,12 @@ type DayEdit = {
   rows: DaySession[]
 }
 
+type QuerySchedule = {
+  enabled: boolean
+  dayClose: string
+  nightClose: string
+}
+
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
 function dateLabel(value: string) {
@@ -118,6 +124,11 @@ export default function Calendar() {
   const [overrideReason, setOverrideReason] = useState('')
   const [overrides, setOverrides] = useState<Record<string, Record<string, unknown>>>({})
   const [dayEdit, setDayEdit] = useState<DayEdit | null>(null)
+  const [querySchedule, setQuerySchedule] = useState<QuerySchedule>({
+    enabled: true,
+    dayClose: '15:00',
+    nightClose: '02:30',
+  })
 
   const loadSessions = (instrument: string) => {
     setSessionBusy(true)
@@ -272,6 +283,26 @@ export default function Calendar() {
       setSessionMessage('交易时段已保存')
     } catch (ex) {
       setSessionMessage(ex instanceof Error ? ex.message : '交易时段保存失败')
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    apiGet<QuerySchedule>('/api/v1/query-schedule')
+      .then(setQuerySchedule)
+      .catch(() => undefined)
+  }, [])
+
+  const saveQuerySchedule = async () => {
+    setSessionBusy(true)
+    setSessionMessage('')
+    try {
+      const saved = await apiPut<QuerySchedule>('/api/v1/query-schedule', querySchedule)
+      setQuerySchedule(saved)
+      setSessionMessage('账户/持仓收盘查询时间已保存')
+    } catch (ex) {
+      setSessionMessage(ex instanceof Error ? ex.message : '收盘查询配置保存失败')
     } finally {
       setSessionBusy(false)
     }
@@ -488,6 +519,32 @@ export default function Calendar() {
               onChange={(event) => setOverrideReason(event.target.value)} sx={{ minWidth: 180 }} />
             <Button size="small" variant="contained" disabled={sessionBusy || !sessionInstrument}
               onClick={() => void saveOverride()}>保存覆盖</Button>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <Card variant="outlined">
+        <CardContent>
+          <Typography variant="subtitle2">收盘账户/持仓查询</Typography>
+          <Typography variant="caption" color="text.secondary">
+            CTP 适配器在日盘收盘和夜盘收盘各主动查询一次账户与持仓；修改后适配器热读取，无需重启。
+          </Typography>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}
+            alignItems={{ xs: 'stretch', md: 'center' }} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
+            <FormControlLabel control={<Switch checked={querySchedule.enabled}
+              onChange={(event) => setQuerySchedule((current) => ({
+                ...current, enabled: event.target.checked,
+              }))} />} label={querySchedule.enabled ? '启用' : '停用'} />
+            <TextField size="small" type="time" label="日盘收盘查询" value={querySchedule.dayClose}
+              onChange={(event) => setQuerySchedule((current) => ({
+                ...current, dayClose: event.target.value,
+              }))} InputLabelProps={{ shrink: true }} sx={{ width: 170 }} />
+            <TextField size="small" type="time" label="夜盘收盘查询" value={querySchedule.nightClose}
+              onChange={(event) => setQuerySchedule((current) => ({
+                ...current, nightClose: event.target.value,
+              }))} InputLabelProps={{ shrink: true }} sx={{ width: 170 }} />
+            <Button size="small" variant="contained" disabled={sessionBusy}
+              onClick={() => void saveQuerySchedule()}>保存查询计划</Button>
           </Stack>
         </CardContent>
       </Card>

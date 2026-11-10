@@ -109,7 +109,10 @@ public class AgentRegistrationController {
         }
         String startedAt = String.valueOf(ors.getOrDefault("startedAt", ""));
         String error = String.valueOf(ors.getOrDefault("error", ""));
-        mapper.updateOrsStatus(status, pid, error, startedAt,
+        String loginStatus = "true".equalsIgnoreCase(String.valueOf(ors.getOrDefault("loginStatus", "false")))
+            ? "LOGGED_IN" : "NOT_LOGGED_IN";
+        String loginAt = String.valueOf(ors.getOrDefault("loginAt", ""));
+        mapper.updateOrsStatus(status, pid, error, startedAt, loginStatus, loginAt,
             String.valueOf(orsIdValue), agentId);
     }
 

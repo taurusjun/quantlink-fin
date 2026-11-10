@@ -8,6 +8,21 @@ if ! echo "$STATUS" | grep -q '"todayTradingDay":true'; then
   exit 0
 fi
 
+# A second CTP login would kick the agent's live trader session. The agent
+# owns account/position polling; never run a separate login while it is logged in.
+ACTIVE_LOGINS="$(curl -sk -u test_admin:test --max-time 10 \
+  http://127.0.0.1:18081/api/v1/execution/topology 2>/dev/null \
+  | python3 -c 'import json,sys
+try:
+ d=json.load(sys.stdin)
+ print(sum(1 for o in d.get("orsInstances",[]) if o.get("login_status")=="LOGGED_IN"))
+except Exception:
+ print(0)' 2>/dev/null || echo 0)"
+if [ "${ACTIVE_LOGINS:-0}" -gt 0 ]; then
+  logger -t quantlink-fin-fee-refresh "active CTP session logged in; skip separate login to avoid kick"
+  exit 0
+fi
+
 BIN=/opt/quantlink-fin/bin/qf-fee-refresh
 IMPORT=/opt/quantlink-fin/tools/fee/import_fee_csv.py
 MARGIN_IMPORT=/opt/quantlink-fin/tools/margin/import_margin_csv.py

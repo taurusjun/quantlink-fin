@@ -31,6 +31,8 @@
         UPDATE ors_instances
         SET status = #{status}, pid = #{pid}, error = #{error},
             started_at = CASE WHEN #{startedAt} = '' THEN NULL ELSE #{startedAt}::timestamptz END,
+            login_status = #{loginStatus},
+            login_at = CASE WHEN #{loginAt} = '' THEN login_at ELSE #{loginAt}::timestamptz END,
             last_heartbeat = now(), updated_at = now()
         WHERE ors_id = #{orsId} AND agent_id = #{agentId}
     </update>

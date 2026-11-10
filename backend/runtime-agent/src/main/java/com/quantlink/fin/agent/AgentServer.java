@@ -40,7 +40,7 @@ public final class AgentServer implements AutoCloseable {
 
     private void health(HttpExchange exchange) throws IOException {
         send(exchange, 200, "{\"status\":\"UP\",\"instances\":" + processes.snapshots().size()
-            + ",\"ors\":" + orsJson(ors.snapshot()) + "}");
+            + ",\"ors\":" + orsJson(ors.snapshot(), ors.health()) + "}");
     }
 
     private void ors(HttpExchange exchange) throws IOException {
@@ -50,7 +50,7 @@ public final class AgentServer implements AutoCloseable {
             return;
         }
         if ("/ors/status".equals(path)) {
-            send(exchange, 200, orsJson(ors.snapshot()));
+            send(exchange, 200, orsJson(ors.snapshot(), ors.health()));
             return;
         }
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -60,12 +60,15 @@ public final class AgentServer implements AutoCloseable {
         send(exchange, 404, "{\"error\":\"not found\"}");
     }
 
-    private static String orsJson(OrsProcessManager.Snapshot snapshot) {
+    private static String orsJson(OrsProcessManager.Snapshot snapshot,
+                                  java.util.Map<String, String> health) {
         return "{\"orsId\":\"" + escape(snapshot.orsId())
             + "\",\"status\":\"" + escape(snapshot.status())
             + "\",\"pid\":" + snapshot.pid()
             + ",\"startedAt\":\"" + escape(snapshot.startedAt())
-            + "\",\"error\":\"" + escape(snapshot.error()) + "\"}";
+            + "\",\"error\":\"" + escape(snapshot.error())
+            + "\",\"loginStatus\":\"" + escape(health.getOrDefault("loggedIn", "false"))
+            + "\",\"loginAt\":\"" + escape(health.getOrDefault("updatedAt", "")) + "\"}";
     }
 
     private void instances(HttpExchange exchange) throws IOException {

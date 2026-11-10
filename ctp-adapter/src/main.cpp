@@ -8,13 +8,37 @@
 #endif
 
 #include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
 
 namespace {
+
+void writeHealthFile(const std::string& path, bool loggedIn, const std::string& account,
+                     const std::string& lastAccountQuery, const std::string& lastPositionQuery) {
+    if (path.empty()) return;
+    try {
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+        std::ofstream out(path, std::ios::trunc);
+        std::time_t now = std::time(nullptr);
+        char stamp[32];
+        std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S%z", std::localtime(&now));
+        out << "loggedIn=" << (loggedIn ? "true" : "false") << "\n"
+            << "account=" << account << "\n"
+            << "updatedAt=" << stamp << "\n"
+            << "lastAccountQuery=" << lastAccountQuery << "\n"
+            << "lastPositionQuery=" << lastPositionQuery << "\n";
+    } catch (...) {
+        // Health reporting must never break trading.
+    }
+}
 
 void usage() {
     std::cout << "usage: qf-ctp-adapter --config <ors_server.cfg> [--simulate] "
@@ -46,6 +70,7 @@ int main(int argc, char** argv) {
     int positionIntervalSeconds = 30;
     std::string agentId;
     std::string boundAccount;
+    std::string healthFile;
     long expectedFencingToken = 0;
     std::string orderSide = "B";
     std::string offsetFlag = "OPEN";
@@ -100,6 +125,8 @@ int main(int argc, char** argv) {
             agentId = argv[++i];
         } else if (arg == "--account" && i + 1 < argc) {
             boundAccount = argv[++i];
+        } else if (arg == "--health-file" && i + 1 < argc) {
+            healthFile = argv[++i];
         } else if (arg == "--fencing-token" && i + 1 < argc) {
             expectedFencingToken = std::stol(argv[++i]);
         } else if (arg == "--daemon") {
@@ -154,10 +181,16 @@ int main(int argc, char** argv) {
 #endif
         }
 
+        if (healthFile.empty()) {
+            healthFile = "/var/lib/quantlink-fin/health/ors-" + boundAccount + ".health";
+        }
+        writeHealthFile(healthFile, false, boundAccount, "", "");
         if (!session->login()) {
             std::cerr << "[ctp] login failed\n";
+            writeHealthFile(healthFile, false, boundAccount, "", "");
             return 4;
         }
+        writeHealthFile(healthFile, true, boundAccount, "", "");
         std::cout << "[ctp] login ok, state=" << static_cast<int>(session->state()) << "\n";
 
         if (instruments.empty()) {
@@ -262,18 +295,70 @@ int main(int argc, char** argv) {
                 bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
             }
         }
+        std::string lastAccountQueryAt;
+        std::string lastPositionQueryAt;
         if (streamSeconds > 0 || daemonMode) {
             const long iterations = daemonMode ? 1L << 60 : streamSeconds * 10L;
             std::cout << "[ctp] streaming" << (daemonMode ? " daemon" : "") << "\n";
+            const char* scheduleEnv = std::getenv("QF_QUERY_SCHEDULE_FILE");
+            std::string scheduleFile = scheduleEnv == nullptr
+                ? "/var/lib/quantlink-fin/ctp-query-schedule.conf" : scheduleEnv;
+            bool queryEnabled = true;
+            std::string dayClose = "15:00";
+            std::string nightClose = "02:30";
+            std::string lastTrigger;
+            auto loadSchedule = [&]() {
+                std::ifstream input(scheduleFile);
+                if (!input) return;
+                std::string line;
+                while (std::getline(input, line)) {
+                    auto pos = line.find('=');
+                    if (pos == std::string::npos) continue;
+                    std::string key = line.substr(0, pos);
+                    std::string value = line.substr(pos + 1);
+                    if (key == "enabled") queryEnabled = value != "false" && value != "0";
+                    if (key == "dayClose") dayClose = value;
+                    if (key == "nightClose") nightClose = value;
+                }
+            };
+            auto publishQuery = [&]() {
+                if (!bridge || boundAccount.empty()) return;
+                std::time_t now = std::time(nullptr);
+                char stamp[32];
+                std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S%z", std::localtime(&now));
+                lastPositionQueryAt = stamp;
+                lastAccountQueryAt = stamp;
+                bridge->publishPositions(boundAccount, session->queryPositions());
+                bridge->publishAccount(boundAccount, session->queryAccount());
+                bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
+                bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
+            };
+            loadSchedule();
             for (long i = 0; i < iterations; i++) {
                 if (bridge) bridge->poll();
                 session->poll();
+                if (i % 10 == 0) {
+                    writeHealthFile(healthFile, session->state() == qf::SessionState::READY,
+                        boundAccount, lastAccountQueryAt, lastPositionQueryAt);
+                }
+                if (i % 300 == 0) loadSchedule();
                 if (bridge && !boundAccount.empty() && positionIntervalSeconds > 0
                     && i > 0 && i % (positionIntervalSeconds * 10L) == 0) {
-                    bridge->publishPositions(boundAccount, session->queryPositions());
-                    bridge->publishAccount(boundAccount, session->queryAccount());
-                    bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
-                    bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
+                    publishQuery();
+                }
+                if (queryEnabled && i % 10 == 0) {
+                    std::time_t now = std::time(nullptr);
+                    std::tm local = *std::localtime(&now);
+                    char hhmm[6];
+                    char day[9];
+                    std::strftime(hhmm, sizeof(hhmm), "%H:%M", &local);
+                    std::strftime(day, sizeof(day), "%Y%m%d", &local);
+                    std::string key = std::string(day) + ":" + hhmm;
+                    if ((hhmm == dayClose || hhmm == nightClose) && key != lastTrigger) {
+                        lastTrigger = key;
+                        std::cout << "[ctp] close query " << hhmm << std::endl;
+                        publishQuery();
+                    }
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }

@@ -21,6 +21,8 @@ public interface AgentRegistrationMapper {
                         @Param("pid") long pid,
                         @Param("error") String error,
                         @Param("startedAt") String startedAt,
+                        @Param("loginStatus") String loginStatus,
+                        @Param("loginAt") String loginAt,
                         @Param("orsId") String orsId,
                         @Param("agentId") String agentId);
 

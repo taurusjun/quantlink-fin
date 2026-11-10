@@ -27,7 +27,7 @@ public class ExecutionController {
         "adapter_kind", "process_key", "status", "pid", "started_at", "error",
         "fencing_token", "order_channel", "order_stream", "cancel_channel", "cancel_stream",
         "update_channel", "update_stream", "trade_channel", "trade_stream",
-        "md_channel", "md_stream", "last_heartbeat", "updated_at"
+        "md_channel", "md_stream", "login_status", "login_at", "last_heartbeat", "updated_at"
     };
     private static final String[] STRATEGY_BINDING_COLUMNS = {
         "binding_id", "agent_id", "ors_id", "strategy_id", "strategy_name",
