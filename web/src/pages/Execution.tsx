@@ -200,11 +200,6 @@ export default function Execution() {
   if (loading && !data) return <PageSkeleton cards={4} />
 
   const runningOrs = data?.orsInstances.filter((ors) => ors.status === 'RUNNING').length ?? 0
-  const agentStrategyRows = (data?.agents ?? []).map((agent) => {
-    const deployments = (data?.deployments ?? [])
-      .filter((item) => item.target_agent_id === agent.agent_id)
-    return { agent, count: deployments.length }
-  })
 
   return (
     <Stack spacing={2} data-testid="execution-page">
@@ -329,28 +324,45 @@ export default function Execution() {
 
           <Card variant="outlined">
             <CardContent>
-              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Agent 策略数</Typography>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Agent 内存策略</Typography>
               <Typography variant="caption" color="text.secondary">
-                一个 Agent 可托管多条策略；runner 实例是策略的运行时属性，不在顶层重复展示。
+                已加载版本来自 runner 内存；等待加载版本表示观察到新配置、尚未完成热切换。
               </Typography>
               <Table size="small" sx={{ mt: 1 }}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Agent</TableCell>
-                    <TableCell align="right">策略数</TableCell>
+                    <TableCell>实例 / Agent</TableCell>
+                    <TableCell>策略</TableCell>
+                    <TableCell>内存版本</TableCell>
+                    <TableCell>等待加载</TableCell>
+                    <TableCell>配置指纹</TableCell>
+                    <TableCell>状态</TableCell>
+                    <TableCell>热切换</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {agentStrategyRows.map((row) => (
-                    <TableRow key={row.agent.agent_id} hover>
-                      <TableCell sx={{ fontWeight: 600 }}>{row.agent.agent_id}</TableCell>
-                      <TableCell align="right">
-                        <Chip size="small" label={row.count} color={row.count > 0 ? 'primary' : 'default'} />
+                  {data.runtimeInstances.map((instance) => (
+                    <TableRow key={instance.instance_id} hover>
+                      <TableCell>{instance.instance_id}</TableCell>
+                      <TableCell>{instance.strategy_id}</TableCell>
+                      <TableCell>{instance.loaded_version || instance.actual_version || '-'}</TableCell>
+                      <TableCell>
+                        {instance.pending_version
+                          ? <Chip size="small" color="warning" label={instance.pending_version} />
+                          : <Typography variant="caption" color="text.secondary">无</Typography>}
                       </TableCell>
+                      <TableCell>
+                        <Typography variant="caption">
+                          {instance.loaded_config_hash
+                            ? instance.loaded_config_hash.slice(0, 12) : '-'}
+                        </Typography>
+                      </TableCell>
+                      <TableCell><Chip size="small" color={statusColor(instance.status)} label={instance.status} /></TableCell>
+                      <TableCell>{instance.hot_swap_at ? age(instance.hot_swap_at) : '-'}</TableCell>
                     </TableRow>
                   ))}
-                  {!agentStrategyRows.length && (
-                    <TableRow><TableCell colSpan={2}>没有 Agent</TableCell></TableRow>
+                  {!data.runtimeInstances.length && (
+                    <TableRow><TableCell colSpan={7}>没有运行中的内存策略</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
