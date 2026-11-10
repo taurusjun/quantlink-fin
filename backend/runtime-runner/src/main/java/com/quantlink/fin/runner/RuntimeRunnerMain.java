@@ -129,8 +129,6 @@ public final class RuntimeRunnerMain {
         IndicatorPublisher indicators = config.aeronDir() == null || config.aeronDir().isBlank()
             ? null : new IndicatorPublisher(config.aeronDir(), config.strategyId());
         long nextIndicatorPublish = 0;
-        CloseoutGuard closeout = new CloseoutGuard(config.strategyId());
-        long nextCloseoutCheck = 0;
         Strategy strategy = StrategyFactory.create(config);
         RuntimeEngine engine = new RuntimeEngine(portfolio, List.of(), List.of(strategy),
             new ModeAwareOrderSink(controlPlane, orderGateway, metrics, deployment,
@@ -144,6 +142,24 @@ public final class RuntimeRunnerMain {
             + " deployment=" + initial.status());
 
         Map<String, MarketDataMessage> lastTicks = new ConcurrentHashMap<>();
+
+        // P0-06b: detection on its own thread; submission stays on this thread
+        // because the Aeron publication has a single writer.
+        CloseoutGuard closeout = new CloseoutGuard(config.strategyId(), orderGateway,
+            () -> {
+                Object setting = commonConfig.get().get("closeout_before_end_minutes");
+                return setting instanceof Number number ? number.intValue() : 3;
+            },
+            id -> {
+                MarketDataMessage message = lastTicks.get(id);
+                if (message == null || message.bidPrices().length == 0
+                    || message.askPrices().length == 0) {
+                    return null;
+                }
+                return new CloseoutGuard.Quote(message.bidPrices()[0], message.askPrices()[0]);
+            });
+        closeout.start();
+        long nextCloseoutSnapshot = 0;
         AtomicBoolean draining = new AtomicBoolean();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             draining.set(true);
@@ -231,25 +247,14 @@ public final class RuntimeRunnerMain {
                     engine.onMarketData(message);
                     metrics.recordTickToDecision(receivedNanos);
                 }
-                // P0-06b: local closeout keeps working when the control plane
-                // or its database is unavailable. Evaluated at most once per
-                // second so the strategy loop stays allocation-free.
-                if (now >= nextCloseoutCheck) {
-                    nextCloseoutCheck = now + 1000;
-                    Object closeoutSetting = commonConfig.get().get("closeout_before_end_minutes");
-                    int closeoutMinutes = closeoutSetting instanceof Number number
-                        ? number.intValue() : 3;
-                    closeout.check(System.currentTimeMillis(), portfolio, orderGateway,
-                        closeoutMinutes, id -> {
-                            MarketDataMessage message = lastTicks.get(id);
-                            if (message == null || message.bidPrices().length == 0
-                                || message.askPrices().length == 0) {
-                                return null;
-                            }
-                            return new CloseoutGuard.Quote(message.bidPrices()[0],
-                                message.askPrices()[0]);
-                        });
+                // P0-06b: the guard thread decides; this loop only publishes a
+                // position snapshot once per second and drains queued closeouts.
+                if (now >= nextCloseoutSnapshot) {
+                    nextCloseoutSnapshot = now + 1000;
+                    closeout.updatePositions(
+                        new java.util.ArrayList<>(portfolio.snapshot().values()));
                 }
+                closeout.drain();
                 if (indicators != null && now >= nextIndicatorPublish) {
                     indicators.publish(System.nanoTime());
                     nextIndicatorPublish = now + 1000;
@@ -291,6 +296,7 @@ public final class RuntimeRunnerMain {
         orderGateway.close();
         if (pnlPublisher != null) pnlPublisher.close();
         if (indicators != null) indicators.close();
+        closeout.close();
     }
 
     /**

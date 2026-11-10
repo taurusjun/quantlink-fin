@@ -52,18 +52,25 @@ class CloseoutGuardTest {
         }
     }
 
+    private static List<Portfolio.Position> longPosition() {
+        return List.of(new Portfolio.Position("ag2612", 2, 11800));
+    }
+
     @Test
-    void flattensOnceInsideTheCloseWindow() {
+    void queuesOnceInsideTheCloseWindowAndSubmitsOnDrain() {
         RecordingGateway gateway = new RecordingGateway();
-        Portfolio portfolio = new Portfolio(1_000_000);
-        portfolio.applyFill("ag2612", Side.BUY, 11800, 2, 0);
+        CloseoutGuard guard = new CloseoutGuard("TEST-STRAT", gateway, () -> 3,
+            id -> new CloseoutGuard.Quote(11799, 11801));
 
-        CloseoutGuard guard = new CloseoutGuard("TEST-STRAT");
         long now = System.currentTimeMillis();
-        guard.check(now, portfolio, gateway, 3, id -> new CloseoutGuard.Quote(11799, 11801));
-        guard.check(now, portfolio, gateway, 3, id -> new CloseoutGuard.Quote(11799, 11801));
+        guard.evaluate(now, longPosition());
+        guard.evaluate(now, longPosition());
 
-        assertEquals(1, gateway.submitted.size(), "closeout must fire once per session");
+        assertEquals(1, guard.pending().size(), "closeout must queue once per session");
+        assertEquals(0, gateway.submitted.size(),
+            "submission stays on the strategy thread, not the guard thread");
+
+        assertEquals(1, guard.drain());
         OrderIntent intent = gateway.submitted.get(0);
         assertEquals(Side.SELL, intent.side());
         assertEquals("CLOSE", intent.offset());
@@ -75,16 +82,20 @@ class CloseoutGuardTest {
     void doesNothingOutsideTheWindowOrWithoutAQuote() {
         RecordingGateway gateway = new RecordingGateway();
         gateway.inWindow = false;
-        Portfolio portfolio = new Portfolio(1_000_000);
-        portfolio.applyFill("ag2612", Side.BUY, 11800, 2, 0);
-
-        CloseoutGuard guard = new CloseoutGuard("TEST-STRAT");
-        guard.check(System.currentTimeMillis(), portfolio, gateway, 3,
+        CloseoutGuard guard = new CloseoutGuard("TEST-STRAT", gateway, () -> 3,
             id -> new CloseoutGuard.Quote(11799, 11801));
-        assertEquals(0, gateway.submitted.size());
+
+        guard.evaluate(System.currentTimeMillis(), longPosition());
+        assertEquals(0, guard.pending().size());
 
         gateway.inWindow = true;
-        guard.check(System.currentTimeMillis(), portfolio, gateway, 3, id -> null);
-        assertEquals(0, gateway.submitted.size(), "no scoped quote means no invented price");
+        CloseoutGuard noQuote = new CloseoutGuard("TEST-STRAT", gateway, () -> 3, id -> null);
+        noQuote.evaluate(System.currentTimeMillis(), longPosition());
+        assertEquals(0, noQuote.pending().size(), "no scoped quote means no invented price");
+
+        CloseoutGuard disabled = new CloseoutGuard("TEST-STRAT", gateway, () -> 0,
+            id -> new CloseoutGuard.Quote(11799, 11801));
+        disabled.evaluate(System.currentTimeMillis(), longPosition());
+        assertEquals(0, disabled.pending().size(), "minutesBefore <= 0 disables closeout");
     }
 }
