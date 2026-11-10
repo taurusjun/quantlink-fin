@@ -160,13 +160,34 @@ public class TradingController {
     @PutMapping("/strategies/{id}")
     public Map<String, Object> updateStrategy(@PathVariable String id,
                                                @RequestBody StrategyRequest request, Principal principal) {
-        int updated = mapper.updateStrategy(id, request.name(), request.strategyType(),
-            request.status(), request.version(), request.configJson());
-        if (updated == 0) {
-            throw new IllegalArgumentException("unknown strategy: " + id);
+        Map<String, Object> existing = mapper.findStrategy(id);
+        if (existing == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
         }
-        audit(principal, "UPDATE_STRATEGY", id, Map.of("status", String.valueOf(request.status())));
-        return Map.of("id", id, "updated", updated);
+        boolean deployed = strategyCenter.listDeployments(id).stream().anyMatch(row -> {
+            String state = String.valueOf(row.getOrDefault("actual_state",
+                row.getOrDefault("status", ""))).toUpperCase();
+            return List.of("ACTIVE", "SHADOW", "RUNNING", "DEPLOYING").contains(state);
+        });
+        if (deployed) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "strategy is deployed; create a new version instead of editing the live config");
+        }
+        String actor = principal == null ? "system" : principal.getName();
+        String parent = String.valueOf(existing.getOrDefault("current_version",
+            existing.getOrDefault("version", "v0.1.0")));
+        String draftVersion = request.version() == null || request.version().isBlank()
+            ? parent + "-draft-" + System.currentTimeMillis() : request.version().trim();
+        String config = request.configJson() == null
+            ? String.valueOf(existing.getOrDefault("config_json", "{}")) : request.configJson();
+        strategyCenter.insertVersion(id, draftVersion, config, parent, actor, "edit draft");
+        strategyCenter.setCurrentVersion(id, draftVersion);
+        int updated = mapper.updateStrategy(id, request.name(), request.strategyType(),
+            null, draftVersion, config);
+        audit(principal, "UPDATE_STRATEGY_DRAFT", id,
+            Map.of("version", draftVersion, "parentVersion", parent));
+        return Map.of("id", id, "updated", updated, "version", draftVersion,
+            "parentVersion", parent);
     }
 
     @PostMapping("/strategies/{id}/status")
@@ -176,6 +197,10 @@ public class TradingController {
         if (!List.of("DRAFT", "SHADOW", "ACTIVE", "PAUSED", "STOPPED").contains(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "status must be DRAFT, SHADOW, ACTIVE, PAUSED or STOPPED");
+        }
+        if (List.of("ACTIVE", "PAUSED").contains(status)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "use deployment activate/deactivate for ACTIVE/PAUSED");
         }
         int updated = mapper.updateStrategyStatus(id, status);
         if (updated == 0) {

@@ -141,12 +141,19 @@
     </select>
 
     <select id="latestHistory" resultType="java.util.Map">
-        SELECT id, deployment_id, strategy_version, config_hash, generation,
-               requested_by, created_at
-        FROM strategy_deployment_history
-        WHERE deployment_id = #{deploymentId}
-        ORDER BY id DESC LIMIT 1
+        SELECT h.id, h.deployment_id, h.strategy_version, h.config_hash, h.generation,
+               h.requested_by, h.created_at, d.strategy_id
+        FROM strategy_deployment_history h
+        JOIN strategy_deployments d ON d.deployment_id = h.deployment_id
+        WHERE h.deployment_id = #{deploymentId}
+        ORDER BY h.id DESC LIMIT 1
     </select>
+
+    <update id="setCurrentVersion">
+        UPDATE strategies
+        SET current_version = #{version}, version = #{version}
+        WHERE id = #{strategyId}
+    </update>
 
     <update id="rollback">
         UPDATE strategy_deployments

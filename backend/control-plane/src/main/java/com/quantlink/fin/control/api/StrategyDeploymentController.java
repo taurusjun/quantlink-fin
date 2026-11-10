@@ -220,6 +220,8 @@ public class StrategyDeploymentController {
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }
+        mapper.setCurrentVersion(String.valueOf(previous.get("strategy_id")),
+            String.valueOf(previous.get("strategy_version")));
         auditMapper.insert(requestedBy, "DEPLOY_ROLLBACK", String.valueOf(id),
             "{\"generation\":" + generation + ",\"version\":\""
                 + previous.get("strategy_version") + "\"}");

@@ -79,6 +79,9 @@ public interface StrategyDeploymentMapper {
 
     Map<String, Object> latestHistory(@Param("deploymentId") long deploymentId);
 
+    int setCurrentVersion(@Param("strategyId") String strategyId,
+                          @Param("version") String version);
+
     int rollback(@Param("deploymentId") long deploymentId,
                  @Param("strategyVersion") String strategyVersion,
                  @Param("configHash") String configHash,

@@ -165,6 +165,11 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 账户详情新增 `pnlAttribution`：已发布 Agent 策略浮动合计、账户快照浮动、差额、覆盖率
   - 差额明确标注含手工/未分配/未发布策略，不自动配平、不伪造覆盖
   - 仍未做：把差额阈值接入对账 Gate 阻断开仓；当前只读展示
+- [x] P0-06 策略编辑/状态/回滚治理：
+  - 编辑非运行策略生成 `vX-draft-<timestamp>` 草稿版本并写审计；ACTIVE/SHADOW/RUNNING/DEPLOYING 部署拒绝直接编辑
+  - `POST /strategies/{id}/status` 拒绝 ACTIVE/PAUSED，必须走 deployment activate/deactivate
+  - 部署回滚同步更新 `strategies.current_version/version`
+  - 仍未做：完整 drain/审批/失败回滚状态机演练
 - [ ] P0-01 仍未全闭环：SIMVENUE/SIMLOCAL/TEST-SHENGLI 没有账户快照。
 - [ ] P0-03 的 `cash/available` 分列、`pre_close_equity`、非零出入金仍未完成。
 - [ ] 其余 P0/P1/P2 见 anti-stop 任务表。
