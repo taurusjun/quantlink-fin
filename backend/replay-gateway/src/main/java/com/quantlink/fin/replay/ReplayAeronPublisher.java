@@ -12,7 +12,16 @@ public final class ReplayAeronPublisher implements AutoCloseable {
     private final MarketDataPublisher publisher;
 
     public ReplayAeronPublisher(Aeron aeron) {
-        this.publisher = new MarketDataPublisher(aeron);
+        this(aeron, com.quantlink.fin.aeron.AeronStreams.CHANNEL,
+            com.quantlink.fin.aeron.AeronStreams.MARKET_DATA);
+    }
+
+    public ReplayAeronPublisher(Aeron aeron, String channel, int stream) {
+        this.publisher = new MarketDataPublisher(aeron, channel, stream);
+    }
+
+    public void publish(ReplayTick tick) {
+        publisher.publish(toMessage(tick));
     }
 
     public ReplayStats replay(Path file, Set<String> symbols, long limit) throws Exception {
@@ -24,7 +33,7 @@ public final class ReplayAeronPublisher implements AutoCloseable {
         throws Exception {
         U50CsvReplayReader reader = new U50CsvReplayReader(file, symbols, limit);
         return reader.replay(tick -> {
-            publisher.publish(toMessage(tick));
+            publish(tick);
             observer.accept(tick);
         });
     }

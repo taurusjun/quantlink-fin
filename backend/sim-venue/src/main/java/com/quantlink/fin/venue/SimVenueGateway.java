@@ -86,6 +86,7 @@ public final class SimVenueGateway implements AutoCloseable {
     private long ordersReceived;
     private long ordersRejected;
     private long tradesFilled;
+    private long marketDataTicks;
     private volatile long lastMatchLatencyNanos;
     private volatile long maxMatchLatencyNanos;
     private volatile long lastSnapshotAt;
@@ -168,6 +169,7 @@ public final class SimVenueGateway implements AutoCloseable {
     }
 
     private void onMarketData(MarketDataMessage message) {
+        marketDataTicks++;
         long matchStart = System.nanoTime();
         java.util.List<SimExchange.SimResult> results = exchange.updateMarketData(
             new com.quantlink.fin.sim.SimMarketData(
@@ -304,6 +306,7 @@ public final class SimVenueGateway implements AutoCloseable {
                 + ",\"ordersReceived\":" + ordersReceived
                 + ",\"ordersRejected\":" + ordersRejected
                 + ",\"tradesFilled\":" + tradesFilled
+                + ",\"marketDataTicks\":" + marketDataTicks
                 + ",\"lastMatchLatencyMs\":" + nanosToMillis(lastMatchLatencyNanos)
                 + ",\"maxMatchLatencyMs\":" + nanosToMillis(maxMatchLatencyNanos)
                 + ",\"snapshotAgeMs\":" + (lastSnapshotAt == 0 ? 0 : now - lastSnapshotAt)

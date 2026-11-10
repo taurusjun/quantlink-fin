@@ -50,6 +50,30 @@ class U50CsvReplayReaderTest {
     }
 
     @Test
+    void filtersByPrefix() throws Exception {
+        List<ReplayTick> ticks = new ArrayList<>();
+        ReplayStats stats = new U50CsvReplayReader(
+            FIXTURE, Set.of(), Set.of("ad2605"), 0, 0, 0).replay(ticks::add);
+
+        assertEquals(43, stats.total());
+        assertEquals(43, ticks.size());
+        assertEquals(57, stats.filtered());
+        assertTrue(ticks.stream().allMatch(t -> t.instrumentId().startsWith("ad2605")));
+    }
+
+    @Test
+    void filtersByTimeWindow() throws Exception {
+        long at = U50CsvParser.epochNanos("2026-03-17 20:59:01.061");
+        List<ReplayTick> ticks = new ArrayList<>();
+        ReplayStats stats = new U50CsvReplayReader(
+            FIXTURE, Set.of(), Set.of(), 0, at, at).replay(ticks::add);
+
+        assertEquals(47, stats.total());
+        assertEquals(47, ticks.size());
+        assertTrue(ticks.stream().allMatch(t -> t.timestampNanos() == at));
+    }
+
+    @Test
     void respectsLimit() throws Exception {
         List<ReplayTick> ticks = new ArrayList<>();
         ReplayStats stats = new U50CsvReplayReader(FIXTURE, Set.of(), 10).replay(ticks::add);
