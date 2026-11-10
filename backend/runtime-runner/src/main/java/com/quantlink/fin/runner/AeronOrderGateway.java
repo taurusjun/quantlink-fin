@@ -332,6 +332,19 @@ public final class AeronOrderGateway implements OrderGateway {
         return true;
     }
 
+    /** Hot-path metric: count without building the open-order list. */
+    @Override
+    public int queueDepth() {
+        int count = 0;
+        for (LocalOrder order : orders.values()) {
+            if (isTerminal(order.status()) || "CANCEL_REQUESTED".equals(order.status())) {
+                continue;
+            }
+            count++;
+        }
+        return count;
+    }
+
     @Override
     public List<Map<String, Object>> openOrders() {
         List<Map<String, Object>> out = new ArrayList<>();
