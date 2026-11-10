@@ -58,6 +58,19 @@ public final class RuntimeRunnerMain {
         RunnerConfig config = deploymentId != null
             ? DeploymentConfigLoader.load(deploymentId)
             : RunnerConfig.load(configPath);
+        // P1-01: a second runner for the same instance must never start. The OS
+        // lock is released automatically if the process dies.
+        String lockInstanceId = System.getProperty("qf.instance.id",
+            "deploy-" + config.strategyId());
+        InstanceLock instanceLock = InstanceLock.acquire(InstanceLock.lockPath(
+            System.getenv().getOrDefault("QF_RUN_DIR", "/var/lib/quantlink-fin/run"),
+            lockInstanceId));
+        try {
+            instanceLock.writePidFile();
+        } catch (java.io.IOException ignored) {
+            // The lock alone already prevents a duplicate runner.
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(instanceLock::close, "qf-runner-lock"));
         java.util.concurrent.atomic.AtomicReference<String> configFingerprint =
             new java.util.concurrent.atomic.AtomicReference<>(config.fingerprint());
         java.util.concurrent.atomic.AtomicReference<String> loadedVersion =

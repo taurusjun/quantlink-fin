@@ -35,6 +35,8 @@ public final class ProcessManager implements AutoCloseable {
     private static final class Managed {
         AgentConfig.Instance config;
         Process process;
+        /** P1-01: a runner that survived an agent restart, tracked by pid. */
+        Long adoptedPid;
         Instant startedAt;
         String status = "STOPPED";
         String error = "";
@@ -71,6 +73,16 @@ public final class ProcessManager implements AutoCloseable {
         if (managed.process != null && managed.process.isAlive()) {
             return snapshot(managed);
         }
+        Long orphan = livePid(id);
+        if (orphan != null) {
+            // P1-01: adopt instead of spawning a second runner.
+            managed.adoptedPid = orphan;
+            managed.status = "UP";
+            managed.startedAt = Instant.now();
+            managed.error = "";
+            log.warn("[proc] adopted existing runner id=" + id + " pid=" + orphan);
+            return snapshot(managed);
+        }
         if (localKillEngaged()) {
             managed.status = "STOPPED";
             managed.error = "local kill switch engaged: " + localKillFile;
@@ -99,6 +111,19 @@ public final class ProcessManager implements AutoCloseable {
 
     public synchronized Snapshot stop(String id) {
         Managed managed = required(id);
+        if (managed.adoptedPid != null) {
+            ProcessHandle.of(managed.adoptedPid).ifPresent(handle -> {
+                handle.destroy();
+                try {
+                    handle.onExit().get(8, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (Exception ignored) {
+                    handle.destroyForcibly();
+                }
+            });
+            managed.adoptedPid = null;
+            managed.status = "STOPPED";
+            return snapshot(managed);
+        }
         Process process = managed.process;
         if (process != null && process.isAlive()) {
             process.destroy();
@@ -135,7 +160,18 @@ public final class ProcessManager implements AutoCloseable {
 
     public synchronized boolean isRunning(String id) {
         Managed managed = instances.get(id);
-        return managed != null && managed.process != null && managed.process.isAlive();
+        if (managed == null) return false;
+        if (managed.process != null && managed.process.isAlive()) return true;
+        if (managed.adoptedPid != null) {
+            boolean alive = ProcessHandle.of(managed.adoptedPid)
+                .map(ProcessHandle::isAlive).orElse(false);
+            if (!alive) {
+                managed.adoptedPid = null;
+                managed.status = "DOWN";
+            }
+            return alive;
+        }
+        return false;
     }
 
     public synchronized List<Snapshot> snapshots() {
@@ -144,13 +180,19 @@ public final class ProcessManager implements AutoCloseable {
             if (managed.process != null && !managed.process.isAlive()) {
                 managed.status = "DOWN";
             }
+            if (managed.adoptedPid != null && !ProcessHandle.of(managed.adoptedPid)
+                .map(ProcessHandle::isAlive).orElse(false)) {
+                managed.adoptedPid = null;
+                managed.status = "DOWN";
+            }
             out.add(snapshot(managed));
         });
         return out;
     }
 
     private Snapshot snapshot(Managed managed) {
-        long pid = managed.process == null ? 0 : managed.process.pid();
+        long pid = managed.process != null ? managed.process.pid()
+            : managed.adoptedPid == null ? 0 : managed.adoptedPid;
         return new Snapshot(
             managed.config.id(),
             managed.config.strategyId(),
@@ -161,6 +203,22 @@ public final class ProcessManager implements AutoCloseable {
             managed.error,
             artifactHash(managed.config)
         );
+    }
+
+    /** Pid file written by the runner instance lock (see InstanceLock). */
+    private static Long livePid(String id) {
+        try {
+            String dir = System.getenv().getOrDefault("QF_RUN_DIR",
+                "/var/lib/quantlink-fin/run");
+            String safe = id.replaceAll("[^A-Za-z0-9_.-]", "_");
+            Path file = Path.of(dir, safe + ".pid");
+            if (!Files.isRegularFile(file)) return null;
+            long pid = Long.parseLong(Files.readString(file).trim());
+            return ProcessHandle.of(pid).filter(ProcessHandle::isAlive)
+                .map(ProcessHandle::pid).orElse(null);
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private static String artifactHash(AgentConfig.Instance config) {
