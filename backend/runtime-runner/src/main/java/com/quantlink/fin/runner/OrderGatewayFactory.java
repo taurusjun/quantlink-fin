@@ -9,14 +9,19 @@ public final class OrderGatewayFactory {
         boolean aeron = "aeron".equalsIgnoreCase(mode)
             || (mode.isBlank() && !config.aeronDir().isBlank()
                 && config.getInt("orderStream", 0) > 0);
-        if (aeron) {
-            try {
-                return new AeronOrderGateway(config, client);
-            } catch (RuntimeException ex) {
-                throw new IllegalStateException("Aeron order gateway unavailable: "
-                    + ex.getMessage(), ex);
-            }
+        if (!aeron) {
+            // P0-08: there is no HTTP execution fallback. A runner without an
+            // Aeron order stream cannot see real positions, so starting it would
+            // risk a naked position at the venue.
+            throw new IllegalStateException("order gateway requires aeron mode: "
+                + "orderMode=" + mode + " aeronDir=" + config.aeronDir()
+                + " orderStream=" + config.getInt("orderStream", 0));
         }
-        return new HttpOrderGateway(client, config.strategyId());
+        try {
+            return new AeronOrderGateway(config, client);
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("Aeron order gateway unavailable: "
+                + ex.getMessage(), ex);
+        }
     }
 }

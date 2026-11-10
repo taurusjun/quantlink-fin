@@ -254,7 +254,20 @@ public final class RuntimeRunnerMain {
         long lastOrderAt = 0;
         try {
             while (System.currentTimeMillis() < deadline) {
-                List<Map<String, Object>> openOrders = orderGateway.openOrders();
+                List<Map<String, Object>> openOrders;
+                List<ControlPlaneClient.Position> positions;
+                try {
+                    openOrders = orderGateway.openOrders();
+                    positions = orderGateway.positions();
+                } catch (RuntimeException unknown) {
+                    // P0-08: a failed position query is UNKNOWN, not flat. Keep
+                    // draining until the deadline instead of exiting with a
+                    // possibly naked position.
+                    log.error("[runner] drain state unknown, not flat: "
+                        + unknown.getMessage());
+                    Thread.sleep(500);
+                    continue;
+                }
                 if (!openOrders.isEmpty()) {
                     for (Map<String, Object> order : openOrders) {
                         Object id = order.get("client_order_id");
@@ -263,7 +276,6 @@ public final class RuntimeRunnerMain {
                     Thread.sleep(200);
                     continue;
                 }
-                List<ControlPlaneClient.Position> positions = orderGateway.positions();
                 boolean flat = positions.stream().allMatch(position -> position.netQty() == 0);
                 if (flat) {
                     log.info("[runner] drain complete strategy=" + config.strategyId());
