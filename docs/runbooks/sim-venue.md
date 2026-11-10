@@ -121,6 +121,73 @@ curl -s -u "$QF_USER:$QF_PASS" \
 `lastEventAgeMs` 空闲时增大是正常的。`available=false` 或 `venueReconciliationPass=false`
 时，SimVenue Runner 会拒绝新增风险订单。
 
+## 历史行情回放
+
+服务器已有包含期权的 u50 tick 样本：
+
+```text
+/data/u50_data/20260318/source/u50_20260318.csv
+```
+
+回放前先启动一个隔离 venue，避免和生产 `SIMVENUE-001/1001` 混流：
+
+```text
+venue:   SIMVENUE-RPL
+account: SIMREPLAY-001
+md:      3150
+order:   3151
+cancel:  3152
+update:  3153
+trade:   3154
+state:   /var/lib/quantlink-fin/sim-venue-replay
+```
+
+启动隔离 venue（示例）：
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
+/opt/quantlink-fin/sim-venue/bin/sim-venue \
+  --aeron-dir /var/lib/quantlink-fin/aeron \
+  --venue-id SIMVENUE-RPL --account SIMREPLAY-001 \
+  --agent-id agent-simvenue-rpl --fencing-token 0 --cash 10000000 \
+  --order-stream 3151 --cancel-stream 3152 \
+  --update-stream 3153 --trade-stream 3154 \
+  --md-channel aeron:ipc --md-stream 3150 \
+  --snapshot-file /var/lib/quantlink-fin/sim-venue-replay/snapshot.json \
+  --journal-file /var/lib/quantlink-fin/sim-venue-replay/journal.jsonl \
+  --health-file /var/lib/quantlink-fin/sim-venue-replay/health.json
+```
+
+回放 au2612/ag2612 的 10 秒窗口：
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
+/opt/quantlink-fin/replay-gateway/bin/replay-gateway \
+  --file /data/u50_data/20260318/source/u50_20260318.csv \
+  --prefix au2612 --prefix ag2612 \
+  --start "2026-03-18 09:00:00" \
+  --end "2026-03-18 09:00:10" \
+  --limit 5000 \
+  --publish --channel aeron:ipc --stream 3150 \
+  --aeron-dir /var/lib/quantlink-fin/aeron \
+  --speed 10 --sample 3
+```
+
+验证：
+
+```bash
+cat /var/lib/quantlink-fin/sim-venue-replay/health.json
+# marketDataTicks > 0，且 sequence/orders 按回放订单变化
+```
+
+注意：
+
+- 账户 ID 受 SBE `AccountSnapshot` 长度限制，使用短 ID，例如 `SIMREPLAY-001`。
+- `--speed 0` 表示尽快回放；`1` 为实时；`10` 为 10 倍速。
+- 回放前最好使用独立 state 目录或清空目标 venue 的快照，避免和已有持仓混在一起。
+- 生产 `SIMVENUE-001` 当前订阅 `md-stream=1001`；不要把 3150 回放直接接到生产配置。
+- u50 文件按 `LocalTime` 顺序读取，`--end` 到达后停止；时间戳按 `Asia/Shanghai` 解析。
+
 ## 受控切换 / 回滚
 
 前提：新旧 deployment 均已创建，且目标账户只有一个 ACTIVE ORS。

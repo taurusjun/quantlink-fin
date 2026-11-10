@@ -375,6 +375,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 默认账户从 `SIMLOCAL-001` 改为 `SIMVENUE-001`
   - 新增平仓多空、手续费、CLOSE_TODAY/CLOSE_YESTERDAY、旧快照兼容测试
   - `./gradlew test` 通过；SimVenue 已部署，health 正常
+- [x] u50 历史期权回放：
+  - `ReplayCli` 支持 `--publish --stream --speed --start --end --prefix`
+  - `U50CsvReplayReader` 支持前缀和时间窗口过滤
+  - `ReplaySimVenueTest` 覆盖 u50 tick → Aeron → SimVenue 成交
+  - 服务器用 20260318 数据回放 au2612/ag2612 10 秒窗口到 3150，SimVenue `marketDataTicks=524`
+  - 运行手册补充隔离 venue、回放命令和 SBE 账户长度限制
 
 ## Anti-stop hook
 
