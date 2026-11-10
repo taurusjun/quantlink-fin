@@ -120,7 +120,7 @@ private:
     }
 
 public:
-    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(176);
+    static constexpr std::uint16_t SBE_BLOCK_LENGTH = static_cast<std::uint16_t>(184);
     static constexpr std::uint16_t SBE_TEMPLATE_ID = static_cast<std::uint16_t>(24);
     static constexpr std::uint16_t SBE_SCHEMA_ID = static_cast<std::uint16_t>(1);
     static constexpr std::uint16_t SBE_SCHEMA_VERSION = static_cast<std::uint16_t>(0);
@@ -178,7 +178,7 @@ public:
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint16_t sbeBlockLength() SBE_NOEXCEPT
     {
-        return static_cast<std::uint16_t>(176);
+        return static_cast<std::uint16_t>(184);
     }
 
     SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t sbeBlockAndHeaderLength() SBE_NOEXCEPT
@@ -2158,6 +2158,72 @@ public:
         return *this;
     }
 
+    SBE_NODISCARD static const char *settlementPriceMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+    {
+        switch (metaAttribute)
+        {
+            case MetaAttribute::PRESENCE: return "required";
+            default: return "";
+        }
+    }
+
+    static SBE_CONSTEXPR std::uint16_t settlementPriceId() SBE_NOEXCEPT
+    {
+        return 19;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t settlementPriceSinceVersion() SBE_NOEXCEPT
+    {
+        return 0;
+    }
+
+    SBE_NODISCARD bool settlementPriceInActingVersion() SBE_NOEXCEPT
+    {
+        return true;
+    }
+
+    SBE_NODISCARD static SBE_CONSTEXPR std::size_t settlementPriceEncodingOffset() SBE_NOEXCEPT
+    {
+        return 176;
+    }
+
+    static SBE_CONSTEXPR double settlementPriceNullValue() SBE_NOEXCEPT
+    {
+        return SBE_DOUBLE_NAN;
+    }
+
+    static SBE_CONSTEXPR double settlementPriceMinValue() SBE_NOEXCEPT
+    {
+        return -1.7976931348623157E308;
+    }
+
+    static SBE_CONSTEXPR double settlementPriceMaxValue() SBE_NOEXCEPT
+    {
+        return 1.7976931348623157E308;
+    }
+
+    static SBE_CONSTEXPR std::size_t settlementPriceEncodingLength() SBE_NOEXCEPT
+    {
+        return 8;
+    }
+
+    SBE_NODISCARD double settlementPrice() const SBE_NOEXCEPT
+    {
+        union sbe_double_as_uint_u val;
+        std::memcpy(&val, m_buffer + m_offset + 176, sizeof(double));
+        val.uint_value = SBE_LITTLE_ENDIAN_ENCODE_64(val.uint_value);
+        return val.fp_value;
+    }
+
+    PositionSnapshotV2 &settlementPrice(const double value) SBE_NOEXCEPT
+    {
+        union sbe_double_as_uint_u val;
+        val.fp_value = value;
+        val.uint_value = SBE_LITTLE_ENDIAN_ENCODE_64(val.uint_value);
+        std::memcpy(m_buffer + m_offset + 176, &val, sizeof(double));
+        return *this;
+    }
+
 template<typename CharT, typename Traits>
 friend std::basic_ostream<CharT, Traits> & operator << (
     std::basic_ostream<CharT, Traits> &builder, const PositionSnapshotV2 &_writer)
@@ -2249,6 +2315,10 @@ friend std::basic_ostream<CharT, Traits> & operator << (
     builder << ", ";
     builder << R"("fencingToken": )";
     builder << +writer.fencingToken();
+
+    builder << ", ";
+    builder << R"("settlementPrice": )";
+    builder << +writer.settlementPrice();
 
     builder << '}';
 

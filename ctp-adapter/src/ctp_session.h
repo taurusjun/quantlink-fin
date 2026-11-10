@@ -124,6 +124,7 @@ struct PositionSnapshot {
     int todayShort{};
     int yesterdayLong{};
     int yesterdayShort{};
+    double settlementPrice{};
 };
 
 struct OrderSnapshot {
@@ -189,6 +190,10 @@ public:
     }
 
     virtual void poll() {
+    }
+
+    /** P0-07: flush deferred order metadata from the poll loop. */
+    virtual void flushOrderMetaIfDirty() {
     }
 };
 

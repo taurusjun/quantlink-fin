@@ -125,7 +125,7 @@ public:
         copy(field.OrderRef, orderRef(request.clientOrderId));
         orderMeta_[request.clientOrderId] = OrderMeta{
             request.instrumentId, request.exchangeId, request.requestId, request.strategyKey};
-        saveOrderMeta();
+        orderMetaDirty_.store(true, std::memory_order_relaxed);
         field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
         field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
         if (request.offsetFlag == "CLOSE") {
@@ -804,6 +804,7 @@ private:
                 snapshot.todayShort = position->PosiDirection == THOST_FTDC_PD_Short ? position->TodayPosition : 0;
                 snapshot.yesterdayLong = position->PosiDirection == THOST_FTDC_PD_Long ? position->YdPosition : 0;
                 snapshot.yesterdayShort = position->PosiDirection == THOST_FTDC_PD_Short ? position->YdPosition : 0;
+                snapshot.settlementPrice = position->SettlementPrice;
                 owner_.positions_.push_back(snapshot);
             }
             if (isLast) {
@@ -860,16 +861,9 @@ private:
         }
 
         void OnRtnDepthMarketData(CThostFtdcDepthMarketDataField* tick) override {
+            // P0-07: no per-tick stdout; it is a synchronous write on the CTP
+            // callback thread. Tick counters are exposed through telemetry.
             owner_.emitDepthTick(tick);
-            if (tick != nullptr) {
-                std::cout << "[ctp] tick " << tick->InstrumentID
-                          << " last=" << tick->LastPrice
-                          << " bid=" << tick->BidPrice1
-                          << " ask=" << tick->AskPrice1
-                          << " bidQty=" << tick->BidVolume1
-                          << " askQty=" << tick->AskVolume1
-                          << " volume=" << tick->Volume << std::endl;
-            }
         }
 
     private:
@@ -948,6 +942,12 @@ private:
         }
     }
 
+    /** P0-07: order metadata is flushed from the poll loop, not the callback. */
+    void flushOrderMetaIfDirty() override {
+        if (!orderMetaDirty_.exchange(false, std::memory_order_relaxed)) return;
+        saveOrderMeta();
+    }
+
     void saveOrderMeta() const {
         const std::string tmp = std::string(kOrderMetaFile) + ".tmp";
         std::ofstream out(tmp, std::ios::trunc);
@@ -964,6 +964,7 @@ private:
     }
 
     std::map<std::uint64_t, OrderMeta> orderMeta_;
+    std::atomic<bool> orderMetaDirty_{false};
     mutable std::mutex mutex_;
     std::condition_variable cv_;
 };

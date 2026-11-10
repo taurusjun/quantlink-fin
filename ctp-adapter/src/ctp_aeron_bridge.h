@@ -12,6 +12,9 @@
 #include <fstream>
 #include <iostream>
 #include <atomic>
+#include <deque>
+#include <mutex>
+#include <vector>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -98,7 +101,8 @@ public:
                 .deploymentId(0)
                 .deploymentGeneration(0)
                 .orderEpoch(0)
-                .fencingToken(expectedFencingToken_);
+                .fencingToken(expectedFencingToken_)
+                .settlementPrice(position.settlementPrice);
             offer(*positionPub_, buffer, message.encodedLength() + 8);
         }
         // Sentinel: empty instrumentId = end of this account snapshot.
@@ -207,6 +211,10 @@ public:
     }
 
     void poll() {
+        drainOutbound();
+        flushSequenceIfDirty();
+        session_.flushOrderMetaIfDirty();
+        reportDrops();
         orderSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
                               aeron::index_t length, const aeron::Header&) {
             quantlink_fin_sbe::OrderRequestV2 request;
@@ -315,15 +323,41 @@ private:
         return subscription;
     }
 
+    /**
+     * P0-07: the CTP callback must never block on Aeron. Order updates and
+     * trades are queued and drained from poll(); the queue is bounded so a
+     * dead consumer cannot exhaust memory, and drops are counted.
+     */
     void offer(aeron::Publication& publication, aeron::AtomicBuffer& buffer, aeron::index_t length) {
-        aeron::BusySpinIdleStrategy idle;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (publication.offer(buffer, 0, length) < 0L) {
-            if (std::chrono::steady_clock::now() > deadline) {
-                throw std::runtime_error("Aeron backpressure on stream "
-                    + std::to_string(publication.streamId()) + " for more than 5s");
+        std::lock_guard<std::mutex> lock(outboundMutex_);
+        if (outbound_.size() >= kMaxOutbound) {
+            outboundDropped_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        std::vector<std::uint8_t> copy(static_cast<std::size_t>(length));
+        buffer.getBytes(0, copy.data(), length);
+        outbound_.push_back(Outbound{&publication, std::move(copy)});
+    }
+
+    void drainOutbound() {
+        std::lock_guard<std::mutex> lock(outboundMutex_);
+        while (!outbound_.empty()) {
+            Outbound& item = outbound_.front();
+            aeron::AtomicBuffer buffer(item.bytes.data(), item.bytes.size());
+            const long result = item.publication->offer(buffer, 0,
+                static_cast<aeron::index_t>(item.bytes.size()));
+            if (result >= 0L) {
+                outbound_.pop_front();
+                continue;
             }
-            idle.idle();
+            if (result != aeron::BACK_PRESSURED && result != aeron::NOT_CONNECTED
+                && result != aeron::ADMIN_ACTION) {
+                // Publication closed; keeping the item would wedge the queue.
+                outbound_.pop_front();
+                outboundDropped_.fetch_add(1, std::memory_order_relaxed);
+                continue;
+            }
+            break;
         }
     }
 
@@ -349,8 +383,10 @@ private:
         }
         // Market data is a loss-tolerant stream. If no subscriber is attached
         // (for example the control plane is restarting), drop the tick instead
-        // of blocking the CTP callback and killing the ORS on backpressure.
-        mdPub_->offer(buffer, 0, message.encodedLength() + 8);
+        // of blocking the CTP callback; drops are counted and reported.
+        if (mdPub_->offer(buffer, 0, message.encodedLength() + 8) < 0L) {
+            mdDropped_.fetch_add(1, std::memory_order_relaxed);
+        }
     }
 
     void publishOrder(const OrderReport& report) {
@@ -413,7 +449,22 @@ private:
     }
 
     std::uint64_t nextOrderSequence() {
-        const std::uint64_t sequence = orderEventSequence_.fetch_add(1) + 1;
+        // P0-07: no file IO on the callback path. The value is persisted by
+        // poll() at most once per second; a crash may replay a few sequences,
+        // which the control plane already tolerates via last_update_seq.
+        sequenceDirty_.store(true, std::memory_order_relaxed);
+        return orderEventSequence_.fetch_add(1) + 1;
+    }
+
+    void flushSequenceIfDirty() {
+        if (!sequenceDirty_.exchange(false, std::memory_order_relaxed)) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastSequenceFlush_ < std::chrono::seconds(1)) {
+            sequenceDirty_.store(true, std::memory_order_relaxed);
+            return;
+        }
+        lastSequenceFlush_ = now;
+        const std::uint64_t sequence = orderEventSequence_.load(std::memory_order_relaxed);
         const std::string tmp = std::string(kOrderSequenceFile) + ".tmp";
         std::ofstream out(tmp, std::ios::trunc);
         if (out) {
@@ -423,7 +474,6 @@ private:
                 std::rename(tmp.c_str(), kOrderSequenceFile);
             }
         }
-        return sequence;
     }
 
     void loadOrderSequence() {
@@ -459,6 +509,30 @@ private:
     long expectedFencingToken_{0};
     static constexpr const char* kOrderSequenceFile = "./ctp_order_event_seq.tsv";
     std::atomic<std::uint64_t> orderEventSequence_{0};
+    std::atomic<bool> sequenceDirty_{false};
+    std::chrono::steady_clock::time_point lastSequenceFlush_{};
+    struct Outbound {
+        aeron::Publication* publication;
+        std::vector<std::uint8_t> bytes;
+    };
+    static constexpr std::size_t kMaxOutbound = 8192;
+    std::mutex outboundMutex_;
+    std::deque<Outbound> outbound_;
+    std::atomic<std::uint64_t> outboundDropped_{0};
+    std::atomic<std::uint64_t> mdDropped_{0};
+    std::chrono::steady_clock::time_point lastDropReport_{};
+
+    void reportDrops() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastDropReport_ < std::chrono::seconds(10)) return;
+        lastDropReport_ = now;
+        const auto outbound = outboundDropped_.load(std::memory_order_relaxed);
+        const auto marketData = mdDropped_.load(std::memory_order_relaxed);
+        if (outbound > 0 || marketData > 0) {
+            std::cerr << "[aeron] dropped outbound=" << outbound
+                      << " marketData=" << marketData << "\n";
+        }
+    }
 };
 
 }  // namespace qf
