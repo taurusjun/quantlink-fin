@@ -206,6 +206,24 @@ public:
         return account_;
     }
 
+    static std::string exchangeFor(const std::string& instrument) {
+        auto starts = [&](const char* prefix) {
+            return instrument.rfind(prefix, 0) == 0;
+        };
+        if (starts("au") || starts("ag") || starts("rb") || starts("hc")
+            || starts("fu") || starts("ru") || starts("bu") || starts("sp")
+            || starts("ni") || starts("sn") || starts("cu") || starts("al")
+            || starts("zn") || starts("pb")) return "SHFE";
+        if (starts("IF") || starts("IH") || starts("IC") || starts("IM")) return "CFFEX";
+        if (starts("i") || starts("j") || starts("jm") || starts("a")
+            || starts("m") || starts("y") || starts("p") || starts("c")
+            || starts("cs") || starts("l") || starts("v") || starts("pp")
+            || starts("eg") || starts("eb")) return "DCE";
+        if (starts("MA") || starts("TA") || starts("SR") || starts("CF")
+            || starts("FG") || starts("SA") || starts("RM") || starts("OI")) return "CZCE";
+        return "";
+    }
+
     std::vector<FeeRateSnapshot> queryFeeRates(const std::vector<std::string>& instruments) {
         std::vector<FeeRateSnapshot> result;
         if (state_ != SessionState::READY || trader_ == nullptr) return result;
@@ -215,6 +233,7 @@ public:
             copy(field.BrokerID, config_.brokerId);
             copy(field.InvestorID, config_.investorId);
             copy(field.InstrumentID, instrument);
+            copy(field.ExchangeID, exchangeFor(instrument));
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 feeRates_.clear();
@@ -241,6 +260,7 @@ public:
             copy(field.BrokerID, config_.brokerId);
             copy(field.InvestorID, config_.investorId);
             copy(field.InstrumentID, instrument);
+            copy(field.ExchangeID, exchangeFor(instrument));
             field.HedgeFlag = THOST_FTDC_HF_Speculation;
             {
                 std::lock_guard<std::mutex> lock(mutex_);

@@ -2,7 +2,7 @@
 Description=Refresh instrument fees after day session
 
 [Timer]
-OnCalendar=Mon..Fri *-*-* 15:40:00
+OnCalendar=Mon..Fri *-*-* 15:05:00
 Persistent=true
 Unit=quantlink-fin-fee-refresh.service
 
