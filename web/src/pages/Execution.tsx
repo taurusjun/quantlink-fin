@@ -324,48 +324,83 @@ export default function Execution() {
 
           <Card variant="outlined">
             <CardContent>
-              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Agent 内存策略</Typography>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Agent 策略运行态</Typography>
               <Typography variant="caption" color="text.secondary">
-                已加载版本来自 runner 内存；等待加载版本表示观察到新配置、尚未完成热切换。
+                层级：Agent → 策略 → runner 实例。runner 是策略的运行时属性，不单独作为顶层 Agent。
               </Typography>
-              <Table size="small" sx={{ mt: 1 }}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>实例 / Agent</TableCell>
-                    <TableCell>策略</TableCell>
-                    <TableCell>内存版本</TableCell>
-                    <TableCell>等待加载</TableCell>
-                    <TableCell>配置指纹</TableCell>
-                    <TableCell>状态</TableCell>
-                    <TableCell>热切换</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.runtimeInstances.map((instance) => (
-                    <TableRow key={instance.instance_id} hover>
-                      <TableCell>{instance.instance_id}</TableCell>
-                      <TableCell>{instance.strategy_id}</TableCell>
-                      <TableCell>{instance.loaded_version || instance.actual_version || '-'}</TableCell>
-                      <TableCell>
-                        {instance.pending_version
-                          ? <Chip size="small" color="warning" label={instance.pending_version} />
-                          : <Typography variant="caption" color="text.secondary">无</Typography>}
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="caption">
-                          {instance.loaded_config_hash
-                            ? instance.loaded_config_hash.slice(0, 12) : '-'}
-                        </Typography>
-                      </TableCell>
-                      <TableCell><Chip size="small" color={statusColor(instance.status)} label={instance.status} /></TableCell>
-                      <TableCell>{instance.hot_swap_at ? age(instance.hot_swap_at) : '-'}</TableCell>
-                    </TableRow>
-                  ))}
-                  {!data.runtimeInstances.length && (
-                    <TableRow><TableCell colSpan={7}>没有运行中的内存策略</TableCell></TableRow>
-                  )}
-                </TableBody>
-              </Table>
+              <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+                {data.agents.map((agent) => {
+                  const rows = data.deployments.filter(
+                    (deployment) => deployment.target_agent_id === agent.agent_id)
+                  return (
+                    <Box key={agent.agent_id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5 }}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center"
+                        sx={{ px: 1.5, py: 1, bgcolor: 'action.hover' }}>
+                        <Box>
+                          <Typography variant="subtitle2">{agent.agent_id}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {agent.hostname} · {agent.status} · {age(agent.last_heartbeat)}
+                          </Typography>
+                        </Box>
+                        <Chip size="small" color={rows.length ? 'primary' : 'default'}
+                          label={`${rows.length} 条策略`} />
+                      </Stack>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>策略</TableCell>
+                            <TableCell>runner 实例</TableCell>
+                            <TableCell>内存版本</TableCell>
+                            <TableCell>等待加载</TableCell>
+                            <TableCell>状态</TableCell>
+                            <TableCell>热切换</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {rows.map((deployment) => {
+                            const instance = data.runtimeInstances.find(
+                              (item) => item.strategy_id === deployment.strategy_id)
+                            return (
+                              <TableRow key={deployment.strategy_id} hover>
+                                <TableCell>
+                                  <Typography variant="body2">{deployment.strategy_id}</Typography>
+                                  <Typography variant="caption" color="text.secondary">
+                                    {deployment.strategy_name ?? ''}
+                                  </Typography>
+                                </TableCell>
+                                <TableCell>
+                                  <Typography variant="caption" color="text.secondary">
+                                    {instance?.instance_id ?? '未启动'}
+                                  </Typography>
+                                </TableCell>
+                                <TableCell>{instance?.loaded_version || instance?.actual_version || '-'}</TableCell>
+                                <TableCell>
+                                  {instance?.pending_version
+                                    ? <Chip size="small" color="warning" label={instance.pending_version} />
+                                    : <Typography variant="caption" color="text.secondary">无</Typography>}
+                                </TableCell>
+                                <TableCell>
+                                  <Chip size="small" color={statusColor(instance?.status ?? '')}
+                                    label={instance?.status ?? 'STOPPED'} />
+                                </TableCell>
+                                <TableCell>
+                                  <Typography variant="caption">
+                                    {instance?.hot_swap_at ? age(instance.hot_swap_at) : '-'}
+                                  </Typography>
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })}
+                          {!rows.length && (
+                            <TableRow><TableCell colSpan={6}>该 Agent 暂无策略</TableCell></TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </Box>
+                  )
+                })}
+                {!data.agents.length && <Typography variant="body2" color="text.secondary">没有 Agent</Typography>}
+              </Stack>
             </CardContent>
           </Card>
 
