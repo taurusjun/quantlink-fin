@@ -117,7 +117,9 @@ public final class VenueStore {
         for (SimExchange.SimPosition position : exchange.positionsSnapshot()) {
             positions.add(new VenueSnapshot.Position(position.instrumentId(),
                 position.netQty(), position.avgPrice(),
-                exchange.realisedPnl(position.instrumentId())));
+                exchange.realisedPnl(position.instrumentId()),
+                position.todayLong(), position.todayShort(),
+                position.yesterdayLong(), position.yesterdayShort()));
         }
         List<VenueSnapshot.Order> orders = new ArrayList<>();
         for (SimExchange.OpenOrder order : exchange.openOrders()) {
@@ -137,8 +139,20 @@ public final class VenueStore {
         if (snapshot == null) return;
         exchange.seedAccount(snapshot.cash(), snapshot.fees());
         for (VenueSnapshot.Position position : snapshot.positions()) {
+            int todayLong = position.todayLong();
+            int todayShort = position.todayShort();
+            int yesterdayLong = position.yesterdayLong();
+            int yesterdayShort = position.yesterdayShort();
+            // Version 1 snapshots only stored netQty. Treat those positions as
+            // today's position so CLOSE_TODAY keeps working after an upgrade.
+            if (todayLong + todayShort + yesterdayLong + yesterdayShort == 0
+                && position.netQty() != 0) {
+                todayLong = Math.max(0, position.netQty());
+                todayShort = Math.max(0, -position.netQty());
+            }
             exchange.seedPosition(position.instrumentId(), position.netQty(),
-                position.avgPrice(), position.realisedPnl());
+                position.avgPrice(), position.realisedPnl(),
+                todayLong, todayShort, yesterdayLong, yesterdayShort);
         }
         for (VenueSnapshot.Order order : snapshot.orders()) {
             SimOrderRequest request = new SimOrderRequest(

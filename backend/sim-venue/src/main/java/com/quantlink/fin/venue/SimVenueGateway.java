@@ -215,15 +215,27 @@ public final class SimVenueGateway implements AutoCloseable {
             publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(duplicate, updateSequence.incrementAndGet(), buffer, 0));
             return;
         }
-        SimOrderRequest order = new SimOrderRequest(
-            request.clientOrderId(), request.instrumentId(),
-            request.side() == com.quantlink.fin.sbe.Side.BUY ? SimSide.BUY : SimSide.SELL,
-            request.price(), request.qty(), request.orderType() == com.quantlink.fin.sbe.OrderType.MARKET,
-            tif(request.timeInForce()), request.requestId(), request.strategyKey(),
-            account, offset(request.offsetFlag()));
+        SimOrderRequest order;
+        try {
+            order = new SimOrderRequest(
+                request.clientOrderId(), request.instrumentId(),
+                request.side() == com.quantlink.fin.sbe.Side.BUY ? SimSide.BUY : SimSide.SELL,
+                request.price(), request.qty(), request.orderType() == com.quantlink.fin.sbe.OrderType.MARKET,
+                tif(request.timeInForce()), request.requestId(), request.strategyKey(),
+                account, offset(request.offsetFlag()));
+        } catch (IllegalArgumentException ex) {
+            reject(request, "INVALID_ORDER: " + ex.getMessage());
+            return;
+        }
         ordersReceived++;
         long matchStart = System.nanoTime();
-        SimExchange.SimResult result = exchange.submitOrder(order, System.nanoTime());
+        SimExchange.SimResult result;
+        try {
+            result = exchange.submitOrder(order, System.nanoTime());
+        } catch (IllegalArgumentException ex) {
+            reject(request, "INVALID_ORDER: " + ex.getMessage());
+            return;
+        }
         recordMatchLatency(matchStart);
         if (result.update().status() == SimOrderStatus.REJECTED) ordersRejected++;
         tradesFilled += result.fills().size();

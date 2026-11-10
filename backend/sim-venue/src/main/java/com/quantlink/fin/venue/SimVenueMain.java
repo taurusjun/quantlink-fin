@@ -24,7 +24,7 @@ public final class SimVenueMain {
     public static void main(String[] args) throws Exception {
         String aeronDir = "";
         String venueId = "SIMVENUE-001";
-        String accountId = "SIMLOCAL-001";
+        String accountId = "SIMVENUE-001";
         String agentId = "";
         long fencingToken = 0;
         double cash = 10_000_000;

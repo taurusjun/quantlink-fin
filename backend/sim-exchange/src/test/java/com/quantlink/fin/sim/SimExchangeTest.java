@@ -121,6 +121,100 @@ class SimExchangeTest {
     }
 
     @Test
+    void closeLongReturnsNotionalAndRealisesPnl() {
+        exchange.submit(order(10L, SimSide.BUY, 101.0, 3, false, SimTimeInForce.DAY), 10L);
+        exchange.updateMarketData(new SimMarketData(
+            "au2612", new double[]{110.0}, new int[]{10},
+            new double[]{111.0}, new int[]{10}
+        ));
+
+        SimOrderUpdate close = exchange.submit(new SimOrderRequest(
+            11L, "au2612", SimSide.SELL, 110.0, 3, false, SimTimeInForce.DAY,
+            "", "", "SIMLOCAL-001", "CLOSE"), 11L);
+
+        assertEquals(SimOrderStatus.FILLED, close.status());
+        assertEquals(0, exchange.position("au2612").netQty());
+        assertEquals(27.0, exchange.account().realisedPnl(), 1e-9);
+        assertEquals(1_000_027.0, exchange.account().cash(), 1e-9);
+    }
+
+    @Test
+    void closeShortReturnsNotionalAndRealisesPnl() {
+        exchange.submit(order(12L, SimSide.SELL, 100.0, 3, false, SimTimeInForce.DAY), 12L);
+        exchange.updateMarketData(new SimMarketData(
+            "au2612", new double[]{89.0}, new int[]{10},
+            new double[]{90.0}, new int[]{10}
+        ));
+
+        SimOrderUpdate close = exchange.submit(new SimOrderRequest(
+            13L, "au2612", SimSide.BUY, 90.0, 3, false, SimTimeInForce.DAY,
+            "", "", "SIMLOCAL-001", "CLOSE"), 13L);
+
+        assertEquals(SimOrderStatus.FILLED, close.status());
+        assertEquals(0, exchange.position("au2612").netQty());
+        assertEquals(30.0, exchange.account().realisedPnl(), 1e-9);
+        assertEquals(1_000_030.0, exchange.account().cash(), 1e-9);
+    }
+
+    @Test
+    void closeTodayOnlyClosesTodayBucket() {
+        exchange.submit(order(16L, SimSide.BUY, 101.0, 2, false, SimTimeInForce.DAY), 16L);
+        exchange.updateMarketData(new SimMarketData(
+            "au2612", new double[]{110.0}, new int[]{10},
+            new double[]{111.0}, new int[]{10}
+        ));
+
+        SimOrderUpdate close = exchange.submit(new SimOrderRequest(
+            17L, "au2612", SimSide.SELL, 110.0, 2, false, SimTimeInForce.DAY,
+            "", "", "SIMLOCAL-001", "CLOSE_TODAY"), 17L);
+
+        assertEquals(SimOrderStatus.FILLED, close.status());
+        var position = exchange.position("au2612");
+        assertEquals(0, position.netQty());
+        assertEquals(0, position.todayLong());
+        assertEquals(0, position.yesterdayLong());
+    }
+
+    @Test
+    void closeYesterdayOnlyClosesYesterdayBucket() {
+        exchange.seedPosition("au2612", 2, 100.0, 0.0, 0, 0, 2, 0);
+        exchange.updateMarketData(new SimMarketData(
+            "au2612", new double[]{110.0}, new int[]{10},
+            new double[]{111.0}, new int[]{10}
+        ));
+
+        SimOrderUpdate close = exchange.submit(new SimOrderRequest(
+            18L, "au2612", SimSide.SELL, 110.0, 2, false, SimTimeInForce.DAY,
+            "", "", "SIMLOCAL-001", "CLOSE_YESTERDAY"), 18L);
+
+        assertEquals(SimOrderStatus.FILLED, close.status());
+        var position = exchange.position("au2612");
+        assertEquals(0, position.netQty());
+        assertEquals(0, position.todayLong());
+        assertEquals(0, position.yesterdayLong());
+    }
+
+    @Test
+    void closePaysItsOwnFee() {
+        SimExchange feeExchange = new SimExchange(1_000_000, 0.0001);
+        feeExchange.updateMarketData(new SimMarketData(
+            "au2612", new double[]{100.0}, new int[]{10},
+            new double[]{101.0}, new int[]{10}
+        ));
+        feeExchange.submit(order(14L, SimSide.BUY, 101.0, 1, false, SimTimeInForce.DAY), 14L);
+        feeExchange.updateMarketData(new SimMarketData(
+            "au2612", new double[]{110.0}, new int[]{10},
+            new double[]{111.0}, new int[]{10}
+        ));
+        feeExchange.submit(new SimOrderRequest(
+            15L, "au2612", SimSide.SELL, 110.0, 1, false, SimTimeInForce.DAY,
+            "", "", "SIMLOCAL-001", "CLOSE"), 15L);
+
+        assertEquals(0.0211, feeExchange.account().fees(), 1e-9);
+        assertEquals(1_000_008.9789, feeExchange.account().cash(), 1e-9);
+    }
+
+    @Test
     void multiLevelFillsHaveUniqueTradeIds() {
         UnsafeBuffer buffer = new UnsafeBuffer(new byte[512]);
         SimOrderCodec.encodeTrade(new SimFill(10L, "au2612", SimSide.BUY, 101.0, 1, 1L),

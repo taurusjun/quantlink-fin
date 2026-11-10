@@ -12,7 +12,7 @@ public record VenueSnapshot(
     List<Position> positions,
     List<Order> orders
 ) {
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 2;
 
     public VenueSnapshot {
         positions = positions == null ? List.of() : List.copyOf(positions);
@@ -20,7 +20,8 @@ public record VenueSnapshot(
     }
 
     public record Position(String instrumentId, int netQty, double avgPrice,
-                           double realisedPnl) {
+                           double realisedPnl, int todayLong, int todayShort,
+                           int yesterdayLong, int yesterdayShort) {
     }
 
     public record Order(long clientOrderId, String instrumentId, String side,

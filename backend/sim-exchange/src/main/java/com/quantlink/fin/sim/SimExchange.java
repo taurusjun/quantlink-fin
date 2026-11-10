@@ -419,14 +419,19 @@ public final class SimExchange {
         fees += fee;
         if (offset != null && !"OPEN".equalsIgnoreCase(offset)) {
             // Closing orders are reduce-only. Validation happens before matching;
-            // this branch never reverses the position.
+            // this branch never reverses the position. Return the close notional
+            // to cash and pay its fee; otherwise equity drops by the open notional.
             int qty = fill.qty();
             if (fill.side() == SimSide.BUY) {
+                // Buying reduces a short position.
+                cash -= notional + fee;
                 p.realisedPnl += (p.avgPrice - fill.price()) * qty;
-                closeBucket(p, false, offset, qty);
-            } else {
-                p.realisedPnl += (fill.price() - p.avgPrice) * qty;
                 closeBucket(p, true, offset, qty);
+            } else {
+                // Selling reduces a long position.
+                cash += notional - fee;
+                p.realisedPnl += (fill.price() - p.avgPrice) * qty;
+                closeBucket(p, false, offset, qty);
             }
             p.netQty = p.todayLong + p.yesterdayLong - p.todayShort - p.yesterdayShort;
             if (p.netQty == 0) p.avgPrice = 0;
@@ -461,21 +466,17 @@ public final class SimExchange {
         }
     }
 
-    private static void closeBucket(PositionState p, boolean buy, String offset, int qty) {
+    private static void closeBucket(PositionState p, boolean closingShort, String offset, int qty) {
         boolean today = "CLOSE_TODAY".equalsIgnoreCase(offset);
         boolean yesterday = "CLOSE_YESTERDAY".equalsIgnoreCase(offset);
         int remaining = qty;
-        if (buy) {
+        if (closingShort) {
             if (today || (!yesterday && p.todayShort > 0)) {
                 int closed = Math.min(remaining, p.todayShort);
                 p.todayShort -= closed;
                 remaining -= closed;
             }
             if (remaining > 0) p.yesterdayShort = Math.max(0, p.yesterdayShort - remaining);
-            if (!today && !yesterday && p.todayShort + p.yesterdayShort > 0
-                && remaining > 0) {
-                p.yesterdayShort = Math.max(0, p.yesterdayShort - remaining);
-            }
         } else {
             if (today || (!yesterday && p.todayLong > 0)) {
                 int closed = Math.min(remaining, p.todayLong);
