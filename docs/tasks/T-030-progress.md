@@ -351,6 +351,10 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 新增 `QF_QUERY_SCHEDULE_FILE` 计划（日盘 15:00 / 夜盘 02:30），适配器热读取；管理页日历可直接配置
   - CTP 适配器登录后写 health 文件；agent 心跳上报 `login_status/login_at`，`/execution` 显示已登录/未登录
   - 费率刷新脚本检测到活跃 CTP 登录时跳过独立登录，避免把 agent 会话踢下线
+- [x] 消息到策略详情深链：
+  - 消息中心点击行跳转 `/strategy-center?strategyId=...&tab=messages`
+  - 策略中心自动打开对应策略详情并定位「消息」Tab
+  - 策略详情新增「消息」Tab，展示该策略的提醒/确认记录
 - [x] 管理面板可见内存策略：
   - runner 上报 loaded/pending/configFingerprint/hotSwapAt
   - `/execution` 新增「Agent 内存策略」表，显示内存版本和等待加载版本

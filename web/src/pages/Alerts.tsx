@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { apiGet, apiPost } from '../api/client'
 import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
@@ -36,6 +37,7 @@ type StrategyAlert = {
 }
 
 export default function Alerts() {
+  const navigate = useNavigate()
   const [alerts, setAlerts] = useState<StrategyAlert[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -180,8 +182,9 @@ export default function Alerts() {
             </TableHead>
             <TableBody>
               {visible.map((alert) => (
-                <TableRow key={alert.alert_id} hover>
-                  <TableCell padding="checkbox">
+                <TableRow key={alert.alert_id} hover sx={{ cursor: 'pointer' }}
+                  onClick={() => navigate(`/strategy-center?strategyId=${encodeURIComponent(alert.strategy_id)}&tab=messages`)}>
+                  <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
                     <Checkbox size="small" checked={selected.includes(alert.alert_id)}
                       onChange={(_, checked) => setSelected((current) => checked
                         ? [...current, alert.alert_id]
@@ -201,7 +204,7 @@ export default function Alerts() {
                     {alert.acked_by || '—'}
                     {alert.acked_at ? ` · ${formatDateTime(alert.acked_at)}` : ''}
                   </TableCell>
-                  <TableCell align="right">
+                  <TableCell align="right" onClick={(event) => event.stopPropagation()}>
                     {alert.status === 'NEW' && (
                       <>
                         <Button size="small" onClick={() => void ack(alert.alert_id)}>确认</Button>

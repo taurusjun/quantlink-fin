@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
 import { useMarketData, type StrategyPnl } from '../hooks/useMarketData'
@@ -258,6 +258,20 @@ type ReconIssue = {
   severity?: string
 }
 
+type StrategyAlertRow = {
+  alert_id: number
+  strategy_id: string
+  instrument_id: string
+  side: string
+  price: number
+  qty: number
+  reason: string
+  status: string
+  created_at: string
+  acked_at: string | null
+  acked_by: string
+}
+
 type AuditRow = {
   actor: string
   action: string
@@ -395,6 +409,8 @@ export default function StrategyCenter() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [tab, setTab] = useState(0)
+  const [detailInitialTab, setDetailInitialTab] = useState(0)
+  const deepLinkOpened = useRef(false)
   const [detail, setDetail] = useState<StrategyDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [accountDetail, setAccountDetail] = useState<AccountDetail | null>(null)
@@ -734,7 +750,8 @@ export default function StrategyCenter() {
     [overview],
   )
 
-  const openStrategy = (id: string) => {
+  const openStrategy = (id: string, initialTab = 0) => {
+    setDetailInitialTab(initialTab)
     setRecent((current) => {
       const next = [id, ...current.filter((item) => item !== id)].slice(0, 10)
       localStorage.setItem(recentKey, JSON.stringify(next))
@@ -746,6 +763,19 @@ export default function StrategyCenter() {
       .catch((ex) => setError(ex instanceof Error ? ex.message : '策略详情加载失败'))
       .finally(() => setDetailLoading(false))
   }
+
+  useEffect(() => {
+    const strategyId = searchParams.get('strategyId')
+    if (!strategyId || deepLinkOpened.current) return
+    deepLinkOpened.current = true
+    openStrategy(strategyId, searchParams.get('tab') === 'messages' ? 8 : 0)
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('strategyId')
+      next.delete('tab')
+      return next
+    }, { replace: true })
+  }, [searchParams, setSearchParams])
 
   const openAccount = (id: string) => {
     setAccountLoading(true)
@@ -1095,6 +1125,7 @@ export default function StrategyCenter() {
         <Box sx={{ p: 2.5 }}>
           {detailLoading && !detail && <PageSkeleton />}
           {detail && <StrategyDetailPanel key={detail.strategy.id} detail={detail}
+            initialTab={detailInitialTab}
             onEdit={() => openEdit(detail.strategy)}
             onCopy={() => openCopy(detail.strategy)}
             onEmergency={() => stopStrategy(detail.strategy.id)}
@@ -1313,15 +1344,16 @@ function Summary({ label, value, tone }: { label: string; value: string | number
   )
 }
 
-function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, busy }: {
+function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, busy, initialTab = 0 }: {
   detail: StrategyDetail
   onEdit: () => void
   onCopy: () => void
   onEmergency: () => void
   onRefresh: () => void
   busy: boolean
+  initialTab?: number
 }) {
-  const [tab, setTab] = useState(0)
+  const [tab, setTab] = useState(initialTab)
   const [versionOpen, setVersionOpen] = useState(false)
   const [newVersion, setNewVersion] = useState('v0.1.1')
   const [versionConfig, setVersionConfig] = useState('{}')
@@ -1332,6 +1364,8 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const [actionBusy, setActionBusy] = useState(false)
   const [pnlHistory, setPnlHistory] = useState<PnlHistoryRow[]>([])
   const [auditRows, setAuditRows] = useState<AuditRow[]>([])
+  const [alertRows, setAlertRows] = useState<StrategyAlertRow[]>([])
+  const [alertsLoaded, setAlertsLoaded] = useState(false)
   const [tabLoading, setTabLoading] = useState(false)
   const [tabError, setTabError] = useState('')
   const navigate = useNavigate()
@@ -1368,6 +1402,19 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
       .catch((ex) => setTabError(ex instanceof Error ? ex.message : '审计日志加载失败'))
       .finally(() => setTabLoading(false))
   }, [tab, strategy.id, auditRows.length])
+
+  useEffect(() => {
+    if (tab !== 8 || alertsLoaded) return
+    setTabLoading(true)
+    setTabError('')
+    apiGet<StrategyAlertRow[]>('/api/v1/strategy/alerts?status=ALL&limit=200')
+      .then((rows) => {
+        setAlertRows(rows.filter((row) => row.strategy_id === strategy.id))
+        setAlertsLoaded(true)
+      })
+      .catch((ex) => setTabError(ex instanceof Error ? ex.message : '策略消息加载失败'))
+      .finally(() => setTabLoading(false))
+  }, [tab, strategy.id, alertsLoaded])
 
   return (
     <Stack spacing={2}>
@@ -1619,6 +1666,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
         <Tab label={`对账${detail.reconciliation?.passed === false ? ' !' : ''}`} />
         <Tab label="版本 / 部署" />
         <Tab label="日志" />
+        <Tab label={`消息${alertRows.length ? ` (${alertRows.length})` : ''}`} />
       </Tabs>
 
       {tabError && <Alert severity="error" onClose={() => setTabError('')}>{tabError}</Alert>}
@@ -1680,6 +1728,42 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
         </Stack>
       )}
       {tab === 7 && <AuditPanel rows={auditRows} loading={tabLoading} />}
+      {tab === 8 && (
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>时间</TableCell>
+              <TableCell>合约</TableCell>
+              <TableCell>方向</TableCell>
+              <TableCell align="right">价格</TableCell>
+              <TableCell align="right">数量</TableCell>
+              <TableCell>原因</TableCell>
+              <TableCell>状态</TableCell>
+              <TableCell>确认</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {alertRows.map((alert) => (
+              <TableRow key={alert.alert_id}>
+                <TableCell>{String(alert.created_at ?? '').replace('T', ' ').slice(0, 19)}</TableCell>
+                <TableCell>{alert.instrument_id}</TableCell>
+                <TableCell>{alert.side}</TableCell>
+                <TableCell align="right">{Number(alert.price ?? 0).toFixed(2)}</TableCell>
+                <TableCell align="right">{alert.qty}</TableCell>
+                <TableCell>{alert.reason}</TableCell>
+                <TableCell><Chip size="small" color={alert.status === 'NEW' ? 'warning' : 'success'}
+                  label={alert.status} /></TableCell>
+                <TableCell>{alert.acked_by || '—'}</TableCell>
+              </TableRow>
+            ))}
+            {!alertRows.length && (
+              <TableRow><TableCell colSpan={8} align="center">
+                {tabLoading ? '加载中…' : '该策略暂无消息'}
+              </TableCell></TableRow>
+            )}
+          </TableBody>
+        </Table>
+      )}
     </Stack>
   )
 }
