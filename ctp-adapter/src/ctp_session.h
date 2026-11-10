@@ -157,6 +157,8 @@ struct TradeSnapshot {
  */
 class CtpSession {
 public:
+    virtual void queryDepthMarketData(const std::vector<std::string>&) {}
+public:
     virtual ~CtpSession() = default;
     virtual bool login() = 0;
     virtual void logout() = 0;

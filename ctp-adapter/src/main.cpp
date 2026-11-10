@@ -250,6 +250,11 @@ int main(int argc, char** argv) {
                 mdStream, orderStream, updateStream, tradeStream, cancelStream,
                 agentId, boundAccount, expectedFencingToken, positionStream, accountStream,
                 orderSnapshotStream, tradeSnapshotStream);
+            if (!skipMd && !instruments.empty()) {
+                // Seed the control plane with the venue's last depth snapshot after
+                // a restart/close; live OnRtnDepthMarketData updates follow.
+                session->queryDepthMarketData(instruments);
+            }
             if (!boundAccount.empty()) {
                 bridge->publishPositions(boundAccount, session->queryPositions());
                 bridge->publishAccount(boundAccount, session->queryAccount());

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <sstream>
 #include <cstring>
@@ -222,6 +223,64 @@ public:
         if (starts("MA") || starts("TA") || starts("SR") || starts("CF")
             || starts("FG") || starts("SA") || starts("RM") || starts("OI")) return "CZCE";
         return "";
+    }
+
+    void queryDepthMarketData(const std::vector<std::string>& instruments) override {
+        if (state_ != SessionState::READY || trader_ == nullptr) return;
+        for (const auto& instrument : instruments) {
+            CThostFtdcQryDepthMarketDataField field;
+            std::memset(&field, 0, sizeof(field));
+            copy(field.InstrumentID, instrument);
+            copy(field.ExchangeID, exchangeFor(instrument));
+            trader_->ReqQryDepthMarketData(&field, nextRequestId());
+        }
+    }
+
+    void emitDepthTick(const CThostFtdcDepthMarketDataField* tick) {
+        if (tick == nullptr || !tickHandler_) return;
+        Tick snapshot;
+        snapshot.instrumentId = tick->InstrumentID;
+        snapshot.lastPrice = tick->LastPrice;
+        snapshot.openInterest = tick->OpenInterest;
+        snapshot.volume = tick->Volume;
+        snapshot.timestampNanos = depthTimestampNanos(tick);
+        const double bids[] = {tick->BidPrice1, tick->BidPrice2, tick->BidPrice3, tick->BidPrice4, tick->BidPrice5};
+        const int bidQtys[] = {tick->BidVolume1, tick->BidVolume2, tick->BidVolume3, tick->BidVolume4, tick->BidVolume5};
+        const double asks[] = {tick->AskPrice1, tick->AskPrice2, tick->AskPrice3, tick->AskPrice4, tick->AskPrice5};
+        const int askQtys[] = {tick->AskVolume1, tick->AskVolume2, tick->AskVolume3, tick->AskVolume4, tick->AskVolume5};
+        for (int i = 0; i < Tick::DEPTH; i++) {
+            snapshot.bidPrices[i] = bids[i];
+            snapshot.bidQtys[i] = bidQtys[i];
+            snapshot.askPrices[i] = asks[i];
+            snapshot.askQtys[i] = askQtys[i];
+        }
+        snapshot.bidPrice = snapshot.bidPrices[0];
+        snapshot.bidQty = snapshot.bidQtys[0];
+        snapshot.askPrice = snapshot.askPrices[0];
+        snapshot.askQty = snapshot.askQtys[0];
+        tickHandler_(snapshot);
+    }
+
+    static std::uint64_t depthTimestampNanos(const CThostFtdcDepthMarketDataField* tick) {
+        int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+        if (std::sscanf(tick->ActionDay, "%4d%2d%2d", &year, &month, &day) == 3
+            && std::sscanf(tick->UpdateTime, "%d:%d:%d", &hour, &minute, &second) == 3
+            && year > 1990 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            std::tm tm{};
+            tm.tm_year = year - 1900;
+            tm.tm_mon = month - 1;
+            tm.tm_mday = day;
+            tm.tm_hour = hour;
+            tm.tm_min = minute;
+            tm.tm_sec = second;
+            tm.tm_isdst = -1;
+            std::time_t seconds = std::mktime(&tm);
+            if (seconds > 0) {
+                return static_cast<std::uint64_t>(seconds) * 1'000'000'000ULL
+                    + static_cast<std::uint64_t>(std::max(0, tick->UpdateMillisec)) * 1'000'000ULL;
+            }
+        }
+        return static_cast<std::uint64_t>(std::time(nullptr)) * 1'000'000'000ULL;
     }
 
     std::vector<FeeRateSnapshot> queryFeeRates(const std::vector<std::string>& instruments) {
@@ -671,6 +730,16 @@ private:
             }
         }
 
+        void OnRspQryDepthMarketData(CThostFtdcDepthMarketDataField* tick,
+                                     CThostFtdcRspInfoField* info, int, bool) override {
+            if (info != nullptr && info->ErrorID != 0) {
+                std::cerr << "[ctp] depth query failed: " << info->ErrorID
+                          << " " << info->ErrorMsg << "\n";
+                return;
+            }
+            owner_.emitDepthTick(tick);
+        }
+
         void OnRspQryInstrumentCommissionRate(CThostFtdcInstrumentCommissionRateField* rate,
                                               CThostFtdcRspInfoField* info, int, bool isLast) override {
             if (info != nullptr && info->ErrorID != 0) {
@@ -791,39 +860,16 @@ private:
         }
 
         void OnRtnDepthMarketData(CThostFtdcDepthMarketDataField* tick) override {
-            if (tick == nullptr) {
-                return;
+            owner_.emitDepthTick(tick);
+            if (tick != nullptr) {
+                std::cout << "[ctp] tick " << tick->InstrumentID
+                          << " last=" << tick->LastPrice
+                          << " bid=" << tick->BidPrice1
+                          << " ask=" << tick->AskPrice1
+                          << " bidQty=" << tick->BidVolume1
+                          << " askQty=" << tick->AskVolume1
+                          << " volume=" << tick->Volume << std::endl;
             }
-            if (owner_.tickHandler_) {
-                Tick snapshot;
-                snapshot.instrumentId = tick->InstrumentID;
-                snapshot.lastPrice = tick->LastPrice;
-                snapshot.openInterest = tick->OpenInterest;
-                snapshot.volume = tick->Volume;
-                snapshot.timestampNanos = static_cast<std::uint64_t>(std::time(nullptr)) * 1'000'000'000ULL;
-                const double bids[] = {tick->BidPrice1, tick->BidPrice2, tick->BidPrice3, tick->BidPrice4, tick->BidPrice5};
-                const int bidQtys[] = {tick->BidVolume1, tick->BidVolume2, tick->BidVolume3, tick->BidVolume4, tick->BidVolume5};
-                const double asks[] = {tick->AskPrice1, tick->AskPrice2, tick->AskPrice3, tick->AskPrice4, tick->AskPrice5};
-                const int askQtys[] = {tick->AskVolume1, tick->AskVolume2, tick->AskVolume3, tick->AskVolume4, tick->AskVolume5};
-                for (int i = 0; i < Tick::DEPTH; i++) {
-                    snapshot.bidPrices[i] = bids[i];
-                    snapshot.bidQtys[i] = bidQtys[i];
-                    snapshot.askPrices[i] = asks[i];
-                    snapshot.askQtys[i] = askQtys[i];
-                }
-                snapshot.bidPrice = snapshot.bidPrices[0];
-                snapshot.bidQty = snapshot.bidQtys[0];
-                snapshot.askPrice = snapshot.askPrices[0];
-                snapshot.askQty = snapshot.askQtys[0];
-                owner_.tickHandler_(snapshot);
-            }
-            std::cout << "[ctp] tick " << tick->InstrumentID
-                      << " last=" << tick->LastPrice
-                      << " bid=" << tick->BidPrice1
-                      << " ask=" << tick->AskPrice1
-                      << " bidQty=" << tick->BidVolume1
-                      << " askQty=" << tick->AskVolume1
-                      << " volume=" << tick->Volume << std::endl;
         }
 
     private:

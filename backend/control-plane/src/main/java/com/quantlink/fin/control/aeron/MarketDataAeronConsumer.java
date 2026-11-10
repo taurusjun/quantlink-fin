@@ -65,10 +65,13 @@ public class MarketDataAeronConsumer {
     private void subscribe(String channel, int stream, String counterpartyId, Set<String> seen) {
         if (stream <= 0) return;
         String actual = channel == null || channel.isBlank() ? AeronStreams.CHANNEL : channel;
-        if (!seen.add(actual + "|" + stream)) return;
+        String scope = counterpartyId == null || counterpartyId.isBlank() ? "" : counterpartyId;
+        // One stream can feed several venues; scope the dedup key by counterparty so
+        // every venue gets its own scoped copy instead of only the first subscriber.
+        if (!seen.add(actual + "|" + stream + "|" + scope)) return;
         subscribers.add(new RouteSubscriber(
             new MarketDataSubscriber(aeron, actual, stream),
-            counterpartyId == null || counterpartyId.isBlank() ? null : counterpartyId));
+            scope.isBlank() ? null : scope));
     }
 
     private static String string(Object value) {

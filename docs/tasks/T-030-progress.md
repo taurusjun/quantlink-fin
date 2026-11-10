@@ -139,6 +139,12 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - CTP Aeron 行情按 route.venue_id 写入 venue-scoped tick；期权链不再 fallback 到全局合约
   - OI/Volume 来自 SBE 真实字段；新增理论价（ATM IV）、数据龄、Greeks 切换（Δ/Γ/Vega/Θ）
   - 无报价/无样本显示 N/A；900/940/1050/1100 等无 tick 保持 N/A
+  - 2026-11-10 修复全 N/A：
+    - 同一 Aeron MD stream 的订阅去重只按 stream，导致 SIMVENUE/SIMLOCAL 等共享 1001 的柜台没有 scoped 副本
+    - 去重键改为 `channel|stream|counterparty`，每个柜台独立写入 scoped tick
+    - CTP 适配器启动增加 `ReqQryDepthMarketData`，控制面重启后用柜台最后盘口补种子
+  - 实测：SIMVENUE/SIMLOCAL 900P `6.79/6.81`、920C `1.79/1.81`、IV `0.108`
+  - SimNow 当前无数据：收盘后重启适配器 CTP 登录失败，ORS 已 HALTED（`ORS exited 3 times`），需下一个会话/手工释放
   - 证据：`docs/evidence/T-030/p1-10-option-chain.png`；`tools/e2e/t030-option-chain.mjs`
   - 仍未做：合约实际到期日（当前按到期月月末估算）、IV chg 历史、Vega 单位统一为每 1 vol point
 - [x] P1-06 策略持仓已实现/费用/行锁/日终：
@@ -279,7 +285,7 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
 - [x] Playwright：`t030-smoke`、`t030-detail-tabs`、`t030-manual-preview`、`t030-orders-filters` 通过
 - [x] 策略中心 overview 接口 200（修复误用 `strategy_deployments.mode` 导致的 500）
 - [x] 期权链在午休无 scoped tick 时显示 N/A，不伪造行情；开市时段 OI/Vol/理论价/数据龄证据见 `p1-10-option-chain.png`
-- [ ] 期权链回归当前处于 CTP 午休/通道断开，无法重复采集实时 OI/Vol；开市后需复核一次
+- [ ] 期权链 SimNow 回归：收盘后 CTP 登录失败导致 ORS HALTED；开市后需 activate 并复核 OI/Vol
 - [ ] P1-09 手工簿独立页面/撤单/平仓/只减仓未完成
 - [ ] P1-11 E2E 测试数据清理/隔离未完成
 - [ ] P2-01~07 体验项未全部完成
