@@ -43,7 +43,8 @@ export default function Alerts() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [statusFilter, setStatusFilter] = useState<'NEW' | 'ACK' | 'ALL'>('NEW')
-  const [todayOnly, setTodayOnly] = useState(true)
+  // Alerts are kept for 7 days; defaulting to today hid everything after midnight.
+  const [todayOnly, setTodayOnly] = useState(false)
   const [busy, setBusy] = useState(false)
   const [pendingCount, setPendingCount] = useState(0)
   const [strategyFilter, setStrategyFilter] = useState('')

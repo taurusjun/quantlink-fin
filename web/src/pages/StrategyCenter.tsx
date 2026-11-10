@@ -1365,6 +1365,12 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   initialTab?: number
 }) {
   const [tab, setTab] = useState(initialTab)
+  const appliedInitialTab = useRef(initialTab)
+  useEffect(() => {
+    if (initialTab === undefined || initialTab === appliedInitialTab.current) return
+    appliedInitialTab.current = initialTab
+    setTab(initialTab)
+  }, [initialTab])
   const [versionOpen, setVersionOpen] = useState(false)
   const [newVersion, setNewVersion] = useState('v0.1.1')
   const [versionConfig, setVersionConfig] = useState('{}')
@@ -1373,6 +1379,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const [versionMessage, setVersionMessage] = useState('')
   const [actionMessage, setActionMessage] = useState('')
   const [actionBusy, setActionBusy] = useState(false)
+  const [ackBusy, setAckBusy] = useState(false)
   const [pnlHistory, setPnlHistory] = useState<PnlHistoryRow[]>([])
   const [auditRows, setAuditRows] = useState<AuditRow[]>([])
   const [alertRows, setAlertRows] = useState<StrategyAlertRow[]>([])
@@ -1447,7 +1454,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
     if (tab !== 8 || alertsLoaded) return
     setTabLoading(true)
     setTabError('')
-    apiGet<StrategyAlertRow[]>('/api/v1/strategy/alerts?status=ALL&limit=200')
+    apiGet<StrategyAlertRow[]>('/api/v1/strategy/alerts?status=ALL&today=false&limit=200')
       .then((rows) => {
         setAlertRows(rows.filter((row) => row.strategy_id === strategy.id))
         setAlertsLoaded(true)
@@ -1799,6 +1806,38 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
       )}
       {tab === 7 && <AuditPanel rows={auditRows} loading={tabLoading} />}
       {tab === 8 && (
+        <Stack direction="row" spacing={1} sx={{ mb: 1 }} flexWrap="wrap">
+          <Button size="small" variant="contained"
+            disabled={ackBusy || !alertRows.some((row) => row.status === 'NEW')}
+            onClick={async () => {
+              setAckBusy(true)
+              setActionMessage('')
+              try {
+                await Promise.all(alertRows.filter((row) => row.status === 'NEW')
+                  .map((row) => apiPost(`/api/v1/strategy/alerts/${row.alert_id}/ack`, {})))
+                setActionMessage('已确认全部消息')
+                setAlertsLoaded(false)
+              } catch (ex) {
+                setActionMessage(ex instanceof Error ? ex.message : '确认失败')
+              } finally { setAckBusy(false) }
+            }}>全部确认</Button>
+          <Button size="small" variant="outlined" color="success"
+            disabled={ackBusy || actionBusy || deploymentActive || !strategy.deploymentId}
+            onClick={async () => {
+              if (!strategy.deploymentId) return
+              setActionBusy(true); setActionMessage('')
+              try {
+                await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/activate`, {})
+                setActionMessage('策略已激活')
+                onRefresh()
+              } catch (ex) {
+                setActionMessage(ex instanceof Error ? ex.message : '激活失败')
+              } finally { setActionBusy(false) }
+            }}>激活策略</Button>
+          {actionMessage && <Alert severity="info" sx={{ py: 0 }}>{actionMessage}</Alert>}
+        </Stack>
+      )}
+      {tab === 8 && (
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -1823,7 +1862,22 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
                 <TableCell>{alert.reason}</TableCell>
                 <TableCell><Chip size="small" color={alert.status === 'NEW' ? 'warning' : 'success'}
                   label={alert.status} /></TableCell>
-                <TableCell>{alert.acked_by || '—'}</TableCell>
+                <TableCell>
+                {alert.status === 'NEW' ? (
+                  <Button size="small" disabled={ackBusy}
+                    onClick={async () => {
+                      setAckBusy(true)
+                      setActionMessage('')
+                      try {
+                        await apiPost(`/api/v1/strategy/alerts/${alert.alert_id}/ack`, {})
+                        setActionMessage('消息已确认')
+                        setAlertsLoaded(false)
+                      } catch (ex) {
+                        setActionMessage(ex instanceof Error ? ex.message : '确认失败')
+                      } finally { setAckBusy(false) }
+                    }}>确认</Button>
+                ) : (alert.acked_by || '—')}
+              </TableCell>
               </TableRow>
             ))}
             {!alertRows.length && (
