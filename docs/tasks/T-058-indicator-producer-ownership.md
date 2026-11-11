@@ -1437,6 +1437,192 @@ POST /api/v1/strategies/{strategyId}/private-indicators
 - 公式/参数相同：可以复用定义，但历史要标注生产者和 scope
 - 公式/参数不同：新建定义，不继承旧历史
 
+### 3.14 策略专有指标：PAIR_SPREAD 算私有吗
+
+算。判断标准不是“输入是不是公共行情”，而是：
+
+```text
+输出是否只属于一个策略
+是否依赖策略自己的 legs、比例、窗口、阈值或持仓
+```
+
+如果是，就是 `STRATEGY_PRIVATE`。
+
+#### 示例
+
+策略 `PAIR-A`：
+
+```text
+leg1 = au2612 @ SIMNOW / SHFE
+leg2 = ag2612 @ SIMNOW / SHFE
+ratio = 0.82
+spread = leg1.last - ratio * leg2.last
+zscore = (spread - mean_20) / std_20
+```
+
+指标定义：
+
+```text
+indicator_definition
+  id            = def_pair_spread_au2612_ag2612_r082
+  operator      = PAIR_SPREAD
+  params_json   = {"leg1":"au2612","leg2":"ag2612","ratio":0.82}
+  name          = "PAIR_SPREAD(au2612, ag2612, ratio=0.82)"
+```
+
+作用域：
+
+```text
+indicator_scope
+  id              = scope_pair_a_pair_spread
+  definition_id   = def_pair_spread_au2612_ag2612_r082
+  scope_type      = STRATEGY
+  strategy_id     = PAIR-A
+  counterparty_id = SIMNOW
+  producer_id     = runner-pair-a
+```
+
+显示：
+
+```text
+PAIR-A · PAIR_SPREAD(au2612, ag2612, ratio=0.82)
+```
+
+或：
+
+```text
+PAIR_SPREAD(au2612, ag2612, ratio=0.82) @ PAIR-A
+```
+
+#### 输入可以是公共的，输出仍是私有的
+
+这是关键：
+
+```text
+EMA(au2612, 13) @ SIMNOW   公共输入
+EMA(ag2612, 13) @ SIMNOW   公共输入
+PAIR_SPREAD(...) @ PAIR-A  私有输出
+```
+
+私有指标可以读公共指标，但公共指标不能反过来依赖私有指标。  
+Privacy 是输出和 scope 的属性，不是输入数据的属性。
+
+#### 什么时候可以变成公共指标
+
+只有同时满足才考虑：
+
+```text
+1. 不依赖策略持仓、订单、阈值、运行状态
+2. legs、比例、窗口完全固定
+3. 只使用一个 counterparty 的行情
+4. 多个策略确实需要同一个值
+5. 通过发布审核
+```
+
+如果 legs 或 ratio 是策略参数，通常应保持私有。
+
+如果 pair 跨柜台：
+
+```text
+au2612 @ SIMNOW
+ag2612 @ SIMSHENGLI
+```
+
+则不能塞进单个 `COUNTERPARTY` scope。只能：
+
+- 作为显式多源私有指标，声明每个 leg 的 counterpary/exchange/instrument
+- 或作为显式 COMPOSITE，列出成员 scope 和聚合规则
+
+不能使用“全局行情”或隐式 fallback。
+
+#### 私有 pair 指标的依赖
+
+```text
+PAIR-A 私有指标
+  -> SIMNOW / SHFE / au2612
+  -> SIMNOW / SHFE / ag2612
+  -> 本柜台公共指标（可选）
+```
+
+禁止：
+
+```text
+PAIR-A 私有指标
+  -> PAIR-B 的私有指标
+  -> 未声明来源的全局行情
+```
+
+#### 数据流
+
+```text
+SIMNOW 的 au2612 tick ─┐
+SIMNOW 的 ag2612 tick ─┤
+                       ├─> PAIR-A Runner
+                       │      -> 更新两条 leg 的状态
+                       │      -> 计算 spread/zscore
+                       │      -> 发布 STRATEGY scope
+                       │
+                       └─> 只对 PAIR-A 可见
+```
+
+如果一条 leg 没有行情：
+
+```text
+status = NO_DATA / STALE
+不计算 spread
+不用 0 或其他合约代替
+```
+
+#### 阈值算不算指标
+
+建议区分：
+
+```text
+PAIR_SPREAD / PAIR_ZSCORE   -> 私有指标
+entry/exit threshold        -> 策略参数
+hedge ratio                 -> 策略参数或私有指标参数
+```
+
+阈值本身不是行情指标，不需要单独的 indicator scope。  
+如果阈值需要在 UI 上展示，可以作为策略配置字段，不要伪装成公共指标。
+
+#### 命名与版本
+
+```text
+name_key = pair_spread_simnow_au2612_ag2612_..._hash
+display  = PAIR-A · PAIR_SPREAD(au2612, ag2612, ratio=0.82)
+```
+
+策略部署固定私有指标版本。  
+修改 ratio 或窗口必须生成新版本，不能原地改已部署策略。
+
+#### 管理面板
+
+在策略详情的“私有指标”里显示：
+
+```text
+作用域：PAIR-A
+类型：策略专有
+输入：
+  SIMNOW / SHFE / au2612
+  SIMNOW / SHFE / ag2612
+生产者：runner-pair-a
+状态：OK / STALE / NO_DATA
+版本：v3
+```
+
+其他策略的指标选择器里不能出现它。
+
+#### 测试
+
+- PAIR-A 可以读取自己的 pair 指标
+- PAIR-B 读取 PAIR-A 的 pair scope 返回 403/404
+- PAIR-A 停止后指标状态为 STOPPED/STALE
+- 缺少一条 leg 时返回 NO_DATA，不计算
+- 跨柜台 leg 必须显式声明来源
+- 修改 ratio 生成新版本
+- 同名私有指标创建返回 409
+
 ## 4. 测试矩阵
 
 ### 4.1 当前测试缺口
