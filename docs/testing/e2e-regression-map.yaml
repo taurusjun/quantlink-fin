@@ -428,6 +428,41 @@ blocks:
         run: "node tools/e2e/t030-manual-preview.mjs"
         requires: [QF_WEB_URL]
         destructive: false
+      - name: 导航 5 组 / F2-F12 / kiosk
+        kind: node
+        run: "node tools/e2e/shortcuts-smoke.mjs"
+        requires: [QF_WEB_URL]
+        destructive: false
+      - name: 驾驶舱可见性（runState/柜台/新鲜度/未归属/PnL）
+        kind: node
+        run: "node tools/e2e/trader-cockpit.mjs"
+        requires: [QF_WEB_URL]
+        destructive: false
+      - name: 订单 blotter（默认未完成/批量/详情）
+        kind: node
+        run: "node tools/e2e/orders-blotter.mjs"
+        requires: [QF_WEB_URL]
+        destructive: false
+      - name: 版本安全（diff/carry/不隐式平仓）
+        kind: node
+        run: "node tools/e2e/version-safety.mjs"
+        requires: [QF_WEB_URL]
+        destructive: false
+      - name: 手工单（合约搜索/tick/提交门禁）
+        kind: node
+        run: "node tools/e2e/manual-tick.mjs"
+        requires: [QF_WEB_URL]
+        destructive: false
+      - name: 告警聚合（级别/次数/静默/最后时间）
+        kind: node
+        run: "node tools/e2e/alerts-aggregation.mjs"
+        requires: [QF_WEB_URL]
+        destructive: false
+      - name: 视觉布局不变量（1920/1440/1280/900）
+        kind: shell
+        run: "npx playwright test tests/visual/specs/w4-layout.spec.ts"
+        requires: [QF_WEB_URL]
+        destructive: false
       # Same policy: unique ids, UI-created forks are removed in finally.
       - name: 生命周期写路径 E2E（建策略/版本/停止/fork，自清理）
         kind: node
