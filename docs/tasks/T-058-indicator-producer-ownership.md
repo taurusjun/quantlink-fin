@@ -452,6 +452,185 @@ indicator_defs.producer_type
 - 或由 Agent 接收配置版本/generation 通知后重载
 - 指标禁用/删除后，立即停止发布并从 UI 标为 `NO_DATA`
 
+## 3.9 数据流与管理面板影响
+
+### 数据流变化
+
+当前：
+
+```text
+CTP/SimVenue tick
+  -> scoped market-data cache
+  -> 每个策略 Runner 各自加载 indicator_defs
+  -> Agent IndicatorPublisher 计算
+  -> Aeron 2012
+  -> IndicatorStreamConsumer 按 indicator_id 入库/WS
+```
+
+调整为：
+
+```text
+CTP/SimVenue tick
+  -> 每个 counterparty 的公共指标 producer
+       -> COUNTERPARTY scope 值
+  -> 策略私有 producer
+       -> STRATEGY scope 值
+  -> Aeron 2012（带 scope/producer）
+  -> 控制面校验 owner/counterparty 后入库/WS
+```
+
+关键变化：
+
+1. **同一个公共定义按柜台产生多个实例**
+   - 不能再用一个 `indicator_id` 代表所有柜台。
+   - `indicator_id` 建议继续作为 scope 实例 ID；公共定义另有 `definition_id`。
+2. **策略 Runner 不再计算公共指标**
+   - 公共指标由独立的 per-counterparty producer 计算。
+   - 策略 Runner 只算私有指标。
+   - 避免策略 A 停止导致策略 B 的公共指标断流。
+3. **行情订阅从“策略需要什么”变成“柜台公共指标需要什么”**
+   - 公共 producer 要订阅该柜台所有被公共指标引用的 instrument/option strikes。
+   - 订阅规模会上升，但计算和网络发布不会乘以策略数量。
+4. **消费端校验变复杂**
+   - 需要校验 `indicator_id -> scope -> producer/counterparty/strategy`。
+   - 需要缓存 ownership，避免每条指标消息查 DB。
+5. **事件和存储需要 scope 字段**
+   - WS 指标事件至少带 `scopeType`、`counterpartyId`、`exchange`、`instrumentId`。
+   - 数据库 `indicator_values`/`indicator_daily_history` 通过 scope ID 区分。
+6. **历史/分位计算按 scope**
+   - `OPT_IV_RANK` 的历史必须是 `SIMNOW/au2612` 或 `SIMSHENGLI/au2612` 各自的历史，不能合并。
+7. **PAIR 指标不适合作为公共柜台指标**
+   - PAIR_SPREAD/ZSCORE/HEDGE_LATENCY 依赖策略配对的 legs 和阈值，应保持 STRATEGY_PRIVATE。
+   - 公开的只能是单合约/标的级指标。
+8. **数据量**
+   - definitions 数量不会按策略无限膨胀；scopes 约等于柜台数 × 指标定义数。
+   - 值更新频率仍由 tick/1s 决定，但重复计算减少，写入目标更明确。
+9. **故障影响面**
+   - 一个柜台 producer 故障会影响该柜台所有使用公共指标的策略。
+   - 这是共享指标的代价，需要 producer 健康检查、stale 状态和告警。
+
+### 管理面板影响
+
+#### 指标中心
+
+当前页面是平铺列表 + “策略 / 未关联”筛选：
+
+```text
+/api/v1/indicators        全量
+filterStrategy=__none__   未关联
+```
+
+调整后：
+
+- 一级切换：
+  ```text
+  柜台公共 | 策略私有 | 待迁移/UNSCOPED
+  ```
+- 筛选：
+  ```text
+  counterparty
+  exchange
+  instrument/underlying
+  strategy
+  indicator_type
+  status/age
+  ```
+- 列表列增加：
+  ```text
+  scope
+  counterparty
+  exchange
+  definition
+  producer
+  value/asOf
+  ```
+- “未关联”不应再表示“全局指标”，应改为“待迁移/无作用域”，且默认禁用。
+- 新建指标必须选择 scope：
+  ```text
+  柜台公共：counterparty_id 必填
+  策略私有：strategy_id 必填
+  ```
+- 名称唯一：
+  - 公共定义名唯一
+  - 柜台实例显示为 `定义名 @ 柜台`
+  - 私有名称全局不重复
+
+#### 策略中心/策略向导
+
+- 选择指标时只显示：
+  ```text
+  当前策略私有
+  + 当前策略绑定 counterpary 的公共指标
+  ```
+- 不再显示其他柜台的公共指标。
+- 策略详情：
+  - 公共指标显示来源柜台/age
+  - 私有指标显示 owner
+  - 不再把多个柜台的值混在一个 indicator 卡里
+- 复制策略：
+  - 私有指标复制并改名
+  - 公共指标直接复用，不复制
+
+#### 驾驶舱/期权链
+
+- 驾驶舱指标卡必须显示 scope，例如：
+  ```text
+  SIMNOW · au2612 · ATM IV
+  ```
+  或提供柜台选择器。
+- 如果要做跨柜台总览，必须使用显式 COMPOSITE，并标注成员和聚合规则。
+- 期权链继续按 counterpary/exchange 查询，不能使用“全局 ATM IV”。
+
+#### 告警/规则
+
+- 告警规则要引用 scope，不只引用 indicator_id。
+- 相同定义在不同柜台可能同时告警，需要按 scope 分组去重。
+- `WARN/CRIT/STALE/NO_DATA` 的状态必须带 counterpary/age。
+
+#### API/兼容性
+
+- `GET /api/v1/indicators` 建议增加：
+  ```text
+  scopeType
+  counterpartyId
+  strategyId
+  instrumentId
+  includeLegacy
+  ```
+- 旧客户端不传 scope 时：
+  - 默认只返回策略私有 + 待迁移，不返回跨柜台混合值
+  - 或返回 400，强制调用方明确 scope
+- `indicator_id` 变为 scope 实例 ID；策略配置必须迁移。
+- WS `indicator` 事件补 scope 字段；旧字段保留一段时间。
+
+### 迁移影响
+
+```text
+现有 strategy_id IS NULL 的指标
+  -> 有明确来源的回填 counterparty_id
+  -> 无法确定的标 UNSCOPED/disabled
+  -> PAIR_*/DELTA/VEGA 等策略相关指标转为 private 或下线
+```
+
+必须处理的兼容项：
+
+1. 已有策略 config 引用旧 indicator_id。
+2. `indicator_versions`/`indicator_daily_history` 的 scope 迁移。
+3. 指标名称重复清理。
+4. 前端指标筛选和策略向导。
+5. E2E/API 测试更新。
+
+### 推荐实施顺序
+
+```text
+1. 先增加 scope/producer/counterparty 字段，不删除旧数据
+2. 迁移能确定来源的指标，冻结 UNSCOPED
+3. 公共 producer + 消费端 owner 校验
+4. 策略只引用私有/本柜台公共 scope
+5. 指标中心/策略向导/驾驶舱 UI
+6. 删除 global fallback 和旧字段
+```
+
 ## 4. 测试矩阵
 
 ### 4.1 当前测试缺口
