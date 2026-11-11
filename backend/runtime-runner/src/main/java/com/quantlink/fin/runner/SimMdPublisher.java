@@ -8,9 +8,12 @@ import io.aeron.Aeron;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -47,12 +50,30 @@ public final class SimMdPublisher {
                  aeron, AeronStreams.CHANNEL + "?term-length=65536", AeronStreams.MARKET_DATA);
              BufferedReader reader = new BufferedReader(
                  new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+            // qf-sim-long emits the whole simulated hour as fast as it can (a
+            // burst of ~36k ticks), not in real time. Publishing that burst
+            // directly stamps every tick with the burst time and leaves the
+            // stream idle for the rest of the hour. Queue the parsed ticks and
+            // replay them at the intended 100ms cadence with the publish time.
+            BlockingQueue<MarketDataMessage> pending = new LinkedBlockingQueue<>(200_000);
+            AtomicBoolean sawInput = new AtomicBoolean(false);
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-                Thread t = new Thread(r, "sim-md-synthetic");
+                Thread t = new Thread(r, "sim-md-pacer");
                 t.setDaemon(true);
                 return t;
             });
-            scheduler.scheduleAtFixedRate(() -> synthetic(publisher), 0, 100, TimeUnit.MILLISECONDS);
+            scheduler.scheduleAtFixedRate(() -> {
+                MarketDataMessage message = pending.poll();
+                if (message == null) {
+                    if (!sawInput.get()) synthetic(publisher);
+                    return;
+                }
+                publish(publisher, new MarketDataMessage(
+                    message.instrumentId(), System.currentTimeMillis() * 1_000_000L,
+                    message.lastPrice(), message.volume(), message.openInterest(),
+                    message.bidPrices(), message.bidQtys(),
+                    message.askPrices(), message.askQtys(), true));
+            }, 0, 100, TimeUnit.MILLISECONDS);
             String line;
             while ((line = reader.readLine()) != null) {
                 Matcher matcher = TICK.matcher(line);
@@ -73,7 +94,8 @@ public final class SimMdPublisher {
                     bidQtys[level] = Math.max(1, bidQty + level);
                     askQtys[level] = Math.max(1, askQty + level);
                 }
-                publish(publisher, new MarketDataMessage(
+                sawInput.set(true);
+                pending.offer(new MarketDataMessage(
                     instrument,
                     System.currentTimeMillis() * 1_000_000L,
                     Double.parseDouble(matcher.group("last")),
@@ -82,6 +104,9 @@ public final class SimMdPublisher {
                     bidPrices, bidQtys, askPrices, askQtys, true
                 ));
             }
+            // Keep pacing after stdin reaches EOF so the queued hour still plays
+            // out; the service restarts hourly.
+            while (!pending.isEmpty()) Thread.sleep(1_000);
             scheduler.shutdownNow();
         }
     }
