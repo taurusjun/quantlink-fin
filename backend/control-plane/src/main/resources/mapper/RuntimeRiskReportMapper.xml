@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.RuntimeRiskReportMapper">
+
+    <select id="findByStrategy" resultType="java.util.Map">
+        SELECT * FROM runtime_risk_reports WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="findLatestByAccount" resultType="java.util.Map">
+        SELECT * FROM runtime_risk_reports
+        WHERE account_id = #{accountId}
+        ORDER BY as_of DESC
+        LIMIT 1
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO runtime_risk_reports
+            (strategy_id, account_id, as_of,
+             max_open_orders, used_open_orders, max_traded_qty, used_traded_qty,
+             max_gross_position, used_gross_position, max_notional, used_notional,
+             remaining_open_orders, remaining_traded_qty,
+             remaining_gross_position, remaining_notional,
+             utilization, source, updated_at)
+        VALUES (#{row.strategyId}, #{row.accountId}, #{row.asOf},
+                #{row.maxOpenOrders}, #{row.usedOpenOrders},
+                #{row.maxTradedQty}, #{row.usedTradedQty},
+                #{row.maxGrossPosition}, #{row.usedGrossPosition},
+                #{row.maxNotional}, #{row.usedNotional},
+                #{row.remainingOpenOrders}, #{row.remainingTradedQty},
+                #{row.remainingGrossPosition}, #{row.remainingNotional},
+                #{row.utilization}, #{row.source}, now())
+        ON CONFLICT (strategy_id) DO UPDATE SET
+            account_id = EXCLUDED.account_id,
+            as_of = EXCLUDED.as_of,
+            max_open_orders = EXCLUDED.max_open_orders,
+            used_open_orders = EXCLUDED.used_open_orders,
+            max_traded_qty = EXCLUDED.max_traded_qty,
+            used_traded_qty = EXCLUDED.used_traded_qty,
+            max_gross_position = EXCLUDED.max_gross_position,
+            used_gross_position = EXCLUDED.used_gross_position,
+            max_notional = EXCLUDED.max_notional,
+            used_notional = EXCLUDED.used_notional,
+            remaining_open_orders = EXCLUDED.remaining_open_orders,
+            remaining_traded_qty = EXCLUDED.remaining_traded_qty,
+            remaining_gross_position = EXCLUDED.remaining_gross_position,
+            remaining_notional = EXCLUDED.remaining_notional,
+            utilization = EXCLUDED.utilization,
+            source = EXCLUDED.source,
+            updated_at = now()
+    </insert>
+</mapper>

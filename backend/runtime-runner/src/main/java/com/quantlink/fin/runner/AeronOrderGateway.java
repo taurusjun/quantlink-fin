@@ -36,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.ConcurrentHashMap;
@@ -124,6 +125,7 @@ public final class AeronOrderGateway implements OrderGateway {
     private volatile boolean running = true;
 
     private volatile boolean riskLoaded;
+    private volatile long lastRiskReportMs;
     private volatile long lastRiskRefreshMs;
     private volatile Map<String, Object> risk = Map.of();
     private volatile long tradedQtyAtSnapshot;
@@ -854,6 +856,11 @@ public final class AeronOrderGateway implements OrderGateway {
                 Map<String, Object> snapshot = client.riskSnapshot();
                 applyRiskSnapshot(snapshot);
                 try {
+                    publishRiskReport(snapshot);
+                } catch (Exception ex) {
+                    log.warn("[risk] report skipped: " + ex.getMessage());
+                }
+                try {
                     ControlPlaneClient.DeploymentState state = client.deploymentState();
                     if (state.generation() > 0) deploymentGeneration = state.generation();
                 } catch (Exception ignored) {
@@ -880,6 +887,62 @@ public final class AeronOrderGateway implements OrderGateway {
                 return;
             }
         }
+    }
+
+    private void publishRiskReport(Map<String, Object> snapshot) {
+        long now = System.currentTimeMillis();
+        if (now - lastRiskReportMs < 10_000) return;
+        Map<String, Object> report = buildRiskReport(strategyId, accountId, snapshot, Instant.now());
+        if (report.isEmpty()) return;
+        client.riskReport(report);
+        lastRiskReportMs = now;
+    }
+
+    /** Usage is computed by the runtime from its snapshot; the control plane only stores it. */
+    static Map<String, Object> buildRiskReport(String strategyId, String accountId,
+                                               Map<String, Object> snapshot, Instant now) {
+        Map<String, Object> accountLimits = map(snapshot.get("accountLimits"));
+        if (accountLimits.isEmpty()) return Map.of();
+        double maxOpen = number(accountLimits.get("max_open_orders"), 0);
+        double maxTraded = number(accountLimits.get("max_traded_qty"), 0);
+        double maxGross = number(accountLimits.get("max_gross_position"), 0);
+        double maxNotional = number(accountLimits.get("max_notional"), 0);
+        double usedOpen = number(snapshot.get("accountOpenOrders"), 0);
+        double usedTraded = number(snapshot.get("accountTradedQty"), 0);
+        double usedGross = number(snapshot.get("accountGrossPosition"), 0);
+        // The snapshot has no mark price, so notional usage is reported as 0
+        // until the runtime has a trustworthy mark; the limit is still shown.
+        double usedNotional = 0;
+
+        double ratio = 0;
+        boolean anyLimit = false;
+        if (maxOpen > 0) { ratio = Math.max(ratio, usedOpen / maxOpen); anyLimit = true; }
+        if (maxTraded > 0) { ratio = Math.max(ratio, usedTraded / maxTraded); anyLimit = true; }
+        if (maxGross > 0) { ratio = Math.max(ratio, usedGross / maxGross); anyLimit = true; }
+        if (maxNotional > 0) { ratio = Math.max(ratio, usedNotional / maxNotional); anyLimit = true; }
+        if (!anyLimit) return Map.of();
+
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("strategyId", strategyId);
+        report.put("accountId", accountId);
+        report.put("asOf", now.toString());
+        report.put("limits", Map.of(
+            "maxOpenOrders", maxOpen,
+            "maxTradedQty", maxTraded,
+            "maxGrossPosition", maxGross,
+            "maxNotional", maxNotional));
+        report.put("used", Map.of(
+            "openOrders", usedOpen,
+            "tradedQty", usedTraded,
+            "grossPosition", usedGross,
+            "notional", usedNotional));
+        report.put("remaining", Map.of(
+            "openOrders", Math.max(0, maxOpen - usedOpen),
+            "tradedQty", Math.max(0, maxTraded - usedTraded),
+            "grossPosition", Math.max(0, maxGross - usedGross),
+            "notional", Math.max(0, maxNotional - usedNotional)));
+        report.put("utilization", ratio);
+        return report;
     }
 
     private void applyRiskSnapshot(Map<String, Object> snapshot) {

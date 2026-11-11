@@ -206,6 +206,15 @@ public final class ControlPlaneClient {
         }
     }
 
+    public void riskReport(Map<String, Object> report) {
+        try {
+            post("/api/v1/strategy-runtime/risk-report",
+                mapper.writeValueAsString(report));
+        } catch (Exception ex) {
+            log.error("[risk] report post failed", ex);
+        }
+    }
+
     public Map<String, Object> riskSnapshot() throws IOException, InterruptedException {
         HttpResponse<String> response = get("/api/v1/strategy-runtime/risk?strategyId="
             + encode(config.strategyId()));

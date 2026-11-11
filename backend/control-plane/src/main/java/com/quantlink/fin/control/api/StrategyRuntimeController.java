@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
+import com.quantlink.fin.control.mapper.RuntimeRiskReportMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.ScopedReconciliationService;
@@ -15,11 +16,16 @@ import com.quantlink.fin.control.market.VenueReconciler;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -37,6 +43,7 @@ public class StrategyRuntimeController {
     private final TradingCalendarService tradingCalendar;
     private final MarketDataService marketData;
     private final AccountRiskLimitMapper accountRiskLimits;
+    private final RuntimeRiskReportMapper riskReports;
     private final ScopedReconciliationService scopedReconciliation;
     private final boolean reconciliationGateEnabled;
 
@@ -52,6 +59,7 @@ public class StrategyRuntimeController {
                                      TradingCalendarService tradingCalendar,
                                      MarketDataService marketData,
                                      AccountRiskLimitMapper accountRiskLimits,
+                                     RuntimeRiskReportMapper riskReports,
                                      ScopedReconciliationService scopedReconciliation,
                                      @org.springframework.beans.factory.annotation.Value(
                                          "${qf.recon.gate.enabled:false}") boolean reconciliationGateEnabled) {
@@ -67,6 +75,7 @@ public class StrategyRuntimeController {
         this.tradingCalendar = tradingCalendar;
         this.marketData = marketData;
         this.accountRiskLimits = accountRiskLimits;
+        this.riskReports = riskReports;
         this.scopedReconciliation = scopedReconciliation;
         this.reconciliationGateEnabled = reconciliationGateEnabled;
     }
@@ -82,6 +91,110 @@ public class StrategyRuntimeController {
         if (allowed == null || !allowed.contains(accountId)) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,
                 "account permission denied");
+        }
+    }
+
+
+    /**
+     * W2-04: the runtime computes limit/used/remaining/utilization from its own
+     * risk snapshot and reports it here. The control plane only stores and
+     * displays; it never derives utilization from positions.
+     */
+    @PostMapping("/risk-report")
+    public Map<String, Object> storeRiskReport(@RequestBody Map<String, Object> body) {
+        String strategyId = reportString(body.get("strategyId"));
+        String accountId = reportString(body.get("accountId"));
+        if (strategyId.isBlank() || accountId.isBlank()) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                "strategyId and accountId are required");
+        }
+        if (accessMapper.findStrategy(strategyId) == null) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND,
+                "unknown strategy: " + strategyId);
+        }
+        Map<String, Object> limits = reportMap(body.get("limits"));
+        Map<String, Object> used = reportMap(body.get("used"));
+        Map<String, Object> remaining = reportMap(body.get("remaining"));
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("strategyId", strategyId);
+        row.put("accountId", accountId);
+        row.put("asOf", reportTimestamp(body.get("asOf")));
+        row.put("maxOpenOrders", (int) reportNumber(limits.get("maxOpenOrders")));
+        row.put("usedOpenOrders", (int) reportNumber(used.get("openOrders")));
+        row.put("remainingOpenOrders", (int) reportNumber(remaining.get("openOrders")));
+        row.put("maxTradedQty", (long) reportNumber(limits.get("maxTradedQty")));
+        row.put("usedTradedQty", (long) reportNumber(used.get("tradedQty")));
+        row.put("remainingTradedQty", (long) reportNumber(remaining.get("tradedQty")));
+        row.put("maxGrossPosition", (int) reportNumber(limits.get("maxGrossPosition")));
+        row.put("usedGrossPosition", (int) reportNumber(used.get("grossPosition")));
+        row.put("remainingGrossPosition", (int) reportNumber(remaining.get("grossPosition")));
+        row.put("maxNotional", reportNumber(limits.get("maxNotional")));
+        row.put("usedNotional", reportNumber(used.get("notional")));
+        row.put("remainingNotional", reportNumber(remaining.get("notional")));
+        Object utilization = body.get("utilization");
+        row.put("utilization", utilization instanceof Number n ? n.doubleValue() : null);
+        row.put("source", "RUNTIME");
+        riskReports.upsert(row);
+        return Map.of("stored", true, "strategyId", strategyId, "accountId", accountId);
+    }
+
+    @GetMapping("/risk-report")
+    public Map<String, Object> riskReport(@RequestParam String accountId,
+                                          Authentication authentication) {
+        requireAccount(authentication, accountId);
+        Map<String, Object> row = riskReports.findLatestByAccount(accountId);
+        if (row == null) {
+            return Map.of("accountId", accountId, "available", false);
+        }
+        return riskReportView(row);
+    }
+
+    private static Map<String, Object> riskReportView(Map<String, Object> row) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("accountId", row.get("account_id"));
+        out.put("strategyId", row.get("strategy_id"));
+        Object asOf = row.get("as_of");
+        out.put("asOf", asOf instanceof Timestamp ts ? ts.toInstant().toString() : asOf);
+        out.put("limits", Map.of(
+            "maxOpenOrders", row.get("max_open_orders"),
+            "maxTradedQty", row.get("max_traded_qty"),
+            "maxGrossPosition", row.get("max_gross_position"),
+            "maxNotional", row.get("max_notional")));
+        out.put("used", Map.of(
+            "openOrders", row.get("used_open_orders"),
+            "tradedQty", row.get("used_traded_qty"),
+            "grossPosition", row.get("used_gross_position"),
+            "notional", row.get("used_notional")));
+        out.put("remaining", Map.of(
+            "openOrders", row.get("remaining_open_orders"),
+            "tradedQty", row.get("remaining_traded_qty"),
+            "grossPosition", row.get("remaining_gross_position"),
+            "notional", row.get("remaining_notional")));
+        out.put("utilization", row.get("utilization"));
+        out.put("source", row.get("source"));
+        out.put("available", true);
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> reportMap(Object value) {
+        return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+    }
+
+    private static String reportString(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static double reportNumber(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0;
+    }
+
+    private static Timestamp reportTimestamp(Object value) {
+        if (value == null) return Timestamp.from(Instant.now());
+        try {
+            return Timestamp.from(Instant.parse(String.valueOf(value)));
+        } catch (RuntimeException ex) {
+            return Timestamp.from(Instant.now());
         }
     }
 

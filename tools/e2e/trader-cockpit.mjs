@@ -16,6 +16,7 @@ try {
   const body = await page.locator('body').innerText()
   checks.kpi = body.includes('今日委托') && body.includes('未归属')
   checks.freshness = body.includes('账户快照')
+  checks.riskKpi = body.includes('风控额度') && !/风控额度\s*—/.test(body)
 
   const venueChip = page.locator('header').getByText(/柜台 \d+\/\d+/).first()
   await venueChip.waitFor({ state: 'visible', timeout: 20_000 })
@@ -49,7 +50,7 @@ try {
 } catch (error) {
   checks.error = String(error).split('\n')[0]
 }
-checks.ok = !checks.error && checks.kpi && checks.freshness && checks.venueChip
+checks.ok = !checks.error && checks.kpi && checks.freshness && checks.riskKpi && checks.venueChip
   && checks.venueMenu && checks.unassignedDrilldown && checks.singleRunState && checks.pnlBasis
 console.log(JSON.stringify(checks, null, 2))
 await browser.close()

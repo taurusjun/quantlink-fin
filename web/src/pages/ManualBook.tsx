@@ -79,6 +79,16 @@ type Overview = {
   trades: Trade[]
 }
 
+type RuntimeRiskReport = {
+  available?: boolean
+  asOf?: string
+  utilization?: number | null
+  source?: string
+  limits?: Record<string, number>
+  used?: Record<string, number>
+  remaining?: Record<string, number>
+}
+
 type ManualPreview = {
   allowed: boolean
   reasons: string[]
@@ -145,6 +155,7 @@ export default function ManualBook() {
   const [newBusy, setNewBusy] = useState(false)
   const [instruments, setInstruments] = useState<Array<{ id: string; active?: boolean }>>([])
   const [riskLimit, setRiskLimit] = useState<Record<string, unknown> | null>(null)
+  const [runtimeRisk, setRuntimeRisk] = useState<RuntimeRiskReport | null>(null)
   const [reduceOnly, setReduceOnly] = useState(false)
   const [reduceAccount, setReduceAccount] = useState('')
   const [reduceState, setReduceState] = useState<Record<string, string>>({})
@@ -187,10 +198,14 @@ export default function ManualBook() {
   }, [])
 
   useEffect(() => {
-    if (!newAccount) { setRiskLimit(null); return }
+    if (!newAccount) { setRiskLimit(null); setRuntimeRisk(null); return }
     apiGet<Record<string, unknown>>(`/api/v1/account-risk-limits/${encodeURIComponent(newAccount)}`)
       .then(setRiskLimit)
       .catch(() => setRiskLimit(null))
+    apiGet<RuntimeRiskReport>(
+      `/api/v1/strategy-runtime/risk-report?accountId=${encodeURIComponent(newAccount)}`)
+      .then(setRuntimeRisk)
+      .catch(() => setRuntimeRisk(null))
   }, [newAccount])
 
   useEffect(() => {
@@ -236,6 +251,11 @@ export default function ManualBook() {
   const openBlocked = reduceOnly && newOffset === 'OPEN'
   const limitNotional = Number(riskLimit?.max_notional ?? riskLimit?.maxNotional ?? 0)
   const limitGross = Number(riskLimit?.max_gross_position ?? riskLimit?.maxGrossPosition ?? 0)
+  const riskUtilization = Number(runtimeRisk?.utilization ?? 0)
+  const riskReported = Boolean(runtimeRisk?.available)
+  const riskBlocked = riskReported && riskUtilization >= 1
+  const riskTone = riskUtilization >= 1 ? 'error'
+    : riskUtilization >= 0.8 ? 'warning' : 'info' 
 
   useEffect(() => {
     if (liveNewQuote?.lastPrice && liveNewQuote.lastPrice > 0) {
@@ -642,6 +662,18 @@ export default function ManualBook() {
                 {displayedNewQuote ? ` · 买一 ${money(displayedNewQuote.bidPrice)} / 卖一 ${money(displayedNewQuote.askPrice)}` : ' · 无 scoped 行情'}
               </Typography>
             </Stack>
+            {runtimeRisk?.available && (
+              <Alert severity={riskTone as 'error' | 'warning' | 'info'}>
+                运行体风控额度：挂单 {Number(runtimeRisk.used?.openOrders ?? 0)}
+                /{Number(runtimeRisk.limits?.maxOpenOrders ?? 0)}
+                {' · '}成交 {Number(runtimeRisk.used?.tradedQty ?? 0)}
+                /{Number(runtimeRisk.limits?.maxTradedQty ?? 0)}
+                {' · '}总持仓 {Number(runtimeRisk.used?.grossPosition ?? 0)}
+                /{Number(runtimeRisk.limits?.maxGrossPosition ?? 0)}
+                {' · '}使用率 {(riskUtilization * 100).toFixed(1)}%
+                {riskBlocked ? '（已达上限，禁止开仓）' : ''}
+              </Alert>
+            )}
             {newPreview && (
               <Alert severity={!newPreview.allowed ? 'error'
                 : newPreview.requiresConfirmation ? 'warning' : 'success'}>
@@ -665,10 +697,11 @@ export default function ManualBook() {
         <DialogActions>
           <Button onClick={() => setNewOpen(false)} disabled={newBusy}>取消</Button>
           <Button onClick={previewNewOrder}
-            disabled={newBusy || !newAccount || !newPriceAligned || !instrumentKnown || openBlocked}>预览</Button>
+            disabled={newBusy || !newAccount || !newPriceAligned || !instrumentKnown
+              || openBlocked || riskBlocked}>预览</Button>
           <Button variant="contained" onClick={submitNewOrder}
             disabled={newBusy || !newPreview?.allowed || !newPriceAligned
-              || !instrumentKnown || openBlocked}>提交</Button>
+              || !instrumentKnown || openBlocked || riskBlocked}>提交</Button>
         </DialogActions>
       </Dialog>
 

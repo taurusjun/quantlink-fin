@@ -57,6 +57,13 @@ type Account = {
   positionRows?: number
 }
 
+type RuntimeRiskReport = {
+  accountId: string
+  available?: boolean
+  utilization?: number | null
+  asOf?: string
+}
+
 type Overview = {
   generatedAt: string
   strategies: Strategy[]
@@ -111,6 +118,7 @@ function pnlColor(value: unknown) {
 export default function Dashboard() {
   const navigate = useNavigate()
   const kiosk = new URLSearchParams(window.location.search).get('kiosk') === '1'
+  const [riskReports, setRiskReports] = useState<RuntimeRiskReport[]>([])
   const { alerts } = useStrategyAlerts(30_000)
   const {
     strategyPnl,
@@ -122,6 +130,23 @@ export default function Dashboard() {
     connected,
   } = useMarketData()
   const [overview, setOverview] = useState<Overview | null>(null)
+  const accountKey = (overview?.accounts ?? []).map((account) => account.id).join(',')
+  useEffect(() => {
+    if (!accountKey) { setRiskReports([]); return }
+    let cancelled = false
+    Promise.all(accountKey.split(',').map((accountId) =>
+      apiGet<RuntimeRiskReport>(
+        `/api/v1/strategy-runtime/risk-report?accountId=${encodeURIComponent(accountId)}`)
+        .catch(() => null)))
+      .then((rows) => { if (!cancelled) setRiskReports(rows.filter((row): row is RuntimeRiskReport =>
+        Boolean(row && row.available))) })
+    return () => { cancelled = true }
+  }, [accountKey])
+  const riskUtilization = riskReports.reduce(
+    (max, row) => Math.max(max, Number(row.utilization ?? 0)), 0)
+  const riskWarnCount = riskReports.filter(
+    (row) => Number(row.utilization ?? 0) >= 0.8).length
+
   const [indicators, setIndicators] = useState<Indicator[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -221,6 +246,12 @@ export default function Dashboard() {
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(auto-fit, minmax(180px, 1fr))' }, gap: 1.5 }}>
         <Metric label="策略" value={`${strategies.length}`} hint={`${activeStrategies} 个运行中`} />
+        <Metric label="风控额度" value={riskReports.length ? `${(riskUtilization * 100).toFixed(0)}%` : '—'}
+          tone={riskUtilization >= 1 ? 'error.main' : riskUtilization >= 0.8 ? 'warning.main' : undefined}
+          hint={riskReports.length
+            ? `${riskWarnCount} 个账户 ≥80% · 运行体上报`
+            : '等待运行体上报'}
+          onClick={() => navigate('/manual-book')} />
         <Metric label="今日委托" value={`${overview?.summary.orderCount ?? 0}`}
           tone={(overview?.summary.rejectCount ?? 0) > 0 ? 'error.main' : undefined}
           hint={`成交 ${overview?.summary.fillCount ?? 0} · 拒单 ${overview?.summary.rejectCount ?? 0}`
