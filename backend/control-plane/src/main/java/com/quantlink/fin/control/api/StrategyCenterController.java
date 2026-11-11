@@ -97,7 +97,12 @@ public class StrategyCenterController {
         long active = mapper.countActiveDeployments(id);
         if (active > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "策略处于 ACTIVE，请先停用后再删除");
+                "策略处于 ACTIVE，请先停止策略后再删除");
+        }
+        long running = mapper.countRunningDeployments(id);
+        if (running > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "策略运行状态尚未停止（actual_state 未确认 STOPPED），请先停止并等待 Agent 确认后再删除");
         }
         long openPositions = mapper.countOpenPositions(id);
         if (openPositions > 0) {

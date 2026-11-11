@@ -43,6 +43,8 @@ public interface StrategyCenterMapper {
 
     long countActiveDeployments(@Param("strategyId") String strategyId);
 
+    long countRunningDeployments(@Param("strategyId") String strategyId);
+
     int purgeStrategy(@Param("strategyId") String strategyId);
 
     List<Map<String, Object>> pageTrades(@Param("strategyId") String strategyId,

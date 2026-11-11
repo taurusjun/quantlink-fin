@@ -520,6 +520,19 @@
         WHERE strategy_id = #{strategyId} AND status = 'ACTIVE'
     </select>
 
+    <!-- A delete is allowed only after the runner has acknowledged STOPPED.
+         INACTIVE alone is not enough: deactivate() leaves actual_state=UNKNOWN
+         until the agent acknowledges the stop. -->
+    <select id="countRunningDeployments" resultType="long">
+        SELECT count(*) FROM strategy_deployments
+        WHERE strategy_id = #{strategyId}
+          AND (
+              status IN ('ACTIVE', 'DEPLOYING')
+              OR desired_state = 'RUNNING'
+              OR actual_state IN ('RUNNING', 'STARTING', 'UNKNOWN')
+          )
+    </select>
+
     <select id="countOpenPositions" resultType="long">
         SELECT count(*) FROM strategy_positions
         WHERE strategy_id = #{strategyId} AND (long_qty &lt;&gt; 0 OR short_qty &lt;&gt; 0)

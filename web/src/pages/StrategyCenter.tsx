@@ -1390,6 +1390,11 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const strategy = detail.strategy
   const deploymentActive = ['ACTIVE'].includes(
     String(strategy.deploymentState ?? strategy.actualState ?? strategy.deploymentStatus ?? '').toUpperCase())
+  const strategyRunning = ['ACTIVE', 'RUNNING', 'STARTING', 'DEPLOYING', 'UNKNOWN'].includes(
+    String(strategy.actualState ?? '').toUpperCase())
+    || ['ACTIVE', 'DEPLOYING'].includes(
+      String(strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())
+    || ['ACTIVE', 'RUNNING'].includes(String(strategy.strategyStatus ?? '').toUpperCase())
   const { strategyPnl, indicators: liveIndicators, connected, ticks } = useMarketData()
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
@@ -1493,7 +1498,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
               } finally { setActionBusy(false) }
             }}>激活策略</Button>
           <Button size="small" variant="outlined" color="warning"
-            disabled={busy || actionBusy || !deploymentActive || !strategy.deploymentId}
+            disabled={busy || actionBusy || (!deploymentActive && !strategyRunning) || !strategy.deploymentId}
             onClick={async () => {
               if (!strategy.deploymentId) return
               setActionBusy(true); setActionMessage('')
@@ -1512,9 +1517,10 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
             onClick={() => liveAck(onEmergency, '停止并平仓')}
             disabled={busy}>停止并平仓</Button>
           <Button size="small" color="error" variant="text"
-            disabled={busy || actionBusy || deploymentActive}
+            disabled={busy || actionBusy || strategyRunning}
+            title={strategyRunning ? '请先停止策略并等待 actualState=STOPPED' : undefined}
             onClick={async () => {
-              if (!window.confirm(`删除策略 ${strategy.id}？仅当无持仓、无订单/成交历史时可删除。`)) return
+              if (!window.confirm(`删除策略 ${strategy.id}？必须先停止策略，且仅当无持仓、无订单/成交历史时可删除。`)) return
               setActionBusy(true); setActionMessage('')
               try {
                 await apiDelete(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}`)
