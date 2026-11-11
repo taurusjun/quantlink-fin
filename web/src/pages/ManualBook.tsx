@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
+import { isTickAligned, roundToTick } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
 import { useConfirm } from '../components/ConfirmDialog'
 import { scopedTickKey, useMarketData } from '../hooks/useMarketData'
@@ -202,6 +203,10 @@ export default function ManualBook() {
     : ''
   const liveNewQuote = newQuoteKey ? ticks[newQuoteKey] : undefined
   const displayedNewQuote = liveNewQuote ?? newQuote
+  const newTickSize = Number((newPreview as { tickSize?: number } | null)?.tickSize ?? 0)
+  const newPriceValue = Number(newPrice)
+  const newPriceAligned = !newTickSize
+    || (Number.isFinite(newPriceValue) && isTickAligned(newPriceValue, newTickSize))
 
   useEffect(() => {
     if (liveNewQuote?.lastPrice && liveNewQuote.lastPrice > 0) {
@@ -573,6 +578,15 @@ export default function ManualBook() {
                 <MenuItem value="CLOSE_TODAY">平今</MenuItem>
               </TextField>
               <TextField label="价格" value={newPrice}
+                error={!newPriceAligned}
+                helperText={newTickSize > 0
+                  ? `最小变动 ${newTickSize}${newPriceAligned ? '' : '，需为整数倍'}`
+                  : undefined}
+                onBlur={() => {
+                  if (newTickSize > 0 && Number.isFinite(newPriceValue)) {
+                    setNewPrice(String(roundToTick(newPriceValue, newTickSize)))
+                  }
+                }}
                 onChange={(event) => { setNewPrice(event.target.value); setNewPreview(null) }} fullWidth />
             </Stack>
             <Stack direction="row" spacing={1}>
@@ -610,9 +624,10 @@ export default function ManualBook() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setNewOpen(false)} disabled={newBusy}>取消</Button>
-          <Button onClick={previewNewOrder} disabled={newBusy || !newAccount}>预览</Button>
+          <Button onClick={previewNewOrder}
+            disabled={newBusy || !newAccount || !newPriceAligned}>预览</Button>
           <Button variant="contained" onClick={submitNewOrder}
-            disabled={newBusy || !newPreview?.allowed}>提交</Button>
+            disabled={newBusy || !newPreview?.allowed || !newPriceAligned}>提交</Button>
         </DialogActions>
       </Dialog>
 
