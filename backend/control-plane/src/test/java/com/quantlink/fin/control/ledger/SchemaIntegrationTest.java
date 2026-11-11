@@ -109,7 +109,8 @@ class SchemaIntegrationTest {
         for (String name : new String[] {
             "t037-strategy-center-v2", "t046-strategy-center-v2-safe",
             "t050-trade-dlq", "t051-book-id-unify", "t053-position-ledger",
-            "t054-fee-offset-model", "t055-version-config-snapshot"}) {
+            "t054-fee-offset-model", "t055-version-config-snapshot",
+            "t057-alert-reason-code"}) {
             ScriptUtils.executeSqlScript(connection,
                 new FileSystemResource(root.resolve("migrate-" + name + ".sql")));
         }

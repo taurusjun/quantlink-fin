@@ -21,7 +21,7 @@ public interface StrategyAlertMapper {
     Map<String, Object> findLatest(@Param("strategyId") String strategyId,
                                    @Param("instrumentId") String instrumentId,
                                    @Param("side") String side,
-                                   @Param("reason") String reason);
+                                   @Param("reasonKey") String reasonKey);
 
     Boolean ackedWithin30Minutes(@Param("ackedAt") Object ackedAt);
 
@@ -33,6 +33,7 @@ public interface StrategyAlertMapper {
                      @Param("price") double price,
                      @Param("qty") int qty,
                      @Param("reason") String reason,
+                     @Param("reasonCode") String reasonCode,
                      @Param("requestId") String requestId);
 
     int ackAlert(@Param("alertId") long alertId,

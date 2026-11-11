@@ -35,7 +35,8 @@ for name in \
   t051-book-id-unify \
   t053-position-ledger \
   t054-fee-offset-model \
-  t055-version-config-snapshot; do
+  t055-version-config-snapshot \
+  t057-alert-reason-code; do
   psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" \
     -f "$ROOT/tools/db/migrate-$name.sql" >/dev/null
 done

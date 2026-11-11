@@ -168,6 +168,7 @@ public final class ControlPlaneClient {
         body.put("price", intent.price());
         body.put("qty", intent.qty());
         body.put("reason", reason);
+        body.put("code", AlertCodes.of(reason));
         HttpResponse<String> response = post("/api/v1/strategy/alerts",
             mapper.writeValueAsString(body));
         if (response.statusCode() < 200 || response.statusCode() >= 300) {

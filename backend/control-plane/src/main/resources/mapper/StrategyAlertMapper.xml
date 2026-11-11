@@ -36,7 +36,9 @@
     <select id="findLatest" resultType="java.util.Map">
         SELECT alert_id, status, acked_at, silenced_until FROM strategy_alerts
         WHERE strategy_id = #{strategyId} AND instrument_id = #{instrumentId}
-          AND side = #{side} AND reason = #{reason}
+          AND side = #{side}
+          AND (reason_code = #{reasonKey}
+               OR (reason_code = '' AND reason = #{reasonKey}))
         ORDER BY alert_id DESC LIMIT 1
     </select>
 
@@ -46,9 +48,10 @@
 
     <select id="insertAlert" resultType="long" flushCache="true">
         INSERT INTO strategy_alerts
-            (strategy_id, ors_id, account_id, instrument_id, side, price, qty, reason, request_id)
+            (strategy_id, ors_id, account_id, instrument_id, side, price, qty,
+             reason, reason_code, request_id)
         VALUES (#{strategyId}, #{orsId}, #{accountId}, #{instrumentId}, #{side},
-                #{price}, #{qty}, #{reason}, #{requestId})
+                #{price}, #{qty}, #{reason}, #{reasonCode}, #{requestId})
         RETURNING alert_id
     </select>
 

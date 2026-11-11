@@ -29,7 +29,8 @@ public class StrategyAlertController {
         String side,
         double price,
         int qty,
-        String reason
+        String reason,
+        String code
     ) {
     }
 
@@ -77,7 +78,9 @@ public class StrategyAlertController {
         }
         String accountId = String.valueOf(ors.get("account_id"));
         String side = request.side() == null ? "" : request.side().toUpperCase();
-        String reasonKey = request.reason() == null ? "" : request.reason();
+        String reasonKey = request.code() == null || request.code().isBlank()
+            ? (request.reason() == null ? "" : request.reason())
+            : request.code().trim();
         Map<String, Object> latest = mapper.findLatest(request.strategyId(),
             request.instrumentId(), side, reasonKey);
         if (latest != null) {
@@ -101,6 +104,7 @@ public class StrategyAlertController {
         String requestId = MDC.get(RequestIdFilter.MDC_KEY);
         Long alertId = mapper.insertAlert(request.strategyId(), request.orsId(), accountId,
             request.instrumentId(), side, request.price(), request.qty(),
+            request.reason() == null ? "" : request.reason(),
             reasonKey,
             requestId == null ? "unknown" : requestId);
         String json = "{\"type\":\"strategy-alert\",\"alertId\":" + alertId
