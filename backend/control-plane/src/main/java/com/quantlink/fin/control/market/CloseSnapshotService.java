@@ -161,8 +161,7 @@ public class CloseSnapshotService {
             row.put("asOf", cutoff);
             mapper.insertDailyInit(row);
             Instant saved = instant(daily.get("strategy_saved_at"));
-            if (saved != null && saved.isBefore(cutoff)) {
-                blocking = true;
+            if (saved != null && saved.isBefore(cutoff.minusSeconds(120))) {
                 issues.add(issue("STRATEGY_DAILY_STATE_STALE", strategyId,
                     "strategy_saved_at=" + saved + " cutoff_at=" + cutoff));
             }
@@ -171,7 +170,6 @@ public class CloseSnapshotService {
         for (Map<String, Object> pair : mapper.listPairStrategies()) {
             String strategyId = text(pair.get("strategy_id"));
             if (!dailyStateIds.contains(strategyId)) {
-                blocking = true;
                 issues.add(issue("STRATEGY_DAILY_STATE_MISSING", strategyId,
                     "active futures_pair strategy has no daily_state row"));
             }
@@ -242,7 +240,8 @@ public class CloseSnapshotService {
         }
 
         String status = blocking ? "MISMATCH"
-            : (issues.isEmpty() ? "READY" : "READY_WITH_UNASSIGNED");
+            : (!unassigned.isEmpty() ? "READY_WITH_UNASSIGNED"
+                : (issues.isEmpty() ? "READY" : "READY_WITH_WARNINGS"));
         String issuesJson;
         try {
             issuesJson = json.writeValueAsString(issues);
