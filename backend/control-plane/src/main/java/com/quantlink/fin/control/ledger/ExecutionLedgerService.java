@@ -64,8 +64,8 @@ public class ExecutionLedgerService {
         String instrumentId = String.valueOf(order.get("instrument_id"));
         String side = String.valueOf(order.get("side"));
         String offset = String.valueOf(order.get("offset_flag"));
-        String strategyId = order.get("strategy_id") == null ? null
-            : String.valueOf(order.get("strategy_id"));
+        String strategyId = normalizeStrategyId(order.get("strategy_id") == null ? null
+            : String.valueOf(order.get("strategy_id")));
         String tradingDay = order.get("trading_day") == null
             ? java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()
             : String.valueOf(order.get("trading_day"));
@@ -350,6 +350,14 @@ public class ExecutionLedgerService {
             throw new IllegalStateException("instrument multiplier missing: " + instrumentId);
         }
         return (buy ? shortAvg - price : price - longAvg) * closed * multiplier;
+    }
+
+    private static String normalizeStrategyId(String value) {
+        if (value == null) return null;
+        String normalized = value.trim();
+        while (normalized.startsWith("\"")) normalized = normalized.substring(1);
+        while (normalized.endsWith("\"")) normalized = normalized.substring(0, normalized.length() - 1);
+        return normalized.isBlank() ? null : normalized;
     }
 
     private static String string(Object value) {

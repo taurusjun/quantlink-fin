@@ -397,7 +397,7 @@ public class AeronOrderUpdateConsumer {
                 + " clientOrderId=" + clientOrderId);
             return;
         }
-        String strategyId = strategyKey == null || strategyKey.isBlank() ? null : strategyKey;
+        String strategyId = normalizeStrategyId(strategyKey);
         String side = sideEnum == com.quantlink.fin.sbe.Side.BUY ? "B" : "S";
         String offset = switch (offsetEnum) {
             case CLOSE -> "CLOSE";
@@ -535,6 +535,14 @@ public class AeronOrderUpdateConsumer {
 
     private static String string(Object value) {
         return value == null ? "" : String.valueOf(value);
+    }
+
+    private static String normalizeStrategyId(String value) {
+        if (value == null) return null;
+        String normalized = value.trim();
+        while (normalized.startsWith("\"")) normalized = normalized.substring(1);
+        while (normalized.endsWith("\"")) normalized = normalized.substring(0, normalized.length() - 1);
+        return normalized.isBlank() ? null : normalized;
     }
 
     private static int integer(Object value) {
