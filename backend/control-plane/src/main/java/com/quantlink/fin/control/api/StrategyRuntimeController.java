@@ -188,17 +188,9 @@ public class StrategyRuntimeController {
             out.put("tradingDayLabel", "");
         }
         out.put("nextTradingDay", calendar.nextTradingDay());
-        Map<String, Object> market = new LinkedHashMap<>();
-        for (MarketDataService.Tick tick : marketData.snapshot()) {
-            Map<String, Object> quote = new LinkedHashMap<>();
-            quote.put("lastPrice", tick.lastPrice());
-            quote.put("bidPrice", tick.bidPrice());
-            quote.put("askPrice", tick.askPrice());
-            quote.put("timestampMs", tick.timestampMs());
-            quote.put("source", tick.source());
-            market.put(tick.instrumentId(), quote);
-        }
-        out.put("market", market);
+        // Quotes are intentionally not returned here. The caller must resolve
+        // the strategy's bound counterparty/exchange and use the scoped quote
+        // API; there is no global instrument price.
         out.put("serverTime", System.currentTimeMillis());
         return out;
     }

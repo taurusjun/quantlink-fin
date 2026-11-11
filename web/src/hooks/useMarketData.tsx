@@ -1,19 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { fetchWsTicket, isOfflineDemo } from '../api/client'
 
-export type MarketTick = {
-  instrumentId: string
-  lastPrice: number
-  bidPrice: number
-  askPrice: number
-  bidQty: number
-  askQty: number
-  timestampMs: number
-  source: string
-  changePct: number
-  type?: string
-}
-
 export type MarketIndicator = {
   id: string
   value: number
@@ -81,7 +68,6 @@ export type StrategyPnl = {
 }
 
 type MarketData = {
-  ticks: Record<string, MarketTick>
   indicators: Record<string, MarketIndicator>
   signals: Record<string, StrategySignal>
   strategyPnl: Record<string, StrategyPnl>
@@ -116,7 +102,6 @@ export function useMarketEvent(handler: WsListener) {
 }
 
 export function MarketDataProvider({ children }: { children: ReactNode }) {
-  const [ticks, setTicks] = useState<Record<string, MarketTick>>({})
   const [indicators, setIndicators] = useState<Record<string, MarketIndicator>>({})
   const [signals, setSignals] = useState<Record<string, StrategySignal>>({})
   const [strategyPnl, setStrategyPnl] = useState<Record<string, StrategyPnl>>({})
@@ -133,23 +118,6 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     let socket: WebSocket | null = null
     let timer: number | undefined
-
-    const load = async () => {
-      try {
-        const token = localStorage.getItem('qf_basic_auth')
-        const headers: Record<string, string> = token
-          ? { Authorization: `Basic ${token}` }
-          : {}
-        const response = await fetch('/api/v1/market/ticks', { headers })
-        if (!response.ok) return
-        const rows = (await response.json()) as MarketTick[]
-        if (!cancelled) {
-          setTicks(Object.fromEntries(rows.map((row) => [row.instrumentId, row])))
-        }
-      } catch {
-        // offline / not logged in yet
-      }
-    }
 
     const connect = async () => {
       if (cancelled) return
@@ -199,9 +167,6 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
             }))
           } else if (payload.type === 'portfolio') {
             setPortfolio(payload as never as PortfolioEvent)
-          } else if (payload.type === 'tick' && payload.instrumentId) {
-            const tick = payload as never as MarketTick
-            setTicks((current) => ({ ...current, [tick.instrumentId]: tick }))
           }
         } catch {
           // ignore malformed
@@ -209,7 +174,6 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    void load()
     void connect()
     return () => {
       cancelled = true
@@ -219,7 +183,7 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <MarketDataContext.Provider value={{ ticks, indicators, signals, strategyPnl,
+    <MarketDataContext.Provider value={{ indicators, signals, strategyPnl,
       accountSnapshots, accountPositions, portfolio, connected }}>
       {children}
     </MarketDataContext.Provider>

@@ -102,7 +102,9 @@ public class AccountDailyLossGuard {
         double unrealized = 0;
         for (Map<String, Object> position : orders.listPositions(accountId)) {
             String instrument = String.valueOf(position.get("instrument_id"));
-            MarketDataService.Tick tick = marketData.tick(instrument);
+            MarketDataService.Tick tick = marketData.tick(
+                orders.findCounterpartyForAccount(accountId),
+                orders.findExchange(instrument), instrument);
             if (tick == null || tick.lastPrice() <= 0) return null;
             int longQty = integer(position.get("long_qty"));
             int shortQty = integer(position.get("short_qty"));

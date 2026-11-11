@@ -4,11 +4,14 @@ import com.quantlink.fin.control.aeron.ManualOrderPublisher;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.EmergencyMapper;
 import com.quantlink.fin.control.mapper.StrategyCenterMapper;
+import com.quantlink.fin.control.market.MarketDataService;
+import com.quantlink.fin.control.market.ScopedQuoteService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -31,15 +34,31 @@ public class ManualBookController {
     private final EmergencyMapper emergency;
     private final ManualOrderPublisher publisher;
     private final AuditMapper audit;
+    private final ScopedQuoteService quotes;
 
     public ManualBookController(StrategyCenterMapper mapper, AccountAccessService access,
                                 EmergencyMapper emergency, ManualOrderPublisher publisher,
-                                AuditMapper audit) {
+                                AuditMapper audit, ScopedQuoteService quotes) {
         this.mapper = mapper;
         this.access = access;
         this.emergency = emergency;
         this.publisher = publisher;
         this.audit = audit;
+        this.quotes = quotes;
+    }
+
+    @GetMapping("/quote")
+    public MarketDataService.Tick quote(@RequestParam String accountId,
+                                        @RequestParam String instrumentId,
+                                        Authentication authentication) {
+        String user = authentication == null ? null : authentication.getName();
+        access.requireRead(user, accountId);
+        MarketDataService.Tick tick = quotes.forAccount(accountId, instrumentId);
+        if (tick == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "scoped quote not found for " + accountId + "/" + instrumentId);
+        }
+        return tick;
     }
 
     @GetMapping

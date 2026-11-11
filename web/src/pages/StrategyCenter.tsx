@@ -448,7 +448,7 @@ export default function StrategyCenter() {
   const [editMaxLoss, setEditMaxLoss] = useState('0')
   const [editLeg1, setEditLeg1] = useState('')
   const [editLeg2, setEditLeg2] = useState('')
-  const [editPair, setEditPair] = useState<PairConfig | null>(null)
+  const [editPair] = useState<PairConfig | null>(null)
   const [editBusy, setEditBusy] = useState(false)
   const [copySource, setCopySource] = useState<Strategy | null>(null)
   const [copyName, setCopyName] = useState('')
@@ -469,42 +469,8 @@ export default function StrategyCenter() {
   const [claimReason, setClaimReason] = useState('manual claim')
   const [busy, setBusy] = useState(false)
 
-  const openEdit = async (strategy: Strategy) => {
-    let config: Record<string, unknown> = {}
-    try {
-      config = JSON.parse(strategy.configJson || '{}')
-    } catch {
-      config = {}
-    }
-    const parts = String(strategy.target ?? '').split(' / ')
-    setEditSource(strategy)
-    setEditName(String(config.displayName ?? strategy.name ?? strategy.id))
-    setEditTarget(String(config.underlying ?? parts[0] ?? ''))
-    setEditLeg1(String(config.leg1 ?? parts[0] ?? ''))
-    setEditLeg2(String(config.leg2 ?? parts[1] ?? ''))
-    const quoting = (config.quoting ?? {}) as Record<string, unknown>
-    setEditMaxPosition(String(quoting.maxPosition ?? config.maxPosition ?? 20))
-    setEditMaxLoss(String(quoting.maxLoss ?? config.maxLoss ?? 0))
-    const configuredIndicators = Array.isArray(config.indicators)
-      ? config.indicators.map(String) : []
-    setEditIndicators(configuredIndicators)
-    setEditPair(null)
-    apiGet<{ indicators?: IndicatorOption[] }>(`/api/v1/strategies/${encodeURIComponent(strategy.id)}`)
-      .then((data) => {
-        const ids = (data.indicators ?? []).map((item) => item.id)
-        if (ids.length) setEditIndicators(ids)
-      })
-      .catch(() => undefined)
-    if (strategy.strategyType === 'futures_pair') {
-      try {
-        const pair = await apiGet<PairConfig>(`/api/v1/strategies/${encodeURIComponent(strategy.id)}/pair-config`)
-        setEditPair(pair)
-        setEditLeg1(pair.leg1)
-        setEditLeg2(pair.leg2)
-      } catch {
-        // A pair strategy may be created before its pair-config is saved.
-      }
-    }
+  const openEdit = (strategy: Strategy) => {
+    navigate(`/strategy-center/new?edit=${encodeURIComponent(strategy.id)}`)
   }
 
   const saveEdit = async () => {
@@ -577,7 +543,7 @@ export default function StrategyCenter() {
         }).catch(() => undefined)
       }
       setEditSource(null)
-      setError(`策略 ${editSource.id} 已更新；绑定规则/账户不变`)
+      setError(`策略 ${editSource.id} 已更新；绑定柜台/账户不变`)
       load()
       if (detail?.strategy.id === editSource.id) openStrategy(editSource.id)
     } catch (ex) {
@@ -588,8 +554,7 @@ export default function StrategyCenter() {
   }
 
   const openCopy = (strategy: Strategy) => {
-    setCopySource(strategy)
-    setCopyName(`${strategy.name || strategy.id}-COPY`)
+    navigate(`/strategy-center/new?copyFrom=${encodeURIComponent(strategy.id)}`)
   }
 
   const submitCopy = async () => {
@@ -625,7 +590,7 @@ export default function StrategyCenter() {
 
   const manualPayload = () => {
     const account = overview?.accounts.find((item) => item.id === manualAccount)
-    if (!account?.counterpartyId) throw new Error('账户缺少规则')
+    if (!account?.counterpartyId) throw new Error('账户缺少柜台')
     return {
       accountId: account.id,
       instrumentId: manualInstrument,
@@ -923,7 +888,7 @@ export default function StrategyCenter() {
               <TableRow>
                 <TableCell>策略</TableCell>
                 {columns.target && <TableCell>标的</TableCell>}
-                <TableCell>规则 / 账户</TableCell>
+                <TableCell>柜台 / 账户</TableCell>
                 {columns.exchanges && <TableCell>交易所</TableCell>}
                 <TableCell align="right">持仓</TableCell>
                 <TableCell align="right">PnL</TableCell>
@@ -1044,7 +1009,7 @@ export default function StrategyCenter() {
             <TableHead>
               <TableRow>
                 <TableCell>账户</TableCell>
-                <TableCell>规则</TableCell>
+                <TableCell>柜台</TableCell>
                 <TableCell align="right">权益</TableCell>
                 <TableCell align="right">可用</TableCell>
                 <TableCell align="right">保证金</TableCell>
@@ -1079,7 +1044,7 @@ export default function StrategyCenter() {
             <TableHead>
               <TableRow>
                 <TableCell>成交</TableCell>
-                <TableCell>账户 / 规则</TableCell>
+                <TableCell>账户 / 柜台</TableCell>
                 <TableCell>合约</TableCell>
                 <TableCell>方向</TableCell>
                 <TableCell align="right">数量</TableCell>
@@ -1228,7 +1193,7 @@ export default function StrategyCenter() {
               </Box>
             </Box>
             <Alert severity="info">
-              标的/合约和策略名称可编辑；绑定的规则/账户不可迁移。需要换规则或账户请使用“复制策略”。
+              标的/合约和策略名称可编辑；绑定的柜台/账户不可迁移。需要换柜台或账户请使用“复制策略”。
             </Alert>
           </Stack>
         </DialogContent>
@@ -1250,7 +1215,7 @@ export default function StrategyCenter() {
             </Alert>
             <TextField label="新策略名称" value={copyName}
               onChange={(event) => setCopyName(event.target.value)}
-              helperText="新策略 ID 由系统生成；绑定规则/账户留空，部署时再选择" />
+              helperText="新策略 ID 由系统生成；绑定柜台/账户留空，部署时再选择" />
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -1293,7 +1258,7 @@ export default function StrategyCenter() {
               </TextField>
             </Stack>
             <Typography variant="caption" color="text.secondary">
-              规则：{overview?.accounts.find((item) => item.id === manualAccount)?.counterpartyId ?? '-'}
+              柜台：{overview?.accounts.find((item) => item.id === manualAccount)?.counterpartyId ?? '-'}
               {' · '}订单类型：LIMIT
               {' · '}环境：SHADOW
               {' · '}交易簿：MANUAL
@@ -1449,7 +1414,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   const targetTick = targetInstrument ? detail.quotes?.[targetInstrument] : undefined
   const leg1Tick = detail.pairConfig?.leg1 ? detail.quotes?.[detail.pairConfig.leg1] : undefined
   const leg2Tick = detail.pairConfig?.leg2 ? detail.quotes?.[detail.pairConfig.leg2] : undefined
-  const quoteHint = !strategy.counterpartyId ? '未绑定规则/账户' : '等待柜台行情'
+  const quoteHint = !strategy.counterpartyId ? '未绑定柜台/账户' : '等待柜台行情'
 
   useEffect(() => {
     if (tab !== 3 || pnlHistory.length) return
@@ -1567,7 +1532,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
       </Alert>}
 
       {warning && <Alert severity="warning">
-        最新部署目标与绑定规则/账户不一致。已部署策略不可迁移，请使用“复制策略”。
+        最新部署目标与绑定柜台/账户不一致。已部署策略不可迁移，请使用“复制策略”。
       </Alert>}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 1.5 }}>
@@ -1608,12 +1573,12 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
           )}
         </CardContent></Card>
         <Card variant="outlined"><CardContent>
-          <Typography variant="caption" color="text.secondary">规则 / 账户</Typography>
+          <Typography variant="caption" color="text.secondary">柜台 / 账户</Typography>
           <Stack spacing={0.4} sx={{ mt: 0.8 }}>
-            <Typography variant="body2">规则：{strategy.counterpartyName ?? strategy.counterpartyId ?? '未绑定'}</Typography>
+            <Typography variant="body2">柜台：{strategy.counterpartyName ?? strategy.counterpartyId ?? '未绑定'}</Typography>
             <Typography variant="body2">账户：{strategy.accountName ?? strategy.accountId ?? '未绑定'}</Typography>
             <Typography variant="caption" color="text.secondary">
-              绑定后不可迁移；更换规则/账户请复制策略
+              绑定后不可迁移；更换柜台/账户请复制策略
             </Typography>
           </Stack>
         </CardContent></Card>
@@ -1732,7 +1697,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
               label="带仓升级（carry）：不先平仓，需明确确认" />
             <Alert severity={versionCarry ? 'warning' : 'info'}>
               {versionCarry
-                ? '带仓升级只允许同一规则/账户；旧部署仍需按状态机处理挂单。'
+                ? '带仓升级只允许同一柜台/账户；旧部署仍需按状态机处理挂单。'
                 : '默认安全路径：已有持仓时后端会拒绝版本更新，需先平仓或显式 carry。'}
             </Alert>
           </Stack>
@@ -1752,7 +1717,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
               await apiPut(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}/versions`, {
                 version: newVersion, config: versionConfig, changeNote: 'V2 version deploy',
               })
-              if (!strategy.orsId) throw new Error('策略尚未绑定账户与规则')
+              if (!strategy.orsId) throw new Error('策略尚未绑定账户与柜台')
               await apiPost('/api/v1/strategy-deployments', {
                 strategyId: strategy.id, version: newVersion, mode: 'SHADOW',
                 orsId: strategy.orsId, carry: versionCarry,

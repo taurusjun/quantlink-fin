@@ -14,15 +14,15 @@ import java.util.Map;
 public class AccountSnapshotService {
     private static final Logger log = LoggerFactory.getLogger(AccountSnapshotService.class);
     private final AccountSnapshotMapper mapper;
-    private final MarketDataService marketData;
+    private final ScopedQuoteService quotes;
     private final TradingCalendarService calendar;
     private final double maxAbsUnrealized;
 
-    public AccountSnapshotService(AccountSnapshotMapper mapper, MarketDataService marketData,
+    public AccountSnapshotService(AccountSnapshotMapper mapper, ScopedQuoteService quotes,
                                   TradingCalendarService calendar,
                                   @Value("${qf.account.pnl.max-abs:100000000}") double maxAbsUnrealized) {
         this.mapper = mapper;
-        this.marketData = marketData;
+        this.quotes = quotes;
         this.calendar = calendar;
         this.maxAbsUnrealized = Math.max(1_000_000, maxAbsUnrealized);
     }
@@ -56,7 +56,7 @@ public class AccountSnapshotService {
         double total = 0;
         for (Map<String, Object> position : positions) {
             String instrument = String.valueOf(position.get("instrument_id"));
-            MarketDataService.Tick tick = marketData.tick(instrument);
+            MarketDataService.Tick tick = quotes.forAccount(accountId, instrument);
             if (tick == null || tick.lastPrice() <= 0) continue;
             String source = tick.source() == null ? "" : tick.source().toLowerCase();
             if (source.contains("fixed") || source.contains("simulated")

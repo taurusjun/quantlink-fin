@@ -39,11 +39,8 @@ public class SystemStatusController {
     public Map<String, Object> status() {
         List<Map<String, Object>> agents = execution.listAgents();
         List<Map<String, Object>> ors = execution.listOrsInstances();
-        long newest = 0;
-        for (MarketDataService.Tick tick : marketData.snapshot()) {
-            newest = Math.max(newest, tick.timestampMs());
-        }
-        long age = newest <= 0 ? Long.MAX_VALUE : Math.max(0, System.currentTimeMillis() - newest);
+        long age = marketData.latestAgeMs();
+        if (age < 0) age = Long.MAX_VALUE;
         boolean marketFresh = age < 5000;
         boolean orsRunning = ors.stream().anyMatch(row -> "RUNNING".equals(String.valueOf(row.get("status"))));
         boolean agentOnline = agents.stream().anyMatch(row -> "ONLINE".equals(String.valueOf(row.get("status"))));

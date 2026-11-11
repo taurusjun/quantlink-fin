@@ -285,9 +285,10 @@ public class EmergencyController {
             List<Map<String, Object>> instruments = trading.findInstrument(instrumentId);
             String exchange = instruments.isEmpty() ? ""
                 : String.valueOf(instruments.get(0).get("exchange"));
+            String counterparty = String.valueOf(position.get("counterparty_id"));
             boolean split = "SHFE".equalsIgnoreCase(exchange)
                 || "INE".equalsIgnoreCase(exchange);
-            MarketDataService.Tick tick = marketData.tick(instrumentId);
+            MarketDataService.Tick tick = marketData.tick(counterparty, exchange, instrumentId);
             if (tick == null) {
                 closeReceipts.add(Map.of("instrumentId", instrumentId,
                     "status", "SKIPPED_NO_PRICE"));

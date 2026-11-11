@@ -108,7 +108,6 @@ export default function Dashboard() {
     indicators: liveIndicators,
     accountSnapshots,
     accountPositions,
-    ticks,
     portfolio,
     connected,
   } = useMarketData()
@@ -301,39 +300,26 @@ export default function Dashboard() {
                   <TableCell>账户 / 合约</TableCell>
                   <TableCell align="right">净</TableCell>
                   <TableCell align="right">均价</TableCell>
-                  <TableCell align="right">最新</TableCell>
-                  <TableCell align="right">龄</TableCell>
                 </TableRow></TableHead>
                 <TableBody>
                   {Object.values(accountPositions)
                     .filter((position) => position.longQty !== 0 || position.shortQty !== 0)
                     .sort((left, right) => `${left.accountId}:${left.instrumentId}`
                       .localeCompare(`${right.accountId}:${right.instrumentId}`))
-                    .map((position) => {
-                      const tick = ticks[position.instrumentId]
-                      const ageMs = tick?.timestampMs
-                        ? Math.max(0, Date.now() - tick.timestampMs) : null
-                      const tone = ageMs == null ? 'text.disabled'
-                        : ageMs > 5000 ? 'error.main' : ageMs > 1000 ? 'warning.main' : 'text.secondary'
-                      return (
-                        <TableRow key={`${position.accountId}:${position.instrumentId}`}>
-                          <TableCell>
-                            <Typography variant="body2">{position.instrumentId}</Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              {position.accountId} · {position.counterpartyId ?? '-'}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="right">{position.longQty - position.shortQty}</TableCell>
-                          <TableCell align="right">{money(position.avgPrice)}</TableCell>
-                          <TableCell align="right">{tick?.lastPrice ? money(tick.lastPrice) : 'N/A'}</TableCell>
-                          <TableCell align="right" sx={{ color: tone }}>
-                            {ageMs == null ? 'N/A' : `${Math.round(ageMs / 1000)}s`}
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
+                    .map((position) => (
+                      <TableRow key={`${position.accountId}:${position.instrumentId}`}>
+                        <TableCell>
+                          <Typography variant="body2">{position.instrumentId}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {position.accountId} · {position.counterpartyId ?? '-'}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right">{position.longQty - position.shortQty}</TableCell>
+                        <TableCell align="right">{money(position.avgPrice)}</TableCell>
+                      </TableRow>
+                    ))}
                   {Object.values(accountPositions).length === 0 && (
-                    <TableRow><TableCell colSpan={5}>等待账户持仓快照</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={3}>等待账户持仓快照</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>

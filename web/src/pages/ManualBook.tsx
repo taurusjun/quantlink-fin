@@ -125,10 +125,18 @@ export default function ManualBook() {
   const [newPrice, setNewPrice] = useState('0')
   const [newQty, setNewQty] = useState('1')
   const [newTif, setNewTif] = useState('DAY')
+  const [newQuote, setNewQuote] = useState<{
+    instrumentId: string
+    exchange: string
+    lastPrice: number
+    bidPrice: number
+    askPrice: number
+    timestampMs: number
+    counterpartyId?: string
+  } | null>(null)
   const [newPreview, setNewPreview] = useState<ManualPreview | null>(null)
   const [newConfirm, setNewConfirm] = useState(false)
   const [newBusy, setNewBusy] = useState(false)
-  const [ticks, setTicks] = useState<Record<string, { lastPrice: number }>>({})
   const [reduceAccount, setReduceAccount] = useState('')
   const [reduceState, setReduceState] = useState<Record<string, string>>({})
   const [reduceBusy, setReduceBusy] = useState(false)
@@ -151,10 +159,39 @@ export default function ManualBook() {
   useEffect(() => {
     load()
     loadState()
-    apiGet<Array<{ instrumentId: string; lastPrice: number }>>('/api/v1/market/ticks')
-      .then((rows) => setTicks(Object.fromEntries(rows.map((row) => [row.instrumentId, row]))))
-      .catch(() => setTicks({}))
   }, [load, loadState])
+
+  useEffect(() => {
+    if (!newOpen || !newAccount || !newInstrument) {
+      setNewQuote(null)
+      return
+    }
+    let cancelled = false
+    let timer: number | undefined
+    const loadQuote = () => {
+      apiGet<{
+        instrumentId: string
+        exchange: string
+        lastPrice: number
+        bidPrice: number
+        askPrice: number
+        timestampMs: number
+        counterpartyId?: string
+      }>(`/api/v1/manual-book/quote?accountId=${encodeURIComponent(newAccount)}&instrumentId=${encodeURIComponent(newInstrument)}`)
+        .then((quote) => {
+          if (cancelled) return
+          setNewQuote(quote)
+          if (quote.lastPrice > 0) setNewPrice(String(quote.lastPrice))
+        })
+        .catch(() => { /* no scoped quote: keep manual price */ })
+    }
+    loadQuote()
+    timer = window.setInterval(loadQuote, 1000)
+    return () => {
+      cancelled = true
+      if (timer) window.clearInterval(timer)
+    }
+  }, [newOpen, newAccount, newInstrument])
 
   useEffect(() => {
     if (!reduceAccount && data?.books.length) setReduceAccount(data.books[0].account_id)
@@ -192,11 +229,10 @@ export default function ManualBook() {
     const short = Number(position.short_qty ?? 0)
     const side = long > 0 ? 'S' : 'B'
     const qty = long > 0 ? long : short
-    const tick = ticks[position.instrument_id]
     setClose(position)
     setCloseSide(side)
     setCloseQty(String(qty))
-    setClosePrice(String(tick?.lastPrice && tick.lastPrice > 0 ? tick.lastPrice : position.avg_price))
+    setClosePrice(String(position.avg_price ?? 0))
     setClosePreview(null)
     setCloseConfirm(false)
   }
@@ -302,7 +338,7 @@ export default function ManualBook() {
     setNewInstrument('au2612')
     setNewSide('B')
     setNewOffset('OPEN')
-    setNewPrice(String(ticks.au2612?.lastPrice ?? 0))
+    setNewPrice('0')
     setNewQty('1')
     setNewTif('DAY')
     setNewPreview(null)
@@ -506,10 +542,8 @@ export default function ManualBook() {
             </TextField>
             <TextField label="合约" value={newInstrument}
               onChange={(event) => {
-                const instrument = event.target.value
-                setNewInstrument(instrument)
-                const tick = ticks[instrument]
-                if (tick?.lastPrice) setNewPrice(String(tick.lastPrice))
+                setNewInstrument(event.target.value)
+                setNewPrice('0')
                 setNewPreview(null)
               }} fullWidth />
             <Stack direction="row" spacing={1}>
@@ -537,7 +571,9 @@ export default function ManualBook() {
                 <MenuItem value="FOK">FOK</MenuItem>
               </TextField>
               <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
-                规则：{venueForAccount(newAccount)} · 交易所 SHFE
+                柜台：{newQuote?.counterpartyId ?? venueForAccount(newAccount)}
+                {' · '}交易所 {newQuote?.exchange ?? '-'}
+                {newQuote ? ` · 买一 ${money(newQuote.bidPrice)} / 卖一 ${money(newQuote.askPrice)}` : ' · 无 scoped 行情'}
               </Typography>
             </Stack>
             {newPreview && (

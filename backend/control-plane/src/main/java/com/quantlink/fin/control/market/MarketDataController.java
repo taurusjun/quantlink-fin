@@ -3,6 +3,7 @@ package com.quantlink.fin.control.market;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -37,17 +38,34 @@ public class MarketDataController {
     }
 
     @GetMapping("/ticks")
-    public List<MarketDataService.Tick> ticks() {
-        return marketData.snapshot();
+    public MarketDataService.Tick tick(@RequestParam String counterpartyId,
+                                       @RequestParam String exchange,
+                                       @RequestParam String instrumentId) {
+        // Scoped read: callers must name the venue and exchange. There is no
+        // global instrument tick because the same symbol may trade on several
+        // venues at different prices.
+        MarketDataService.Tick tick = marketData.tick(counterpartyId, exchange, instrumentId);
+        if (tick == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND, "scoped tick not found");
+        }
+        return tick;
     }
 
     @GetMapping("/status")
     public Map<String, Object> status() {
-        return Map.of("sessions", marketData.sessions(), "instruments", marketData.snapshot().size());
+        return Map.of("sessions", marketData.sessions(),
+            "instruments", marketData.scopedInstrumentCount());
     }
 
     @PostMapping("/ticks")
     public Map<String, Object> tick(@RequestBody TickRequest request) {
+        if (request.counterpartyId() == null || request.counterpartyId().isBlank()
+            || request.exchange() == null || request.exchange().isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST,
+                "counterpartyId and exchange are required");
+        }
         MarketDataService.Tick tick = new MarketDataService.Tick(
             request.instrumentId(), request.lastPrice(), request.bidPrice(), request.askPrice(),
             request.bidQty(), request.askQty(), Instant.now().toEpochMilli(),

@@ -109,7 +109,7 @@ public class MarketDataService {
         basePrices.put("ag2706", 11850.0);
     }
 
-    public synchronized void accept(Tick tick) {
+    private synchronized void accept(Tick tick) {
         Tick existing = latest.get(tick.instrumentId());
         if (isSyntheticSource(tick.source()) && existing != null
             && isRealSource(existing.source())) {
@@ -129,7 +129,8 @@ public class MarketDataService {
         } else if (!previousSource.equals(source)) {
             instrumentSource.put(tick.instrumentId(), "*");
         }
-        broadcaster.broadcast(toJson(tick));
+        // No unscoped tick is broadcast to the management UI. Consumers must
+        // query a concrete counterparty/exchange scope.
         // SimLocal is retired. SimVenue owns its matching in its own service;
         // the management plane must not feed venue ticks into an in-process
         // SimExchange (that would create a hidden second matching venue).
@@ -146,8 +147,9 @@ public class MarketDataService {
         }
     }
 
-    public synchronized List<Tick> snapshot() {
-        return List.copyOf(latest.values());
+    /** Number of instrument/venue scopes, never a global instrument count. */
+    public synchronized int scopedInstrumentCount() {
+        return scoped.size() + scopedVenue.size();
     }
 
     /** Scoped tick for a concrete counterparty/exchange/instrument triple. */
@@ -198,16 +200,6 @@ public class MarketDataService {
         long newest = 0;
         for (Tick tick : latest.values()) newest = Math.max(newest, tick.timestampMs());
         return newest <= 0 ? -1 : Math.max(0, System.currentTimeMillis() - newest);
-    }
-
-    /**
-     * Unscoped lookup kept for callers that have no account context. It is
-     * deliberately ambiguous-aware: when several venues quote the instrument it
-     * returns null so callers cannot silently use another venue's price.
-     */
-    public synchronized Tick tick(String instrumentId) {
-        if ("*".equals(instrumentSource.get(instrumentId))) return null;
-        return latest.get(instrumentId);
     }
 
     public synchronized int sessions() {

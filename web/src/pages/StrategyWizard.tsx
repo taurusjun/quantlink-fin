@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
 import CommonConfigFields, {
   commonConfigToValues,
@@ -42,6 +42,24 @@ type Indicator = {
   enabled: boolean
 }
 
+type SourceDetail = {
+  strategy: {
+    id: string
+    name: string
+    strategyType?: string
+    configJson?: string
+    target?: string | null
+  }
+  pairConfig?: {
+    leg1?: string
+    leg2?: string
+    price_ratio?: number
+    tick_size?: number
+    max_pair_position?: number
+  } | null
+  indicators?: Array<{ id: string }>
+}
+
 const STEPS = ['基本信息', '标的与合约', '风险与模式', '指标与通用配置', '账户与部署']
 
 const TYPES = [
@@ -62,6 +80,11 @@ function systemStrategyId(name: string) {
 
 export default function StrategyWizard() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const editId = searchParams.get('edit') ?? ''
+  const copyFrom = searchParams.get('copyFrom') ?? ''
+  const sourceId = editId || copyFrom
+  const isEdit = Boolean(editId)
   const [step, setStep] = useState(0)
   const [name, setName] = useState('')
   const [type, setType] = useState('option_quoting')
@@ -81,6 +104,7 @@ export default function StrategyWizard() {
   const [globalLoaded, setGlobalLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [sourceLoaded, setSourceLoaded] = useState(false)
 
   useEffect(() => {
     apiGet<Context[]>('/api/v1/execution/contexts')
@@ -97,6 +121,39 @@ export default function StrategyWizard() {
       })
       .catch(() => setContexts([]))
   }, [])
+
+  useEffect(() => {
+    if (!sourceId) return
+    let cancelled = false
+    apiGet<SourceDetail>(`/api/v1/strategy-center/strategies/${encodeURIComponent(sourceId)}`)
+      .then((data) => {
+        if (cancelled) return
+        let sourceConfig: Record<string, unknown> = {}
+        try {
+          sourceConfig = JSON.parse(data.strategy.configJson || '{}')
+        } catch {
+          sourceConfig = {}
+        }
+        const sourceName = String(sourceConfig.displayName ?? data.strategy.name ?? sourceId)
+        setName(isEdit ? sourceName : `${sourceName} 副本`)
+        setType(data.strategy.strategyType ?? 'option_quoting')
+        const pair = data.pairConfig
+        const targetParts = String(data.strategy.target ?? '').split(' / ')
+        setUnderlying(String(pair?.leg1 ?? sourceConfig.underlying ?? targetParts[0] ?? 'au2612'))
+        if (pair?.leg2) setLeg2(pair.leg2)
+        setExpiry(String(sourceConfig.expiry ?? '202612'))
+        const quoting = (sourceConfig.quoting ?? {}) as Record<string, unknown>
+        setMaxPosition(String(quoting.maxPosition ?? 20))
+        setMaxLoss(String(quoting.maxLoss ?? 0))
+        setMode(String(sourceConfig.mode ?? 'SHADOW'))
+        setSelectedIndicators((data.indicators ?? []).map((item) => item.id))
+        setSourceLoaded(true)
+      })
+      .catch(() => {
+        if (!cancelled) setError('加载源策略失败')
+      })
+    return () => { cancelled = true }
+  }, [sourceId, isEdit])
 
   useEffect(() => {
     apiGet<InstrumentOption[]>('/api/v1/instruments')
@@ -141,10 +198,34 @@ export default function StrategyWizard() {
 
   const create = async () => {
     if (!name.trim()) return
+    if (!isEdit && sourceId && !sourceLoaded) {
+      setError('源策略加载中，请稍后')
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      const strategyId = systemStrategyId(name)
+      const strategyId = editId || systemStrategyId(name)
+      if (isEdit) {
+        await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}`, {
+          name: name.trim(),
+          strategyType: type,
+          configJson: JSON.stringify({ ...config, displayName: name.trim() }),
+        })
+        if (type === 'futures_pair') {
+          await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/pair-config`, {
+            leg1: underlying.trim(),
+            leg2: leg2.trim(),
+            priceRatio: 1,
+            tickSize: 1,
+            maxPairPosition: Number(maxPosition) || 1,
+            entrySpread: 0.2,
+            exitSpread: 0.1,
+          })
+        }
+        navigate('/strategy-center')
+        return
+      }
       await apiPost('/api/v1/strategies', {
         name: strategyId,
         strategyType: type,
@@ -219,9 +300,11 @@ export default function StrategyWizard() {
 
   return (
     <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
-      <Typography variant="h5">新建策略</Typography>
+      <Typography variant="h5">{isEdit ? '编辑策略' : copyFrom ? '复制策略' : '新建策略'}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        策略 ID 由系统分配；指标从指标中心选择，通用执行/风控参数可继承或覆盖。
+        {isEdit
+          ? '编辑沿用新建策略向导；柜台/账户不可变更，需换柜台请使用复制策略。'
+          : '策略 ID 由系统分配；指标从指标中心选择，通用执行/风控参数可继承或覆盖。'}
       </Typography>
       <Stepper activeStep={step} alternativeLabel sx={{ mb: 3 }}>
         {STEPS.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
@@ -314,16 +397,22 @@ export default function StrategyWizard() {
           )}
           {step === 4 && (
             <Stack spacing={2}>
-              <TextField select label="账户与规则" value={orsId} onChange={(e) => setOrsId(e.target.value)}>
-                <MenuItem value="">暂不部署</MenuItem>
-                {contexts.map((context) => (
-                  <MenuItem key={context.ors_id} value={context.ors_id}>
-                    {context.account_name ?? context.account_id} · {context.venue_name ?? context.venue_id}
-                  </MenuItem>
-                ))}
-              </TextField>
+              {isEdit ? (
+                <Alert severity="info">编辑模式不改变柜台/账户、部署目标和版本；需要换柜台请使用“复制策略”。</Alert>
+              ) : (
+                <TextField select label="账户与柜台" value={orsId} onChange={(e) => setOrsId(e.target.value)}>
+                  <MenuItem value="">暂不部署</MenuItem>
+                  {contexts.map((context) => (
+                    <MenuItem key={context.ors_id} value={context.ors_id}>
+                      {context.account_name ?? context.account_id} · {context.venue_name ?? context.venue_id}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
               <Alert severity="info">
-                创建后部署为 INACTIVE；到策略中心/详情点击「激活」才会开始运行。SimLocal 已从可选柜台移除。
+                {isEdit
+                  ? '保存后仅更新策略配置，不重新绑定柜台。'
+                  : '创建后部署为 INACTIVE；到策略中心/详情点击「激活」才会开始运行。SimLocal 已从可选柜台移除。'}
               </Alert>
               <Typography variant="body2">名称：{name || '-'}</Typography>
               <Typography variant="body2">类型：{type}</Typography>
@@ -342,7 +431,9 @@ export default function StrategyWizard() {
           <Button disabled={step === 0} onClick={() => setStep((value) => value - 1)}>上一步</Button>
           {step < STEPS.length - 1
             ? <Button variant="contained" disabled={!canNext} onClick={() => setStep((value) => value + 1)}>下一步</Button>
-            : <Button variant="contained" disabled={busy || !name.trim()} onClick={create}>创建策略</Button>}
+            : <Button variant="contained" disabled={busy || !name.trim()} onClick={create}>
+                {isEdit ? '保存修改' : copyFrom ? '复制并部署' : '创建策略'}
+              </Button>}
         </Stack>
       </Stack>
     </Box>

@@ -81,7 +81,7 @@ public class TradingController {
     private final InstrumentSessionMapper sessionMapper;
     private final com.quantlink.fin.control.market.TradingSessionOverrideService sessionOverrides;
     private final InstrumentMarginMapper instrumentMargins;
-    private final MarketDataService marketData;
+    private final com.quantlink.fin.control.market.ScopedQuoteService scopedQuotes;
     private final ReconciliationGateService reconciliationGate;
     private final ApprovalGuard approvalGuard;
     private final AccountAccessService accountAccess;
@@ -96,7 +96,7 @@ public class TradingController {
                              InstrumentSessionMapper sessionMapper,
                              com.quantlink.fin.control.market.TradingSessionOverrideService sessionOverrides,
                              InstrumentMarginMapper instrumentMargins,
-                             MarketDataService marketData,
+                             com.quantlink.fin.control.market.ScopedQuoteService scopedQuotes,
                              ReconciliationGateService reconciliationGate,
                              ApprovalGuard approvalGuard,
                              AccountAccessService accountAccess,
@@ -113,7 +113,7 @@ public class TradingController {
         this.sessionMapper = sessionMapper;
         this.sessionOverrides = sessionOverrides;
         this.instrumentMargins = instrumentMargins;
-        this.marketData = marketData;
+        this.scopedQuotes = scopedQuotes;
         this.reconciliationGate = reconciliationGate;
         this.approvalGuard = approvalGuard;
         this.accountAccess = accountAccess;
@@ -547,7 +547,8 @@ public class TradingController {
                 }
             }
             double reference = 0;
-            MarketDataService.Tick quote = marketData.tick(request.instrumentId());
+            MarketDataService.Tick quote = scopedQuotes.forAccount(
+                request.accountId(), request.instrumentId());
             if (quote != null) reference = quote.lastPrice();
             if (reference <= 0) {
                 reasons.add("缺少最新行情，禁止开仓");

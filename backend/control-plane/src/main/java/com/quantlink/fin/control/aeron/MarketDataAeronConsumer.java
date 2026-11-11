@@ -115,11 +115,12 @@ public class MarketDataAeronConsumer {
             bidPrices, bidQtys, askPrices, askQtys,
             message.volume(), message.openInterest()
         );
-        if (counterpartyId == null) {
-            marketData.accept(tick);
-        } else {
-            marketData.accept(tick, counterpartyId);
+        if (counterpartyId == null || counterpartyId.isBlank()) {
+            // Unscoped streams cannot be attributed to a venue; drop rather
+            // than exposing a global instrument price.
+            return;
         }
+        marketData.accept(tick, counterpartyId);
     }
 
     private record RouteSubscriber(MarketDataSubscriber subscriber, String counterpartyId) {
