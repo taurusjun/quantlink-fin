@@ -62,6 +62,141 @@ decoded indicator_id -> indicator_defs.strategy_id
 不匹配则丢弃 + 告警 + 计数
 ```
 
+### 2.5 三层指标与市场维度
+
+建议把“指标”拆成三层，但这三层是**归属/可见性层**，不是行情作用域：
+
+```text
+GLOBAL           跨策略可见；可以是模板、聚合值或指定唯一生产者的共享指标
+COUNTERPARTY     绑定 counterparty_id（可再加 exchange）的柜台指标
+STRATEGY_PRIVATE 绑定 strategy_id/account_id 的策略私有指标
+```
+
+行情维度仍然必须独立存在：
+
+```text
+counterparty_id
+exchange
+instrument_id       具体合约，例如 au2612C920
+underlying_id       标的，例如 au2612
+expiry / call_put / strike  期权元数据，从 instrument 主数据取
+timeframe
+```
+
+规则：
+
+1. **GLOBAL 不能等于“无行情作用域”**
+   - 如果同一 `au2612` 在 SIMNOW/SIMSHENGLI/SIMVENUE 价格不同，全局指标不能只存一个未标注的值。
+   - 要么是明确的聚合值（写明成员和聚合规则），要么是“公共定义 + 每个柜台一个实例”。
+
+2. **COUNTERPARTY 指标**
+   - 必须带 `counterparty_id`，并建议带 `exchange`。
+   - 由该柜台对应的 Agent/生产者计算。
+   - 只允许该柜台的行情驱动，不能回退到其他柜台。
+
+3. **STRATEGY_PRIVATE 指标**
+   - 带 `strategy_id`，并继承策略绑定的 `counterparty_id/account_id`。
+   - 只能由该策略 Agent 发布。
+   - 策略配置里的 `indicators` 应该引用私有实例；引用公共指标时必须显式带柜台作用域。
+
+### 推荐数据模型
+
+```text
+indicator_definition          -- 公共定义/模板，不含行情值
+  definition_id
+  indicator_type
+  name
+  underlying_id
+  exchange
+  params_json
+  timeframe
+
+indicator_scope               -- 具体的生产者/可见性/行情作用域
+  scope_id
+  definition_id
+  scope_type                -- GLOBAL / COUNTERPARTY / STRATEGY
+  counterparty_id           -- COUNTERPARTY/STRATEGY 必填；GLOBAL 聚合可为空
+  account_id
+  strategy_id               -- STRATEGY 必填
+  producer_id               -- 唯一生产者
+  aggregation_rule          -- 仅 GLOBAL 聚合使用
+  enabled
+  UNIQUE (definition_id, scope_type, counterparty_id, account_id, strategy_id)
+
+indicator_value
+  scope_id                  -- 值挂在 scope，不直接挂在 definition
+  ts
+  value
+  status                    -- OK / STALE / NO_DATA
+```
+
+如果暂时不拆表，至少要在现有 `indicator_defs` 上补：
+
+```text
+scope_type
+counterparty_id
+exchange
+underlying_id
+instrument_id
+producer_id
+aggregation_rule
+```
+
+并保证：
+
+```text
+私有指标：counterparty_id = 策略绑定柜台
+柜台指标：counterparty_id 非空
+全局聚合：aggregation_rule + 成员范围明确
+```
+
+### 公共定义相同、不同柜台行情怎么驱动
+
+推荐：
+
+```text
+一个公共 definition
+  -> N 个 counterparty scope
+  -> 每个 scope 有自己的 producer 和 value
+```
+
+例如：
+
+```text
+definition: EMA(au2612, 13/51)
+  scope: SIMNOW/SHFE      producer=agent-simnow-01
+  scope: SIMSHENGLI/SHFE  producer=agent-shengli-01
+  scope: SIMVENUE/SHFE    producer=agent-simvenue-01
+```
+
+每个 scope 只读自己的 `(counterparty, exchange, au2612)` 行情，分别发布。  
+如果页面要显示一个“全局值”，必须明确它来自：
+
+- 当前选中的柜台，还是
+- 聚合规则（例如最新更新时间优先、指定主柜台、加权等）
+
+不能把三个柜台的值互相覆盖。
+
+### 合约/品种维度
+
+需要，但用途不同：
+
+```text
+instrument_id：具体行情和指标计算对象，必填
+underlying_id：期权标的/价差组合的标的，期权指标必填
+product_id：品种聚合/页面分组，可从 instrument 主数据派生，通常不必单独存
+exchange：同一合约的交易所维度，应随 counterparty 一起校验
+```
+
+因此建议的最小业务键：
+
+```text
+definition_id + scope_type + counterparty_id + exchange
+              + instrument_id/underlying_id + timeframe
+```
+
+`symbol` 文本不能单独作为唯一键，因为它无法区分柜台、交易所和期权行权价。
+
 ## 3. 代码修改点
 
 ### 3.1 `IndicatorDefMapper`
