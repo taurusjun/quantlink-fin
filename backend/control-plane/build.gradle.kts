@@ -24,4 +24,7 @@ dependencies {
     testImplementation("org.testcontainers:junit-jupiter:1.20.4")
     testImplementation(project(":backend:ors-core"))
     testImplementation(project(":backend:sim-exchange"))
+    // Contract test: writes a version through the API and then loads it with the
+    // runner's own config loader (write path -> read path in one assertion).
+    testImplementation(project(":backend:runtime-runner"))
 }

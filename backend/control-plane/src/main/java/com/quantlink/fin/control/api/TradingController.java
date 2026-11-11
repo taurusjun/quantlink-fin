@@ -163,7 +163,10 @@ public class TradingController {
     @PutMapping("/strategies/{id}")
     public Map<String, Object> updateStrategy(@PathVariable String id,
                                                @RequestBody StrategyRequest request, Principal principal) {
-        Map<String, Object> existing = mapper.findStrategy(id);
+        // A: the version snapshot is the effective config; the base column is
+        // only a creation template. Reading the base here would revert a config
+        // written through the version API on a name-only edit.
+        Map<String, Object> existing = strategyCenter.findStrategy(id);
         if (existing == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
         }

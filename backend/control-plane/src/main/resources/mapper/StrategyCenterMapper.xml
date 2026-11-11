@@ -32,11 +32,12 @@
 
     <sql id="strategySelect">
         SELECT s.id, s.name, s.strategy_type, s.status, s.version,
-               s.config_json::text AS config_json,
+               COALESCE(cv.config_json, s.config_json)::text AS config_json,
                CASE WHEN s.strategy_type = 'futures_pair'
-                    THEN COALESCE(NULLIF(s.config_json->>'leg1', ''), s.config_json->>'underlying')
-                         || ' / ' || COALESCE(s.config_json->>'leg2', '')
-                    ELSE s.config_json->>'underlying'
+                    THEN COALESCE(NULLIF((COALESCE(cv.config_json, s.config_json))->>'leg1', ''),
+                                  (COALESCE(cv.config_json, s.config_json))->>'underlying')
+                         || ' / ' || COALESCE((COALESCE(cv.config_json, s.config_json))->>'leg2', '')
+                    ELSE (COALESCE(cv.config_json, s.config_json))->>'underlying'
                END AS target,
                s.current_version, s.strategy_status, s.deployment_status,
                s.parent_strategy_id, s.forked_from_version,
@@ -65,6 +66,9 @@
         FROM strategies s
         LEFT JOIN accounts a ON a.id = s.bound_account_id
         LEFT JOIN venue_configs v ON v.id = s.bound_counterparty_id
+        -- Single source of truth: the snapshot of the current version.
+        LEFT JOIN strategy_versions cv
+               ON cv.strategy_id = s.id AND cv.version = s.current_version
         LEFT JOIN LATERAL (
             SELECT deployment_id, generation, status, actual_state, target_agent_id, target_ors_id
             FROM strategy_deployments
@@ -479,8 +483,12 @@
     <insert id="copyVersionForFork">
         INSERT INTO strategy_versions
             (strategy_id, version, config_json, parent_version, created_by, change_note)
-        SELECT #{newId}, #{version}, config_json, version, #{createdBy}, #{changeNote}
-        FROM strategies WHERE id = #{sourceId}
+        SELECT #{newId}, #{version}, COALESCE(cv.config_json, s.config_json),
+               s.current_version, #{createdBy}, #{changeNote}
+        FROM strategies s
+        LEFT JOIN strategy_versions cv
+               ON cv.strategy_id = s.id AND cv.version = s.current_version
+        WHERE s.id = #{sourceId}
         ON CONFLICT (strategy_id, version) DO NOTHING
     </insert>
 

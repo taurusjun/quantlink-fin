@@ -15,6 +15,7 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Testcontainers(disabledWithoutDocker = true)
 class SchemaIntegrationTest {
@@ -22,15 +23,13 @@ class SchemaIntegrationTest {
     static final PostgreSQLContainer<?> POSTGRES =
         new PostgreSQLContainer<>("postgres:16-alpine");
 
+    private static boolean schemaReady;
+
     @Test
     void tradePrimaryKeyAndPositionDirectionsAreEnforcedByPostgres() throws Exception {
         try (Connection connection = DriverManager.getConnection(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
-            Path schema = Path.of("../../tools/db/schema-shadow.sql");
-            if (!Files.isRegularFile(schema)) {
-                schema = Path.of("tools/db/schema-shadow.sql");
-            }
-            ScriptUtils.executeSqlScript(connection, new FileSystemResource(schema));
+            ensureSchema(connection);
 
             String[] statements = {
                 "INSERT INTO accounts (id, name) VALUES ('A1', 'account 1')",
@@ -75,5 +74,45 @@ class SchemaIntegrationTest {
                 assertEquals(110.0, position.getDouble("short_avg_price"), 1e-9);
             }
         }
+    }
+
+    @Test
+    void strategyVersionsAreUniquePerStrategy() throws Exception {
+        try (Connection connection = DriverManager.getConnection(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            ensureSchema(connection);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("INSERT INTO strategies (id, name, strategy_type) "
+                    + "VALUES ('S1', 'schema test', 'option_quoting')");
+                statement.execute("INSERT INTO strategy_versions "
+                    + "(strategy_id, version, config_json, created_by) "
+                    + "VALUES ('S1', 'v1', '{}'::jsonb, 'test')");
+                assertThrows(java.sql.SQLException.class, () -> statement.execute(
+                    "INSERT INTO strategy_versions "
+                        + "(strategy_id, version, config_json, created_by) "
+                        + "VALUES ('S1', 'v1', '{}'::jsonb, 'test')"));
+            }
+        }
+    }
+
+    /**
+     * Applies the baseline plus the V2 migrations that the production schema
+     * needs. Without these the strategy center tables do not exist in the test
+     * database, which is how the version/config mismatch escaped review.
+     */
+    private static void ensureSchema(Connection connection) {
+        if (schemaReady) return;
+        Path root = Path.of("../../tools/db");
+        if (!Files.isDirectory(root)) root = Path.of("tools/db");
+        ScriptUtils.executeSqlScript(connection,
+            new FileSystemResource(root.resolve("schema-shadow.sql")));
+        for (String name : new String[] {
+            "t037-strategy-center-v2", "t046-strategy-center-v2-safe",
+            "t050-trade-dlq", "t051-book-id-unify", "t053-position-ledger",
+            "t054-fee-offset-model", "t055-version-config-snapshot"}) {
+            ScriptUtils.executeSqlScript(connection,
+                new FileSystemResource(root.resolve("migrate-" + name + ".sql")));
+        }
+        schemaReady = true;
     }
 }

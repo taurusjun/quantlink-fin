@@ -365,7 +365,15 @@ public class StrategyCenterController {
         }
         String parent = string(source.get("current_version"));
         String actor = authentication == null ? "system" : authentication.getName();
-        mapper.insertVersion(id, version, config, parent, actor,
+        // A is the single source of truth: the version row is a full snapshot,
+        // built from the current effective config plus this patch.
+        String fullConfig;
+        try {
+            fullConfig = StrategyConfigMerge.merge(string(source.get("config_json")), config);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+        mapper.insertVersion(id, version, fullConfig, parent, actor,
             body.getOrDefault("changeNote", ""));
         mapper.setCurrentVersion(id, version);
         audit.insert(actor, "STRATEGY_VERSION", id,
