@@ -731,6 +731,265 @@ indicatorScopeId=对应实例
 
 策略私有指标仍由策略 Runner 自己计算。
 
+### 3.11 示例：EMA(au2612)@SIMNOW 从定义到计算
+
+以 `EMA`、周期 13、1 分钟、`last`、合约 `au2612`、交易所 `SHFE`、柜台 `SIMNOW` 为例。
+
+#### 四层对象
+
+| 层 | 例子 | 存放位置 | 谁创建 | 何时创建 |
+|---|---|---|---|---|
+| 运算函数 | `EMA(series, period)` | Java 代码 + OperatorRegistry | 开发人员 | 发布版本时 |
+| 指标定义 | `EMA(au2612, 13, 1m)` | `indicator_definition` 表 | 用户/策略向导/API | 配置指标时 |
+| 柜台作用域 | `EMA(au2612, 13, 1m) @ SIMNOW` | `indicator_scope` 表 | 绑定柜台时 | 创建 scope 时 |
+| 指标值 | `500.71` | `indicator_value` / history 表 | counterparty producer | 行情触发计算时 |
+
+#### 1. EMA 运算函数写在哪里
+
+EMA 的算法本身写在代码里，例如：
+
+```java
+public final class EmaOperator implements IndicatorOperator {
+    @Override
+    public String code() {
+        return "EMA";
+    }
+
+    @Override
+    public double compute(double previous, double close, int period) {
+        double alpha = 2.0 / (period + 1);
+        return alpha * close + (1 - alpha) * previous;
+    }
+}
+```
+
+它只描述：
+
+```text
+输入：上一期 EMA、当前收盘价、周期
+输出：本期 EMA
+```
+
+它不知道：
+
+```text
+au2612
+SIMNOW
+SHFE
+1 分钟
+```
+
+所以 `EMA` 是**无合约、无柜台的运算函数**，不是一条指标值。
+
+#### 2. 输入 au2612 后成为 EMA(au2612)
+
+当用户在指标中心或策略向导里选择：
+
+```text
+指标类型：EMA
+合约：au2612
+交易所：SHFE
+周期：13
+时间框架：1m
+价格字段：last
+```
+
+这时写入一条 **指标定义**：
+
+```text
+indicator_definition
+  id             = def-ema-au2612-13-1m
+  operator_code  = EMA
+  exchange       = SHFE
+  instrument_id  = au2612
+  params_json    = {"period":13,"field":"last","timeframe":"1m"}
+  name           = "EMA(au2612, 13, 1m)"
+```
+
+这一步才是：
+
+```text
+EMA  +  au2612  ->  EMA(au2612, 13, 1m)
+```
+
+关键点：
+
+- 不是修改 EMA 运算函数
+- 不是每个 tick 创建一次定义
+- 是配置阶段创建一条定义记录
+- `au2612` 是 **input binding**，不是 EMA 算法的一部分
+
+#### 3. 与 SIMNOW 关联后成为 EMA(au2612)@SIMNOW
+
+定义本身仍然没有柜台。绑定 SIMNOW 时再写一条 **scope**：
+
+```text
+indicator_scope
+  id              = scope-simnow-ema-au2612-13-1m
+  definition_id   = def-ema-au2612-13-1m
+  scope_type      = COUNTERPARTY
+  counterparty_id = SIMNOW
+  strategy_id     = NULL
+  producer_id     = agent-simnow-01
+  status          = ENABLED
+```
+
+唯一约束：
+
+```text
+(definition_id, counterparty_id, strategy_id)
+```
+
+因此：
+
+```text
+同一个 EMA(au2612, 13, 1m)
+  @ SIMNOW     -> scope A
+  @ SIMSHENGLI -> scope B
+```
+
+它们共享定义，但值完全独立。
+
+显示名称是派生的：
+
+```text
+def name:  EMA(au2612, 13, 1m)
+scope 显示: EMA(au2612, 13, 1m) @ SIMNOW
+```
+
+不要为每个柜台再单独取一个指标名。
+
+#### 4. 谁负责触发 SIMNOW 的 au2612 计算
+
+由 SIMNOW 的 `CounterpartyIndicatorProducer` 负责，不是策略 Runner。
+
+Producer 启动时加载自己的 scope：
+
+```sql
+SELECT s.id AS scope_id, s.definition_id, d.operator_code,
+       d.exchange, d.instrument_id, d.params_json
+FROM indicator_scope s
+JOIN indicator_definition d ON d.id = s.definition_id
+WHERE s.scope_type = 'COUNTERPARTY'
+  AND s.counterparty_id = 'SIMNOW'
+  AND s.status = 'ENABLED';
+```
+
+然后建立订阅索引：
+
+```text
+(SIMNOW, SHFE, au2612)
+  -> scope-simnow-ema-au2612-13-1m
+```
+
+行情到达：
+
+```text
+CTP tick:
+  counterparty = SIMNOW
+  exchange     = SHFE
+  instrument   = au2612
+  last         = 505.0
+  ts           = ...
+```
+
+Producer 的处理顺序：
+
+```text
+1. 用精确 key 路由：(SIMNOW, SHFE, au2612)
+2. 找到该 key 下的所有 scope
+3. 更新对应 scope 的 1 分钟 bar
+4. bar 收盘时取出 close
+5. 用 EMA 定义里的 period=13 计算
+6. 写入/发布 scope 的值
+```
+
+EMA 计算：
+
+```text
+alpha = 2 / (13 + 1) = 0.142857
+ema_t = alpha * close_t + (1 - alpha) * ema_{t-1}
+```
+
+例如前 13 根 bar 的收盘均值是 500.00：
+
+```text
+close = 505.00
+ema   = 0.142857 * 505.00 + 0.857143 * 500.00
+      = 500.714
+```
+
+发布消息：
+
+```text
+IndicatorValue
+  scopeId       = scope-simnow-ema-au2612-13-1m
+  definitionId  = def-ema-au2612-13-1m
+  counterparty  = SIMNOW
+  exchange      = SHFE
+  instrument    = au2612
+  value         = 500.714
+  asOf          = bar close time
+  producerId    = agent-simnow-01
+  status        = OK
+```
+
+消费端：
+
+```text
+IndicatorStreamConsumer
+  -> 校验 scope/producer/counterparty
+  -> 写 indicator_value
+  -> 写 history
+  -> WebSocket 推送
+```
+
+策略和页面只读取这个 scope 的值，不再自己算。
+
+#### 5. 行情没来会怎样
+
+```text
+没有 au2612 tick
+  -> 没有新 bar
+  -> 不计算
+  -> scope 状态为 NO_DATA / STALE
+
+不能用全局行情或 SHFE 其他合约代替
+不能用 0 冒充
+```
+
+#### 6. EMA(13/51) 怎么办
+
+`EMA(au2612, 13/51)` 不是一个单窗口 EMA。推荐拆成：
+
+```text
+EMA(au2612, 13) @ SIMNOW
+EMA(au2612, 51) @ SIMNOW
+```
+
+如果业务需要一个 `13/51` 组合信号，再定义一个 **COMPOSITE**：
+
+```text
+EMA_PAIR(au2612, 13/51) @ SIMNOW
+  members:
+    scope-simnow-ema-au2612-13
+    scope-simnow-ema-au2612-51
+  aggregation:
+    fast - slow
+```
+
+这样每个基础值仍有唯一 owner，组合值也有明确来源。
+
+#### 7. 一句话总结
+
+```text
+EMA 算法写在代码里
+au2612 写在指标定义里
+SIMNOW 写在 scope 里
+值由 SIMNOW 的 producer 在 au2612 tick 到达后计算
+策略只引用 scope，不参与计算
+```
+
 ## 4. 测试矩阵
 
 ### 4.1 当前测试缺口
