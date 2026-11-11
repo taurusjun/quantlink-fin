@@ -178,7 +178,7 @@
 | E2E-B6-001 | AUTO（破坏性） | NOT_RUN | `t030-pair.mjs` 建策略 → 部署 → fork；未加 `--yes` |
 | E2E-B6-002 | MANUAL | NOT_RUN | 缺：删除保护（ACTIVE/持仓/历史 → 409） |
 | E2E-B6-003 | AUTO（破坏性） | NOT_RUN | `t030-pair.mjs` fork 断言；未加 `--yes` |
-| E2E-B6-004 | AUTO | FAIL 11-11（外部在途） | `StrategyVersionContractIT`；该类正被另一对话修改，新增 `versionApiRejectsAnIndicatorOwnedByAnotherStrategy` 当前失败，与版本快照无关 |
+| E2E-B6-004 | AUTO | FAIL 11-11（外部在途） | `StrategyVersionContractIT`；另一对话在 `ac7a6dd` 新增的 `versionApiRejectsAnIndicatorOwnedByAnotherStrategy` 当前失败，与版本快照/回滚无关 |
 | E2E-B6-005 | MANUAL | NOT_RUN | 缺：换 Agent/ORS → 409 |
 | E2E-B6-006 | MANUAL | NOT_RUN | 缺：有持仓改版本 → 409 carry |
 | E2E-B6-007 | MANUAL | NOT_RUN | 缺：`/rollback` API 本身（IT 只验证 pin 后 runner 读取） |
@@ -940,8 +940,9 @@ EXIT=1
 ```
 
 唯一的 FAIL 是 `:backend:control-plane:test --tests '*StrategyVersionContractIT*'`：
-该类正被另一对话修改（新增 `versionApiRejectsAnIndicatorOwnedByAnotherStrategy`），
-当前断言失败，与版本快照/回滚无关。等该改动落地后重跑即恢复；
+另一对话在 `ac7a6dd` 新增的 `versionApiRejectsAnIndicatorOwnedByAnotherStrategy`
+断言失败（`expected true but was false`），与版本快照/回滚无关；
+其余 4 条用例（含快照写入、回滚、唯一约束）均通过。修复后重跑即恢复；
 本次不修改他人未提交文件。12 条 SKIP = 7 条缺 `QF_BASE_URL`（190 不可用）
 + 3 条缺 `QF_WEB_URL`（UI smoke）+ 2 条破坏性用例未加 `--yes`。
 
