@@ -430,15 +430,18 @@ int main(int argc, char** argv) {
                     };
                     if (!fees.empty()) {
                         writeAtomic("-fees.csv",
-                            "instrument,exchange,fee_money_buy,fee_money_sell,"
-                            "fee_volume_buy,fee_volume_sell,multiplier,prevSettle\n",
+                            "instrument,exchange,fee_money_open,fee_money_close,"
+                            "fee_money_close_today,fee_volume_open,fee_volume_close,"
+                            "fee_volume_close_today,multiplier,prevSettle\n",
                             fees, [](std::ofstream& out, const qf::FeeRateSnapshot& fee) {
                                 out << csvField(fee.instrumentId) << ','
                                     << csvField(fee.exchangeId) << ','
                                     << fee.openRatioByMoney << ','
                                     << fee.closeRatioByMoney << ','
+                                    << fee.closeTodayRatioByMoney << ','
                                     << fee.openRatioByVolume << ','
-                                    << fee.closeRatioByVolume << ",1,0\n";
+                                    << fee.closeRatioByVolume << ','
+                                    << fee.closeTodayRatioByVolume << ",1,0\n";
                             });
                     }
                     if (!margins.empty()) {

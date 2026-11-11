@@ -95,13 +95,14 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] T-030-43 策略 PnL 快照与 WebSocket 推送
 - [x] T-030-46 Pair 真实双腿 E2E
 - [x] T-030-47 SimNow 账户定时查询（CTP adapter 30s，`account_pnl_snapshot` 持续更新）
-- [x] T-030-48 费率/保证金刷新（手工验收通过，02:35 timer 待观察）：
+- [x] T-030-48 费率/保证金刷新（SimNow + 盛立均已验收）：
   已改为复用 Agent 现有 CTP 会话生成快照，systemd 只做导入，不再另开 CTP 登录；
   CTP 查询按 1.1 秒流控串行，记录 `ReqQry...` 返回码。
-  2026-11-10 22:56 手工触发得到 `fees=2 margins=2`，已导入 TEST-001：
-  `au2612` 手续费 2 元/手、乘数 1000、昨结 905.0515；
-  `ag2612` 手续费 1e-05、乘数 15、昨结 14928.9574；
-  保证金 au 14%、ag 19%。下一步只需观察 02:35 timer 自动导入。
+  2026-11-11 02:35 timer 自动导入 SimNow；08:34 双账户导入成功：
+  TEST-001 au2612 / ag2612，TEST-SHENGLI au2612 / ag2612 均已更新。
+  新增 `fee_money_open/close/close_today` 与 `fee_volume_*` 列，
+  `ExecutionLedgerService` 按 offset 取费；乘数由合约主数据补齐。
+  盛立 ORS 已于 08:10 恢复 `LOGGED_IN`，不再跳过。
 - [ ] T-030-44 驾驶舱完全数据驱动（组合层仍 2 秒轮询；T-018 图表/数据龄未完整）
 - [ ] T-030-45 SimNow 资金流水/preBalance 与非零出入金验收
 
@@ -122,7 +123,8 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   TEST-001 现在显示 ag2706 `-88`、au2612 `+4`，不再显示 0。
 - [x] OPS-01 fee/margin 工具收回本仓库：
   `ctp-adapter/src/fee_refresh_main.cpp` + `tools/build_ctp_fee.sh`；
-  运行路径 `/opt/quantlink-fin/bin/qf-fee-refresh`，不再引用 quantlink-trading。
+  现已由 CTP adapter 复用 Agent 登录会话生成快照，`qf-fee-refresh` 不再参与
+  定时刷新，避免第二次 CTP 登录踢掉 Agent。
 - [x] 2026-11-10 fee/margin 复用 Agent CTP 会话：
   CTP adapter 在 15:05/02:35 用现有登录查询 fee/margin，原子写
   `/var/lib/quantlink-fin/fee/<account>-fees.csv` / `-margins.csv`；

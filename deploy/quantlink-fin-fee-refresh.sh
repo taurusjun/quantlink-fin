@@ -37,6 +37,22 @@ else
   fi
 fi
 
+account_logged_in() {
+  local account="$1"
+  local topology
+  topology="$(curl -sk -u test_admin:test --max-time 10 \
+    http://127.0.0.1:18081/api/v1/execution/topology 2>/dev/null || true)"
+  printf '%s' "$topology" | python3 -c '
+import json,sys
+try:
+ d=json.load(sys.stdin)
+ print("true" if any(o.get("account_id")==sys.argv[1] and o.get("login_status")=="LOGGED_IN"
+                     for o in d.get("orsInstances",[])) else "false")
+except Exception:
+ print("false")
+' "$account" 2>/dev/null || echo false
+}
+
 wait_fresh_file() {
   local file="$1"
   local i
@@ -58,6 +74,12 @@ refresh_account() {
   local account="$2"
   local fee_file="$FEE_DIR/$account-fees.csv"
   local margin_file="$FEE_DIR/$account-margins.csv"
+
+  if [ "$(account_logged_in "$account")" != "true" ]; then
+    logger -t quantlink-fin-fee-refresh "$name account has no logged-in CTP ORS; skip"
+    printf '%s\n' "[fee-refresh] $name account has no logged-in CTP ORS; skip"
+    return 0
+  fi
 
   if ! wait_fresh_file "$fee_file"; then
     logger -t quantlink-fin-fee-refresh "$name fee snapshot missing/stale: $fee_file"

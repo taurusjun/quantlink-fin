@@ -6,6 +6,7 @@ import com.quantlink.fin.control.market.BookPositionService;
 import com.quantlink.fin.control.market.StrategyPositionService;
 import com.quantlink.fin.control.telemetry.TelemetryService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -102,6 +103,37 @@ class ExecutionLedgerServiceTest {
             anyString());
     }
 
+    @Test
+    void closeTodayUsesCloseTodayRateAndCtpFeeFormula() {
+        Map<String, Object> closeTodayOrder = order();
+        closeTodayOrder.put("offset_flag", "CLOSE_TODAY");
+        when(orders.findOrder(2L)).thenReturn(closeTodayOrder);
+        Map<String, Object> rates = fee();
+        rates.put("fee_money_open", 0.001);
+        rates.put("fee_money_close", 0.002);
+        rates.put("fee_money_close_today", 0.003);
+        rates.put("fee_volume_open", 1.0);
+        rates.put("fee_volume_close", 2.0);
+        rates.put("fee_volume_close_today", 3.0);
+        when(orders.findFee("SIMLOCAL-001", "ag2612")).thenReturn(rates);
+        when(orders.findMultiplier("ag2612")).thenReturn(15.0);
+        when(orders.findPositionLedger("SIMLOCAL-001", "ag2612")).thenReturn(position(0, 15));
+        when(orders.listPositionLedger("SIMLOCAL-001")).thenReturn(List.of(position(0, 13)));
+        when(orders.insertTradeIfAbsent(anyString(), eq("SIMLOCAL-001"), eq("2026-11-09"),
+            eq(2L), eq("ag2612"), eq("B"), eq(11800.0), eq(2), anyDouble(), eq("req-2")))
+            .thenReturn(1);
+
+        service.applyTrade("CTP-3", 2L, "ag2612", "B",
+            11800.0, 2, "req-2", "SIMLOCAL-001");
+
+        ArgumentCaptor<Double> feeCaptor = ArgumentCaptor.forClass(Double.class);
+        verify(orders).insertTradeIfAbsent(anyString(), eq("SIMLOCAL-001"), eq("2026-11-09"),
+            eq(2L), eq("ag2612"), eq("B"), eq(11800.0), eq(2), feeCaptor.capture(),
+            eq("req-2"));
+        // qty * (price * multiplier * money_ratio + volume_fee)
+        org.junit.jupiter.api.Assertions.assertEquals(1068.0, feeCaptor.getValue(), 1e-9);
+    }
+
     private static Map<String, Object> order() {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("account_id", "SIMLOCAL-001");
@@ -115,10 +147,12 @@ class ExecutionLedgerServiceTest {
 
     private static Map<String, Object> fee() {
         Map<String, Object> row = new LinkedHashMap<>();
-        row.put("fee_money_buy", 0.0);
-        row.put("fee_money_sell", 0.0);
-        row.put("fee_volume_buy", 0.0001);
-        row.put("fee_volume_sell", 0.0001);
+        row.put("fee_money_open", 0.0);
+        row.put("fee_money_close", 0.0);
+        row.put("fee_money_close_today", 0.0);
+        row.put("fee_volume_open", 0.0001);
+        row.put("fee_volume_close", 0.0001);
+        row.put("fee_volume_close_today", 0.0001);
         row.put("multiplier", 15.0);
         return row;
     }

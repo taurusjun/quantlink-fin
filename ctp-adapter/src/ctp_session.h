@@ -116,6 +116,8 @@ struct FeeRateSnapshot {
     double openRatioByVolume{};
     double closeRatioByMoney{};
     double closeRatioByVolume{};
+    double closeTodayRatioByMoney{};
+    double closeTodayRatioByVolume{};
 };
 
 struct MarginRateSnapshot {

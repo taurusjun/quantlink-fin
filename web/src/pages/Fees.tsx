@@ -26,10 +26,12 @@ type Fee = {
   account_id: string
   instrument_id: string
   exchange: string
-  fee_money_buy: number
-  fee_money_sell: number
-  fee_volume_buy: number
-  fee_volume_sell: number
+  fee_money_open: number
+  fee_money_close: number
+  fee_money_close_today: number
+  fee_volume_open: number
+  fee_volume_close: number
+  fee_volume_close_today: number
   multiplier: number
   prev_settle: number
 }
@@ -87,10 +89,12 @@ export default function Fees() {
     try {
       await apiPut(`/api/v1/instrument-fees/${encodeURIComponent(form.account_id)}/${encodeURIComponent(form.instrument_id)}`, {
         exchange: form.exchange,
-        feeMoneyBuy: form.fee_money_buy,
-        feeMoneySell: form.fee_money_sell,
-        feeVolumeBuy: form.fee_volume_buy,
-        feeVolumeSell: form.fee_volume_sell,
+        feeMoneyOpen: form.fee_money_open,
+        feeMoneyClose: form.fee_money_close,
+        feeMoneyCloseToday: form.fee_money_close_today,
+        feeVolumeOpen: form.fee_volume_open,
+        feeVolumeClose: form.fee_volume_close,
+        feeVolumeCloseToday: form.fee_volume_close_today,
         multiplier: form.multiplier,
         prevSettle: form.prev_settle,
       })
@@ -134,10 +138,12 @@ export default function Fees() {
                 <TableCell>账户</TableCell>
                 <TableCell>合约</TableCell>
                 <TableCell>交易所</TableCell>
-                <TableCell align="right">金额买</TableCell>
-                <TableCell align="right">金额卖</TableCell>
-                <TableCell align="right">手数买</TableCell>
-                <TableCell align="right">手数卖</TableCell>
+                <TableCell align="right">开仓金额费率</TableCell>
+                <TableCell align="right">平仓金额费率</TableCell>
+                <TableCell align="right">平今金额费率</TableCell>
+                <TableCell align="right">开仓手数费</TableCell>
+                <TableCell align="right">平仓手数费</TableCell>
+                <TableCell align="right">平今手数费</TableCell>
                 <TableCell align="right">乘数</TableCell>
                 <TableCell align="right">昨结</TableCell>
                 <TableCell align="right">操作</TableCell>
@@ -149,10 +155,12 @@ export default function Fees() {
                   <TableCell>{fee.account_id}</TableCell>
                   <TableCell>{fee.instrument_id}</TableCell>
                   <TableCell>{fee.exchange}</TableCell>
-                  <TableCell align="right">{fee.fee_money_buy}</TableCell>
-                  <TableCell align="right">{fee.fee_money_sell}</TableCell>
-                  <TableCell align="right">{fee.fee_volume_buy}</TableCell>
-                  <TableCell align="right">{fee.fee_volume_sell}</TableCell>
+                  <TableCell align="right">{fee.fee_money_open}</TableCell>
+                  <TableCell align="right">{fee.fee_money_close}</TableCell>
+                  <TableCell align="right">{fee.fee_money_close_today}</TableCell>
+                  <TableCell align="right">{fee.fee_volume_open}</TableCell>
+                  <TableCell align="right">{fee.fee_volume_close}</TableCell>
+                  <TableCell align="right">{fee.fee_volume_close_today}</TableCell>
                   <TableCell align="right">{fee.multiplier}</TableCell>
                   <TableCell align="right">{fee.prev_settle}</TableCell>
                   <TableCell align="right">
@@ -161,7 +169,7 @@ export default function Fees() {
                 </TableRow>
               ))}
               {filtered.length === 0 && (
-                <TableRow><TableCell colSpan={10} align="center">暂无费率</TableCell></TableRow>
+                <TableRow><TableCell colSpan={12} align="center">暂无费率</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -213,16 +221,20 @@ export default function Fees() {
               <TextField size="small" label="交易所" value={form.exchange}
                 onChange={(e) => setForm({ ...form, exchange: e.target.value })} />
               <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="金额买" value={form.fee_money_buy}
-                  onChange={(e) => setForm({ ...form, fee_money_buy: Number(e.target.value) })} />
-                <TextField size="small" fullWidth label="金额卖" value={form.fee_money_sell}
-                  onChange={(e) => setForm({ ...form, fee_money_sell: Number(e.target.value) })} />
+                <TextField size="small" fullWidth label="开仓金额费率" value={form.fee_money_open}
+                  onChange={(e) => setForm({ ...form, fee_money_open: Number(e.target.value) })} />
+                <TextField size="small" fullWidth label="平仓金额费率" value={form.fee_money_close}
+                  onChange={(e) => setForm({ ...form, fee_money_close: Number(e.target.value) })} />
+                <TextField size="small" fullWidth label="平今金额费率" value={form.fee_money_close_today}
+                  onChange={(e) => setForm({ ...form, fee_money_close_today: Number(e.target.value) })} />
               </Stack>
               <Stack direction="row" spacing={2}>
-                <TextField size="small" fullWidth label="手数买" value={form.fee_volume_buy}
-                  onChange={(e) => setForm({ ...form, fee_volume_buy: Number(e.target.value) })} />
-                <TextField size="small" fullWidth label="手数卖" value={form.fee_volume_sell}
-                  onChange={(e) => setForm({ ...form, fee_volume_sell: Number(e.target.value) })} />
+                <TextField size="small" fullWidth label="开仓手数费" value={form.fee_volume_open}
+                  onChange={(e) => setForm({ ...form, fee_volume_open: Number(e.target.value) })} />
+                <TextField size="small" fullWidth label="平仓手数费" value={form.fee_volume_close}
+                  onChange={(e) => setForm({ ...form, fee_volume_close: Number(e.target.value) })} />
+                <TextField size="small" fullWidth label="平今手数费" value={form.fee_volume_close_today}
+                  onChange={(e) => setForm({ ...form, fee_volume_close_today: Number(e.target.value) })} />
               </Stack>
               <Stack direction="row" spacing={2}>
                 <TextField size="small" fullWidth label="乘数" value={form.multiplier}

@@ -110,7 +110,9 @@
     </insert>
 
     <select id="findFee" resultType="java.util.Map">
-        SELECT fee_money_buy, fee_money_sell, fee_volume_buy, fee_volume_sell, multiplier
+        SELECT fee_money_open, fee_money_close, fee_money_close_today,
+               fee_volume_open, fee_volume_close, fee_volume_close_today,
+               multiplier
         FROM instrument_fees
         WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
     </select>

@@ -4,15 +4,21 @@
 <mapper namespace="com.quantlink.fin.control.mapper.InstrumentFeeMapper">
 
     <select id="listAll" resultType="java.util.Map">
-        SELECT account_id, instrument_id, exchange, fee_money_buy, fee_money_sell,
-               fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at
+        SELECT account_id, instrument_id, exchange,
+               fee_money_buy, fee_money_sell, fee_volume_buy, fee_volume_sell,
+               fee_money_open, fee_money_close, fee_money_close_today,
+               fee_volume_open, fee_volume_close, fee_volume_close_today,
+               multiplier, prev_settle, updated_at
         FROM instrument_fees
         ORDER BY account_id, instrument_id
     </select>
 
     <select id="listForStrategy" resultType="java.util.Map">
-        SELECT f.account_id, f.instrument_id, f.exchange, f.fee_money_buy, f.fee_money_sell,
-               f.fee_volume_buy, f.fee_volume_sell, f.multiplier, f.prev_settle
+        SELECT f.account_id, f.instrument_id, f.exchange,
+               f.fee_money_buy, f.fee_money_sell, f.fee_volume_buy, f.fee_volume_sell,
+               f.fee_money_open, f.fee_money_close, f.fee_money_close_today,
+               f.fee_volume_open, f.fee_volume_close, f.fee_volume_close_today,
+               f.multiplier, f.prev_settle
         FROM instrument_fees f
         JOIN strategy_pair_configs c ON f.instrument_id IN (c.leg1, c.leg2)
         WHERE c.strategy_id = #{strategyId} AND f.account_id = #{accountId}
@@ -21,18 +27,31 @@
 
     <insert id="upsert">
         INSERT INTO instrument_fees
-            (account_id, instrument_id, exchange, fee_money_buy, fee_money_sell,
-             fee_volume_buy, fee_volume_sell, multiplier, prev_settle, updated_at)
+            (account_id, instrument_id, exchange,
+             fee_money_buy, fee_money_sell, fee_volume_buy, fee_volume_sell,
+             fee_money_open, fee_money_close, fee_money_close_today,
+             fee_volume_open, fee_volume_close, fee_volume_close_today,
+             multiplier, prev_settle, updated_at)
         VALUES (#{row.accountId}, #{row.instrumentId}, #{row.exchange},
-                #{row.feeMoneyBuy}, #{row.feeMoneySell}, #{row.feeVolumeBuy},
-                #{row.feeVolumeSell}, #{row.multiplier}, #{row.prevSettle}, now())
+                #{row.feeMoneyBuy}, #{row.feeMoneySell},
+                #{row.feeVolumeBuy}, #{row.feeVolumeSell},
+                #{row.feeMoneyOpen}, #{row.feeMoneyClose}, #{row.feeMoneyCloseToday},
+                #{row.feeVolumeOpen}, #{row.feeVolumeClose}, #{row.feeVolumeCloseToday},
+                #{row.multiplier}, #{row.prevSettle}, now())
         ON CONFLICT (account_id, instrument_id) DO UPDATE SET
             exchange = EXCLUDED.exchange,
             fee_money_buy = EXCLUDED.fee_money_buy,
             fee_money_sell = EXCLUDED.fee_money_sell,
             fee_volume_buy = EXCLUDED.fee_volume_buy,
             fee_volume_sell = EXCLUDED.fee_volume_sell,
-            multiplier = EXCLUDED.multiplier, prev_settle = EXCLUDED.prev_settle,
+            fee_money_open = EXCLUDED.fee_money_open,
+            fee_money_close = EXCLUDED.fee_money_close,
+            fee_money_close_today = EXCLUDED.fee_money_close_today,
+            fee_volume_open = EXCLUDED.fee_volume_open,
+            fee_volume_close = EXCLUDED.fee_volume_close,
+            fee_volume_close_today = EXCLUDED.fee_volume_close_today,
+            multiplier = EXCLUDED.multiplier,
+            prev_settle = EXCLUDED.prev_settle,
             updated_at = now()
     </insert>
 

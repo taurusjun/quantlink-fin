@@ -210,10 +210,30 @@ public class PairConfigController {
         row.put("accountId", accountId);
         row.put("instrumentId", instrumentId);
         row.put("exchange", text(body, "exchange"));
-        row.put("feeMoneyBuy", number(body, snakeCase ? "fee_money_buy" : "feeMoneyBuy", 0));
-        row.put("feeMoneySell", number(body, snakeCase ? "fee_money_sell" : "feeMoneySell", 0));
-        row.put("feeVolumeBuy", number(body, snakeCase ? "fee_volume_buy" : "feeVolumeBuy", 0));
-        row.put("feeVolumeSell", number(body, snakeCase ? "fee_volume_sell" : "feeVolumeSell", 0));
+        double openMoney = number(body, snakeCase ? "fee_money_open" : "feeMoneyOpen",
+            number(body, snakeCase ? "fee_money_buy" : "feeMoneyBuy", 0));
+        double closeMoney = number(body, snakeCase ? "fee_money_close" : "feeMoneyClose",
+            number(body, snakeCase ? "fee_money_sell" : "feeMoneySell", 0));
+        double closeTodayMoney = number(body,
+            snakeCase ? "fee_money_close_today" : "feeMoneyCloseToday", closeMoney);
+        double openVolume = number(body, snakeCase ? "fee_volume_open" : "feeVolumeOpen",
+            number(body, snakeCase ? "fee_volume_buy" : "feeVolumeBuy", 0));
+        double closeVolume = number(body, snakeCase ? "fee_volume_close" : "feeVolumeClose",
+            number(body, snakeCase ? "fee_volume_sell" : "feeVolumeSell", 0));
+        double closeTodayVolume = number(body,
+            snakeCase ? "fee_volume_close_today" : "feeVolumeCloseToday", closeVolume);
+        // Keep the legacy buy/sell columns coherent for old read-only views;
+        // execution uses the offset-aware columns below.
+        row.put("feeMoneyBuy", openMoney);
+        row.put("feeMoneySell", closeMoney);
+        row.put("feeVolumeBuy", openVolume);
+        row.put("feeVolumeSell", closeVolume);
+        row.put("feeMoneyOpen", openMoney);
+        row.put("feeMoneyClose", closeMoney);
+        row.put("feeMoneyCloseToday", closeTodayMoney);
+        row.put("feeVolumeOpen", openVolume);
+        row.put("feeVolumeClose", closeVolume);
+        row.put("feeVolumeCloseToday", closeTodayVolume);
         row.put("multiplier", number(body, "multiplier", 1));
         row.put("prevSettle", number(body, snakeCase ? "prev_settle" : "prevSettle", 0));
         return row;

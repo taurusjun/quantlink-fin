@@ -72,7 +72,7 @@ public class ExecutionLedgerService {
         // Namespace the venue trade id by account and trading day. CTP TradeID
         // is only unique within a session/day, while trades.trade_id is global.
         String storageTradeId = accountId + "|" + tradingDay + "|" + tradeId;
-        double fee = feeFor(accountId, instrumentId, side, tradePrice, tradeQty);
+        double fee = feeFor(accountId, instrumentId, offset, tradePrice, tradeQty);
         int inserted = orders.insertTradeIfAbsent(
             storageTradeId, accountId, tradingDay, clientOrderId, instrumentId, side,
             tradePrice, tradeQty, fee, tradeRequestId);
@@ -246,7 +246,7 @@ public class ExecutionLedgerService {
         return qty * (multiplier * mark * byMoney + byVolume);
     }
 
-    private double feeFor(String accountId, String instrumentId, String side,
+    private double feeFor(String accountId, String instrumentId, String offset,
                           double price, int qty) {
         Map<String, Object> fee = orders.findFee(accountId, instrumentId);
         if (fee == null) {
@@ -260,10 +260,23 @@ public class ExecutionLedgerService {
             }
             return 0;
         }
-        double money = number(fee.get("B".equals(side) ? "fee_money_buy" : "fee_money_sell"));
-        double volume = number(fee.get("B".equals(side) ? "fee_volume_buy" : "fee_volume_sell"));
+        String normalized = offset == null ? "OPEN"
+            : offset.toUpperCase(java.util.Locale.ROOT);
+        String bucket;
+        if ("CLOSE_TODAY".equals(normalized)) {
+            bucket = "close_today";
+        } else if ("CLOSE".equals(normalized) || "CLOSE_YESTERDAY".equals(normalized)) {
+            bucket = "close";
+        } else {
+            bucket = "open";
+        }
+        // CTP: commission = notional * ratio_by_money + volume * fee_by_volume.
+        // The old code multiplied the volume fee by price*multiplier, which is
+        // not the CTP definition.
+        double byMoney = number(fee.get("fee_money_" + bucket));
+        double byVolume = number(fee.get("fee_volume_" + bucket));
         double multiplier = number(fee.getOrDefault("multiplier", 1));
-        return Math.abs(money + volume * price * multiplier) * qty;
+        return qty * (price * multiplier * byMoney + byVolume);
     }
 
     /**

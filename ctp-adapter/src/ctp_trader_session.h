@@ -820,7 +820,8 @@ private:
                 owner_.feeRates_.push_back(FeeRateSnapshot{
                     rate->InstrumentID, rate->ExchangeID,
                     rate->OpenRatioByMoney, rate->OpenRatioByVolume,
-                    rate->CloseRatioByMoney, rate->CloseRatioByVolume});
+                    rate->CloseRatioByMoney, rate->CloseRatioByVolume,
+                    rate->CloseTodayRatioByMoney, rate->CloseTodayRatioByVolume});
             }
             if (isLast) {
                 std::lock_guard<std::mutex> lock(owner_.mutex_);

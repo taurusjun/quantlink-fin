@@ -74,15 +74,18 @@ int main(int argc, char** argv) {
         const auto margins = session.queryMarginRates(instruments);
 
         std::ofstream feeFile(feeOut, std::ios::trunc);
-        feeFile << "instrument,exchange,fee_money_buy,fee_money_sell,"
-                   "fee_volume_buy,fee_volume_sell,multiplier,prevSettle\n";
+        feeFile << "instrument,exchange,fee_money_open,fee_money_close,"
+                   "fee_money_close_today,fee_volume_open,fee_volume_close,"
+                   "fee_volume_close_today,multiplier,prevSettle\n";
         for (const auto& fee : fees) {
             feeFile << csvField(fee.instrumentId) << ','
                     << csvField(fee.exchangeId) << ','
                     << fee.openRatioByMoney << ','
                     << fee.closeRatioByMoney << ','
+                    << fee.closeTodayRatioByMoney << ','
                     << fee.openRatioByVolume << ','
-                    << fee.closeRatioByVolume << ",1,0\n";
+                    << fee.closeRatioByVolume << ','
+                    << fee.closeTodayRatioByVolume << ",1,0\n";
         }
 
         if (!marginOut.empty()) {

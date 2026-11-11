@@ -224,9 +224,11 @@ CTP adapter（Agent 已登录会话）15:05/02:35 查询
 
 CTP 查询必须遵守约 1 秒 1 次的查询流控，`ReqQryInstrumentCommissionRate` /
 `ReqQryInstrumentMarginRate` 的返回值必须检查。CTP 返回的是
-`Open/Close/CloseToday` 费率，不是 buy/sell；`instrument_fees` 的 buy/sell
-字段目前只能做近似映射，若需要精确手续费，需扩展 open/close/close-today
-字段并让成交账本按 offset 计算。
+`Open/Close/CloseToday` 费率，不是 buy/sell。
+
+`instrument_fees` 已增加 `fee_money_open/close/close_today` 与
+`fee_volume_open/close/close_today`；成交账本按 `offset` 选择对应字段，
+不再按买卖方向取费。旧的 buy/sell 列仅为历史兼容保留，不再参与成交手续费计算。
 
 ## 12. 禁止手写文件
 
