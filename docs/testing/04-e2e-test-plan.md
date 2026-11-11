@@ -536,7 +536,8 @@ exit=3
 ```
 
 原因：10:37 CST 起 190 的 nginx 对 `/api/v1/health` 返回 **502 Bad Gateway**
-（`Server: nginx/1.20.1`），上游控制面进程不可用。10:32 时同一地址
+（`Server: nginx/1.20.1`）；10:52 再测，TCP 8443 可连但 HTTPS 8s 无响应
+（`curl` 返回 `000`，`Operation timed out`）。10:32 时同一地址
 `/api/v1/health`、`/api/v1/me`、`/api/v1/strategy-center/overview` 仍是 200。
 本次未重启 190 上任何服务（硬约束），因此 B10 全部记为 SKIP。
 脚本在探测到后端整体 5xx 且复探失败时返回 3，避免把环境故障误报成 UI 回归。
