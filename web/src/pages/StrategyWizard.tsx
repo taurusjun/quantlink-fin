@@ -198,7 +198,7 @@ export default function StrategyWizard() {
 
   const create = async () => {
     if (!name.trim()) return
-    if (!isEdit && sourceId && !sourceLoaded) {
+    if (sourceId && !sourceLoaded) {
       setError('源策略加载中，请稍后')
       return
     }
