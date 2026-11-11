@@ -61,6 +61,18 @@ class IndicatorEnginePairScopeTest {
     }
 
     @Test
+    void tickOlderThanTtlMakesThePairStale() {
+        when(strategies.findStrategy("PAIR-E"))
+            .thenReturn(Map.of("bound_counterparty_id", "SIMVENUE"));
+        long now = System.currentTimeMillis();
+
+        engine.onTick(tickAt("ag2612", 100.0, now - 120_000), "SIMVENUE", "SHFE");
+        engine.onTick(tickAt("au2612", 50.0, now), "SIMVENUE", "SHFE");
+
+        assertNull(engine.pairSpread("ag2612/au2612", "PAIR-E"));
+    }
+
+    @Test
     void missingLegStaysStale() {
         when(strategies.findStrategy("PAIR-C"))
             .thenReturn(Map.of("bound_counterparty_id", "SIMVENUE"));
@@ -70,7 +82,11 @@ class IndicatorEnginePairScopeTest {
     }
 
     private static MarketDataService.Tick tick(String instrument, double price) {
+        return tickAt(instrument, price, System.currentTimeMillis());
+    }
+
+    private static MarketDataService.Tick tickAt(String instrument, double price, long ts) {
         return new MarketDataService.Tick(instrument, price, price - 0.01, price + 0.01,
-            1, 1, System.currentTimeMillis(), "aeron", 0);
+            1, 1, ts, "aeron", 0);
     }
 }
