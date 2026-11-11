@@ -110,3 +110,23 @@
 根因二：控制面 `IndicatorEngine.pairSpread` 使用**全局** `lastTicks`，同一品种在 SimVenue/SimNow/SimShengli 的价格会互相污染。
 
 修复：配对指标只按策略的 `bound_counterparty_id` 读取 scoped tick，缺腿或未绑定柜台直接 `STALE`，不再回退到其他柜台。
+
+## 8. SimVenue 行情源排查（2026-11-11 15:00–15:35）
+
+现象：SimVenue 的 `PAIR_SPREAD` 在指标 TTL 上线后恒为 `STALE`，UI 行情不变。
+
+定位到的原因（按发现顺序）：
+
+1. `qf-sim-long` 在启动瞬间把整小时 tick 全部输出，`SimMdPublisher` 逐条直发，时间戳全部落在启动时刻，随后一小时无数据。
+2. 1001 流上还有一个未结束的 **Aeron Archive replay** 发布（16MB term，旧时间戳），订阅者先读到它；重启 Archive 后释放。
+3. SimVenue 的 `md_channel` 是 `aeron:ipc`，与新发布的 `aeron:ipc?term-length=65536` 不匹配，CP/runner 收不到新发布。
+4. 回放数据里没有 `ag2612`（配对策略的第一腿），只有 au2612/期权。
+
+修复：
+
+- `SimMdPublisher` 改为 100ms 节奏重放 + 队列空时轮播最后快照 + 缺失合约用合成快照补齐（含 `au2612`）；
+- `sim-feed` 改为合成模式（不再依赖 `qf-sim-long`），`deploy/quantlink-fin-sim-feed.service` 同步；
+- `ors_instances.md_channel` 对齐 `aeron:ipc?term-length=65536`；
+- 指标 TTL 30s → 60s。
+
+效果：15:26 时 `PAIR-SIMVENUE-MW9C01BR-PAIR_SPREAD = 10925.55`，链路已打通；但控制面每次重启后会再次读到旧 tick（订阅加入的是旧 image/term），需要重启顺序或 join-at-tail 才能稳定。shengli 真实行情仍是分钟级，`STALE` 正确。

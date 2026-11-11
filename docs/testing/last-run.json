@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-11-11T06:13:37Z",
+  "generatedAt": "2026-11-11T07:30:35Z",
   "dryRun": false,
   "assumeYes": false,
   "summary": {
     "commands": 39,
-    "PASS": 39,
-    "FAIL": 0,
+    "PASS": 38,
+    "FAIL": 1,
     "SKIP": 0,
     "NOT_RUN": 0
   },
@@ -18,7 +18,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:37Z"
+      "at": "2026-11-11T07:27:49Z"
     },
     {
       "block": "B1",
@@ -28,7 +28,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:38Z"
+      "at": "2026-11-11T07:27:50Z"
     },
     {
       "block": "B1",
@@ -38,7 +38,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:38Z"
+      "at": "2026-11-11T07:27:51Z"
     },
     {
       "block": "B1",
@@ -48,7 +48,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:39Z"
+      "at": "2026-11-11T07:27:53Z"
     },
     {
       "block": "B1",
@@ -58,7 +58,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:47Z"
+      "at": "2026-11-11T07:27:55Z"
     },
     {
       "block": "B2",
@@ -68,7 +68,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:48Z"
+      "at": "2026-11-11T07:27:55Z"
     },
     {
       "block": "B2",
@@ -78,7 +78,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:49Z"
+      "at": "2026-11-11T07:27:56Z"
     },
     {
       "block": "B2",
@@ -88,7 +88,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:54Z"
+      "at": "2026-11-11T07:27:58Z"
     },
     {
       "block": "B3",
@@ -98,7 +98,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:56Z"
+      "at": "2026-11-11T07:27:58Z"
     },
     {
       "block": "B3",
@@ -108,7 +108,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:56Z"
+      "at": "2026-11-11T07:27:59Z"
     },
     {
       "block": "B3",
@@ -118,7 +118,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:57Z"
+      "at": "2026-11-11T07:28:00Z"
     },
     {
       "block": "B4",
@@ -128,7 +128,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:58Z"
+      "at": "2026-11-11T07:28:00Z"
     },
     {
       "block": "B4",
@@ -138,7 +138,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:58Z"
+      "at": "2026-11-11T07:28:01Z"
     },
     {
       "block": "B4",
@@ -148,7 +148,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:59Z"
+      "at": "2026-11-11T07:28:03Z"
     },
     {
       "block": "B4",
@@ -158,7 +158,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:59Z"
+      "at": "2026-11-11T07:28:04Z"
     },
     {
       "block": "B4",
@@ -168,7 +168,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:10:59Z"
+      "at": "2026-11-11T07:28:05Z"
     },
     {
       "block": "B5",
@@ -178,7 +178,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:00Z"
+      "at": "2026-11-11T07:28:07Z"
     },
     {
       "block": "B5",
@@ -188,7 +188,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:01Z"
+      "at": "2026-11-11T07:28:07Z"
     },
     {
       "block": "B5",
@@ -198,7 +198,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:01Z"
+      "at": "2026-11-11T07:28:08Z"
     },
     {
       "block": "B5",
@@ -208,7 +208,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:02Z"
+      "at": "2026-11-11T07:28:09Z"
     },
     {
       "block": "B6",
@@ -218,7 +218,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:02Z"
+      "at": "2026-11-11T07:28:10Z"
     },
     {
       "block": "B6",
@@ -228,7 +228,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:02Z"
+      "at": "2026-11-11T07:28:12Z"
     },
     {
       "block": "B6",
@@ -238,7 +238,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:04Z"
+      "at": "2026-11-11T07:28:12Z"
     },
     {
       "block": "B6",
@@ -248,7 +248,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:25Z"
+      "at": "2026-11-11T07:28:24Z"
     },
     {
       "block": "B7",
@@ -258,7 +258,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:26Z"
+      "at": "2026-11-11T07:28:25Z"
     },
     {
       "block": "B7",
@@ -268,7 +268,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:26Z"
+      "at": "2026-11-11T07:28:25Z"
     },
     {
       "block": "B8",
@@ -278,7 +278,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:27Z"
+      "at": "2026-11-11T07:28:26Z"
     },
     {
       "block": "B8",
@@ -288,7 +288,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:28Z"
+      "at": "2026-11-11T07:28:26Z"
     },
     {
       "block": "B9",
@@ -298,7 +298,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:28Z"
+      "at": "2026-11-11T07:28:27Z"
     },
     {
       "block": "B9",
@@ -308,7 +308,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:29Z"
+      "at": "2026-11-11T07:28:28Z"
     },
     {
       "block": "B10",
@@ -318,7 +318,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:42Z"
+      "at": "2026-11-11T07:28:37Z"
     },
     {
       "block": "B10",
@@ -328,17 +328,17 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:11:46Z"
+      "at": "2026-11-11T07:28:39Z"
     },
     {
       "block": "B10",
       "kind": "node",
       "name": "生命周期写路径 E2E（建策略/版本/停止/fork，自清理）",
       "run": "node tools/e2e/t030-lifecycle.mjs",
-      "status": "PASS",
-      "exitCode": 0,
-      "note": "retry",
-      "at": "2026-11-11T06:13:33Z"
+      "status": "FAIL",
+      "exitCode": 1,
+      "note": "",
+      "at": "2026-11-11T07:30:30Z"
     },
     {
       "block": "B11",
@@ -348,7 +348,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:13:34Z"
+      "at": "2026-11-11T07:30:32Z"
     },
     {
       "block": "B11",
@@ -358,7 +358,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:13:35Z"
+      "at": "2026-11-11T07:30:32Z"
     },
     {
       "block": "B11",
@@ -368,7 +368,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:13:35Z"
+      "at": "2026-11-11T07:30:32Z"
     },
     {
       "block": "B12",
@@ -378,7 +378,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:13:36Z"
+      "at": "2026-11-11T07:30:34Z"
     },
     {
       "block": "B12",
@@ -388,7 +388,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:13:36Z"
+      "at": "2026-11-11T07:30:34Z"
     },
     {
       "block": "B12",
@@ -398,7 +398,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T06:13:37Z"
+      "at": "2026-11-11T07:30:35Z"
     }
   ],
   "blocks": [
@@ -459,7 +459,7 @@
     {
       "id": "B10",
       "name": "Web UI（策略中心/告警/仪表盘/手工下单）",
-      "status": "PASS",
+      "status": "FAIL",
       "commands": 3
     },
     {
@@ -779,27 +779,27 @@
     {
       "caseId": "E2E-B10-001",
       "block": "B10",
-      "status": "PASS"
+      "status": "FAIL"
     },
     {
       "caseId": "E2E-B10-002",
       "block": "B10",
-      "status": "PASS"
+      "status": "FAIL"
     },
     {
       "caseId": "E2E-B10-003",
       "block": "B10",
-      "status": "PASS"
+      "status": "FAIL"
     },
     {
       "caseId": "E2E-B10-004",
       "block": "B10",
-      "status": "PASS"
+      "status": "FAIL"
     },
     {
       "caseId": "E2E-B10-005",
       "block": "B10",
-      "status": "PASS"
+      "status": "FAIL"
     },
     {
       "caseId": "E2E-B11-001",

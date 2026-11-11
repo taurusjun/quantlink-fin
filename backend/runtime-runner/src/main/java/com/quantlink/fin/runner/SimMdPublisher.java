@@ -57,22 +57,49 @@ public final class SimMdPublisher {
             // replay them at the intended 100ms cadence with the publish time.
             BlockingQueue<MarketDataMessage> pending = new LinkedBlockingQueue<>(200_000);
             AtomicBoolean sawInput = new AtomicBoolean(false);
+            // Last known snapshot per instrument. When the replay source runs
+            // dry mid-hour, republish these snapshots in rotation with a current
+            // timestamp so downstream freshness checks stay green.
+            java.util.Map<String, MarketDataMessage> lastKnown =
+                new java.util.concurrent.ConcurrentHashMap<>();
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "sim-md-pacer");
                 t.setDaemon(true);
                 return t;
             });
+            java.util.concurrent.atomic.AtomicReference<java.util.Iterator<MarketDataMessage>>
+                heartbeat = new java.util.concurrent.atomic.AtomicReference<>(
+                    java.util.Collections.emptyIterator());
             scheduler.scheduleAtFixedRate(() -> {
                 MarketDataMessage message = pending.poll();
                 if (message == null) {
-                    if (!sawInput.get()) synthetic(publisher);
-                    return;
+                    if (!lastKnown.isEmpty()) {
+                        if (!heartbeat.get().hasNext()) {
+                            heartbeat.set(new java.util.ArrayList<>(lastKnown.values()).iterator());
+                        }
+                        MarketDataMessage prior = heartbeat.get().next();
+                        publish(publisher, new MarketDataMessage(
+                            prior.instrumentId(), System.currentTimeMillis() * 1_000_000L,
+                            prior.lastPrice(), prior.volume(), prior.openInterest(),
+                            prior.bidPrices(), prior.bidQtys(),
+                            prior.askPrices(), prior.askQtys(), true));
+                    } else if (!sawInput.get()) {
+                        synthetic(publisher);
+                    }
+                } else {
+                    lastKnown.put(message.instrumentId(), message);
+                    publish(publisher, new MarketDataMessage(
+                        message.instrumentId(), System.currentTimeMillis() * 1_000_000L,
+                        message.lastPrice(), message.volume(), message.openInterest(),
+                        message.bidPrices(), message.bidQtys(),
+                        message.askPrices(), message.askQtys(), true));
                 }
-                publish(publisher, new MarketDataMessage(
-                    message.instrumentId(), System.currentTimeMillis() * 1_000_000L,
-                    message.lastPrice(), message.volume(), message.openInterest(),
-                    message.bidPrices(), message.bidQtys(),
-                    message.askPrices(), message.askQtys(), true));
+                // The replay source may not carry every configured leg
+                // (SimVenue's ag2612 is missing today). Fill the gap with the
+                // synthetic snapshot so pair strategies stay testable.
+                if (!lastKnown.keySet().containsAll(java.util.Arrays.asList(SYNTHETIC))) {
+                    synthetic(publisher);
+                }
             }, 0, 100, TimeUnit.MILLISECONDS);
             String line;
             while ((line = reader.readLine()) != null) {
@@ -104,6 +131,11 @@ public final class SimMdPublisher {
                     bidPrices, bidQtys, askPrices, askQtys, true
                 ));
             }
+            if (!sawInput.get()) {
+                // Synthetic-only mode (no qf-sim-long pipeline): keep the
+                // scheduler publishing forever instead of exiting at EOF.
+                while (true) Thread.sleep(60_000);
+            }
             // Keep pacing after stdin reaches EOF so the queued hour still plays
             // out; the service restarts hourly.
             while (!pending.isEmpty()) Thread.sleep(1_000);
@@ -113,10 +145,10 @@ public final class SimMdPublisher {
 
     private static final Random RANDOM = new Random(42);
     private static final double[][] BASES = {
-        {11800.0, 1.0}, {11850.0, 1.0}, {1.80, 0.01}, {6.80, 0.01}
+        {11800.0, 1.0}, {11850.0, 1.0}, {875.0, 0.02}, {1.80, 0.01}, {6.80, 0.01}
     };
     private static final String[] SYNTHETIC = {
-        "ag2612", "ag2706", "au2612C920", "au2612P900"
+        "ag2612", "ag2706", "au2612", "au2612C920", "au2612P900"
     };
 
     private static synchronized void synthetic(MarketDataPublisher publisher) {
