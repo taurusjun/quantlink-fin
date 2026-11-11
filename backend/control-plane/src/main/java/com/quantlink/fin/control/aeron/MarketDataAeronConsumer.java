@@ -120,7 +120,8 @@ public class MarketDataAeronConsumer {
             // than exposing a global instrument price.
             return;
         }
-        marketData.accept(tick, counterpartyId);
+        String exchange = mapper.findExchange(message.instrumentId());
+        marketData.accept(tick, counterpartyId, exchange == null ? "" : exchange);
     }
 
     private record RouteSubscriber(MarketDataSubscriber subscriber, String counterpartyId) {
