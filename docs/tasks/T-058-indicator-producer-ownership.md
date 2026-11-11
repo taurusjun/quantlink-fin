@@ -2,7 +2,9 @@
 
 > 状态：修复方案，待实施  
 > 关联问题：`OPT_*` 指标不更新、Agent 加载定义未按策略过滤、控制面不校验生产者  
-> 关联文档：`docs/architecture/24-实时推送与Agent计算边界.md`
+> 关联文档：`docs/architecture/24-实时推送与Agent计算边界.md`  
+> V1 简化模型：`docs/architecture/27-指标目录与Agent内存热加载.md`  
+> 说明：本文第 3.13-3.15 节的 PRIVATE/GROUP 是未来访问控制扩展，V1 不实现；V1 以 `27` 号文档为准。
 
 ## 1. 问题结论
 
