@@ -59,6 +59,7 @@ public class TradingCalendarController {
         @RequestParam(defaultValue = "au2612") String instrumentId) {
         LocalDateTime now = LocalDateTime.now(ZONE);
         LocalTime nowTime = now.toLocalTime();
+        boolean tradingDay = calendar.tradingDayAllowedNow();
         List<Map<String, Object>> rows = new ArrayList<>();
         InstrumentSessionService.Phase active = null;
         LocalDateTime activeCloseAt = null;
@@ -89,7 +90,7 @@ public class TradingCalendarController {
             view.put("closeAt", closeAt == null ? null : closeAt.toString());
             rows.add(view);
         }
-        boolean trading = active != null && active.tradable();
+        boolean trading = tradingDay && active != null && active.tradable();
         String activeLabel = active == null ? null : active.label();
         Long minutesToClose = trading && activeCloseAt != null
             ? Math.max(0, Duration.between(now, activeCloseAt).toMinutes()) : null;
@@ -107,7 +108,12 @@ public class TradingCalendarController {
             }
         }
         String message;
-        if (!trading) {
+        if (!tradingDay) {
+            TradingCalendarService.Status status = calendar.status();
+            message = "休市 · 下一交易日 "
+                + (status.nextTradingDay() == null || status.nextTradingDay().isBlank()
+                    ? "—" : status.nextTradingDay());
+        } else if (!trading) {
             if (active != null && !active.tradable()) {
                 message = active.label() + " " + active.start().format(TIME)
                     + "-" + active.end().format(TIME) + "，当前不可交易";
@@ -126,6 +132,7 @@ public class TradingCalendarController {
         result.put("activeSession", active == null ? null : active.type());
         result.put("activeLabel", activeLabel);
         result.put("trading", trading);
+        result.put("tradingDay", tradingDay);
         result.put("closed", !trading);
         result.put("minutesToClose", minutesToClose);
         result.put("nextOpen", nextOpen);
