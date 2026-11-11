@@ -129,7 +129,7 @@ blocks:
       - "backend/control-plane/src/main/java/com/quantlink/fin/control/api/AccountRiskLimitController.java"
       - "backend/control-plane/src/main/java/com/quantlink/fin/control/market/AccountDailyLossGuard.java"
       - "backend/control-plane/src/main/java/com/quantlink/fin/control/market/ReconciliationGateService.java"
-    cases: [E2E-B3-001, E2E-B3-002, E2E-B3-003, E2E-B3-004, E2E-B3-005, E2E-B3-006, E2E-B3-007]
+    cases: [E2E-B3-001, E2E-B3-002, E2E-B3-003, E2E-B3-004, E2E-B3-005, E2E-B3-006, E2E-B3-007, E2E-B3-008, E2E-B3-009]
     env: []
     destructive: false
     needs_db: false
@@ -265,7 +265,7 @@ blocks:
       - "backend/control-plane/src/main/resources/mapper/StrategyDeploymentMapper.xml"
       - "web/src/pages/StrategyCenter.tsx"
       - "web/src/pages/StrategyWizard.tsx"
-    cases: [E2E-B6-001, E2E-B6-002, E2E-B6-003, E2E-B6-004, E2E-B6-005, E2E-B6-006, E2E-B6-007, E2E-B6-008, E2E-B6-009, E2E-B6-010]
+    cases: [E2E-B6-001, E2E-B6-002, E2E-B6-003, E2E-B6-004, E2E-B6-005, E2E-B6-006, E2E-B6-007, E2E-B6-008, E2E-B6-009, E2E-B6-010, E2E-B6-011, E2E-B6-012, E2E-B6-013, E2E-B6-014, E2E-B6-016, E2E-B6-017, E2E-B6-018]
     env: []
     destructive: false
     needs_db: false
@@ -345,7 +345,7 @@ blocks:
       - "backend/telemetry/src/main/java/com/quantlink/fin/telemetry/AsyncTelemetrySink.java"
       - "web/src/pages/Alerts.tsx"
       - "web/src/pages/SystemAlerts.tsx"
-    cases: [E2E-B8-001, E2E-B8-002, E2E-B8-003, E2E-B8-004, E2E-B8-005, E2E-B8-006, E2E-B8-007]
+    cases: [E2E-B8-001, E2E-B8-002, E2E-B8-003, E2E-B8-004, E2E-B8-005, E2E-B8-006, E2E-B8-007, E2E-B8-008]
     env: []
     destructive: false
     needs_db: false
@@ -405,7 +405,7 @@ blocks:
       - "web/src/**"
       - "web/index.html"
       - "tools/e2e/**"
-    cases: [E2E-B10-001, E2E-B10-002, E2E-B10-003, E2E-B10-004, E2E-B10-005]
+    cases: [E2E-B10-001, E2E-B10-002, E2E-B10-003, E2E-B10-004, E2E-B10-005, E2E-B10-007, E2E-B10-008, E2E-B10-009, E2E-B10-010, E2E-B10-011, E2E-B10-013, E2E-B10-014, E2E-B10-015, E2E-B10-016, E2E-B10-017, E2E-B10-018, E2E-B10-019, E2E-B10-020, E2E-B10-021, E2E-B10-022]
     env: [QF_WEB_URL]
     destructive: false
     needs_db: false
@@ -447,7 +447,7 @@ blocks:
       - "backend/control-plane/src/main/java/com/quantlink/fin/control/api/QueryScheduleController.java"
       - "tools/db/backup.sh"
       - "tools/db/retention.sql"
-    cases: [E2E-B11-001, E2E-B11-002, E2E-B11-003, E2E-B11-004, E2E-B11-005]
+    cases: [E2E-B11-001, E2E-B11-002, E2E-B11-003, E2E-B11-004, E2E-B11-005, E2E-B11-006]
     env: []
     destructive: false
     needs_db: false

@@ -980,3 +980,54 @@ MODE=bad_pair  1 失败：S1 leg1Ask=-1.0
 | `tests/seed/viewer_trader_accounts.sql` | 新增：VIEWER/TRADER/RISK 授权夹具 |
 | `tests/seed/README.md` | 实际种子文件清单 |
 | `tests/seed/shadow-seed.sql` | `SIMLOCAL-001` → `SIMVENUE-001` |
+
+## 11. 交易端改造增量用例（2026-11-11，PLANNED）
+
+来源：`docs/reviews/2026-11-11-trader-review.md`、`docs/reviews/2026-11-11-ux-review.md`、
+`docs/reviews/2026-11-11-remediation-task-breakdown.md`。
+
+### 11.1 新增用例
+
+| 用例 | 场景 | 依赖任务 | 自动化脚本（待落地） |
+|---|---|---|---|
+| E2E-B3-008 | 风控快照过期拒单在驾驶舱可见 | T-W1-02 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B3-009 | 限仓超限被拒并给原因 | T-W2-04 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B6-011 | 单一 runState，无状态词并存 | T-W1-01 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B6-012 | 带仓发布拦截、无 emergency 请求 | T-W2-02 | `tools/e2e/version-safety.mjs` |
+| E2E-B6-013 | 危险动作影响面确认 | T-W1-05 | `tools/e2e/version-safety.mjs` |
+| E2E-B6-014 | 版本表单 + diff | T-W2-01 | `tools/e2e/version-safety.mjs` |
+| E2E-B6-016 | 已部署策略编辑改道版本表单 | T-W0-05 | `tools/e2e/version-safety.mjs` |
+| E2E-B6-017 | PnL 双口径标注 | T-W3-03 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B6-018 | 未归属 KPI 下钻/批量认领 | T-W3-05 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B8-008 | 告警同指纹聚合 + count | T-W1-03 | `tools/e2e/alerts-aggregation.mjs` |
+| E2E-B10-007 | 批量撤单逐单回执 | T-W1-06 | `tools/e2e/orders-blotter.mjs` |
+| E2E-B10-008 | 900px 功能可达 | T-W1-07 | `tools/e2e/responsive-900.mjs` |
+| E2E-B10-009 | 手工单 tick 合规 | T-W1-08 | `tools/e2e/manual-tick.mjs` |
+| E2E-B10-010 | 逐柜台健康 | T-W1-04 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B10-011 | 数据新鲜度降级 | T-W3-01 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B10-013 | 执行页表头/单元格对齐 | T-W0-01 | `tools/e2e/readonly-smoke.mjs`（扩展） |
+| E2E-B10-014 | 时区一致 | T-W0-02 | `tools/e2e/readonly-smoke.mjs`（扩展） |
+| E2E-B10-015 | 首屏持仓计数 | T-W0-03 | `tools/e2e/orders-blotter.mjs` |
+| E2E-B10-016 | 快照覆盖标记 | T-W0-04 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B10-017 | 单笔撤单 ≤2 次点击 | T-W0-06 | `tools/e2e/orders-blotter.mjs` |
+| E2E-B10-018 | 手工单合约选择 | T-W2-03 | `tools/e2e/manual-tick.mjs` |
+| E2E-B10-019 | 只减仓常驻 banner | T-W2-05 | `tools/e2e/manual-tick.mjs` |
+| E2E-B10-020 | 订单/成交实时 | T-W3-02 | `tools/e2e/orders-blotter.mjs` |
+| E2E-B10-021 | 导航 ≤16 项 + 旧路由重定向 | T-W4-02 | `tools/e2e/readonly-smoke.mjs`（扩展） |
+| E2E-B10-022 | 快捷键 F2/F3/F8/F12 | T-W4-03 | `tools/e2e/trader-cockpit.mjs` |
+| E2E-B11-006 | 收盘 checklist | T-W4-04 | `tools/e2e/trader-cockpit.mjs` |
+
+> 脚本落地前，这些用例只在映射的 `cases` 中存在，不加入 `commands`，`--all` 不会误跑。
+
+### 11.2 受影响的现有用例
+
+- `E2E-B6-001/003/006`（Pair/生命周期）：动作收敛、危险确认框后需更新选择器与断言。
+- `E2E-B6-004`（版本契约 IT）：新增 `runState`/diff 字段后扩展断言，不破坏现有。
+- `E2E-B10-001..005`（smoke）：导航 5 组、PageHeader/DataTable 改造后更新 marker 与路由；旧路由保留重定向。
+- `E2E-B12-001`（版本快照）：版本表单化后由 JSON 文本框改为表单字段。
+- `VIS-*`：三档基线在 Wave 1/4 各重拍一次。
+
+### 11.3 门禁
+
+- 每个 Wave 结束：`run-regression --all` 必须 39/39；新增脚本计入 PASS。
+- 映射与本文矩阵必须同步；未同步视为该任务未完成。
