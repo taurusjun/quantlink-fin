@@ -82,3 +82,31 @@
 1. `SIMNOW-NIGHT-OPT` 仍缺 `optionId`（等待选定合约）。
 2. 告警未按 `(strategy_id, reason)` 去重：`PAIR-SIMVENUE-MW9C01BR` 今日写入 1881 条 "local risk snapshot is stale"。
 3. 190 上 CP 在 09:32/09:42/09:53 被反复重启（非本次操作），叠加宿主机 load≈67（外部 TradeBot 占满 CPU），runner 的风险快照请求持续超时（fail-closed，不报价）。
+
+## 7. shengli 行情与指标隔离修复（2026-11-11 11:00–11:45）
+
+### 7.1 shengli WS 行情（Bug 1）
+
+现象：`SIMSHENGLI` 的 WS tick 里 ask 为 `1.797e308`，`pair_state.avgSpread` 为 `6.5e300`，策略无法报价。
+
+根因：CTP 用 `DBL_MAX` 表示空档位，适配器原样写入 Aeron，控制面缓存/WS/策略计算全程未清洗。
+
+修复（三层）：
+
+- 适配器 `ctp-adapter/src/price_sanitize.h`：非有限、非正、`>=1e12` 的价格归零；
+- 控制面 `MarketDataService`：入库与广播前清洗，整条无效的 tick 丢弃；
+- runner `AeronMarketData`：同样清洗，`ask=0` 视为无报价。
+
+验证：WS 推送样本 `SIMSHENGLI/au2612` 的 `bidPrices=[1000.08,0,0,0,0]`、`askPrices=[1101.08,0,0,0,0]`，不再出现 `1.79e308`。
+
+遗留：shengli CTP 测试前置的行情本身很稀疏（au2612 最新交易所时间戳约 5 分钟前，ag2612 只有买价、无卖价），runner 的 `maxTickAgeMillis=5000` 会按陈旧行情拒单；这是数据源问题，不是 WS 链路。
+
+### 7.2 指标跨策略复用（Bug 2）
+
+根因一：`fork` 复制 `config_json` 时把 `indicators` 原样带过去，副本仍指向源策略的指标 ID（`PAIR-SIMVENUE-*`），UI 显示的是源策略/源 Agent 的实时指标。
+
+修复：fork 时克隆指标定义并生成副本自己的 ID，重写 `config_json.indicators`；版本保存与草稿编辑校验指标归属；`t056` 迁移修正已存在的 3 个策略。
+
+根因二：控制面 `IndicatorEngine.pairSpread` 使用**全局** `lastTicks`，同一品种在 SimVenue/SimNow/SimShengli 的价格会互相污染。
+
+修复：配对指标只按策略的 `bound_counterparty_id` 读取 scoped tick，缺腿或未绑定柜台直接 `STALE`，不再回退到其他柜台。
