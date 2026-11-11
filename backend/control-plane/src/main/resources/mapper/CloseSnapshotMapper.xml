@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.CloseSnapshotMapper">
+
+    <select id="findRunByKey" resultType="java.util.Map">
+        SELECT run_id, trading_day, session_type, run_key, status, cutoff_at,
+               started_at, completed_at, source, issue_count, issues_json::text AS issues_json
+        FROM position_snapshot_run
+        WHERE trading_day = #{tradingDay}
+          AND session_type = #{sessionType}
+          AND run_key = #{runKey}
+    </select>
+
+    <insert id="insertRun">
+        INSERT INTO position_snapshot_run
+            (run_id, trading_day, session_type, run_key, status, cutoff_at, source)
+        VALUES (#{runId}::uuid, #{tradingDay}, #{sessionType}, #{runKey},
+                #{status}, #{cutoffAt}, #{source})
+    </insert>
+
+    <update id="finishRun">
+        UPDATE position_snapshot_run
+        SET status = #{status}, issue_count = #{issueCount}, issues_json = #{issuesJson}::jsonb,
+            completed_at = now()
+        WHERE run_id = #{runId}::uuid
+    </update>
+
+    <select id="listTradingAccounts" resultType="string">
+        SELECT id FROM accounts WHERE account_type = 'TRADING' AND active = TRUE ORDER BY id
+    </select>
+
+    <select id="listAccountPositions" resultType="java.util.Map">
+        SELECT p.account_id, p.instrument_id, COALESCE(i.exchange, '') AS exchange,
+               p.today_long, p.today_short, p.yesterday_long, p.yesterday_short,
+               p.long_qty, p.short_qty, p.avg_price
+        FROM positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        ORDER BY p.account_id, p.instrument_id
+    </select>
+
+    <select id="listStrategyPositions" resultType="java.util.Map">
+        SELECT p.strategy_id, p.account_id, p.instrument_id,
+               COALESCE(i.exchange, '') AS exchange,
+               p.today_long, p.today_short, p.yesterday_long, p.yesterday_short,
+               p.long_qty, p.short_qty, p.avg_price
+        FROM strategy_positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        ORDER BY p.strategy_id, p.account_id, p.instrument_id
+    </select>
+
+    <select id="listManualPositions" resultType="java.util.Map">
+        SELECT p.book_id::text AS book_id, p.book_type, p.account_id, p.instrument_id,
+               COALESCE(i.exchange, '') AS exchange,
+               p.today_long, p.today_short, p.yesterday_long, p.yesterday_short,
+               p.long_qty, p.short_qty, p.avg_price
+        FROM book_positions p
+        LEFT JOIN instruments i ON i.id = p.instrument_id
+        WHERE p.book_type &lt;&gt; 'STRATEGY'
+        ORDER BY p.book_id, p.account_id, p.instrument_id
+    </select>
+
+    <select id="listDailyStates" resultType="java.util.Map">
+        SELECT DISTINCT ON (strategy_id)
+               strategy_id, trade_date, avg_px, ytd1, today1, ytd2, px1, px2,
+               max_pnl, pnl, updated_at AS strategy_saved_at
+        FROM strategy_daily_state
+        ORDER BY strategy_id, trade_date DESC
+    </select>
+
+    <select id="listActiveDeployments" resultType="java.util.Map">
+        SELECT DISTINCT ON (strategy_id)
+               strategy_id, deployment_id, strategy_version, generation,
+               config_hash, account_id, target_ors_id
+        FROM strategy_deployments
+        WHERE status = 'ACTIVE'
+        ORDER BY strategy_id, deployment_id DESC
+    </select>
+
+    <select id="listStrategyVersions" resultType="java.util.Map">
+        SELECT id AS strategy_id, current_version, version
+        FROM strategies
+    </select>
+
+    <insert id="insertSnapshot">
+        INSERT INTO position_snapshot
+            (snapshot_id, run_id, scope_type, scope_id, account_id,
+             strategy_version, deployment_id, deployment_generation, config_hash,
+             source, as_of, source_observed_at, total_long, total_short, status)
+        VALUES (#{row.snapshotId}::uuid, #{row.runId}::uuid, #{row.scopeType},
+                #{row.scopeId}, #{row.accountId}, #{row.strategyVersion},
+                #{row.deploymentId}, #{row.deploymentGeneration}, #{row.configHash},
+                #{row.source}, #{row.asOf}, #{row.sourceObservedAt},
+                #{row.totalLong}, #{row.totalShort}, #{row.status})
+    </insert>
+
+    <insert id="insertItem">
+        INSERT INTO position_snapshot_item
+            (snapshot_id, instrument_id, exchange, today_long, today_short,
+             yesterday_long, yesterday_short, long_qty, short_qty, avg_price)
+        VALUES (#{snapshotId}::uuid, #{row.instrumentId}, #{row.exchange},
+                #{row.todayLong}, #{row.todayShort}, #{row.yesterdayLong}, #{row.yesterdayShort},
+                #{row.longQty}, #{row.shortQty}, #{row.avgPrice})
+    </insert>
+
+    <insert id="insertDailyInit">
+        INSERT INTO strategy_daily_init_snapshot
+            (snapshot_id, run_id, strategy_id, strategy_version, deployment_id,
+             deployment_generation, config_hash, trading_day, session_type,
+             avg_px, ytd1, today1, ytd2, px1, px2, max_pnl, pnl,
+             strategy_saved_at, source, as_of)
+        VALUES (#{row.snapshotId}::uuid, #{row.runId}::uuid, #{row.strategyId},
+                #{row.strategyVersion}, #{row.deploymentId}, #{row.deploymentGeneration},
+                #{row.configHash}, #{row.tradingDay}, #{row.sessionType},
+                #{row.avgPx}, #{row.ytd1}, #{row.today1}, #{row.ytd2},
+                #{row.px1}, #{row.px2}, #{row.maxPnl}, #{row.pnl},
+                #{row.strategySavedAt}, #{row.source}, #{row.asOf})
+    </insert>
+
+    <update id="closeOpenBaselines">
+        UPDATE position_baselines
+        SET effective_until = #{effectiveUntil}
+        WHERE scope_type = #{scopeType} AND scope_id = #{scopeId}
+          AND effective_until IS NULL
+          AND effective_from &lt; #{effectiveUntil}
+    </update>
+
+    <insert id="insertBaseline">
+        INSERT INTO position_baselines
+            (baseline_id, scope_type, scope_id, instrument_id, snapshot_id,
+             as_of, effective_from, source)
+        VALUES (#{row.baselineId}::uuid, #{row.scopeType}, #{row.scopeId},
+                #{row.instrumentId}, #{row.snapshotId}::uuid, #{row.asOf},
+                #{row.effectiveFrom}, #{row.source})
+    </insert>
+
+    <select id="listSnapshots" resultType="java.util.Map">
+        SELECT snapshot_id, run_id, scope_type, scope_id, account_id,
+               strategy_version, deployment_id, deployment_generation, config_hash,
+               source, as_of, source_observed_at, captured_at, total_long, total_short, status
+        FROM position_snapshot
+        WHERE run_id = #{runId}::uuid
+        ORDER BY scope_type, scope_id
+    </select>
+
+    <select id="listItems" resultType="java.util.Map">
+        SELECT instrument_id, exchange, today_long, today_short,
+               yesterday_long, yesterday_short, long_qty, short_qty, avg_price
+        FROM position_snapshot_item
+        WHERE snapshot_id = #{snapshotId}::uuid
+        ORDER BY instrument_id, exchange
+    </select>
+
+    <select id="findRun" resultType="java.util.Map">
+        SELECT run_id, trading_day, session_type, run_key, status, cutoff_at,
+               started_at, completed_at, source, issue_count, issues_json::text AS issues_json
+        FROM position_snapshot_run
+        WHERE run_id = #{runId}::uuid
+    </select>
+
+    <select id="listItemsForRun" resultType="java.util.Map">
+        SELECT i.snapshot_id, i.instrument_id, i.exchange, i.today_long, i.today_short,
+               i.yesterday_long, i.yesterday_short, i.long_qty, i.short_qty, i.avg_price
+        FROM position_snapshot_item i
+        JOIN position_snapshot s ON s.snapshot_id = i.snapshot_id
+        WHERE s.run_id = #{runId}::uuid
+        ORDER BY i.snapshot_id, i.instrument_id, i.exchange
+    </select>
+
+    <select id="maxBaselineAsOf" resultType="java.time.Instant">
+        SELECT max(as_of)
+        FROM position_baselines
+        WHERE scope_type = #{scopeType}
+          AND scope_id = #{scopeId}
+          AND effective_until IS NULL
+          AND effective_from &lt;= now()
+    </select>
+
+    <select id="findLatestBaseline" resultType="java.util.Map">
+        SELECT b.scope_type, b.scope_id, b.instrument_id, b.snapshot_id,
+               b.as_of, b.effective_from, b.effective_until, b.source,
+               i.long_qty, i.short_qty
+        FROM position_baselines b
+        JOIN position_snapshot_item i
+          ON i.snapshot_id = b.snapshot_id AND i.instrument_id = b.instrument_id
+        WHERE b.scope_type = #{scopeType}
+          AND b.scope_id = #{scopeId}
+          AND b.instrument_id = #{instrumentId}
+          AND b.effective_until IS NULL
+          AND b.effective_from &lt;= now()
+        ORDER BY b.effective_from DESC
+        LIMIT 1
+    </select>
+</mapper>

@@ -3,6 +3,7 @@ package com.quantlink.fin.control.mapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -29,12 +30,16 @@ public interface ReconciliationMapper {
     List<Map<String, Object>> listAccountPositionNets(@Param("accountId") String accountId);
 
     Integer sumAccountTradeNet(@Param("accountId") String accountId,
-                               @Param("instrumentId") String instrumentId);
+                               @Param("instrumentId") String instrumentId,
+                               @Param("asOf") Instant asOf);
 
-    List<Map<String, Object>> listAccountFilledWithoutTrade(@Param("accountId") String accountId);
+    List<Map<String, Object>> listAccountFilledWithoutTrade(@Param("accountId") String accountId,
+                                                            @Param("asOf") Instant asOf);
 
     Integer sumStrategyTradeNet(@Param("strategyId") String strategyId,
-                                @Param("instrumentId") String instrumentId);
+                                @Param("instrumentId") String instrumentId,
+                                @Param("asOf") Instant asOf);
 
-    List<Map<String, Object>> listStrategyFilledWithoutTrade(@Param("strategyId") String strategyId);
+    List<Map<String, Object>> listStrategyFilledWithoutTrade(@Param("strategyId") String strategyId,
+                                                             @Param("asOf") Instant asOf);
 }

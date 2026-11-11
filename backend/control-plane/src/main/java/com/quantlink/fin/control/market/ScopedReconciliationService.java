@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.quantlink.fin.control.mapper.CloseSnapshotMapper;
 import com.quantlink.fin.control.mapper.ReconciliationMapper;
 import com.quantlink.fin.control.mapper.ReconciliationStatusMapper;
 import org.slf4j.Logger;
@@ -11,7 +12,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,15 +40,18 @@ public class ScopedReconciliationService {
 
     private final ReconciliationMapper mapper;
     private final ReconciliationStatusMapper statusMapper;
+    private final CloseSnapshotMapper closeSnapshots;
     private final ObjectMapper json = new ObjectMapper();
     private final int graceCycles;
 
     public ScopedReconciliationService(
         ReconciliationMapper mapper,
         ReconciliationStatusMapper statusMapper,
+        CloseSnapshotMapper closeSnapshots,
         @Value("${qf.recon.grace-cycles:2}") int graceCycles) {
         this.mapper = mapper;
         this.statusMapper = statusMapper;
+        this.closeSnapshots = closeSnapshots;
         this.graceCycles = Math.max(1, graceCycles);
     }
 
@@ -96,18 +102,26 @@ public class ScopedReconciliationService {
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void refresh(String strategyId) {
         List<Map<String, Object>> issues = new ArrayList<>();
+        Instant scopeBaselineAt = closeSnapshots.maxBaselineAsOf("STRATEGY", strategyId);
         for (Map<String, Object> position : mapper.listStrategyPositionNets(strategyId)) {
             String instrument = String.valueOf(position.get("instrument_id"));
             int positionNet = intValue(position.get("long_qty"))
                 - intValue(position.get("short_qty"));
-            Integer tradeNet = mapper.sumStrategyTradeNet(strategyId, instrument);
+            Map<String, Object> baseline = closeSnapshots.findLatestBaseline(
+                "STRATEGY", strategyId, instrument);
+            Instant baselineAt = baselineAt(baseline);
+            int baselineNet = baselineNet(baseline);
+            Integer tradeNet = mapper.sumStrategyTradeNet(strategyId, instrument, baselineAt);
             int net = tradeNet == null ? 0 : tradeNet;
-            if (positionNet != net) {
+            int expected = baselineNet + net;
+            if (positionNet != expected) {
                 issues.add(issue("STRATEGY_POSITION_MISMATCH", instrument,
-                    "strategy position=" + positionNet + " trades=" + net));
+                    "strategy position=" + positionNet + " baseline=" + baselineNet
+                        + " tradesSinceBaseline=" + net + " asOf=" + baselineAt));
             }
         }
-        for (Map<String, Object> order : mapper.listStrategyFilledWithoutTrade(strategyId)) {
+        for (Map<String, Object> order : mapper.listStrategyFilledWithoutTrade(
+            strategyId, scopeBaselineAt)) {
             issues.add(issue("STRATEGY_FILLED_WITHOUT_TRADE",
                 String.valueOf(order.get("instrument_id")),
                 "order " + order.get("client_order_id")
@@ -119,24 +133,46 @@ public class ScopedReconciliationService {
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void refreshAccount(String accountId) {
         List<Map<String, Object>> issues = new ArrayList<>();
+        Instant scopeBaselineAt = closeSnapshots.maxBaselineAsOf("ACCOUNT", accountId);
         for (Map<String, Object> position : mapper.listAccountPositionNets(accountId)) {
             String instrument = String.valueOf(position.get("instrument_id"));
             int positionNet = intValue(position.get("long_qty"))
                 - intValue(position.get("short_qty"));
-            Integer tradeNet = mapper.sumAccountTradeNet(accountId, instrument);
+            Map<String, Object> baseline = closeSnapshots.findLatestBaseline(
+                "ACCOUNT", accountId, instrument);
+            Instant baselineAt = baselineAt(baseline);
+            int baselineNet = baselineNet(baseline);
+            Integer tradeNet = mapper.sumAccountTradeNet(accountId, instrument, baselineAt);
             int net = tradeNet == null ? 0 : tradeNet;
-            if (positionNet != net) {
+            int expected = baselineNet + net;
+            if (positionNet != expected) {
                 issues.add(issue("ACCOUNT_POSITION_MISMATCH", instrument,
-                    "account position=" + positionNet + " trades=" + net));
+                    "account position=" + positionNet + " baseline=" + baselineNet
+                        + " tradesSinceBaseline=" + net + " asOf=" + baselineAt));
             }
         }
-        for (Map<String, Object> order : mapper.listAccountFilledWithoutTrade(accountId)) {
+        for (Map<String, Object> order : mapper.listAccountFilledWithoutTrade(
+            accountId, scopeBaselineAt)) {
             issues.add(issue("ACCOUNT_FILLED_WITHOUT_TRADE",
                 String.valueOf(order.get("instrument_id")),
                 "order " + order.get("client_order_id")
                     + " FILLED without trade after grace period"));
         }
         writeResult("ACCOUNT", accountId, issues);
+    }
+
+    private static int baselineNet(Map<String, Object> baseline) {
+        if (baseline == null) return 0;
+        return intValue(baseline.get("long_qty")) - intValue(baseline.get("short_qty"));
+    }
+
+    private static Instant baselineAt(Map<String, Object> baseline) {
+        if (baseline == null) return null;
+        Object value = baseline.get("as_of");
+        if (value instanceof Timestamp timestamp) return timestamp.toInstant();
+        if (value instanceof OffsetDateTime odt) return odt.toInstant();
+        if (value instanceof Instant instant) return instant;
+        return null;
     }
 
     private void writeResult(String scopeType, String scopeId,

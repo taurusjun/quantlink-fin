@@ -34,6 +34,9 @@
         SELECT COALESCE(SUM(CASE WHEN t.side = 'B' THEN t.qty ELSE -t.qty END), 0)
         FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
         WHERE o.account_id = #{accountId} AND t.instrument_id = #{instrumentId}
+        <if test="asOf != null">
+          AND t.created_at &gt; #{asOf}
+        </if>
     </select>
 
     <select id="listAccountFilledWithoutTrade" resultType="java.util.Map">
@@ -41,6 +44,9 @@
         FROM orders o
         WHERE o.account_id = #{accountId} AND o.status = 'FILLED' AND o.filled_qty > 0
           AND o.updated_at &lt; now() - interval '2 seconds'
+          <if test="asOf != null">
+            AND o.created_at &gt; #{asOf}
+          </if>
           AND NOT EXISTS (SELECT 1 FROM trades t WHERE t.client_order_id = o.client_order_id)
         ORDER BY o.client_order_id
     </select>
@@ -55,6 +61,9 @@
         SELECT COALESCE(SUM(CASE WHEN t.side = 'B' THEN t.qty ELSE -t.qty END), 0)
         FROM trades t JOIN orders o ON o.client_order_id = t.client_order_id
         WHERE o.strategy_id = #{strategyId} AND t.instrument_id = #{instrumentId}
+        <if test="asOf != null">
+          AND t.created_at &gt; #{asOf}
+        </if>
     </select>
 
     <select id="listStrategyFilledWithoutTrade" resultType="java.util.Map">
@@ -62,6 +71,9 @@
         FROM orders o
         WHERE o.strategy_id = #{strategyId} AND o.status = 'FILLED' AND o.filled_qty &gt; 0
           AND o.updated_at &lt; now() - interval '2 seconds'
+          <if test="asOf != null">
+            AND o.created_at &gt; #{asOf}
+          </if>
           AND NOT EXISTS (SELECT 1 FROM trades t WHERE t.client_order_id = o.client_order_id)
         ORDER BY o.client_order_id
     </select>
