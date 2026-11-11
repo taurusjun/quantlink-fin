@@ -65,6 +65,7 @@ public class CloseSnapshotController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("run", run);
         out.put("snapshots", snapshots);
+        out.put("dailyInit", mapper.listDailyInit(runId));
         return out;
     }
 }

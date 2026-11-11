@@ -29,6 +29,8 @@ public interface CloseSnapshotMapper {
 
     List<String> listTradingAccounts();
 
+    Instant latestPositionSnapshotAt();
+
     List<Map<String, Object>> listAccountPositions();
 
     List<Map<String, Object>> listStrategyPositions();
@@ -59,6 +61,8 @@ public interface CloseSnapshotMapper {
     List<Map<String, Object>> listItems(@Param("snapshotId") String snapshotId);
 
     List<Map<String, Object>> listItemsForRun(@Param("runId") String runId);
+
+    List<Map<String, Object>> listDailyInit(@Param("runId") String runId);
 
     Map<String, Object> findRun(@Param("runId") String runId);
 

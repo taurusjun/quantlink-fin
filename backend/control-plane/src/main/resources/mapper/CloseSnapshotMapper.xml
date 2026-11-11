@@ -26,6 +26,10 @@
         WHERE run_id = #{runId}::uuid
     </update>
 
+    <select id="latestPositionSnapshotAt" resultType="java.time.Instant">
+        SELECT max(created_at) FROM position_history
+    </select>
+
     <select id="listTradingAccounts" resultType="string">
         SELECT id FROM accounts WHERE account_type = 'TRADING' AND active = TRUE ORDER BY id
     </select>
@@ -149,6 +153,16 @@
         FROM position_snapshot_item
         WHERE snapshot_id = #{snapshotId}::uuid
         ORDER BY instrument_id, exchange
+    </select>
+
+    <select id="listDailyInit" resultType="java.util.Map">
+        SELECT snapshot_id, run_id, strategy_id, strategy_version, deployment_id,
+               deployment_generation, config_hash, trading_day, session_type,
+               avg_px, ytd1, today1, ytd2, px1, px2, max_pnl, pnl,
+               strategy_saved_at, source, as_of, captured_at
+        FROM strategy_daily_init_snapshot
+        WHERE run_id = #{runId}::uuid
+        ORDER BY strategy_id
     </select>
 
     <select id="findRun" resultType="java.util.Map">

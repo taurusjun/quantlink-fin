@@ -82,6 +82,14 @@ public class CloseSnapshotService {
             issues.add(issue("SOURCE_DATA_STALE", "",
                 "source_observed_at=" + observed + " cutoff_at=" + cutoff));
         }
+        if ("AUTO_CLOSE".equals(source)) {
+            Instant latest = mapper.latestPositionSnapshotAt();
+            if (latest == null || latest.isBefore(cutoff.minusSeconds(180))) {
+                issues.add(issue("POSITION_QUERY_STALE", "",
+                    "latest CTP/venue position snapshot=" + latest
+                        + " cutoff_at=" + cutoff));
+            }
+        }
 
         Map<String, List<PositionView>> accounts = group(accountPositions, PositionView::accountId);
         Map<String, List<PositionView>> strategies = group(strategyPositions, PositionView::strategyId);
