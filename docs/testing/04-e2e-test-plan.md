@@ -175,10 +175,10 @@
 
 | 用例 | 状态 | 最近结果 | 覆盖命令 / 缺口 |
 |---|---|---|---|
-| E2E-B6-001 | AUTO（自清理） | NOT_RUN | `t030-pair.mjs` 建策略 → 部署 → fork → finally 删除；SimVenue 隔离 |
+| E2E-B6-001 | AUTO（自清理） | PASS 11-11 | `t030-pair.mjs` 建策略 → 部署 → fork → finally 删除；SimVenue 隔离 |
 | E2E-B6-002 | MANUAL | NOT_RUN | 缺：删除保护（ACTIVE/持仓/历史 → 409） |
-| E2E-B6-003 | AUTO（自清理） | NOT_RUN | `t030-pair.mjs` fork 断言（含指标 ID 重映射）；`finally` 删除副本 |
-| E2E-B6-004 | AUTO | FAIL 11-11（外部在途） | `StrategyVersionContractIT`；另一对话在 `ac7a6dd` 新增的 `versionApiRejectsAnIndicatorOwnedByAnotherStrategy` 当前失败，与版本快照/回滚无关 |
+| E2E-B6-003 | AUTO（自清理） | PASS 11-11 | `t030-pair.mjs` fork 断言（含指标 ID 重映射）；`finally` 删除副本 |
+| E2E-B6-004 | AUTO | PASS 11-11 | `StrategyVersionContractIT`；断言已对齐新文案 `is owned by strategy` |
 | E2E-B6-005 | MANUAL | NOT_RUN | 缺：换 Agent/ORS → 409 |
 | E2E-B6-006 | MANUAL | NOT_RUN | 缺：有持仓改版本 → 409 carry |
 | E2E-B6-007 | MANUAL | NOT_RUN | 缺：`/rollback` API 本身（IT 只验证 pin 后 runner 读取） |
@@ -223,11 +223,11 @@
 
 | 用例 | 状态 | 最近结果 | 覆盖命令 / 缺口 |
 |---|---|---|---|
-| E2E-B10-001 | AUTO | SKIP 11-11 | `readonly-smoke.mjs` + `t030-smoke.mjs`；190 502/无响应 |
+| E2E-B10-001 | AUTO | PASS 11-11 | `readonly-smoke.mjs` + `t030-smoke.mjs`；19 页面 0 失败 |
 | E2E-B10-002 | AUTO | NOT_RUN | `t030-manual-preview.mjs`；未执行 |
-| E2E-B10-003 | AUTO | SKIP 11-11 | `readonly-smoke.mjs` `/alerts`；190 不可达 |
-| E2E-B10-004 | AUTO | SKIP 11-11 | `readonly-smoke.mjs` `/`；190 不可达 |
-| E2E-B10-005 | AUTO | SKIP 11-11 | `readonly-smoke.mjs` venueSelectorCount == 0；190 不可达 |
+| E2E-B10-003 | AUTO | PASS 11-11 | `readonly-smoke.mjs` `/alerts`；19 页面 0 失败 |
+| E2E-B10-004 | AUTO | PASS 11-11 | `readonly-smoke.mjs` `/`；19 页面 0 失败 |
+| E2E-B10-005 | AUTO | PASS 11-11 | `readonly-smoke.mjs` venueSelectorCount == 0；19 页面 0 失败 |
 
 ### B11 运维（AUTO 3 / MANUAL 1 / NONE 1）
 
@@ -335,7 +335,7 @@
 
 | ID | 类型 | 目标 | 环境 | 前置数据 | 步骤 | 期望（可断言） | 清理 | 破坏性 |
 |---|---|---|---|---|---|---|---|---|
-| E2E-B6-001 | 正常 | 建策略 → 配对配置 → 部署 → 激活 | SV | `ors-simvenue-001` RUNNING | 1) `POST /api/v1/strategies`；2) `PUT .../pair-config`；3) `POST /api/v1/agents/agent-simvenue-01/strategies`；4) `POST /api/v1/strategy-deployments`；5) `POST /api/v1/strategies/{id}/status` | ① 每步 HTTP 200；② deployment 返回 `generation=1`、`status=INACTIVE`；③ 策略 `bound_account_id=SIMVENUE-001`；④ overview 中 `target` 含双腿 | 删除策略与部署 | 是 |
+| E2E-B6-001 | 正常 | 建策略 → 配对配置 → 部署 → 激活 | SV | `ors-simvenue-001` RUNNING | 1) `POST /api/v1/strategies`；2) `PUT .../pair-config`；3) `POST /api/v1/agents/agent-simvenue-01/strategies`；4) `POST /api/v1/strategy-deployments`；5) `POST /api/v1/strategies/{id}/status` | ① 每步 HTTP 200；② deployment 返回 `generation=1`、`status=INACTIVE`；③ 策略 `bound_account_id=SIMVENUE-001`；④ overview 中 `target` 含双腿 | 删除策略与部署（脚本 finally 自动清理） | 否 |
 | E2E-B6-002 | 失败 | 删除保护 | SV | 策略处于 ACTIVE | `DELETE /api/v1/strategy-center/strategies/{id}` | ① HTTP 409；② body 含 `策略处于 ACTIVE`；③ `strategies` 行仍在。有持仓时 body 含 `策略仍有持仓`；有历史时含 `删除会破坏归属` | 无 | 否 |
 | E2E-B6-003 | 正常 | Fork 不继承绑定/持仓/PnL | SV | 已绑定且有持仓的策略 | `POST .../fork` | ① 新 `strategyId`；② `parentStrategyId` 指向源；③ 新策略 `accountId/agentId/orsId` 均为空；④ `positions` 为空 | 删除 fork | 是 |
 | E2E-B6-004 | 正常 | 版本行是完整快照 | LOCAL | 契约库 | `PUT /api/v1/strategy-center/strategies/{id}/versions` | ① 新版本 `config_json` 含旧字段 + 新字段（不是 patch）；② `strategies.current_version` 更新；③ runner `DeploymentConfigLoader.load()` 读到新值 | 清理 IT 夹具 | 否 |

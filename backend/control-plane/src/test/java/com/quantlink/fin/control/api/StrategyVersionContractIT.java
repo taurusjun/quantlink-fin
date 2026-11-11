@@ -171,7 +171,7 @@ class StrategyVersionContractIT {
                     "config", "{\"indicators\":[\"" + SOURCE_INDICATOR + "\"]}"),
                     new UsernamePasswordAuthenticationToken("it_admin", "n/a", List.of())));
         assertEquals(400, error.getStatusCode().value());
-        assertTrue(String.valueOf(error.getReason()).contains("not owned"));
+        assertTrue(String.valueOf(error.getReason()).contains("is owned by strategy"));
     }
 
     @Test

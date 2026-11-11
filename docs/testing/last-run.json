@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-11T04:06:26Z",
+  "generatedAt": "2026-11-11T04:37:31Z",
   "dryRun": false,
   "assumeYes": false,
   "summary": {
     "commands": 39,
-    "PASS": 26,
-    "FAIL": 1,
-    "SKIP": 12,
+    "PASS": 39,
+    "FAIL": 0,
+    "SKIP": 0,
     "NOT_RUN": 0
   },
   "commands": [
@@ -18,7 +18,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:36Z"
+      "at": "2026-11-11T04:35:52Z"
     },
     {
       "block": "B1",
@@ -28,7 +28,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:37Z"
+      "at": "2026-11-11T04:35:52Z"
     },
     {
       "block": "B1",
@@ -38,7 +38,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:39Z"
+      "at": "2026-11-11T04:35:52Z"
     },
     {
       "block": "B1",
@@ -48,17 +48,17 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:42Z"
+      "at": "2026-11-11T04:35:54Z"
     },
     {
       "block": "B1",
       "kind": "python",
       "name": "只读 API 价格不变量（ticks/quotes/pair_state）",
       "run": "python3 tools/testing/checks/api_readonly_check.py --suite market",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_BASE_URL（控制面地址）",
-      "at": "2026-11-11T04:05:42Z"
+      "note": "",
+      "at": "2026-11-11T04:35:59Z"
     },
     {
       "block": "B2",
@@ -68,7 +68,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:44Z"
+      "at": "2026-11-11T04:36:00Z"
     },
     {
       "block": "B2",
@@ -78,17 +78,17 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:46Z"
+      "at": "2026-11-11T04:36:00Z"
     },
     {
       "block": "B2",
       "kind": "node",
-      "name": "Pair 策略 E2E（写策略/部署）",
+      "name": "Pair 策略 E2E（写策略/部署，自清理）",
       "run": "node tools/e2e/t030-pair.mjs",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "破坏性用例，需要 --yes",
-      "at": "2026-11-11T04:05:46Z"
+      "note": "",
+      "at": "2026-11-11T04:36:07Z"
     },
     {
       "block": "B3",
@@ -98,7 +98,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:48Z"
+      "at": "2026-11-11T04:36:08Z"
     },
     {
       "block": "B3",
@@ -108,17 +108,17 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:49Z"
+      "at": "2026-11-11T04:36:09Z"
     },
     {
       "block": "B3",
       "kind": "python",
       "name": "风控快照只读探测",
       "run": "python3 tools/testing/checks/api_readonly_check.py --suite risk",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_BASE_URL（控制面地址）",
-      "at": "2026-11-11T04:05:49Z"
+      "note": "",
+      "at": "2026-11-11T04:36:09Z"
     },
     {
       "block": "B4",
@@ -128,7 +128,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:50Z"
+      "at": "2026-11-11T04:36:10Z"
     },
     {
       "block": "B4",
@@ -138,7 +138,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:51Z"
+      "at": "2026-11-11T04:36:10Z"
     },
     {
       "block": "B4",
@@ -148,7 +148,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:56Z"
+      "at": "2026-11-11T04:36:12Z"
     },
     {
       "block": "B4",
@@ -158,7 +158,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:57Z"
+      "at": "2026-11-11T04:36:13Z"
     },
     {
       "block": "B4",
@@ -168,7 +168,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:05:58Z"
+      "at": "2026-11-11T04:36:13Z"
     },
     {
       "block": "B5",
@@ -178,7 +178,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:03Z"
+      "at": "2026-11-11T04:36:15Z"
     },
     {
       "block": "B5",
@@ -188,7 +188,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:04Z"
+      "at": "2026-11-11T04:36:16Z"
     },
     {
       "block": "B5",
@@ -198,7 +198,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:05Z"
+      "at": "2026-11-11T04:36:17Z"
     },
     {
       "block": "B5",
@@ -208,17 +208,17 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:08Z"
+      "at": "2026-11-11T04:36:18Z"
     },
     {
       "block": "B6",
       "kind": "gradle",
       "name": "策略中心写→读契约（需要契约库）",
       "run": "./gradlew :backend:control-plane:test --tests '*StrategyVersionContractIT*'",
-      "status": "FAIL",
-      "exitCode": 1,
+      "status": "PASS",
+      "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:11Z"
+      "at": "2026-11-11T04:36:18Z"
     },
     {
       "block": "B6",
@@ -228,27 +228,27 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:13Z"
+      "at": "2026-11-11T04:36:19Z"
     },
     {
       "block": "B6",
       "kind": "python",
       "name": "策略中心只读 API 探测",
       "run": "python3 tools/testing/checks/api_readonly_check.py --suite strategy",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_BASE_URL（控制面地址）",
-      "at": "2026-11-11T04:06:13Z"
+      "note": "",
+      "at": "2026-11-11T04:36:21Z"
     },
     {
       "block": "B6",
       "kind": "node",
       "name": "策略中心 UI smoke（只读）",
       "run": "node tools/e2e/readonly-smoke.mjs",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_WEB_URL（Web 地址）",
-      "at": "2026-11-11T04:06:13Z"
+      "note": "",
+      "at": "2026-11-11T04:36:46Z"
     },
     {
       "block": "B7",
@@ -258,17 +258,17 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:14Z"
+      "at": "2026-11-11T04:36:47Z"
     },
     {
       "block": "B7",
       "kind": "python",
       "name": "指标只读 API 探测",
       "run": "python3 tools/testing/checks/api_readonly_check.py --suite indicators",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_BASE_URL（控制面地址）",
-      "at": "2026-11-11T04:06:14Z"
+      "note": "",
+      "at": "2026-11-11T04:36:47Z"
     },
     {
       "block": "B8",
@@ -278,17 +278,17 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:15Z"
+      "at": "2026-11-11T04:36:48Z"
     },
     {
       "block": "B8",
       "kind": "python",
       "name": "告警只读 API 探测",
       "run": "python3 tools/testing/checks/api_readonly_check.py --suite alerts",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_BASE_URL（控制面地址）",
-      "at": "2026-11-11T04:06:15Z"
+      "note": "",
+      "at": "2026-11-11T04:36:48Z"
     },
     {
       "block": "B9",
@@ -298,47 +298,47 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:17Z"
+      "at": "2026-11-11T04:36:49Z"
     },
     {
       "block": "B9",
       "kind": "python",
       "name": "权限/审计只读探测",
       "run": "python3 tools/testing/checks/api_readonly_check.py --suite access",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_BASE_URL（控制面地址）",
-      "at": "2026-11-11T04:06:17Z"
+      "note": "",
+      "at": "2026-11-11T04:36:50Z"
     },
     {
       "block": "B10",
       "kind": "node",
       "name": "策略中心只读 smoke",
       "run": "node tools/e2e/t030-smoke.mjs",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_WEB_URL（Web 地址）",
-      "at": "2026-11-11T04:06:17Z"
+      "note": "",
+      "at": "2026-11-11T04:37:03Z"
     },
     {
       "block": "B10",
       "kind": "node",
       "name": "手工单预览 smoke",
       "run": "node tools/e2e/t030-manual-preview.mjs",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_WEB_URL（Web 地址）",
-      "at": "2026-11-11T04:06:17Z"
+      "note": "",
+      "at": "2026-11-11T04:37:06Z"
     },
     {
       "block": "B10",
       "kind": "node",
-      "name": "生命周期写路径 E2E",
+      "name": "生命周期写路径 E2E（建策略/版本/停止/fork，自清理）",
       "run": "node tools/e2e/t030-lifecycle.mjs",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "破坏性用例，需要 --yes",
-      "at": "2026-11-11T04:06:17Z"
+      "note": "",
+      "at": "2026-11-11T04:37:25Z"
     },
     {
       "block": "B11",
@@ -348,7 +348,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:20Z"
+      "at": "2026-11-11T04:37:27Z"
     },
     {
       "block": "B11",
@@ -358,17 +358,17 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:21Z"
+      "at": "2026-11-11T04:37:27Z"
     },
     {
       "block": "B11",
       "kind": "python",
       "name": "健康与定时任务只读探测",
       "run": "python3 tools/testing/checks/api_readonly_check.py --suite ops",
-      "status": "SKIP",
+      "status": "PASS",
       "exitCode": 0,
-      "note": "缺少 QF_BASE_URL（控制面地址）",
-      "at": "2026-11-11T04:06:21Z"
+      "note": "",
+      "at": "2026-11-11T04:37:30Z"
     },
     {
       "block": "B12",
@@ -378,7 +378,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:22Z"
+      "at": "2026-11-11T04:37:30Z"
     },
     {
       "block": "B12",
@@ -388,7 +388,7 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:24Z"
+      "at": "2026-11-11T04:37:31Z"
     },
     {
       "block": "B12",
@@ -398,26 +398,26 @@
       "status": "PASS",
       "exitCode": 0,
       "note": "",
-      "at": "2026-11-11T04:06:26Z"
+      "at": "2026-11-11T04:37:31Z"
     }
   ],
   "blocks": [
     {
       "id": "B1",
       "name": "行情链路（CTP Adapter -> Aeron md -> runner）",
-      "status": "SKIP",
+      "status": "PASS",
       "commands": 5
     },
     {
       "id": "B2",
       "name": "策略执行（pair / option_quoting / simple_hedging）",
-      "status": "SKIP",
+      "status": "PASS",
       "commands": 3
     },
     {
       "id": "B3",
       "name": "本地风控（快照/fail-closed/限仓/价格偏离/节流）",
-      "status": "SKIP",
+      "status": "PASS",
       "commands": 3
     },
     {
@@ -435,37 +435,37 @@
     {
       "id": "B6",
       "name": "策略中心（CRUD/版本/fork/部署/激活/停止/回滚）",
-      "status": "FAIL",
+      "status": "PASS",
       "commands": 4
     },
     {
       "id": "B7",
       "name": "指标（Agent 计算 -> 2012 -> 控制面入库 -> 时间戳）",
-      "status": "SKIP",
+      "status": "PASS",
       "commands": 2
     },
     {
       "id": "B8",
       "name": "告警与消息（生成/去重/ack/跨日）",
-      "status": "SKIP",
+      "status": "PASS",
       "commands": 2
     },
     {
       "id": "B9",
       "name": "权限与审计（账户范围 / SHADOW vs LIVE / audit_log）",
-      "status": "SKIP",
+      "status": "PASS",
       "commands": 2
     },
     {
       "id": "B10",
       "name": "Web UI（策略中心/告警/仪表盘/手工下单）",
-      "status": "SKIP",
+      "status": "PASS",
       "commands": 3
     },
     {
       "id": "B11",
       "name": "运维（market watch / 归档回放 / 定时任务 / 备份 / 健康检查）",
-      "status": "SKIP",
+      "status": "PASS",
       "commands": 3
     },
     {
@@ -479,92 +479,92 @@
     {
       "caseId": "E2E-B1-001",
       "block": "B1",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B1-002",
       "block": "B1",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B1-003",
       "block": "B1",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B1-004",
       "block": "B1",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B1-005",
       "block": "B1",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B2-001",
       "block": "B2",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B2-002",
       "block": "B2",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B2-003",
       "block": "B2",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B2-004",
       "block": "B2",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B2-005",
       "block": "B2",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B2-006",
       "block": "B2",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B3-001",
       "block": "B3",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B3-002",
       "block": "B3",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B3-003",
       "block": "B3",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B3-004",
       "block": "B3",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B3-005",
       "block": "B3",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B3-006",
       "block": "B3",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B3-007",
       "block": "B3",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B4-001",
@@ -639,192 +639,192 @@
     {
       "caseId": "E2E-B6-001",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-002",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-003",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-004",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-005",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-006",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-007",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-008",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-009",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B6-010",
       "block": "B6",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B7-001",
       "block": "B7",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B7-002",
       "block": "B7",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B7-003",
       "block": "B7",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B7-004",
       "block": "B7",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B7-005",
       "block": "B7",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B7-006",
       "block": "B7",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B7-007",
       "block": "B7",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B8-001",
       "block": "B8",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B8-002",
       "block": "B8",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B8-003",
       "block": "B8",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B8-004",
       "block": "B8",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B8-005",
       "block": "B8",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B8-006",
       "block": "B8",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B8-007",
       "block": "B8",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B9-001",
       "block": "B9",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B9-002",
       "block": "B9",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B9-003",
       "block": "B9",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B9-004",
       "block": "B9",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B10-001",
       "block": "B10",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B10-002",
       "block": "B10",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B10-003",
       "block": "B10",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B10-004",
       "block": "B10",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B10-005",
       "block": "B10",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B11-001",
       "block": "B11",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B11-002",
       "block": "B11",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B11-003",
       "block": "B11",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B11-004",
       "block": "B11",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B11-005",
       "block": "B11",
-      "status": "SKIP"
+      "status": "PASS"
     },
     {
       "caseId": "E2E-B12-001",
