@@ -443,10 +443,15 @@ blocks:
         run: "node tools/e2e/orders-blotter.mjs"
         requires: [QF_WEB_URL]
         destructive: false
-      - name: 版本安全（diff/carry/不隐式平仓）
+      - name: 策略编辑走引导页（无手动更新版本）
         kind: node
         run: "node tools/e2e/version-safety.mjs"
         requires: [QF_WEB_URL]
+        destructive: false
+      - name: 部署中策略编辑（自动升版 + 同部署重启，自清理）
+        kind: node
+        run: "node tools/e2e/edit-deployed.mjs"
+        requires: [QF_WEB_URL, QF_BASE_URL]
         destructive: false
       - name: 手工单（合约搜索/tick/提交门禁）
         kind: node

@@ -170,33 +170,23 @@ try {
     checks.detail = false
   }
 
-  await page.getByRole('button', { name: '更多' }).click()
-  await page.getByRole('menuitem', { name: '更新版本' }).click()
-  await page.waitForTimeout(500)
-  // ACTIVE deployments are treated as LIVE, so the action is wrapped in a
-  // confirm dialog ("确认执行") before the real dialog opens.
-  const liveConfirm = page.getByRole('button', { name: '确认执行' })
+  // Editing a deployed strategy must reuse the wizard (no separate version dialog).
+  await page.getByRole('button', { name: '编辑策略' }).click()
   try {
-    await liveConfirm.waitFor({ state: 'visible', timeout: 5_000 })
-    await liveConfirm.click()
-    await page.waitForTimeout(500)
+    await page.getByRole('button', { name: '确认执行' }).click({ timeout: 3_000 })
   } catch {
-    // SHADOW does not ask for LIVE confirmation.
+    // SHADOW opens the wizard immediately.
   }
-  const dialog = page.getByRole('dialog')
-  await dialog.waitFor({ state: 'visible' })
-  await dialog.locator('input').first().fill('v2')
-  await dialog.getByRole('button', { name: '保存并部署' }).click({ force: true })
-  await page.waitForTimeout(1500)
-  checks.version = (await page.locator('body').innerText()).includes('v2')
-  // Publishing a new version must never silently flatten an existing position.
+  await page.waitForURL('**/strategy-center/new?edit=*', { timeout: 15_000 })
+  checks.version = page.url().includes('?edit=')
+  // Editing through the wizard must never silently flatten the position.
   checks.noEmergencyOnVersion = emergencyStopCalls === 0
-  try {
-    await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
-  } catch {
-    // The dialog may stay open on a deploy error; the state assertion below
-    // will surface it.
-  }
+
+  // Return to the detail drawer for the stop path.
+  await page.goto('/strategy-center', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('row').filter({ hasText: strategyId }).first().click()
+  await page.getByRole('button', { name: '更多' })
+    .waitFor({ state: 'visible', timeout: 30_000 })
 
   // Fork is covered by t030-pair.mjs through the API. The UI fork now navigates
   // to the wizard ("复制并部署"), which is a separate multi-step flow; keep this

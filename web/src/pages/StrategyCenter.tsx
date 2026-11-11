@@ -1359,13 +1359,6 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
     appliedInitialTab.current = initialTab
     setTab(initialTab)
   }, [initialTab])
-  const [versionOpen, setVersionOpen] = useState(false)
-  const [newVersion, setNewVersion] = useState('v0.1.1')
-  const [versionConfig, setVersionConfig] = useState('{}')
-  const [versionCarry, setVersionCarry] = useState(false)
-  const [versionConfirmText, setVersionConfirmText] = useState('')
-  const [versionBusy, setVersionBusy] = useState(false)
-  const [versionMessage, setVersionMessage] = useState('')
   const [actionMessage, setActionMessage] = useState('')
   const [actionBusy, setActionBusy] = useState(false)
   const [ackBusy, setAckBusy] = useState(false)
@@ -1385,26 +1378,6 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
       String(strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())
     || ['ACTIVE', 'RUNNING'].includes(String(strategy.strategyStatus ?? '').toUpperCase())
   const { strategyPnl, indicators: liveIndicators, connected, ticks } = useMarketData()
-  const bumpVersion = (current?: string | null) => {
-    const value = (current ?? '').trim()
-    const match = value.match(/^(.*?)(\d+)$/)
-    if (!match) return 'v0.1.1'
-    return `${match[1]}${Number(match[2]) + 1}`
-  }
-  const openVersion = () => {
-    const running = ['ACTIVE', 'RUNNING', 'STARTING', 'DEPLOYING', 'UNKNOWN'].includes(
-      String(strategy.actualState ?? '').toUpperCase())
-      || ['ACTIVE', 'DEPLOYING'].includes(
-        String(strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())
-    if (!running && !strategy.deploymentId) {
-      onEdit()
-      return
-    }
-    setVersionConfig(strategy.configJson ?? '{}')
-    setNewVersion(bumpVersion(strategy.currentVersion ?? strategy.version))
-    setVersionCarry(false)
-    setVersionOpen(true)
-  }
   const [danger, setDanger] = useState<null | (DangerousActionSpec & {
     run: () => Promise<void>
   })>(null)
@@ -1443,27 +1416,6 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
     })
   }
   const positionLine = `当前持仓 ${detail.positions.length} 个 / ${positionQty} 手`
-  const versionHasPosition = positionQty > 0
-  const versionJsonValid = (() => {
-    try { JSON.parse(versionConfig); return true } catch { return false }
-  })()
-  const configDiff = (() => {
-    try {
-      const before = JSON.stringify(JSON.parse(strategy.configJson ?? '{}'), null, 2).split('\n')
-      const after = JSON.stringify(JSON.parse(versionConfig), null, 2).split('\n')
-      const beforeSet = new Set(before)
-      const afterSet = new Set(after)
-      return [
-        ...before.filter((line) => !afterSet.has(line)).map((line) => `- ${line}`),
-        ...after.filter((line) => !beforeSet.has(line)).map((line) => `+ ${line}`),
-      ]
-    } catch {
-      return null
-    }
-  })()
-  const versionReady = Boolean(newVersion.trim()) && versionJsonValid
-    && (!versionHasPosition || versionCarry)
-    && (!versionCarry || versionConfirmText.trim() === strategy.id)
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
@@ -1565,7 +1517,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
           <Button size="small" onClick={() => navigate(`/orders?strategyId=${encodeURIComponent(strategy.id)}`)}>
             订单 / 成交
           </Button>
-          <Button size="small" variant="contained" onClick={() => liveAck(openVersion, '编辑策略')}
+          <Button size="small" variant="contained" onClick={() => liveAck(onEdit, '编辑策略')}
             disabled={busy}>编辑策略</Button>
           <Button size="small" variant="outlined" disabled={busy || actionBusy}
             onClick={(event) => setActionMenu(event.currentTarget)}>更多</Button>
@@ -1591,10 +1543,6 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
                 run: async () => execute('策略已停止（STOPPED）', () => apiPost(
                   `/api/v1/strategy-deployments/${strategy.deploymentId}/stop`, {})),
               })}>停止策略</MenuItem>
-            <MenuItem onClick={() => {
-              setActionMenu(null)
-              liveAck(() => { setVersionConfig(strategy.configJson ?? '{}'); setVersionOpen(true) }, '更新版本')
-            }}>更新版本</MenuItem>
             <MenuItem onClick={() => { setActionMenu(null); onCopy() }}>复制策略</MenuItem>
             <Divider />
             <MenuItem onClick={() => askDanger({
@@ -1804,80 +1752,6 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
           setDanger(null)
         }} />
 
-      <Dialog open={versionOpen} onClose={() => setVersionOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>更新版本</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            {versionMessage && <Alert severity="info">{versionMessage}</Alert>}
-            <TextField label="版本" value={newVersion}
-              onChange={(event) => setNewVersion(event.target.value)} />
-            <TextField label="配置 JSON" value={versionConfig} multiline minRows={5}
-              error={!versionJsonValid}
-              helperText={versionJsonValid ? '保存前会展示与当前版本的差异' : '配置不是合法 JSON，不能保存'}
-              onChange={(event) => setVersionConfig(event.target.value)} />
-            <Box>
-              <Typography variant="subtitle2" gutterBottom>与当前版本对比</Typography>
-              {configDiff === null ? (
-                <Typography variant="caption" color="error">无法解析配置</Typography>
-              ) : configDiff.length === 0 ? (
-                <Typography variant="caption" color="text.secondary">配置无变化</Typography>
-              ) : (
-                <Box component="pre" sx={{
-                  m: 0, p: 1, maxHeight: 180, overflow: 'auto', fontSize: 12,
-                  bgcolor: 'action.hover', borderRadius: 1,
-                }}>
-                  {configDiff.slice(0, 80).join('\n')}
-                </Box>
-              )}
-            </Box>
-            <FormControlLabel control={<Switch checked={versionCarry}
-              onChange={(event) => setVersionCarry(event.target.checked)} />}
-              label="带仓升级（carry）：保留持仓，需输入策略 ID 确认" />
-            {versionHasPosition && !versionCarry && (
-              <Alert severity="warning">
-                该策略当前有持仓。直接发布会阻断，不会自动平仓；请先手动平仓，
-                或勾选带仓升级并输入策略 ID。
-              </Alert>
-            )}
-            {versionCarry && (
-              <>
-                <Alert severity="warning">
-                  带仓升级只允许同一柜台/账户，且不会自动撤销旧版本挂单。
-                </Alert>
-                <TextField size="small" label={`输入 ${strategy.id} 确认带仓升级`}
-                  value={versionConfirmText}
-                  onChange={(event) => setVersionConfirmText(event.target.value)}
-                  error={versionConfirmText.length > 0
-                    && versionConfirmText.trim() !== strategy.id} />
-              </>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setVersionOpen(false)}>取消</Button>
-          <Button variant="contained" disabled={versionBusy || !versionReady} onClick={async () => {
-            setVersionBusy(true); setVersionMessage('')
-            try {
-              await apiPut(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}/versions`, {
-                version: newVersion, config: versionConfig,
-                changeNote: versionCarry ? 'carry upgrade' : 'version deploy',
-              })
-              if (!strategy.orsId) throw new Error('策略尚未绑定账户与柜台')
-              await apiPost('/api/v1/strategy-deployments', {
-                strategyId: strategy.id, version: newVersion, mode: 'SHADOW',
-                orsId: strategy.orsId, carry: versionCarry,
-              })
-              setVersionMessage(`版本 ${newVersion} 已创建并提交部署（INACTIVE）`)
-              setVersionOpen(false)
-              onRefresh()
-            } catch (ex) {
-              setVersionMessage(ex instanceof Error ? ex.message : '版本部署失败')
-            } finally {
-              setVersionBusy(false)
-            }
-          }}>保存并部署</Button>
-        </DialogActions>
-      </Dialog>
 
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable">
         <Tab label={`持仓 (${detail.positions.length})`} />

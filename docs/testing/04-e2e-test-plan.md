@@ -1018,7 +1018,7 @@ MODE=bad_pair  1 失败：S1 leg1Ask=-1.0
 | E2E-B11-006 | 收盘 checklist | T-W4-04 | `tools/e2e/trader-cockpit.mjs` |
 
 > 2026-11-11 更新：`shortcuts-smoke`、`trader-cockpit`、`orders-blotter`、
-> `version-safety`、`manual-tick`、`alerts-aggregation`、`w4-layout.spec.ts`
+> `version-safety`、`edit-deployed`、`manual-tick`、`alerts-aggregation`、`w4-layout.spec.ts`
 > 已落地并加入映射 `commands`；`responsive-900` 由 readonly-smoke 的
 > 900px 断言覆盖；`trader-cockpit` 合并了原计划中的多个只读用例。
 

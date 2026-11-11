@@ -50,6 +50,13 @@ type SourceDetail = {
     strategyType?: string
     configJson?: string
     target?: string | null
+    deploymentId?: number | null
+    deploymentState?: string | null
+    actualState?: string | null
+    currentVersion?: string | null
+    version?: string | null
+    orsId?: string | null
+    environment?: string | null
   }
   pairConfig?: {
     leg1?: string
@@ -122,6 +129,7 @@ export default function StrategyWizard() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [sourceLoaded, setSourceLoaded] = useState(false)
+  const [sourceStrategy, setSourceStrategy] = useState<SourceDetail['strategy'] | null>(null)
 
   useEffect(() => {
     apiGet<Context[]>('/api/v1/execution/contexts')
@@ -174,7 +182,9 @@ export default function StrategyWizard() {
         const quoting = (sourceConfig.quoting ?? {}) as Record<string, unknown>
         setMaxPosition(String(quoting.maxPosition ?? 20))
         setMaxLoss(String(quoting.maxLoss ?? 0))
-        setMode(String(sourceConfig.mode ?? 'SHADOW'))
+        setSourceStrategy(data.strategy)
+        setMode(String(data.strategy.environment ?? sourceConfig.mode ?? 'SHADOW'))
+        if (data.strategy.orsId) setOrsId(data.strategy.orsId)
         setSelectedIndicators((data.indicators ?? []).map((item) => item.id))
         setSourceLoaded(true)
       })
@@ -246,24 +256,64 @@ export default function StrategyWizard() {
           symbol: indicatorSymbol,
           idSuffix: String(Date.now()),
         })
-        await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}`, {
-          name: name.trim(),
-          strategyType: type,
-          configJson: JSON.stringify({
-            ...config,
-            displayName: name.trim(),
-            indicators: ownedIndicators,
-          }),
+        const configJson = JSON.stringify({
+          ...config,
+          displayName: name.trim(),
+          indicators: ownedIndicators,
         })
         if (type === 'futures_pair') {
           await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/pair-config`, {
             leg1: underlying.trim(),
             leg2: leg2.trim(),
-            priceRatio: 1,
-            tickSize: 1,
+            priceRatio: pairParams.priceRatio,
+            tickSize: pairParams.tickSize,
             maxPairPosition: Number(maxPosition) || 1,
-            entrySpread: 0.2,
-            exitSpread: 0.1,
+            entrySpread: pairParams.entrySpread,
+            exitSpread: pairParams.exitSpread,
+            removeSpread: pairParams.removeSpread,
+            alpha: pairParams.alpha,
+            hedgeTimeoutMillis: pairParams.hedgeTimeoutMillis,
+            cooldownMillis: pairParams.cooldownMillis,
+          })
+        }
+        if (overrideEnabled) {
+          await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/common-config`,
+            commonValuesToPayload(overrideValues))
+        }
+        const deploymentId = Number(sourceStrategy?.deploymentId ?? 0)
+        if (deploymentId > 0) {
+          // Editing a deployed strategy must update the existing deployment:
+          // create the next version snapshot, then bump the deployment and
+          // re-activate it if it was running. No separate "update version" step.
+          const current = String(sourceStrategy?.currentVersion
+            ?? sourceStrategy?.version ?? 'v0.1.0')
+          const match = current.match(/^(.*?)(\d+)$/)
+          const nextVersion = match ? `${match[1]}${Number(match[2]) + 1}` : `${current}.1`
+          const wasRunning = ['RUNNING', 'ACTIVE', 'STARTING'].includes(
+            String(sourceStrategy?.actualState ?? '').toUpperCase())
+            || ['ACTIVE', 'DEPLOYING'].includes(
+              String(sourceStrategy?.deploymentState ?? '').toUpperCase())
+          await apiPut(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategyId)}/versions`, {
+            version: nextVersion,
+            config: configJson,
+            changeNote: 'edit strategy',
+          })
+          const deployment = await apiPost<{ deploymentId?: number }>('/api/v1/strategy-deployments', {
+            strategyId,
+            version: nextVersion,
+            mode: sourceStrategy?.environment ?? mode,
+            orsId: sourceStrategy?.orsId ?? orsId,
+            carry: true,
+          })
+          if (wasRunning && deployment?.deploymentId) {
+            await apiPost(
+              `/api/v1/strategy-deployments/${deployment.deploymentId}/activate`, {})
+          }
+        } else {
+          await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}`, {
+            name: name.trim(),
+            strategyType: type,
+            configJson,
           })
         }
         navigate('/strategy-center')
@@ -450,7 +500,7 @@ export default function StrategyWizard() {
           {step === 4 && (
             <Stack spacing={2}>
               {isEdit ? (
-                <Alert severity="info">编辑模式不改变柜台/账户、部署目标和版本；需要换柜台请使用“复制策略”。</Alert>
+                <Alert severity="info">编辑模式保持柜台/账户与部署目标不变；保存后会生成新版本并自动更新部署（运行中会重启）。需要换柜台请使用“复制策略”。</Alert>
               ) : (
                 <TextField select label="账户与柜台" value={orsId} onChange={(e) => setOrsId(e.target.value)}>
                   <MenuItem value="">暂不部署</MenuItem>
