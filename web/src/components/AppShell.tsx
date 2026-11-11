@@ -91,6 +91,15 @@ const NAV_GROUPS = [
   },
 ]
 
+function formatMarketAge(ms?: number) {
+  if (ms == null) return '—'
+  if (ms < 1_000) return `${ms}ms`
+  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)}s`
+  const minutes = Math.floor(ms / 60_000)
+  const seconds = Math.floor((ms % 60_000) / 1_000)
+  return `${minutes}m${seconds}s`
+}
+
 export default function AppShell() {
   const confirm = useConfirm()
   const online = useOnline()
@@ -217,7 +226,7 @@ export default function AppShell() {
         .then((status) => {
           if (cancelled) return
           setSystem(status)
-          setConnected(status.controlPlane === 'UP' && Boolean(status.agentOnline) && Boolean(status.orsRunning) && Boolean(status.marketFresh))
+          setConnected(status.controlPlane === 'UP' && Boolean(status.agentOnline) && Boolean(status.orsRunning))
         })
         .catch(() => { if (!cancelled) { setSystem(null); setConnected(false) } })
     }
@@ -328,10 +337,11 @@ export default function AppShell() {
           />
           <Chip
             size="small"
-            color={!online ? 'warning' : connected ? 'success' : 'error'}
+            color={!online ? 'warning' : !connected ? 'error'
+              : system && !system.marketFresh ? 'warning' : 'success'}
             label={!online ? '离线'
               : !connected ? '通道断开'
-              : system && !system.marketFresh ? `行情延迟 ${system.marketAgeMs ?? '—'}ms`
+              : system && !system.marketFresh ? `行情延迟 ${formatMarketAge(system.marketAgeMs)}`
               : '通道正常'}
             sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
           />
