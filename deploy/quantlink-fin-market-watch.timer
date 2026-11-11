@@ -1,8 +1,8 @@
 [Unit]
-Description=Start quantlink-fin market watch at 08:30 on weekdays
+Description=Start quantlink-fin market watch at 08:00 on weekdays
 
 [Timer]
-OnCalendar=Mon..Fri 08:30:00
+OnCalendar=Mon..Fri 08:00:00
 AccuracySec=30s
 Persistent=false
 Unit=quantlink-fin-market-watch.service
