@@ -674,6 +674,7 @@ public final class AeronOrderGateway implements OrderGateway {
         }
         LocalTime nowTime = LocalTime.now(ZONE);
         LocalDateTime now = LocalDateTime.now(ZONE);
+        if (inDayBreak(nowTime)) return false;
         int closeoutMinutes = integer(limits.get("closeout_before_end_minutes"), 3);
         for (SessionWindow window : windows) {
             boolean overnight = !window.end().isAfter(window.start());
@@ -690,6 +691,11 @@ public final class AeronOrderGateway implements OrderGateway {
             }
         }
         return false;
+    }
+
+    private static boolean inDayBreak(LocalTime time) {
+        return (!time.isBefore(LocalTime.of(10, 15)) && time.isBefore(LocalTime.of(10, 30)))
+            || (!time.isBefore(LocalTime.of(11, 30)) && time.isBefore(LocalTime.of(13, 30)));
     }
 
     private static LocalTime parseTime(Object value) {

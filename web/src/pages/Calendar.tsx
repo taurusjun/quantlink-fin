@@ -448,7 +448,9 @@ export default function Calendar() {
             <Box>
               <Typography variant="subtitle2">交易时段</Typography>
               <Typography variant="caption" color="text.secondary">
-                日盘/夜盘时间用于订单风控与收盘任务；按日期取消夜盘需使用 session override。
+                标准商品期货：日盘 08:55-09:00 集合竞价、09:00-11:30（10:15-10:30 休息）、
+                13:30-15:00；夜盘 20:55-21:00 集合竞价、21:00-02:30。
+                日盘/夜盘外框可编辑，分钟级分段由系统统一执行；按日期取消夜盘需使用 session override。
               </Typography>
             </Box>
             <Stack direction="row" spacing={1}>

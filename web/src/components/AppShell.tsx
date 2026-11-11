@@ -105,10 +105,15 @@ export default function AppShell() {
   }>(null)
   const [sessionClock, setSessionClock] = useState<null | {
     closed: boolean
+    trading: boolean
     message: string
     activeSession: string | null
+    activeLabel?: string | null
     minutesToClose: number | null
-    sessions: Array<{ type: string; label: string; start: string; end: string; active: boolean }>
+    nextOpen?: string | null
+    nextOpenLabel?: string | null
+    sessions: Array<{ type: string; label: string; start: string; end: string;
+      active: boolean; tradable?: boolean }>
   }>(null)
   const [connected, setConnected] = useState(false)
   type SystemStatus = {
@@ -179,10 +184,15 @@ export default function AppShell() {
     const loadClock = () => {
       apiGet<{
         closed: boolean
+        trading: boolean
         message: string
         activeSession: string | null
+        activeLabel?: string | null
         minutesToClose: number | null
-        sessions: Array<{ type: string; label: string; start: string; end: string; active: boolean }>
+        nextOpen?: string | null
+        nextOpenLabel?: string | null
+        sessions: Array<{ type: string; label: string; start: string; end: string;
+          active: boolean; tradable?: boolean }>
       }>('/api/v1/calendar/session-clock?instrumentId=au2612')
         .then(setSessionClock)
         .catch(() => setSessionClock(null))
@@ -340,12 +350,10 @@ export default function AppShell() {
           {sessionClock && (
             <Chip
               size="small"
-              variant={sessionClock.closed ? 'outlined' : 'filled'}
-              color={sessionClock.closed ? 'default'
+              variant={!sessionClock.trading ? 'outlined' : 'filled'}
+              color={!sessionClock.trading ? 'default'
                 : (sessionClock.minutesToClose ?? 99) <= 15 ? 'warning' : 'success'}
-              label={sessionClock.closed
-                ? '日盘已收盘 15:00'
-                : sessionClock.message}
+              label={sessionClock.message}
               onClick={openPostClose}
               sx={{ display: { xs: 'none', md: 'inline-flex' }, flexShrink: 0 }}
             />
@@ -453,6 +461,12 @@ export default function AppShell() {
 
       <Box component="main" id="main-content"
         sx={{ flex: 1, minWidth: 0, width: '100%', maxWidth: 'none', mx: 'auto', p: { xs: 1.5, md: 2.5 }, mt: kiosk ? 0 : 6 }}>
+        {sessionClock && !sessionClock.trading && (
+          <Alert severity="warning" sx={{ mb: 2 }} data-testid="non-trading-banner">
+            当前非交易时间：{sessionClock.message}
+            {sessionClock.nextOpen ? `（下一开盘 ${sessionClock.nextOpen} ${sessionClock.nextOpenLabel ?? ''}）` : ''}
+          </Alert>
+        )}
         <Outlet />
       </Box>
 

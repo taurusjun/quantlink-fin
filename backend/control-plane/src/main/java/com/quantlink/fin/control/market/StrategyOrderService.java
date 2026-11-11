@@ -406,6 +406,7 @@ public class StrategyOrderService {
         }
         LocalTime nowTime = LocalTime.now(ZONE);
         LocalDateTime now = LocalDateTime.now(ZONE);
+        if (inDayBreak(nowTime)) return false;
         int closeoutMinutes = intConfig(common.get("closeout_before_end_minutes"), 3);
         for (Map<String, Object> session : sessions) {
             LocalTime start = time(session.get("start_time"));
@@ -428,6 +429,11 @@ public class StrategyOrderService {
             return now.isBefore(sessionEnd.minusMinutes(closeoutMinutes));
         }
         return false;
+    }
+
+    private static boolean inDayBreak(LocalTime time) {
+        return (!time.isBefore(LocalTime.of(10, 15)) && time.isBefore(LocalTime.of(10, 30)))
+            || (!time.isBefore(LocalTime.of(11, 30)) && time.isBefore(LocalTime.of(13, 30)));
     }
 
     private static LocalTime time(Object value) {

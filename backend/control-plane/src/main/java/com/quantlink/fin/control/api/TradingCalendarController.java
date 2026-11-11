@@ -50,61 +50,85 @@ public class TradingCalendarController {
     }
 
     /**
-     * Day/night session clock used by the shell to remind traders before the
-     * day or night close. Times come from instrument_trading_sessions.
+     * Intraday session clock used by the shell. It distinguishes auction,
+     * continuous trading, the 10:15-10:30 break and the lunch break; a
+     * non-trading state is surfaced explicitly to the trader.
      */
     @GetMapping("/session-clock")
     public Map<String, Object> sessionClock(
         @RequestParam(defaultValue = "au2612") String instrumentId) {
         LocalDateTime now = LocalDateTime.now(ZONE);
+        LocalTime nowTime = now.toLocalTime();
         List<Map<String, Object>> rows = new ArrayList<>();
-        String activeType = null;
-        long activeMinutes = 0;
-        String activeEnd = null;
-        for (Map<String, Object> session : sessionService.sessions(instrumentId)) {
-            String type = String.valueOf(session.get("session_type"));
-            LocalTime start = parse(String.valueOf(session.get("start_time")));
-            LocalTime end = parse(String.valueOf(session.get("end_time")));
-            if (start == null || end == null) continue;
-            boolean crossesMidnight = !end.isAfter(start);
-            LocalTime nowTime = now.toLocalTime();
-            boolean active = crossesMidnight
-                ? (!nowTime.isBefore(start) || nowTime.isBefore(end))
-                : (!nowTime.isBefore(start) && nowTime.isBefore(end));
+        InstrumentSessionService.Phase active = null;
+        LocalDateTime activeCloseAt = null;
+        for (InstrumentSessionService.Phase phase : sessionService.phases(instrumentId)) {
+            boolean matches = phase.end().isAfter(phase.start())
+                ? (!nowTime.isBefore(phase.start()) && nowTime.isBefore(phase.end()))
+                : (!nowTime.isBefore(phase.start()) || nowTime.isBefore(phase.end()));
             LocalDateTime closeAt = null;
-            if (active) {
-                closeAt = now.toLocalDate().atTime(end);
-                if (crossesMidnight && !nowTime.isBefore(start)) {
+            if (matches) {
+                closeAt = now.toLocalDate().atTime(phase.end());
+                if (!phase.end().isAfter(phase.start()) && !nowTime.isBefore(phase.start())) {
                     closeAt = closeAt.plusDays(1);
                 }
-                long minutes = Math.max(0, Duration.between(now, closeAt).toMinutes());
-                if (activeType == null || minutes < activeMinutes) {
-                    activeType = type;
-                    activeMinutes = minutes;
-                    activeEnd = end.format(TIME);
+                if (active == null || (phase.tradable() && !active.tradable())) {
+                    active = phase;
+                    activeCloseAt = closeAt;
                 }
             }
             Map<String, Object> view = new LinkedHashMap<>();
-            view.put("type", type);
-            view.put("label", "NIGHT".equals(type) ? "夜盘" : "日盘");
-            view.put("start", start.format(TIME));
-            view.put("end", end.format(TIME));
-            view.put("active", active);
-            view.put("minutesToClose", active ? Duration.between(now, closeAt).toMinutes() : null);
+            view.put("type", phase.type());
+            view.put("label", phase.label());
+            view.put("start", phase.start().format(TIME));
+            view.put("end", phase.end().format(TIME));
+            view.put("active", matches);
+            view.put("tradable", phase.tradable());
+            view.put("minutesToClose", matches && closeAt != null
+                ? Math.max(0, Duration.between(now, closeAt).toMinutes()) : null);
             view.put("closeAt", closeAt == null ? null : closeAt.toString());
             rows.add(view);
+        }
+        boolean trading = active != null && active.tradable();
+        String activeLabel = active == null ? null : active.label();
+        Long minutesToClose = trading && activeCloseAt != null
+            ? Math.max(0, Duration.between(now, activeCloseAt).toMinutes()) : null;
+        String nextOpen = null;
+        String nextOpenLabel = null;
+        for (InstrumentSessionService.Phase phase : sessionService.phases(instrumentId)) {
+            if (!phase.tradable()) continue;
+            LocalDateTime candidate = now.toLocalDate().atTime(phase.start());
+            if (!candidate.isAfter(now)) candidate = candidate.plusDays(1);
+            if (nextOpen == null || candidate.isBefore(now.toLocalDate().atTime(parse(nextOpen)))) {
+                nextOpen = phase.start().format(TIME);
+                nextOpenLabel = phase.label();
+            }
+        }
+        String message;
+        if (!trading) {
+            if (active != null && !active.tradable()) {
+                message = active.label() + " " + active.start().format(TIME)
+                    + "-" + active.end().format(TIME) + "，当前不可交易";
+            } else {
+                message = "非交易时间 · 下一开盘 "
+                    + (nextOpen == null ? "—" : nextOpen + " " + nextOpenLabel);
+            }
+        } else {
+            message = activeLabel + " " + active.end().format(TIME)
+                + " 收盘，剩余 " + minutesToClose + " 分钟";
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("now", now.toString());
         result.put("instrumentId", instrumentId);
         result.put("sessions", rows);
-        result.put("activeSession", activeType);
-        result.put("closed", activeType == null);
-        result.put("minutesToClose", activeType == null ? null : activeMinutes);
-        result.put("message", activeType == null
-            ? "已收盘 · 日盘 15:00 / 夜盘以合约配置为准"
-            : (("NIGHT".equals(activeType) ? "夜盘" : "日盘")
-                + " " + activeEnd + " 收盘，剩余 " + activeMinutes + " 分钟"));
+        result.put("activeSession", active == null ? null : active.type());
+        result.put("activeLabel", activeLabel);
+        result.put("trading", trading);
+        result.put("closed", !trading);
+        result.put("minutesToClose", minutesToClose);
+        result.put("nextOpen", nextOpen);
+        result.put("nextOpenLabel", nextOpenLabel);
+        result.put("message", message);
         return result;
     }
 
