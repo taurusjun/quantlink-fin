@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost, apiPut } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { useConfirm } from '../components/ConfirmDialog'
 import {
   Alert,
   Box,
@@ -71,6 +72,7 @@ function when(value: string | null) {
 }
 
 export default function Scheduler() {
+  const confirm = useConfirm()
   const [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -115,7 +117,11 @@ export default function Scheduler() {
   }
 
   const run = async (job: Job) => {
-    if (!window.confirm(`立即执行「${job.name}」？`)) return
+    if (!(await confirm({
+      title: '立即执行任务',
+      message: `立即执行「${job.name}」？`,
+      confirmLabel: '执行',
+    }))) return
     setBusy(job.jobKey)
     try {
       const result = await apiPost<{ status: string; runId?: number }>(

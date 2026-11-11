@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { apiDelete, apiGet } from '../api/client'
 import CommonConfigDialog from '../components/CommonConfigDialog'
 import PageSkeleton from '../components/PageSkeleton'
+import { useConfirm } from '../components/ConfirmDialog'
 import {
   Alert,
   Box,
@@ -40,6 +41,7 @@ function text(value: unknown, fallback = '—') {
 }
 
 export default function CommonConfigPage() {
+  const confirm = useConfirm()
   const [rows, setRows] = useState<Row[]>([])
   const [globals, setGlobals] = useState<CommonConfig>({})
   const [loading, setLoading] = useState(true)
@@ -199,7 +201,14 @@ export default function CommonConfigPage() {
         strategyId="GLOBAL"
         global
         open={globalOpen}
-        onClose={() => { if (window.confirm('关闭将丢失未保存的通用配置，确认关闭？')) setGlobalOpen(false) }}
+        onClose={() => {
+          void confirm({
+            title: '放弃未保存配置',
+            message: '关闭将丢失未保存的通用配置，确认关闭？',
+            confirmLabel: '关闭',
+            danger: true,
+          }).then((ok) => { if (ok) setGlobalOpen(false) })
+        }}
         onSaved={() => void reload()}
       />
 
@@ -207,7 +216,14 @@ export default function CommonConfigPage() {
         <CommonConfigDialog
           strategyId={target}
           open={target !== null}
-          onClose={() => { if (window.confirm('关闭将丢失当前策略配置，确认关闭？')) setTarget(null) }}
+          onClose={() => {
+            void confirm({
+              title: '放弃未保存配置',
+              message: '关闭将丢失当前策略配置，确认关闭？',
+              confirmLabel: '关闭',
+              danger: true,
+            }).then((ok) => { if (ok) setTarget(null) })
+          }}
           onSaved={() => void reload()}
         />
       )}

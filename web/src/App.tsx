@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { isAuthenticated } from './api/client'
 import AppShell from './components/AppShell'
+import { ConfirmProvider } from './components/ConfirmDialog'
 import Alerts from './pages/Alerts'
 import Approvals from './pages/Approvals'
 import Audit from './pages/Audit'
@@ -31,8 +32,9 @@ function ProtectedShell() {
 
 export default function App() {
   return (
-    <MarketDataProvider>
-      <Routes>
+    <ConfirmProvider>
+      <MarketDataProvider>
+        <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<ProtectedShell />}>
         <Route path="/" element={<Dashboard />} />
@@ -58,7 +60,8 @@ export default function App() {
         <Route path="/audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-      </Routes>
-    </MarketDataProvider>
+        </Routes>
+      </MarketDataProvider>
+    </ConfirmProvider>
   )
 }

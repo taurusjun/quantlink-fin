@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import { useMarketData, type StrategyPnl } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
+import { useConfirm } from '../components/ConfirmDialog'
 import {
   Alert,
   Box,
@@ -418,6 +419,7 @@ function readIds(key: string): string[] {
 
 export default function StrategyCenter() {
   const navigate = useNavigate()
+  const confirm = useConfirm()
   const [searchParams, setSearchParams] = useSearchParams()
   const { strategyPnl } = useMarketData()
   const [overview, setOverview] = useState<Overview | null>(null)
@@ -794,7 +796,12 @@ export default function StrategyCenter() {
   }
 
   const stopStrategy = async (id: string) => {
-    if (!window.confirm(`确认暂停策略 ${id}、撤单并平仓？`)) return
+    if (!(await confirm({
+      title: '暂停策略并平仓',
+      message: `确认暂停策略 ${id}、撤销全部挂单并平仓？`,
+      confirmLabel: '暂停并平仓',
+      danger: true,
+    }))) return
     setBusy(true)
     try {
       await apiPost('/api/v1/emergency/stop', { scope: 'STRATEGY', strategyId: id })
@@ -959,7 +966,11 @@ export default function StrategyCenter() {
                         disabled={rowActionBusy === strategy.id
                           || String(strategy.deploymentState ?? strategy.deploymentStatus).toUpperCase() === 'ACTIVE'}
                         onClick={async () => {
-                          if (!window.confirm(`激活策略 ${strategy.id}？`)) return
+                          if (!(await confirm({
+                            title: '激活策略',
+                            message: `激活策略 ${strategy.id}？`,
+                            confirmLabel: '激活',
+                          }))) return
                           setRowActionBusy(strategy.id)
                           try {
                             await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/activate`, {})
@@ -977,7 +988,12 @@ export default function StrategyCenter() {
                         <Button size="small" color="warning"
                           disabled={rowActionBusy === strategy.id}
                           onClick={async () => {
-                            if (!window.confirm(`停用策略 ${strategy.id}？`)) return
+                            if (!(await confirm({
+                              title: '停用策略',
+                              message: `停用策略 ${strategy.id}？`,
+                              confirmLabel: '停用',
+                              danger: true,
+                            }))) return
                             setRowActionBusy(strategy.id)
                             try {
                               await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/deactivate`, {})
@@ -1344,6 +1360,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   busy: boolean
   initialTab?: number
 }) {
+  const confirm = useConfirm()
   const [tab, setTab] = useState(initialTab)
   const appliedInitialTab = useRef(initialTab)
   useEffect(() => {
@@ -1392,8 +1409,16 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
   }, [])
   const live = String(strategy.environment ?? 'SHADOW').toUpperCase() === 'LIVE'
   const liveAck = (action: () => void, label: string) => {
-    if (live && !window.confirm(`LIVE 实盘策略：${label}\n确认继续？`)) return
-    action()
+    if (!live) {
+      action()
+      return
+    }
+    void confirm({
+      title: 'LIVE 实盘策略',
+      message: `${label}\n该操作会直接影响实盘，确认继续？`,
+      confirmLabel: '确认执行',
+      danger: true,
+    }).then((ok) => { if (ok) action() })
   }
   const indicatorTimestamp = (indicator: Indicator) => {
     const liveValue = liveIndicators[indicator.id]
@@ -1501,7 +1526,12 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
             disabled={busy || actionBusy || strategyRunning}
             title={strategyRunning ? '请先停止策略并等待 actualState=STOPPED' : undefined}
             onClick={async () => {
-              if (!window.confirm(`删除策略 ${strategy.id}？必须先停止策略，且仅当无持仓、无订单/成交历史时可删除。`)) return
+              if (!(await confirm({
+                title: '删除策略',
+                message: `删除策略 ${strategy.id}？\n必须先停止策略，且仅当无持仓、无订单/成交历史时可删除。`,
+                confirmLabel: '删除',
+                danger: true,
+              }))) return
               setActionBusy(true); setActionMessage('')
               try {
                 await apiDelete(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}`)
@@ -1788,12 +1818,17 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
                     <TableCell>{String(deployment.error ?? '')}</TableCell>
                     <TableCell align="right">
                       <Button size="small" onClick={async () => {
-                        if (!window.confirm(`回滚部署 ${deployment.deployment_id}？`)) return
+                        if (!(await confirm({
+                          title: '回滚部署',
+                          message: `回滚部署 ${deployment.deployment_id}？`,
+                          confirmLabel: '回滚',
+                          danger: true,
+                        }))) return
                         try {
                           await apiPost(`/api/v1/strategy-deployments/${deployment.deployment_id}/rollback`, {})
                           onRefresh()
                         } catch (ex) {
-                          window.alert(ex instanceof Error ? ex.message : '回滚失败')
+                          setActionMessage(ex instanceof Error ? ex.message : '回滚失败')
                         }
                       }}>回滚</Button>
                     </TableCell>
@@ -2169,11 +2204,17 @@ function TradesTable({ trades }: { trades: Trade[] }) {
 
 function AccountDetailPanel({ detail }: { detail: AccountDetail }) {
   const navigate = useNavigate()
+  const confirm = useConfirm()
   const difference = detail.summary.difference
   const [emergencyBusy, setEmergencyBusy] = useState(false)
   const [emergencyMessage, setEmergencyMessage] = useState('')
   const stopAccount = async () => {
-    if (!window.confirm(`确认暂停账户 ${detail.account.id} 全部策略、撤单并平仓？`)) return
+    if (!(await confirm({
+      title: '账户应急：停止并平仓',
+      message: `确认暂停账户 ${detail.account.id} 的全部策略、撤单并平仓？`,
+      confirmLabel: '停止并平仓',
+      danger: true,
+    }))) return
     setEmergencyBusy(true)
     try {
       await apiPost('/api/v1/emergency/stop', { scope: 'ACCOUNT', accountId: detail.account.id })

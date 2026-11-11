@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { useConfirm } from '../components/ConfirmDialog'
 import { Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions,
   DialogContent, DialogTitle, Stack, Table, TableBody, TableCell, TableHead,
   TableRow, TextField, Typography } from '@mui/material'
@@ -18,6 +19,7 @@ type Approval = {
 }
 
 export default function Approvals() {
+  const confirm = useConfirm()
   const [rows, setRows] = useState<Approval[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -60,7 +62,12 @@ export default function Approvals() {
 
   const approve = async (id: number) => {
     if (busy) return
-    if (!window.confirm(`确认审批通过 #${id}？此操作不可撤销。`)) return
+    if (!(await confirm({
+      title: '审批通过',
+      message: `确认审批通过 #${id}？此操作不可撤销。`,
+      confirmLabel: '通过',
+      danger: true,
+    }))) return
     setBusy(true)
     try {
       await apiPost(`/api/v1/approvals/${id}/approve`, {})
@@ -75,7 +82,12 @@ export default function Approvals() {
 
   const reject = async (id: number) => {
     if (busy) return
-    if (!window.confirm(`拒绝审批 #${id}？`)) return
+    if (!(await confirm({
+      title: '拒绝审批',
+      message: `拒绝审批 #${id}？`,
+      confirmLabel: '拒绝',
+      danger: true,
+    }))) return
     setBusy(true)
     try {
       await apiPost(`/api/v1/approvals/${id}/reject`, {})

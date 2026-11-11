@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import MarketTicker from './MarketTicker'
+import { useConfirm } from './ConfirmDialog'
 import { useRole } from '../hooks/useRole'
 import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import { useAppUpdate } from '../hooks/useAppUpdate'
@@ -91,6 +92,7 @@ const NAV_GROUPS = [
 ]
 
 export default function AppShell() {
+  const confirm = useConfirm()
   const online = useOnline()
   const { canTrade } = useRole()
   const { alerts, count } = useStrategyAlerts(5000)
@@ -555,7 +557,12 @@ export default function AppShell() {
             size="small"
             startIcon={<RefreshIcon />}
             onClick={() => {
-              if (window.confirm('刷新会丢失未提交的表单或确认框，确认刷新？')) update.reload()
+              void confirm({
+                title: '刷新页面',
+                message: '刷新会丢失未提交的表单或确认框，确认刷新？',
+                confirmLabel: '刷新',
+                danger: true,
+              }).then((ok) => { if (ok) update.reload() })
             }}
             sx={{
               borderRadius: 999,

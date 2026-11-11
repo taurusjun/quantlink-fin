@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { apiGet, apiPost } from '../api/client'
 import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
+import { useConfirm } from '../components/ConfirmDialog'
 import {
   Alert,
   Box,
@@ -38,6 +39,7 @@ type StrategyAlert = {
 }
 
 export default function Alerts() {
+  const confirm = useConfirm()
   const navigate = useNavigate()
   const [alerts, setAlerts] = useState<StrategyAlert[]>([])
   const [loading, setLoading] = useState(true)
@@ -95,7 +97,11 @@ export default function Alerts() {
       ? visible.filter((item) => selected.includes(item.alert_id) && item.status === 'NEW')
       : visible.filter((item) => item.status === 'NEW')
     if (targets.length === 0 || busy) return
-    if (!window.confirm(`确认 ${targets.length} 条提醒？`)) return
+    if (!(await confirm({
+      title: '确认提醒',
+      message: `确认 ${targets.length} 条提醒？`,
+      confirmLabel: '确认',
+    }))) return
     setBusy(true)
     let failed = 0
     for (const alert of targets) {

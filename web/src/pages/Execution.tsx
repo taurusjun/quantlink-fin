@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { useConfirm } from '../components/ConfirmDialog'
 import { alpha } from '@mui/material/styles'
 import {
   Alert,
@@ -122,6 +123,7 @@ function age(value: string | null) {
 }
 
 export default function Execution() {
+  const confirm = useConfirm()
   const [data, setData] = useState<Topology | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -172,7 +174,12 @@ export default function Execution() {
 
   const activateDeployment = async (id: number) => {
     setError('')
-    if (!window.confirm(`激活部署 ${id}？策略可能立即产生订单。`)) return
+    if (!(await confirm({
+      title: '激活部署',
+      message: `激活部署 ${id}？策略可能立即产生订单。`,
+      confirmLabel: '激活',
+      danger: true,
+    }))) return
     try {
       await apiPost(`/api/v1/strategy-deployments/${id}/activate`, {})
       await load()
@@ -183,7 +190,12 @@ export default function Execution() {
 
   const deactivateDeployment = async (id: number) => {
     setError('')
-    if (!window.confirm(`停止部署 ${id} 的自动交易？已有挂单不会自动撤销。`)) return
+    if (!(await confirm({
+      title: '停止部署',
+      message: `停止部署 ${id} 的自动交易？已有挂单不会自动撤销。`,
+      confirmLabel: '停止',
+      danger: true,
+    }))) return
     try {
       await apiPost(`/api/v1/strategy-deployments/${id}/deactivate`, {})
       await load()
@@ -194,7 +206,12 @@ export default function Execution() {
 
   const unbind = async (agentId: string, strategyId: string) => {
     setBindError('')
-    if (!window.confirm(`解绑 ${strategyId} 与 ${agentId}？运行中的策略将失去执行归属。`)) return
+    if (!(await confirm({
+      title: '解绑策略',
+      message: `解绑 ${strategyId} 与 ${agentId}？运行中的策略将失去执行归属。`,
+      confirmLabel: '解绑',
+      danger: true,
+    }))) return
     try {
       await apiDelete(`/api/v1/agents/${agentId}/strategies/${strategyId}`)
       await load()

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { useConfirm } from '../components/ConfirmDialog'
 import {
   Alert, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent,
   DialogTitle, Divider, FormControlLabel, MenuItem, Stack, Switch, Tab,
@@ -104,6 +105,7 @@ const isOpen = (status: string) =>
     .includes(status)
 
 export default function ManualBook() {
+  const confirm = useConfirm()
   const [data, setData] = useState<Overview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -210,7 +212,12 @@ export default function ManualBook() {
     [data])
 
   const cancel = async (order: Order) => {
-    if (!window.confirm(`撤单 ${order.client_order_id}？只撤 MANUAL book 订单。`)) return
+    if (!(await confirm({
+      title: '撤销手工单',
+      message: `撤单 ${order.client_order_id}？只撤 MANUAL book 订单。`,
+      confirmLabel: '撤单',
+      danger: true,
+    }))) return
     setBusyId(order.client_order_id)
     try {
       const result = await apiPost<{ status: string; published: boolean }>(

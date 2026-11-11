@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost, apiPut } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { useConfirm } from '../components/ConfirmDialog'
 import {
   Alert,
   Box,
@@ -51,6 +52,7 @@ const EMPTY = {
 }
 
 export default function Venues() {
+  const confirm = useConfirm()
   const [venues, setVenues] = useState<Venue[]>([])
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
@@ -127,7 +129,12 @@ export default function Venues() {
   }
 
   const toggle = async (row: Venue) => {
-    if (!window.confirm(`${row.configured ? '停用' : '启用'}柜台 ${row.id}？可能影响该柜台全部策略。`)) return
+    if (!(await confirm({
+      title: `${row.configured ? '停用' : '启用'}柜台`,
+      message: `${row.configured ? '停用' : '启用'}柜台 ${row.id}？可能影响该柜台全部策略。`,
+      confirmLabel: row.configured ? '停用' : '启用',
+      danger: row.configured,
+    }))) return
     try {
       await apiPut(`/api/v1/exchanges/${row.id}`, { enabled: !row.configured })
       await reload()
