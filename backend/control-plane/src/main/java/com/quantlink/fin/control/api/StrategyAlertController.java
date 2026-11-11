@@ -38,6 +38,7 @@ public class StrategyAlertController {
         "alert_id", "strategy_id", "strategy_name", "ors_id", "account_id",
         "instrument_id", "side", "price", "qty", "reason",
         "severity", "occurrence_count", "last_seen",
+        "silenced_until", "silenced_by",
         "status", "created_at", "acked_at", "acked_by"
     };
 
@@ -139,6 +140,15 @@ public class StrategyAlertController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown alert: " + id);
         }
         return Map.of("alertId", id, "silencedMinutes", minutes);
+    }
+
+    @PostMapping("/{id}/unsilence")
+    public Map<String, Object> unsilence(@PathVariable long id) {
+        int updated = mapper.unsilenceAlert(id);
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown alert: " + id);
+        }
+        return Map.of("alertId", id, "silenced", false);
     }
 
     @PostMapping("/{id}/ack")

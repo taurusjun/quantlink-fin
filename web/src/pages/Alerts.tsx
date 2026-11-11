@@ -15,6 +15,8 @@ import {
   CardContent,
   Checkbox,
   Chip,
+  Menu,
+  MenuItem,
   Stack,
   TableBody,
   TableCell,
@@ -36,11 +38,12 @@ type StrategyAlert = {
   severity?: string
   occurrence_count?: number
   last_seen?: string
+  silenced_until?: string | null
+  silenced_by?: string
   status: string
   created_at: string
   acked_at: string | null
   acked_by: string
-  silenced_until?: string | null
 }
 
 export default function Alerts() {
@@ -122,14 +125,33 @@ export default function Alerts() {
     if (failed > 0) setError(`${failed} 条确认失败`)
   }
 
-  const silence = async (id: number) => {
+  const [silenceAnchor, setSilenceAnchor] = useState<null | { el: HTMLElement; id: number }>(null)
+  const silence = async (id: number, minutes: number) => {
+    setSilenceAnchor(null)
     try {
-      await apiPost(`/api/v1/strategy/alerts/${id}/silence`, { minutes: 30 })
+      await apiPost(`/api/v1/strategy/alerts/${id}/silence`, { minutes })
       await load()
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : '静默失败')
     }
   }
+  const unsilence = async (id: number) => {
+    try {
+      await apiPost(`/api/v1/strategy/alerts/${id}/unsilence`, {})
+      await load()
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '撤销静默失败')
+    }
+  }
+  const minutesUntilDayEnd = () => {
+    const now = new Date()
+    const shanghai = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }))
+    const end = new Date(shanghai)
+    end.setHours(24, 0, 0, 0)
+    return Math.max(1, Math.ceil((end.getTime() - shanghai.getTime()) / 60000))
+  }
+  const silenced = alerts.filter((alert) =>
+    alert.silenced_until && new Date(alert.silenced_until).getTime() > Date.now())
 
   const ack = async (id: number) => {
     try {
@@ -173,6 +195,33 @@ export default function Alerts() {
         <Button size="small" variant="contained" disabled={newCount === 0 || busy}
           onClick={() => void ackAll()}>{busy ? '确认中…' : '全部确认'}</Button>
       </Stack>
+
+      <Menu anchorEl={silenceAnchor?.el} open={Boolean(silenceAnchor)}
+        onClose={() => setSilenceAnchor(null)}>
+        <MenuItem onClick={() => silenceAnchor && void silence(silenceAnchor.id, 30)}>静默 30 分钟</MenuItem>
+        <MenuItem onClick={() => silenceAnchor && void silence(silenceAnchor.id, 240)}>静默 4 小时</MenuItem>
+        <MenuItem onClick={() => silenceAnchor && void silence(silenceAnchor.id, minutesUntilDayEnd())}>静默至收盘/当日结束</MenuItem>
+      </Menu>
+
+      {silenced.length > 0 && (
+        <Card variant="outlined"><CardContent>
+          <Typography variant="subtitle2" gutterBottom>静默规则（{silenced.length}）</Typography>
+          <Stack spacing={0.5}>
+            {silenced.map((alert) => (
+              <Stack key={alert.alert_id} direction="row" spacing={1} alignItems="center">
+                <Chip size="small" label={alert.severity ?? 'P2'} />
+                <Typography variant="caption" sx={{ flex: 1 }}>
+                  {alert.strategy_name ?? alert.strategy_id} · {alert.instrument_id} · {alert.reason}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  至 {formatDateTime(alert.silenced_until)}
+                </Typography>
+                <Button size="small" onClick={() => void unsilence(alert.alert_id)}>撤销</Button>
+              </Stack>
+            ))}
+          </Stack>
+        </CardContent></Card>
+      )}
 
       <Card variant="outlined">
         <CardContent>
@@ -237,6 +286,10 @@ export default function Alerts() {
                   </TableCell>
                   <TableCell>
                     <Chip size="small" color={alert.status === 'NEW' ? 'warning' : 'success'} label={alert.status} />
+                    {alert.silenced_until && new Date(alert.silenced_until).getTime() > Date.now() && (
+                      <Chip size="small" variant="outlined" color="info" sx={{ ml: 0.5 }}
+                        label={`静默至 ${new Date(alert.silenced_until).toLocaleTimeString('zh-CN', { hour12: false })}`} />
+                    )}
                   </TableCell>
                   <TableCell>
                     {alert.acked_by || '—'}
@@ -247,7 +300,9 @@ export default function Alerts() {
                       <>
                         <Button size="small" onClick={() => void ack(alert.alert_id)}>确认</Button>
                         <Button size="small" color="warning"
-                          onClick={() => void silence(alert.alert_id)}>静默30m</Button>
+                          onClick={(event) => setSilenceAnchor({
+                            el: event.currentTarget, id: alert.alert_id,
+                          })}>静默</Button>
                       </>
                     )}
                   </TableCell>

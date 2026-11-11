@@ -1363,6 +1363,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
   const [newVersion, setNewVersion] = useState('v0.1.1')
   const [versionConfig, setVersionConfig] = useState('{}')
   const [versionCarry, setVersionCarry] = useState(false)
+  const [versionConfirmText, setVersionConfirmText] = useState('')
   const [versionBusy, setVersionBusy] = useState(false)
   const [versionMessage, setVersionMessage] = useState('')
   const [actionMessage, setActionMessage] = useState('')
@@ -1384,6 +1385,12 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
       String(strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())
     || ['ACTIVE', 'RUNNING'].includes(String(strategy.strategyStatus ?? '').toUpperCase())
   const { strategyPnl, indicators: liveIndicators, connected, ticks } = useMarketData()
+  const bumpVersion = (current?: string | null) => {
+    const value = (current ?? '').trim()
+    const match = value.match(/^(.*?)(\d+)$/)
+    if (!match) return 'v0.1.1'
+    return `${match[1]}${Number(match[2]) + 1}`
+  }
   const openVersion = () => {
     const running = ['ACTIVE', 'RUNNING', 'STARTING', 'DEPLOYING', 'UNKNOWN'].includes(
       String(strategy.actualState ?? '').toUpperCase())
@@ -1394,6 +1401,8 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
       return
     }
     setVersionConfig(strategy.configJson ?? '{}')
+    setNewVersion(bumpVersion(strategy.currentVersion ?? strategy.version))
+    setVersionCarry(false)
     setVersionOpen(true)
   }
   const [danger, setDanger] = useState<null | (DangerousActionSpec & {
@@ -1434,6 +1443,27 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
     })
   }
   const positionLine = `当前持仓 ${detail.positions.length} 个 / ${positionQty} 手`
+  const versionHasPosition = positionQty > 0
+  const versionJsonValid = (() => {
+    try { JSON.parse(versionConfig); return true } catch { return false }
+  })()
+  const configDiff = (() => {
+    try {
+      const before = JSON.stringify(JSON.parse(strategy.configJson ?? '{}'), null, 2).split('\n')
+      const after = JSON.stringify(JSON.parse(versionConfig), null, 2).split('\n')
+      const beforeSet = new Set(before)
+      const afterSet = new Set(after)
+      return [
+        ...before.filter((line) => !afterSet.has(line)).map((line) => `- ${line}`),
+        ...after.filter((line) => !beforeSet.has(line)).map((line) => `+ ${line}`),
+      ]
+    } catch {
+      return null
+    }
+  })()
+  const versionReady = Boolean(newVersion.trim()) && versionJsonValid
+    && (!versionHasPosition || versionCarry)
+    && (!versionCarry || versionConfirmText.trim() === strategy.id)
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
@@ -1782,31 +1812,55 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
             <TextField label="版本" value={newVersion}
               onChange={(event) => setNewVersion(event.target.value)} />
             <TextField label="配置 JSON" value={versionConfig} multiline minRows={5}
+              error={!versionJsonValid}
+              helperText={versionJsonValid ? '保存前会展示与当前版本的差异' : '配置不是合法 JSON，不能保存'}
               onChange={(event) => setVersionConfig(event.target.value)} />
+            <Box>
+              <Typography variant="subtitle2" gutterBottom>与当前版本对比</Typography>
+              {configDiff === null ? (
+                <Typography variant="caption" color="error">无法解析配置</Typography>
+              ) : configDiff.length === 0 ? (
+                <Typography variant="caption" color="text.secondary">配置无变化</Typography>
+              ) : (
+                <Box component="pre" sx={{
+                  m: 0, p: 1, maxHeight: 180, overflow: 'auto', fontSize: 12,
+                  bgcolor: 'action.hover', borderRadius: 1,
+                }}>
+                  {configDiff.slice(0, 80).join('\n')}
+                </Box>
+              )}
+            </Box>
             <FormControlLabel control={<Switch checked={versionCarry}
               onChange={(event) => setVersionCarry(event.target.checked)} />}
-              label="带仓升级（carry）：不先平仓，需明确确认" />
-            <Alert severity={versionCarry ? 'warning' : 'info'}>
-              {versionCarry
-                ? '带仓升级只允许同一柜台/账户；旧部署仍需按状态机处理挂单。'
-                : '默认安全路径：已有持仓时后端会拒绝版本更新，需先平仓或显式 carry。'}
-            </Alert>
+              label="带仓升级（carry）：保留持仓，需输入策略 ID 确认" />
+            {versionHasPosition && !versionCarry && (
+              <Alert severity="warning">
+                该策略当前有持仓。直接发布会阻断，不会自动平仓；请先手动平仓，
+                或勾选带仓升级并输入策略 ID。
+              </Alert>
+            )}
+            {versionCarry && (
+              <>
+                <Alert severity="warning">
+                  带仓升级只允许同一柜台/账户，且不会自动撤销旧版本挂单。
+                </Alert>
+                <TextField size="small" label={`输入 ${strategy.id} 确认带仓升级`}
+                  value={versionConfirmText}
+                  onChange={(event) => setVersionConfirmText(event.target.value)}
+                  error={versionConfirmText.length > 0
+                    && versionConfirmText.trim() !== strategy.id} />
+              </>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setVersionOpen(false)}>取消</Button>
-          <Button variant="contained" disabled={versionBusy} onClick={async () => {
+          <Button variant="contained" disabled={versionBusy || !versionReady} onClick={async () => {
             setVersionBusy(true); setVersionMessage('')
             try {
-              const hasPosition = detail.positions.some((position) =>
-                Number(position.long_qty ?? 0) + Number(position.short_qty ?? 0) > 0)
-              if (!versionCarry && hasPosition) {
-                await apiPost('/api/v1/emergency/stop', {
-                  scope: 'STRATEGY', strategyId: strategy.id,
-                })
-              }
               await apiPut(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}/versions`, {
-                version: newVersion, config: versionConfig, changeNote: 'V2 version deploy',
+                version: newVersion, config: versionConfig,
+                changeNote: versionCarry ? 'carry upgrade' : 'version deploy',
               })
               if (!strategy.orsId) throw new Error('策略尚未绑定账户与柜台')
               await apiPost('/api/v1/strategy-deployments', {

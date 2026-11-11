@@ -520,6 +520,20 @@ export default function AppShell() {
             {sessionClock.nextOpen ? `（下一开盘 ${sessionClock.nextOpen} ${sessionClock.nextOpenLabel ?? ''}）` : ''}
           </Alert>
         )}
+        {reduceOnly && (
+          <Alert severity="warning" data-testid="reduce-only-banner" sx={{ mb: 2 }}
+            action={<Button color="inherit" size="small" onClick={async () => {
+              try {
+                await apiPost('/api/v1/emergency/reduce-only', { enabled: false })
+                setReduceOnly(false)
+                setMessage('已恢复双边交易')
+              } catch (ex) {
+                setMessage(ex instanceof Error ? ex.message : '恢复失败')
+              }
+            }}>恢复双边</Button>}>
+            只减仓模式已开启：禁止开仓，仅允许平仓与撤单。
+          </Alert>
+        )}
         <Outlet />
       </Box>
 

@@ -148,6 +148,10 @@ try {
   page.on('request', (request) => {
     if (request.url().includes('/emergency/stop')) console.log('emergency request sent')
   })
+  let emergencyStopCalls = 0
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/emergency/stop')) emergencyStopCalls += 1
+  })
   page.on('response', async (response) => {
     if (response.url().includes('/api/v1/') && response.status() >= 400) {
       httpErrors.push(`${response.status()} ${response.url()}`)
@@ -185,6 +189,8 @@ try {
   await dialog.getByRole('button', { name: '保存并部署' }).click({ force: true })
   await page.waitForTimeout(1500)
   checks.version = (await page.locator('body').innerText()).includes('v2')
+  // Publishing a new version must never silently flatten an existing position.
+  checks.noEmergencyOnVersion = emergencyStopCalls === 0
   try {
     await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
   } catch {

@@ -49,4 +49,6 @@ public interface StrategyAlertMapper {
     int silenceAlert(@Param("alertId") long alertId,
                      @Param("minutes") int minutes,
                      @Param("silencedBy") String silencedBy);
+
+    int unsilenceAlert(@Param("alertId") long alertId);
 }

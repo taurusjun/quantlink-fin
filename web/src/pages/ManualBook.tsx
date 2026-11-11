@@ -10,6 +10,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableRow, Tabs,
   TextField, Typography,
 } from '@mui/material'
+import Autocomplete from '@mui/material/Autocomplete'
 
 type Book = {
   book_id: string
@@ -142,6 +143,9 @@ export default function ManualBook() {
   const [newPreview, setNewPreview] = useState<ManualPreview | null>(null)
   const [newConfirm, setNewConfirm] = useState(false)
   const [newBusy, setNewBusy] = useState(false)
+  const [instruments, setInstruments] = useState<Array<{ id: string; active?: boolean }>>([])
+  const [riskLimit, setRiskLimit] = useState<Record<string, unknown> | null>(null)
+  const [reduceOnly, setReduceOnly] = useState(false)
   const [reduceAccount, setReduceAccount] = useState('')
   const [reduceState, setReduceState] = useState<Record<string, string>>({})
   const [reduceBusy, setReduceBusy] = useState(false)
@@ -172,6 +176,26 @@ export default function ManualBook() {
     load()
     loadState()
   }, [load, loadState])
+
+  useEffect(() => {
+    apiGet<Array<{ id: string; active?: boolean }>>('/api/v1/instruments')
+      .then((rows) => setInstruments(rows.filter((row) => row.active !== false)))
+      .catch(() => setInstruments([]))
+    apiGet<Record<string, string>>('/api/v1/emergency/state')
+      .then((state) => setReduceOnly(state.reduce_only === 'true'))
+      .catch(() => setReduceOnly(false))
+  }, [])
+
+  useEffect(() => {
+    if (!newAccount) { setRiskLimit(null); return }
+    apiGet<Record<string, unknown>>(`/api/v1/account-risk-limits/${encodeURIComponent(newAccount)}`)
+      .then(setRiskLimit)
+      .catch(() => setRiskLimit(null))
+  }, [newAccount])
+
+  useEffect(() => {
+    if (reduceOnly && newOffset === 'OPEN') setNewOffset('CLOSE')
+  }, [reduceOnly, newOffset])
 
   useEffect(() => {
     if (!newOpen || !newAccount || !newInstrument) {
@@ -207,6 +231,11 @@ export default function ManualBook() {
   const newPriceValue = Number(newPrice)
   const newPriceAligned = !newTickSize
     || (Number.isFinite(newPriceValue) && isTickAligned(newPriceValue, newTickSize))
+  const instrumentIds = instruments.map((row) => row.id)
+  const instrumentKnown = instrumentIds.length === 0 || instrumentIds.includes(newInstrument)
+  const openBlocked = reduceOnly && newOffset === 'OPEN'
+  const limitNotional = Number(riskLimit?.max_notional ?? riskLimit?.maxNotional ?? 0)
+  const limitGross = Number(riskLimit?.max_gross_position ?? riskLimit?.maxGrossPosition ?? 0)
 
   useEffect(() => {
     if (liveNewQuote?.lastPrice && liveNewQuote.lastPrice > 0) {
@@ -559,12 +588,21 @@ export default function ManualBook() {
                 <MenuItem key={account} value={account}>{account}</MenuItem>
               ))}
             </TextField>
-            <TextField label="合约" value={newInstrument}
-              onChange={(event) => {
-                setNewInstrument(event.target.value)
+            <Autocomplete freeSolo options={instrumentIds} value={newInstrument}
+              onChange={(_, value) => {
+                setNewInstrument(value ?? '')
                 setNewPrice('0')
                 setNewPreview(null)
-              }} fullWidth />
+              }}
+              onInputChange={(_, value) => {
+                setNewInstrument(value)
+                setNewPreview(null)
+              }}
+              renderInput={(params) => (
+                <TextField {...params} label="合约" fullWidth
+                  error={!instrumentKnown}
+                  helperText={instrumentKnown ? '支持输入代码筛选' : '合约不存在或未启用'} />
+              )} />
             <Stack direction="row" spacing={1}>
               <TextField select label="方向" value={newSide}
                 onChange={(event) => { setNewSide(event.target.value); setNewPreview(null) }} sx={{ width: 120 }}>
@@ -573,7 +611,7 @@ export default function ManualBook() {
               </TextField>
               <TextField select label="开平" value={newOffset}
                 onChange={(event) => { setNewOffset(event.target.value); setNewPreview(null) }} sx={{ width: 140 }}>
-                <MenuItem value="OPEN">开仓</MenuItem>
+                <MenuItem value="OPEN" disabled={reduceOnly}>开仓{reduceOnly ? '（只减仓）' : ''}</MenuItem>
                 <MenuItem value="CLOSE">平仓</MenuItem>
                 <MenuItem value="CLOSE_TODAY">平今</MenuItem>
               </TextField>
@@ -609,6 +647,8 @@ export default function ManualBook() {
                 : newPreview.requiresConfirmation ? 'warning' : 'success'}>
                 名义 {money(newPreview.notional)} · 保证金 {money(newPreview.margin)}
                 {' · '}可用 {money(newPreview.available)}
+                {limitNotional > 0 && <><br />账户限额 名义 ≤ {money(limitNotional)}
+                  {limitGross > 0 ? ` · 总持仓 ≤ ${limitGross}` : ''}</>}
                 <br />
                 解析开平 {newPreview.resolvedOffset ?? newOffset} · 交易所 {newPreview.exchange ?? '-'}
                 {newPreview.reasons.map((reason) => <div key={reason}>{reason}</div>)}
@@ -625,9 +665,10 @@ export default function ManualBook() {
         <DialogActions>
           <Button onClick={() => setNewOpen(false)} disabled={newBusy}>取消</Button>
           <Button onClick={previewNewOrder}
-            disabled={newBusy || !newAccount || !newPriceAligned}>预览</Button>
+            disabled={newBusy || !newAccount || !newPriceAligned || !instrumentKnown || openBlocked}>预览</Button>
           <Button variant="contained" onClick={submitNewOrder}
-            disabled={newBusy || !newPreview?.allowed || !newPriceAligned}>提交</Button>
+            disabled={newBusy || !newPreview?.allowed || !newPriceAligned
+              || !instrumentKnown || openBlocked}>提交</Button>
         </DialogActions>
       </Dialog>
 

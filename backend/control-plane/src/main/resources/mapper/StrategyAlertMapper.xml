@@ -8,7 +8,8 @@
                COALESCE(NULLIF(s.config_json->>'displayName', ''), s.name) AS strategy_name,
                a.ors_id, a.account_id, a.instrument_id, a.side, a.price,
                a.qty, a.reason, a.reason_code, a.severity, a.occurrence_count,
-               a.last_seen, a.status, a.created_at, a.acked_at, a.acked_by
+               a.last_seen, a.silenced_until, a.silenced_by,
+               a.status, a.created_at, a.acked_at, a.acked_by
         FROM strategy_alerts a
         LEFT JOIN strategies s ON s.id = a.strategy_id
         <where>
@@ -75,6 +76,12 @@
         UPDATE strategy_alerts
         SET silenced_until = now() + (#{minutes} * interval '1 minute'),
             silenced_by = #{silencedBy}
+        WHERE alert_id = #{alertId}
+    </update>
+
+    <update id="unsilenceAlert">
+        UPDATE strategy_alerts
+        SET silenced_until = NULL, silenced_by = ''
         WHERE alert_id = #{alertId}
     </update>
 
