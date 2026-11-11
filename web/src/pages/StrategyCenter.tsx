@@ -1136,7 +1136,12 @@ export default function StrategyCenter() {
             onEdit={() => openEdit(detail.strategy)}
             onCopy={() => openCopy(detail.strategy)}
             onEmergency={() => stopStrategy(detail.strategy.id)}
-            onRefresh={() => openStrategy(detail.strategy.id)} busy={busy} />}
+            onRefresh={() => openStrategy(detail.strategy.id)}
+            onDeleted={() => {
+              setDetail(null)
+              load()
+            }}
+            busy={busy} />}
         </Box>
       </Drawer>
 
@@ -1351,12 +1356,13 @@ function Summary({ label, value, tone }: { label: string; value: string | number
   )
 }
 
-function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, busy, initialTab = 0 }: {
+function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, onDeleted, busy, initialTab = 0 }: {
   detail: StrategyDetail
   onEdit: () => void
   onCopy: () => void
   onEmergency: () => void
   onRefresh: () => void
+  onDeleted: () => void
   busy: boolean
   initialTab?: number
 }) {
@@ -1561,7 +1567,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
               try {
                 await apiDelete(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}`)
                 setActionMessage('策略已删除')
-                onRefresh()
+                onDeleted()
               } catch (ex) {
                 setActionMessage(ex instanceof Error ? ex.message : '删除失败')
               } finally { setActionBusy(false) }
