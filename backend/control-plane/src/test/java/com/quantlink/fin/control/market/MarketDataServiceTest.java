@@ -48,6 +48,22 @@ class MarketDataServiceTest {
     }
 
     @Test
+    void olderTickDoesNotReplaceNewerVenueTick() {
+        long now = System.currentTimeMillis();
+        service.accept(tickAt("ag2612", 100.0, now), "SIMVENUE", "SHFE");
+        // SimVenue replays historical ticks; a late replay must not roll the
+        // venue cache back by minutes.
+        service.accept(tickAt("ag2612", 50.0, now - 600_000), "SIMVENUE", "SHFE");
+
+        MarketDataService.Tick stored = service.tick("SIMVENUE", "SHFE", "ag2612");
+        assertEquals(100.0, stored.lastPrice());
+        assertEquals(now, stored.timestampMs());
+
+        service.accept(tickAt("ag2612", 101.0, now + 1_000), "SIMVENUE", "SHFE");
+        assertEquals(101.0, service.tick("SIMVENUE", "SHFE", "ag2612").lastPrice());
+    }
+
+    @Test
     void tickWithOnlySentinelValuesIsDropped() {
         double sentinel = Double.MAX_VALUE;
         MarketDataService.Tick raw = new MarketDataService.Tick(
@@ -60,7 +76,11 @@ class MarketDataServiceTest {
     }
 
     private static MarketDataService.Tick tick(String instrument, double price) {
+        return tickAt(instrument, price, System.currentTimeMillis());
+    }
+
+    private static MarketDataService.Tick tickAt(String instrument, double price, long ts) {
         return new MarketDataService.Tick(instrument, price, price - 0.01, price + 0.01,
-            1, 1, System.currentTimeMillis(), "external-venue", 0);
+            1, 1, ts, "external-venue", 0);
     }
 }

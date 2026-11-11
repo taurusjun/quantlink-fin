@@ -172,7 +172,9 @@ public class MarketDataService {
             // An unattributed or unusable tick must never become a global quote.
             return;
         }
-        scopedVenue.put(venueKey(counterpartyId, clean.instrumentId()), clean);
+        String venueKey = venueKey(counterpartyId, clean.instrumentId());
+        if (olderThan(clean, scopedVenue.get(venueKey))) return;
+        scopedVenue.put(venueKey, clean);
         accept(clean);
         indicatorEngine.onTick(clean, counterpartyId, "");
         broadcaster.broadcast(toJson(clean, counterpartyId, ""));
@@ -183,9 +185,14 @@ public class MarketDataService {
         if (counterpartyId == null || counterpartyId.isBlank() || clean == null) {
             return;
         }
-        scopedVenue.put(venueKey(counterpartyId, clean.instrumentId()), clean);
+        String venueKey = venueKey(counterpartyId, clean.instrumentId());
+        if (olderThan(clean, scopedVenue.get(venueKey))) return;
+        scopedVenue.put(venueKey, clean);
         if (exchange != null && !exchange.isBlank()) {
-            scoped.put(scopedKey(counterpartyId, exchange, clean.instrumentId()), clean);
+            String scopedKey = scopedKey(counterpartyId, exchange, clean.instrumentId());
+            if (!olderThan(clean, scoped.get(scopedKey))) {
+                scoped.put(scopedKey, clean);
+            }
         }
         accept(clean);
         indicatorEngine.onTick(clean, counterpartyId, exchange == null ? "" : exchange);
@@ -232,6 +239,16 @@ public class MarketDataService {
         double[] out = new double[values.length];
         for (int i = 0; i < values.length; i++) out[i] = price(values[i]);
         return out;
+    }
+
+    /**
+     * SimVenue mixes a replay publisher (historical timestamps) with a synthetic
+     * publisher (wall clock). A late replay tick must not replace a newer one,
+     * otherwise the venue cache and every freshness check regress by minutes.
+     */
+    private static boolean olderThan(Tick candidate, Tick current) {
+        return current != null && candidate.timestampMs() > 0
+            && current.timestampMs() > candidate.timestampMs();
     }
 
     private static String scopedKey(String counterpartyId, String exchange, String instrumentId) {

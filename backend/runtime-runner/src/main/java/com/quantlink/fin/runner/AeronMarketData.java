@@ -53,6 +53,12 @@ final class AeronMarketData implements MarketDataProvider {
             // turn every spread into ~1.79e308. A tick with no side is unusable.
             return;
         }
+        ControlPlaneClient.Tick previous = latest.get(message.instrumentId());
+        long timestampMs = message.timestampNanos() / 1_000_000L;
+        if (previous != null && !shouldReplace(previous.timestampMs(), timestampMs)) {
+            // Replay/out-of-order sample: keep the newer observation.
+            return;
+        }
         latest.put(message.instrumentId(), new ControlPlaneClient.Tick(
             message.instrumentId(),
             price(message.lastPrice()),
@@ -60,10 +66,14 @@ final class AeronMarketData implements MarketDataProvider {
             ask,
             bidQtys[0],
             askQtys[0],
-            message.timestampNanos() / 1_000_000L,
+            timestampMs,
             "aeron",
             bidPrices, bidQtys, askPrices, askQtys
         ));
+    }
+
+    static boolean shouldReplace(long existingMs, long candidateMs) {
+        return existingMs <= 0 || candidateMs <= 0 || candidateMs >= existingMs;
     }
 
     static double price(double value) {

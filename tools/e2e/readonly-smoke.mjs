@@ -90,8 +90,15 @@ for (const target of pages) {
   let failure = ''
   try {
     await page.goto(target.path, { waitUntil: 'domcontentloaded', timeout: 45_000 })
-    await page.waitForTimeout(1_200)
-    body = await page.locator('body').innerText()
+    // The SHADOW host is heavily loaded: wait up to 10s for the page component
+    // to render instead of sampling once at 1.2s.
+    const deadline = Date.now() + 10_000
+    do {
+      await page.waitForTimeout(500)
+      body = await page.locator('body').innerText()
+      const ready = target.marker ? body.includes(target.marker) : body.length > 200
+      if (ready) break
+    } while (Date.now() < deadline)
   } catch (error) {
     failure = String(error).split('\n')[0]
   }

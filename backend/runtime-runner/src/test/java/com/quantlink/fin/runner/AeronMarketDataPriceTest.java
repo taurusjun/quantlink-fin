@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AeronMarketDataPriceTest {
     @Test
@@ -23,6 +25,14 @@ class AeronMarketDataPriceTest {
         assertArrayEquals(new double[]{1075.16, 0, 0, 0, 1070}, prices);
         assertArrayEquals(new double[]{0}, AeronMarketData.prices(null));
         assertArrayEquals(new double[]{0}, AeronMarketData.prices(new double[0]));
+    }
+
+    @Test
+    void olderReplaySampleDoesNotReplaceNewerTick() {
+        assertTrue(AeronMarketData.shouldReplace(1_000, 2_000));
+        assertFalse(AeronMarketData.shouldReplace(2_000, 1_000));
+        assertTrue(AeronMarketData.shouldReplace(0, 2_000));
+        assertTrue(AeronMarketData.shouldReplace(2_000, 0));
     }
 
     @Test

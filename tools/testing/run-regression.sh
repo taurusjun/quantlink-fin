@@ -228,8 +228,9 @@ while IFS=$'\x1f' read -r tag block kind destructive requires run name; do
         record "$block" "$kind" "$name" "$run" "PASS" 0 "retry"
         echo
         continue
+      else
+        code=$?
       fi
-      code=$?
     fi
     if [[ "$code" -eq 3 ]]; then
       echo "SKIP  脚本返回 3（不可达）"

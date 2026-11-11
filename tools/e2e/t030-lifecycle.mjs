@@ -115,6 +115,9 @@ try {
   await context.addInitScript(({ u, p }) => localStorage.setItem(
     'qf_basic_auth', btoa(`${u}:${p}`)), { u: user, p: pass })
   const page = await context.newPage()
+  // The shared SHADOW host is heavily loaded; give UI actions more headroom.
+  page.setDefaultTimeout(60000)
+  page.setDefaultNavigationTimeout(90000)
   const httpErrors = []
   page.on('dialog', (dialog) => dialog.accept())
   page.on('response', async (response) => {
@@ -127,16 +130,25 @@ try {
   const row = page.getByRole('row').filter({ hasText: strategyId }).first()
   await row.click()
   await page.waitForTimeout(1000)
-  checks.detail = await page.getByRole('button', { name: '更新版本' }).isVisible()
+  try {
+    await page.getByRole('button', { name: '更新版本' })
+      .waitFor({ state: 'visible', timeout: 30_000 })
+    checks.detail = true
+  } catch {
+    checks.detail = false
+  }
 
   await page.getByRole('button', { name: '更新版本' }).evaluate((el) => el.click())
   await page.waitForTimeout(500)
   // ACTIVE deployments are treated as LIVE, so the action is wrapped in a
   // confirm dialog ("确认执行") before the real dialog opens.
   const liveConfirm = page.getByRole('button', { name: '确认执行' })
-  if (await liveConfirm.count() > 0 && await liveConfirm.isVisible()) {
+  try {
+    await liveConfirm.waitFor({ state: 'visible', timeout: 5_000 })
     await liveConfirm.click()
     await page.waitForTimeout(500)
+  } catch {
+    // SHADOW does not ask for LIVE confirmation.
   }
   const dialog = page.getByRole('dialog')
   await dialog.waitFor({ state: 'visible' })
@@ -149,11 +161,13 @@ try {
   // to the wizard ("复制并部署"), which is a separate multi-step flow; keep this
   // script focused on version + stop so it stays stable.
   await page.getByRole('button', { name: '停止并平仓' }).evaluate((el) => el.click())
-  await page.waitForTimeout(500)
-  if (await liveConfirm.count() > 0 && await liveConfirm.isVisible()) {
+  try {
+    await liveConfirm.waitFor({ state: 'visible', timeout: 5_000 })
     await liveConfirm.click()
+  } catch {
+    // No LIVE confirmation dialog.
   }
-  for (let attempt = 0; attempt < 15; attempt++) {
+  for (let attempt = 0; attempt < 40; attempt++) {
     const detail = await api(
       `/api/v1/strategy-center/strategies/${encodeURIComponent(strategyId)}`)
     const state = String(detail.body?.strategy?.actualState ?? '').toUpperCase()
