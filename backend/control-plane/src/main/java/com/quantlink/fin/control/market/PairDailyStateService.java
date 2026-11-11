@@ -67,9 +67,15 @@ public class PairDailyStateService {
         int[] p1 = position(accountId, leg1);
         int[] p2 = position(accountId, leg2);
 
+        Map<String, Object> deployment = mapper.findDeployment(strategyId);
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("strategyId", strategyId);
         values.put("tradeDate", LocalDate.now(ZONE).toString());
+        values.put("strategyVersion", deployment == null ? "v0.1.0"
+            : deployment.get("strategy_version"));
+        values.put("deploymentId", deployment == null ? null : deployment.get("deployment_id"));
+        values.put("deploymentGeneration", deployment == null ? null : deployment.get("generation"));
+        values.put("configHash", deployment == null ? null : deployment.get("config_hash"));
         values.put("avgPx", avgPx);
         values.put("ytd1", p1[1]);
         values.put("today1", p1[0]);

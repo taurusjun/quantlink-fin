@@ -10,6 +10,8 @@ import java.util.Map;
 public interface StrategyDailyStateMapper {
     Map<String, Object> find(@Param("strategyId") String strategyId);
 
+    Map<String, Object> findDeployment(@Param("strategyId") String strategyId);
+
     int upsert(@Param("row") Map<String, Object> row);
 
     List<Map<String, Object>> listPairSnapshots();

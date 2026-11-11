@@ -20,7 +20,7 @@ class ScopedReconciliationServiceTest {
     private final ReconciliationStatusMapper status = mock(ReconciliationStatusMapper.class);
     private final CloseSnapshotMapper snapshots = mock(CloseSnapshotMapper.class);
     private final ScopedReconciliationService service =
-        new ScopedReconciliationService(mapper, status, snapshots, 2);
+        new ScopedReconciliationService(mapper, status, snapshots, 3, 30);
     private final Instant baselineAt = Instant.parse("2026-11-11T07:05:00Z");
 
     @Test

@@ -5,6 +5,7 @@
 
     <select id="find" resultType="java.util.Map">
         SELECT strategy_id, to_char(trade_date, 'YYYY-MM-DD') AS trade_date,
+               strategy_version, deployment_id, deployment_generation, config_hash,
                avg_px, ytd1, today1, ytd2, px1, px2, max_pnl, pnl, updated_at
         FROM strategy_daily_state
         WHERE strategy_id = #{strategyId}
@@ -12,13 +13,29 @@
         LIMIT 1
     </select>
 
+    <select id="findDeployment" resultType="java.util.Map">
+        SELECT deployment_id, strategy_version, generation, config_hash
+        FROM strategy_deployments
+        WHERE strategy_id = #{strategyId}
+        ORDER BY CASE status WHEN 'ACTIVE' THEN 0 ELSE 1 END, deployment_id DESC
+        LIMIT 1
+    </select>
+
     <insert id="upsert">
         INSERT INTO strategy_daily_state
-            (strategy_id, trade_date, avg_px, ytd1, today1, ytd2, px1, px2, max_pnl, pnl, updated_at)
-        VALUES (#{row.strategyId}, #{row.tradeDate}::date, #{row.avgPx}, #{row.ytd1},
+            (strategy_id, trade_date, strategy_version, deployment_id,
+             deployment_generation, config_hash, avg_px, ytd1, today1, ytd2,
+             px1, px2, max_pnl, pnl, updated_at)
+        VALUES (#{row.strategyId}, #{row.tradeDate}::date, #{row.strategyVersion},
+                #{row.deploymentId}, #{row.deploymentGeneration}, #{row.configHash},
+                #{row.avgPx}, #{row.ytd1},
                 #{row.today1}, #{row.ytd2}, #{row.px1}, #{row.px2},
                 #{row.maxPnl}, #{row.pnl}, now())
         ON CONFLICT (strategy_id, trade_date) DO UPDATE SET
+            strategy_version = EXCLUDED.strategy_version,
+            deployment_id = EXCLUDED.deployment_id,
+            deployment_generation = EXCLUDED.deployment_generation,
+            config_hash = EXCLUDED.config_hash,
             avg_px = EXCLUDED.avg_px,
             ytd1 = EXCLUDED.ytd1, today1 = EXCLUDED.today1, ytd2 = EXCLUDED.ytd2,
             px1 = EXCLUDED.px1, px2 = EXCLUDED.px2,

@@ -32,7 +32,6 @@ import java.util.Map;
 @Service
 public class ScopedReconciliationService {
     private static final Logger log = LoggerFactory.getLogger(ScopedReconciliationService.class);
-    private static final int STALE_SECONDS = 15;
 
     public record State(boolean passed, int issueCount, List<Map<String, Object>> issues,
                         Instant lastSuccessAt, int consecutiveFailures) {
@@ -43,16 +42,19 @@ public class ScopedReconciliationService {
     private final CloseSnapshotMapper closeSnapshots;
     private final ObjectMapper json = new ObjectMapper();
     private final int graceCycles;
+    private final int staleSeconds;
 
     public ScopedReconciliationService(
         ReconciliationMapper mapper,
         ReconciliationStatusMapper statusMapper,
         CloseSnapshotMapper closeSnapshots,
-        @Value("${qf.recon.grace-cycles:2}") int graceCycles) {
+        @Value("${qf.recon.grace-cycles:3}") int graceCycles,
+        @Value("${qf.recon.stale-seconds:30}") int staleSeconds) {
         this.mapper = mapper;
         this.statusMapper = statusMapper;
         this.closeSnapshots = closeSnapshots;
         this.graceCycles = Math.max(1, graceCycles);
+        this.staleSeconds = Math.max(5, staleSeconds);
     }
 
     @Scheduled(fixedDelay = 5_000, initialDelay = 1_000)
@@ -83,7 +85,7 @@ public class ScopedReconciliationService {
         Instant updated = row.get("updated_at") instanceof java.sql.Timestamp ts
             ? ts.toInstant() : null;
         boolean stale = updated == null
-            || updated.isBefore(Instant.now().minusSeconds(STALE_SECONDS));
+            || updated.isBefore(Instant.now().minusSeconds(staleSeconds));
         boolean rawPassed = Boolean.TRUE.equals(row.get("passed")) && !stale;
         List<Map<String, Object>> issues = parseIssues(row.get("issues_json"));
         if (stale) {

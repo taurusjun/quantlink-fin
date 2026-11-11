@@ -369,8 +369,12 @@ CREATE TABLE IF NOT EXISTS pair_state (
 );
 
 CREATE TABLE IF NOT EXISTS strategy_daily_state (
-    strategy_id     TEXT PRIMARY KEY REFERENCES strategies(id),
+    strategy_id     TEXT NOT NULL REFERENCES strategies(id),
     trade_date      DATE NOT NULL,
+    strategy_version TEXT NOT NULL DEFAULT 'v0.1.0',
+    deployment_id   BIGINT,
+    deployment_generation BIGINT,
+    config_hash     TEXT,
     avg_px          DOUBLE PRECISION NOT NULL DEFAULT 0,
     ytd1            INTEGER NOT NULL DEFAULT 0,
     today1          INTEGER NOT NULL DEFAULT 0,
