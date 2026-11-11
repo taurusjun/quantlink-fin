@@ -195,6 +195,13 @@
         SELECT count(*) FROM trades WHERE strategy_id = #{strategyId}
     </select>
 
+    <select id="findVersion" resultType="java.util.Map">
+        SELECT strategy_id, version, config_json::text AS config_json, parent_version,
+               created_by, change_note
+        FROM strategy_versions
+        WHERE strategy_id = #{strategyId} AND version = #{version}
+    </select>
+
     <select id="listVersions" resultType="java.util.Map">
         SELECT strategy_id, version, parent_version, created_by, change_note,
                to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at

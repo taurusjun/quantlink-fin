@@ -57,6 +57,9 @@ public interface StrategyCenterMapper {
 
     List<Map<String, Object>> listVersions(@Param("strategyId") String strategyId);
 
+    Map<String, Object> findVersion(@Param("strategyId") String strategyId,
+                                    @Param("version") String version);
+
     List<Map<String, Object>> listDeployments(@Param("strategyId") String strategyId);
 
     List<Map<String, Object>> listAccounts(@Param("accountIds") List<String> accountIds);

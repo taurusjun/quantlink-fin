@@ -186,6 +186,13 @@ public class TradingController {
             ? parent + "-draft-" + System.currentTimeMillis() : request.version().trim();
         String config = request.configJson() == null
             ? String.valueOf(existing.getOrDefault("config_json", "{}")) : request.configJson();
+        String type = request.strategyType() == null || request.strategyType().isBlank()
+            ? String.valueOf(existing.get("strategy_type")) : request.strategyType();
+        try {
+            StrategyConfigValidator.validate(type, config);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
         strategyCenter.insertVersion(id, draftVersion, config, parent, actor, "edit draft");
         strategyCenter.setCurrentVersion(id, draftVersion);
         int updated = mapper.updateStrategy(id, request.name(), request.strategyType(),

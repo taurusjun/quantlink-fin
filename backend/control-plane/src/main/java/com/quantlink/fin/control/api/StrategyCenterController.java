@@ -373,6 +373,11 @@ public class StrategyCenterController {
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
+        try {
+            StrategyConfigValidator.validate(string(source.get("strategy_type")), fullConfig);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
         mapper.insertVersion(id, version, fullConfig, parent, actor,
             body.getOrDefault("changeNote", ""));
         mapper.setCurrentVersion(id, version);

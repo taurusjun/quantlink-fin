@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @EnabledIfEnvironmentVariable(named = "QF_IT_DB_URL", matches = ".+")
 class StrategyVersionContractIT {
     private static final String STRATEGY_ID = "IT-CONTRACT-VERSION";
+    private static final String INVALID_STRATEGY_ID = "IT-CONTRACT-BAD";
     private static final long DEPLOYMENT_ID = 990002L;
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -135,6 +136,21 @@ class StrategyVersionContractIT {
     }
 
     @Test
+    void versionApiRejectsConfigTheRunnerCannotStart() throws Exception {
+        org.springframework.web.server.ResponseStatusException error =
+            org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> controller.version(INVALID_STRATEGY_ID, Map.of(
+                    "version", "v2",
+                    "config", "{\"strike\":925}"), new UsernamePasswordAuthenticationToken(
+                        "it_admin", "n/a", List.of())));
+        assertEquals(400, error.getStatusCode().value());
+        assertTrue(String.valueOf(error.getReason()).contains("optionId"));
+        // Nothing is persisted when validation fails.
+        assertEquals(0, countVersions(INVALID_STRATEGY_ID));
+    }
+
+    @Test
     void versionTableRejectsDuplicateVersionNumbers() throws Exception {
         String sql = "INSERT INTO strategy_versions (strategy_id, version, config_json, created_by) "
             + "VALUES (?, 'v-dup', '{}'::jsonb, 'it')";
@@ -170,6 +186,9 @@ class StrategyVersionContractIT {
             statement.executeUpdate("INSERT INTO strategies (id, name, strategy_type, config_json) "
                 + "VALUES ('" + STRATEGY_ID + "', 'it contract', 'option_quoting', "
                 + "'{\"underlying\":\"au2612\",\"strike\":900}'::jsonb)");
+            statement.executeUpdate("INSERT INTO strategies (id, name, strategy_type, config_json) "
+                + "VALUES ('" + INVALID_STRATEGY_ID + "', 'it invalid', 'option_quoting', "
+                + "'{\"underlying\":\"au2612\"}'::jsonb)");
             statement.executeUpdate("INSERT INTO strategy_versions "
                 + "(strategy_id, version, config_json, created_by) VALUES "
                 + "('" + STRATEGY_ID + "', 'v1', "
@@ -203,12 +222,25 @@ class StrategyVersionContractIT {
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate("DELETE FROM strategy_deployments WHERE deployment_id = " + DEPLOYMENT_ID);
             statement.executeUpdate("DELETE FROM strategy_versions WHERE strategy_id = '" + STRATEGY_ID + "'");
+            statement.executeUpdate("DELETE FROM strategy_versions WHERE strategy_id = '" + INVALID_STRATEGY_ID + "'");
+            statement.executeUpdate("DELETE FROM strategies WHERE id = '" + INVALID_STRATEGY_ID + "'");
             statement.executeUpdate("DELETE FROM strategies WHERE id = '" + STRATEGY_ID + "'");
             statement.executeUpdate("DELETE FROM users WHERE username = 'it_admin'");
             statement.executeUpdate("DELETE FROM ors_instances WHERE ors_id = 'IT-ORS'");
             statement.executeUpdate("DELETE FROM runtime_agents WHERE agent_id = 'IT-AGENT'");
             statement.executeUpdate("DELETE FROM accounts WHERE id = 'IT-ACCOUNT'");
             statement.executeUpdate("DELETE FROM venue_configs WHERE id = 'IT-VENUE'");
+        }
+    }
+
+    private static int countVersions(String strategyId) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement(
+            "SELECT count(*) FROM strategy_versions WHERE strategy_id = ?")) {
+            statement.setString(1, strategyId);
+            try (java.sql.ResultSet rows = statement.executeQuery()) {
+                rows.next();
+                return rows.getInt(1);
+            }
         }
     }
 

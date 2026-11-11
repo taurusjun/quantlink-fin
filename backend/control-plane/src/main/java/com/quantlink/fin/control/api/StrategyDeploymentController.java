@@ -122,6 +122,16 @@ public class StrategyDeploymentController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                 "unknown strategy: " + request.strategyId());
         }
+        Map<String, Object> pinnedVersion = strategyCenter.findVersion(request.strategyId(), version);
+        String pinnedConfig = pinnedVersion == null
+            ? String.valueOf(strategy.getOrDefault("config_json", "{}"))
+            : String.valueOf(pinnedVersion.get("config_json"));
+        try {
+            StrategyConfigValidator.validate(String.valueOf(strategy.get("strategy_type")),
+                pinnedConfig);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
         boolean versionChange = strategy.get("current_version") != null
             && !version.equals(String.valueOf(strategy.get("current_version")));
         if (versionChange && strategyCenter.openPositionQty(request.strategyId()) > 0
