@@ -1,0 +1,271 @@
+# T-058 指标生产者所有权与 OPT 指标修复
+
+> 状态：修复方案，待实施  
+> 关联问题：`OPT_*` 指标不更新、Agent 加载定义未按策略过滤、控制面不校验生产者  
+> 关联文档：`docs/architecture/24-实时推送与Agent计算边界.md`
+
+## 1. 问题结论
+
+当前指标链路不是“策略按 `strategy_id` 自动关联”，而是以下四个缺口叠加：
+
+1. `indicator_defs.strategy_id` 已存在，但 Agent 查询没有使用它。
+2. `IndicatorDefMapper` 只加载 `EMA/SPREAD`，没有加载 `OPT_*`。
+3. `IndicatorPublisher` 没有 `OPT_IV_RANK` 实现。
+4. `IndicatorStreamConsumer` 只按 `indicator_id` 入库，不校验发布者是否是该指标的 owner。
+
+结果是：
+
+```text
+策略 A 的 Runner 可能加载并计算策略 B 的私有指标
+OPT 指标没有定义加载，永远不会发布
+旧值没有生产者更新时，UI 继续显示历史值
+```
+
+## 2. 修复原则
+
+### 2.1 单指标单生产者
+
+```text
+私有指标：只有 strategy_id 对应的策略 Runner 可以发布
+全局指标：只有管理面或指定的独立生产者可以发布
+```
+
+### 2.2 定义查询必须显式限定 owner
+
+数据库里的 `strategy_id` 只是归属字段，SQL 不会自动过滤。Agent 必须查询：
+
+```sql
+WHERE enabled
+  AND strategy_id = #{strategyId}
+  AND indicator_type IN (...)
+```
+
+全局指标不能在每个 Runner 中重复计算；如果要保留全局指标，需要单独的全局生产者和 `producer_id`。
+
+### 2.3 不发布假值
+
+没有行情、没有历史、没有成交时：
+
+```text
+不发布 0
+发布 stale=true 或 NO_DATA
+或者不发布并让管理面显示 N/A
+```
+
+### 2.4 消费端做 owner 校验
+
+即使 Agent 错误发布，控制面也不能静默写入：
+
+```text
+decoded indicator_id -> indicator_defs.strategy_id
+发布消息中的 strategy_id / producer_id
+不匹配则丢弃 + 告警 + 计数
+```
+
+## 3. 代码修改点
+
+### 3.1 `IndicatorDefMapper`
+
+当前：
+
+```java
+@Select("""
+    SELECT id, indicator_type, symbol
+    FROM indicator_defs
+    WHERE enabled AND indicator_type IN ('EMA', 'SPREAD')
+""")
+List<Map<String, Object>> enabledEmaSpread();
+```
+
+改为：
+
+```java
+@Select("""
+    SELECT id, indicator_type, symbol, strategy_id
+    FROM indicator_defs
+    WHERE enabled
+      AND strategy_id = #{strategyId}
+      AND indicator_type IN (
+          'EMA', 'SPREAD', 'OPT_ATM_IV', 'OPT_25D_RR'
+      )
+    ORDER BY id
+""")
+List<Map<String, Object>> enabledForStrategy(@Param("strategyId") String strategyId);
+```
+
+`OPT_IV_RANK` 暂不放进 Agent 的实时发布列表；如果实现，再由历史任务或 Agent 计算。
+
+需要同时修改：
+
+- `IndicatorPublisher` 构造时传入 `strategyId`，不要只存字段
+- `loadDefinitions()` 调用 `enabledForStrategy(strategyId)`
+- 定义变更后支持重新加载，不能只在进程启动时加载一次
+
+### 3.2 `IndicatorPublisher`
+
+需要补：
+
+1. `OPT_ATM_IV`
+   - 已有计算，保留
+   - 无有效期权报价时发布 `stale=true`，不要发布 0
+2. `OPT_25D_RR`
+   - 已有计算，保留
+   - call/put 25Δ 任一侧缺失时发布 stale
+3. `OPT_IV_RANK`
+   - 不能使用当前 IV 直接冒充；需要 N 日历史 IV 的 min/max
+   - 推荐由独立 `IndicatorHistoryTask` 从 `indicator_daily_history` 计算，或由 Agent 读取历史后发布
+   - 实现前应该禁用该定义，不能显示旧值
+4. `VEGA`
+   - 当前没有生产分支；要么实现组合/单合约 Vega，要么下线该定义
+5. 全局 `DELTA`
+   - 当前 `delta()` 要求 `strategyId` 非空，`delta_pf` 永远 stale
+   - 要么禁止全局 DELTA，要么指定全局生产者/策略归属
+
+### 3.3 `IndicatorStreamConsumer`
+
+当前只做：
+
+```java
+indicators.insertValue(id, value, stale ? "STALE" : "OK", "");
+```
+
+需要增加：
+
+```text
+1. 根据 indicator_id 查询 indicator_defs.strategy_id
+2. 对私有指标，要求消息的 strategyId == definition.strategy_id
+3. 对全局指标，要求 producer_id == 指定全局生产者
+4. 校验失败：丢弃、计数、告警，不写 indicator_values
+```
+
+建议新增：
+
+```text
+indicator_defs.producer_id
+indicator_defs.producer_type
+```
+
+如果不加字段，至少用 SBE 消息里的 `strategyId` + definition.strategy_id 做 owner 校验。
+
+### 3.4 指标定义生效
+
+需要明确：
+
+```text
+新建/编辑指标后，Runner 什么时候重新加载？
+```
+
+当前只在 `IndicatorPublisher` 构造时加载一次。建议：
+
+- 通过 `IndicatorDefMapper` 每次 `publish` 前按 30 秒周期刷新
+- 或由 Agent 接收配置版本/generation 通知后重载
+- 指标禁用/删除后，立即停止发布并从 UI 标为 `NO_DATA`
+
+## 4. 测试矩阵
+
+### 4.1 当前测试缺口
+
+已确认：
+
+- `IndicatorEnginePairScopeTest` 覆盖 PAIR 指标柜台隔离
+- `IndicatorEngineDeltaTest` 覆盖部分 DELTA
+- **没有 `IndicatorPublisherTest`**
+- **没有 Agent 定义加载 owner 测试**
+- **没有 IndicatorStreamConsumer 拒收错误生产者测试**
+- `docs/testing/04-e2e-test-plan.md:44` 已明确：`IndicatorPublisher` 无测试
+
+### 4.2 单元测试
+
+#### `IndicatorDefMapperTest`
+
+- 策略 A 查询只返回 A 的私有指标
+- 不返回策略 B 的私有指标
+- 不返回全局指标（如果全局指标由其他生产者负责）
+- `enabled=false` 不返回
+- OPT 类型包含在查询结果中
+
+#### `IndicatorPublisherTest`
+
+- 策略 A 只计算 A 的 EMA/SPREAD
+- 策略 B 的私有定义不会进入 A 的 `definitions`
+- `OPT_ATM_IV`：有 call/put 报价时输出 ATM IV
+- `OPT_25D_RR`：有 25Δ call/put 时输出 RR，否则 `stale=true`
+- `OPT_IV_RANK`：没有历史时为 `NO_DATA`，不能输出 0
+- 无期权报价：不发布伪值
+- 定义删除/禁用：停止发布
+
+#### `IndicatorStreamConsumerTest`
+
+- owner 匹配：写入
+- owner 不匹配：丢弃并计数
+- 全局指标 producer 不匹配：丢弃
+- stale=true：写入 STALE，不覆盖旧值？需明确策略：可以写入 STALE 时间戳
+- 未知 indicator_id：丢弃并告警
+
+#### `IndicatorEngineTest`
+
+- 所有类型有明确分支
+- 未知/未实现类型不能静默显示旧值
+- `VEGA`、全局 `DELTA` 有明确行为
+
+### 4.3 集成/E2E
+
+| ID | 场景 | 期望 |
+|---|---|---|
+| IND-001 | 策略 A 启动 | 只发布 A 的定义 |
+| IND-002 | 策略 B 的私有指标存在 | A 不发布 B 的指标 |
+| IND-003 | SimNow 期权 920 有 quote | `OPT_ATM_IV` 在 2s 内更新 |
+| IND-004 | 期权无 quote | `OPT_ATM_IV` 为 `STALE/NO_DATA`，不是 0 |
+| IND-005 | 25Δ call/put 都存在 | `OPT_25D_RR` 有值 |
+| IND-006 | 只有 call 或只有 put | `OPT_25D_RR` 为 `STALE` |
+| IND-007 | `OPT_IV_RANK` 有历史样本 | 输出 0–100 分位 |
+| IND-008 | `OPT_IV_RANK` 无历史 | `NO_DATA`，不显示旧值 |
+| IND-009 | 错误 Agent 发布 B 的指标 | 控制面拒收并告警 |
+| IND-010 | 指标被禁用 | 5 秒内停止更新，UI 不显示旧值 |
+| IND-011 | 策略删除/复制 | 指标 owner 随策略 ID 正确重建 |
+
+### 4.4 验收标准
+
+```text
+1. Agent A 的日志不出现 B 的 indicator_id
+2. indicator_values 中每个私有指标只由 owner 更新
+3. OPT_ATM_IV / OPT_25D_RR 有报价时 2s 内更新
+4. 无报价时 UI 显示 N/A/STALE，不显示历史 0
+5. OPT_IV_RANK 未实现时不允许 enabled=true
+6. 全局 DELTA/VEGA 有明确生产者或禁用
+7. 控制面对 owner 不匹配的写入有计数和告警
+```
+
+## 5. 实施顺序
+
+### P0-1 所有权隔离
+
+- 修改 `IndicatorDefMapper` 查询，按 `strategyId` 过滤
+- `IndicatorPublisher` 使用当前策略
+- `IndicatorStreamConsumer` 增加 owner 校验
+- 添加单元测试
+
+### P0-2 OPT_ATM_IV / OPT_25D_RR
+
+- 查询加入 OPT 类型
+- 无报价时发布 stale
+- 添加 SimNow/SimVenue E2E
+
+### P1 `OPT_IV_RANK`
+
+- 增加历史 IV 来源
+- 实现日/时段历史分位
+- 无历史时 `NO_DATA`
+- 添加历史样本测试
+
+### P1 清理孤儿指标
+
+- 全局 `DELTA`、`VEGA`：删除、禁用或指定生产者
+- 旧 `delta_pf` / `vega_pf` 定义必须处理
+
+## 6. 不做的事
+
+- 不让管理面重新用期货 tick 伪造期权 IV/RR
+- 不让多个 Runner 同时发布全局指标
+- 不在没有期权报价时发布 0
+- 不把 `indicator_values` 的旧值当作当前值
