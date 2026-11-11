@@ -6,6 +6,7 @@ import { scopedTickKey, useMarketData, type StrategyPnl } from '../hooks/useMark
 import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
 import { useConfirm } from '../components/ConfirmDialog'
+import DangerousActionDialog, { type DangerousActionSpec } from '../components/DangerousActionDialog'
 import {
   Alert,
   Box,
@@ -786,12 +787,6 @@ export default function StrategyCenter() {
   }
 
   const stopStrategy = async (id: string) => {
-    if (!(await confirm({
-      title: '暂停策略并平仓',
-      message: `确认暂停策略 ${id}、撤销全部挂单并平仓？`,
-      confirmLabel: '暂停并平仓',
-      danger: true,
-    }))) return
     setBusy(true)
     try {
       await apiPost('/api/v1/emergency/stop', { scope: 'STRATEGY', strategyId: id })
@@ -1350,7 +1345,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
   detail: StrategyDetail
   onEdit: () => void
   onCopy: () => void
-  onEmergency: () => void
+  onEmergency: () => Promise<void> | void
   onRefresh: () => void
   onDeleted: () => void
   busy: boolean
@@ -1401,6 +1396,44 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
     setVersionConfig(strategy.configJson ?? '{}')
     setVersionOpen(true)
   }
+  const [danger, setDanger] = useState<null | (DangerousActionSpec & {
+    run: () => Promise<void>
+  })>(null)
+  const [actionMenu, setActionMenu] = useState<null | HTMLElement>(null)
+  const positionQty = (detail.positions ?? []).reduce((sum, row) => {
+    const raw = Number((row as { qty?: number }).qty
+      ?? (Number(row.long_qty) - Number(row.short_qty)))
+    return sum + (Number.isFinite(raw) ? Math.abs(raw) : 0)
+  }, 0)
+  const actualState = String(strategy.actualState ?? '').toUpperCase()
+  const stopped = actualState === 'STOPPED'
+    || (!strategy.deploymentId && actualState === '')
+  const deletable = stopped && positionQty === 0
+  const execute = async (message: string, call: () => Promise<unknown>) => {
+    setActionBusy(true)
+    setActionMessage('')
+    try {
+      await call()
+      setActionMessage(message)
+      onRefresh()
+    } catch (ex) {
+      setActionMessage(ex instanceof Error ? ex.message : '操作失败')
+    } finally {
+      setActionBusy(false)
+    }
+  }
+  const askDanger = (config: Omit<DangerousActionSpec, 'object' | 'environment' | 'account'> & {
+    run: () => Promise<void>
+  }) => {
+    setActionMenu(null)
+    setDanger({
+      ...config,
+      object: `${strategy.name}（${strategy.id}）`,
+      environment: String(strategy.environment ?? 'SHADOW').toUpperCase(),
+      account: strategy.accountName ?? strategy.accountId ?? '未绑定',
+    })
+  }
+  const positionLine = `当前持仓 ${detail.positions.length} 个 / ${positionQty} 手`
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
@@ -1504,77 +1537,62 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
           </Button>
           <Button size="small" variant="contained" onClick={() => liveAck(openVersion, '编辑策略')}
             disabled={busy}>编辑策略</Button>
-          <Button size="small" variant="contained" color="success"
-            disabled={busy || actionBusy || deploymentActive || !strategy.deploymentId}
-            onClick={async () => {
-              if (!strategy.deploymentId) return
-              setActionBusy(true); setActionMessage('')
-              try {
-                await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/activate`, {})
-                setActionMessage('策略已激活')
-                onRefresh()
-              } catch (ex) {
-                setActionMessage(ex instanceof Error ? ex.message : '激活失败')
-              } finally { setActionBusy(false) }
-            }}>激活策略</Button>
-          <Button size="small" variant="outlined" color="warning"
-            disabled={busy || actionBusy || (!deploymentActive && !strategyRunning) || !strategy.deploymentId}
-            onClick={async () => {
-              if (!strategy.deploymentId) return
-              setActionBusy(true); setActionMessage('')
-              try {
-                await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/deactivate`, {})
-                setActionMessage('策略已停用')
-                onRefresh()
-              } catch (ex) {
-                setActionMessage(ex instanceof Error ? ex.message : '停用失败')
-              } finally { setActionBusy(false) }
-            }}>停用策略</Button>
-          <Button size="small" variant="outlined" color="warning"
-            disabled={busy || actionBusy || !strategy.deploymentId || (!deploymentActive && !strategyRunning)}
-            onClick={async () => {
-              if (!strategy.deploymentId) return
-              if (!(await confirm({
-                title: '停止策略',
-                message: `停止策略 ${strategy.name}？\n停止后 actualState 将置为 STOPPED，之后才能删除。`,
-                confirmLabel: '停止',
-                danger: true,
-              }))) return
-              setActionBusy(true); setActionMessage('')
-              try {
-                await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/stop`, {})
-                setActionMessage('策略已停止（STOPPED）')
-                onRefresh()
-              } catch (ex) {
-                setActionMessage(ex instanceof Error ? ex.message : '停止失败')
-              } finally { setActionBusy(false) }
-            }}>停止策略</Button>
-          <Button size="small" variant="outlined"
-            onClick={() => liveAck(() => { setVersionConfig(strategy.configJson ?? '{}'); setVersionOpen(true) }, '更新版本')}
-            disabled={busy}>更新版本</Button>
-          <Button size="small" variant="outlined" onClick={onCopy} disabled={busy}>复制策略</Button>
-          <Button size="small" color="error" variant="outlined"
-            onClick={() => liveAck(onEmergency, '停止并平仓')}
-            disabled={busy}>停止并平仓</Button>
-          <Button size="small" color="error" variant="text"
-            disabled={busy || actionBusy}
-            title={strategyRunning ? '删除前必须先停止策略，点击后后端会校验 actualState' : undefined}
-            onClick={async () => {
-              if (!(await confirm({
-                title: '删除策略',
-                message: `删除策略 ${strategy.id}？\n必须先停止策略，且仅当无持仓、无订单/成交历史时可删除。`,
-                confirmLabel: '删除',
-                danger: true,
-              }))) return
-              setActionBusy(true); setActionMessage('')
-              try {
-                await apiDelete(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}`)
-                setActionMessage('策略已删除')
-                onDeleted()
-              } catch (ex) {
-                setActionMessage(ex instanceof Error ? ex.message : '删除失败')
-              } finally { setActionBusy(false) }
-            }}>删除策略</Button>
+          <Button size="small" variant="outlined" disabled={busy || actionBusy}
+            onClick={(event) => setActionMenu(event.currentTarget)}>更多</Button>
+          <Menu anchorEl={actionMenu} open={Boolean(actionMenu)} onClose={() => setActionMenu(null)}>
+            <MenuItem disabled={!strategy.deploymentId || deploymentActive}
+              onClick={() => askDanger({
+                title: '激活策略', action: '激活（desired → ACTIVE）', confirmLabel: '激活',
+                impact: ['策略开始评估信号并按配置发单', '不修改版本、账户或持仓'],
+                run: async () => execute('策略已激活', () => apiPost(
+                  `/api/v1/strategy-deployments/${strategy.deploymentId}/activate`, {})),
+              })}>激活策略</MenuItem>
+            <MenuItem disabled={!strategy.deploymentId || (!deploymentActive && !strategyRunning)}
+              onClick={() => askDanger({
+                title: '停用策略', action: '停用（ACTIVE → INACTIVE）', confirmLabel: '停用',
+                impact: ['停止评估新信号，不再产生新的委托', '已有挂单/持仓不会自动处理', positionLine],
+                run: async () => execute('策略已停用', () => apiPost(
+                  `/api/v1/strategy-deployments/${strategy.deploymentId}/deactivate`, {})),
+              })}>停用策略</MenuItem>
+            <MenuItem disabled={!strategy.deploymentId || (!deploymentActive && !strategyRunning)}
+              onClick={() => askDanger({
+                title: '停止策略', action: '停止（actualState → STOPPED）', confirmLabel: '停止',
+                impact: ['运行进程退出，之后才能删除策略', '不会自动撤单或平仓', positionLine],
+                run: async () => execute('策略已停止（STOPPED）', () => apiPost(
+                  `/api/v1/strategy-deployments/${strategy.deploymentId}/stop`, {})),
+              })}>停止策略</MenuItem>
+            <MenuItem onClick={() => {
+              setActionMenu(null)
+              liveAck(() => { setVersionConfig(strategy.configJson ?? '{}'); setVersionOpen(true) }, '更新版本')
+            }}>更新版本</MenuItem>
+            <MenuItem onClick={() => { setActionMenu(null); onCopy() }}>复制策略</MenuItem>
+            <Divider />
+            <MenuItem onClick={() => askDanger({
+              title: '停止并平仓', action: '应急停止：撤单 + 停止 + 平仓', confirmLabel: '停止并平仓',
+              impact: ['撤销该策略全部挂单', '向柜台发送平仓委托并停止策略', positionLine,
+                '平仓成交价由市场决定，可能产生滑点'],
+              run: async () => onEmergency(),
+            })}>停止并平仓</MenuItem>
+            <MenuItem disabled={!deletable} onClick={() => askDanger({
+              title: '删除策略', action: '删除策略定义与部署', confirmLabel: '删除策略',
+              requireText: strategy.id,
+              impact: ['仅 STOPPED 且无持仓、无订单/成交历史时允许', positionLine,
+                '删除后不可恢复；审计与成交历史保留'],
+              run: async () => {
+                setActionBusy(true)
+                setActionMessage('')
+                try {
+                  await apiDelete(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategy.id)}`)
+                  setActionMessage('策略已删除')
+                  onDeleted()
+                } catch (ex) {
+                  setActionMessage(ex instanceof Error ? ex.message : '删除失败')
+                } finally {
+                  setActionBusy(false)
+                }
+              },
+            })}>删除策略</MenuItem>
+          </Menu>
         </Stack>
       </Stack>
       <Stack direction="row" spacing={1} flexWrap="wrap">
@@ -1746,6 +1764,15 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
           )}
         </CardContent></Card>
       )}
+
+      <DangerousActionDialog spec={danger}
+        onClose={() => setDanger(null)}
+        onConfirm={async () => {
+          if (!danger) return
+          const run = danger.run
+          await run()
+          setDanger(null)
+        }} />
 
       <Dialog open={versionOpen} onClose={() => setVersionOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>更新版本</DialogTitle>

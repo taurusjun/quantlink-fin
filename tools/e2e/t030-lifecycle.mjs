@@ -159,14 +159,15 @@ try {
   await row.click()
   await page.waitForTimeout(1000)
   try {
-    await page.getByRole('button', { name: '更新版本' })
+    await page.getByRole('button', { name: '更多' })
       .waitFor({ state: 'visible', timeout: 30_000 })
     checks.detail = true
   } catch {
     checks.detail = false
   }
 
-  await page.getByRole('button', { name: '更新版本' }).evaluate((el) => el.click())
+  await page.getByRole('button', { name: '更多' }).click()
+  await page.getByRole('menuitem', { name: '更新版本' }).click()
   await page.waitForTimeout(500)
   // ACTIVE deployments are treated as LIVE, so the action is wrapped in a
   // confirm dialog ("确认执行") before the real dialog opens.
@@ -194,31 +195,15 @@ try {
   // Fork is covered by t030-pair.mjs through the API. The UI fork now navigates
   // to the wizard ("复制并部署"), which is a separate multi-step flow; keep this
   // script focused on version + stop so it stays stable.
-  const stopButton = page.getByRole('button', { name: '停止并平仓', exact: true }).first()
-  let stopEnabled = false
-  for (let attempt = 0; attempt < 30; attempt++) {
-    stopEnabled = await stopButton.isEnabled()
-    if (stopEnabled) break
-    await page.waitForTimeout(1000)
-  }
-  checks.stopEnabled = stopEnabled
-  if (!stopEnabled) console.error('stop button stayed disabled')
-  await stopButton.evaluate((el) => el.click())
-  // stopStrategy() asks for a second confirmation before calling the
-  // emergency endpoint.
-  const pauseConfirm = page.getByRole('button', { name: '暂停并平仓' })
-  try {
-    await pauseConfirm.waitFor({ state: 'visible', timeout: 5_000 })
-    await pauseConfirm.click()
-  } catch {
-    // Older UI builds skip the pause confirmation.
-  }
-  try {
-    await liveConfirm.waitFor({ state: 'visible', timeout: 3_000 })
-    await liveConfirm.click()
-  } catch {
-    // No LIVE confirmation dialog.
-  }
+  await page.getByRole('button', { name: '更多' }).click()
+  const stopItem = page.getByRole('menuitem', { name: '停止并平仓' })
+  await stopItem.waitFor({ state: 'visible', timeout: 10_000 })
+  checks.stopEnabled = await stopItem.isEnabled()
+  if (!checks.stopEnabled) console.error('stop menu item stayed disabled')
+  await stopItem.click()
+  const dangerDialog = page.getByRole('dialog')
+  await dangerDialog.waitFor({ state: 'visible', timeout: 10_000 })
+  await dangerDialog.getByRole('button', { name: '停止并平仓' }).click()
   for (let attempt = 0; attempt < 40; attempt++) {
     const detail = await api(
       `/api/v1/strategy-center/strategies/${encodeURIComponent(strategyId)}`)

@@ -3,6 +3,41 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.quantlink.fin.control.mapper.StrategyCenterMapper">
 
+    <select id="todayOrderStats" resultType="java.util.Map">
+        SELECT count(*) AS order_count,
+               count(*) FILTER (WHERE status IN ('FILLED', 'PARTIAL')) AS fill_count,
+               count(*) FILTER (WHERE status = 'REJECTED') AS reject_count,
+               count(*) FILTER (WHERE status = 'REJECTED'
+                   AND created_at &gt; now() - interval '5 minutes') AS recent_reject_count,
+               max(created_at) FILTER (WHERE status = 'REJECTED') AS last_reject_at,
+               (array_agg(NULLIF(error_msg, '') ORDER BY created_at DESC)
+                   FILTER (WHERE status = 'REJECTED' AND error_msg &lt;&gt; ''))[1] AS reject_reason
+        FROM orders
+        WHERE created_at &gt;= date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai')
+            AT TIME ZONE 'Asia/Shanghai'
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                #{accountId}
+            </foreach>
+        </if>
+    </select>
+
+    <select id="recentBlockingAlerts" resultType="java.util.Map">
+        SELECT count(*) AS blocking_count,
+               (array_agg(reason ORDER BY last_seen DESC))[1] AS blocking_reason
+        FROM strategy_alerts
+        WHERE status = 'NEW'
+          AND severity = 'P0'
+          AND last_seen &gt; now() - interval '5 minutes'
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                #{accountId}
+            </foreach>
+        </if>
+    </select>
+
     <select id="allowedAccountIds" resultType="string">
         SELECT a.id
         FROM accounts a

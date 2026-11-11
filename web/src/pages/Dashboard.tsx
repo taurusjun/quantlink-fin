@@ -66,6 +66,14 @@ type Overview = {
     accountCount: number
     unassignedCount: number
     unassignedQty: number
+    orderCount?: number
+    fillCount?: number
+    rejectCount?: number
+    recentRejectCount?: number
+    lastRejectAt?: string | null
+    rejectReason?: string | null
+    blockingAlertCount?: number
+    blockingAlertReason?: string | null
   }
 }
 
@@ -193,14 +201,30 @@ export default function Dashboard() {
       </Stack>
 
       {error && <Alert severity="error">{error}</Alert>}
+      {((overview?.summary.recentRejectCount ?? 0)
+        + (overview?.summary.blockingAlertCount ?? 0)) > 0 && (
+        <Alert severity="error"
+          action={<Button color="inherit" size="small" onClick={() => navigate('/orders')}>去订单页</Button>}>
+          近 5 分钟交易阻塞
+          {' '}{(overview?.summary.blockingAlertCount ?? 0)
+            + (overview?.summary.recentRejectCount ?? 0)} 次
+          {(overview?.summary.rejectReason ?? overview?.summary.blockingAlertReason)
+            ? `：${overview?.summary.rejectReason ?? overview?.summary.blockingAlertReason}` : ''}
+        </Alert>
+      )}
       {!connected && (
         <Alert severity="error">
           行情/事件 WebSocket 已断开：报价、Agent PnL 与账户快照可能过期。交易前请刷新并确认柜台状态。
         </Alert>
       )}
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(auto-fit, minmax(180px, 1fr))' }, gap: 1.5 }}>
         <Metric label="策略" value={`${strategies.length}`} hint={`${activeStrategies} 个运行中`} />
+        <Metric label="今日委托" value={`${overview?.summary.orderCount ?? 0}`}
+          tone={(overview?.summary.rejectCount ?? 0) > 0 ? 'error.main' : undefined}
+          hint={`成交 ${overview?.summary.fillCount ?? 0} · 拒单 ${overview?.summary.rejectCount ?? 0}`
+            + ((overview?.summary.blockingAlertCount ?? 0) > 0
+              ? ` · 阻塞 ${overview?.summary.blockingAlertCount}` : '')} />
         <Metric label="Agent 策略 PnL" value={agentPnl == null ? '—' : money(agentPnl)}
           tone={agentPnl == null ? 'text.secondary' : pnlColor(agentPnl)}
           hint={agentPnl == null ? '等待 Agent 事件' : '来自策略运行体'} />

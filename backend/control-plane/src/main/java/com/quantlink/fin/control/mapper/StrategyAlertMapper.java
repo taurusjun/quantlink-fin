@@ -25,6 +25,11 @@ public interface StrategyAlertMapper {
 
     Boolean ackedWithin30Minutes(@Param("ackedAt") Object ackedAt);
 
+    long bumpAlert(@Param("alertId") long alertId,
+                   @Param("price") double price,
+                   @Param("qty") int qty,
+                   @Param("reason") String reason);
+
     Long insertAlert(@Param("strategyId") String strategyId,
                      @Param("orsId") String orsId,
                      @Param("accountId") String accountId,
@@ -34,6 +39,8 @@ public interface StrategyAlertMapper {
                      @Param("qty") int qty,
                      @Param("reason") String reason,
                      @Param("reasonCode") String reasonCode,
+                     @Param("fingerprint") String fingerprint,
+                     @Param("severity") String severity,
                      @Param("requestId") String requestId);
 
     int ackAlert(@Param("alertId") long alertId,

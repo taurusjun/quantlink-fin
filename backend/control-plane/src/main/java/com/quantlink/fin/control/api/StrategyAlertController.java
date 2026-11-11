@@ -37,6 +37,7 @@ public class StrategyAlertController {
     private static final String[] ALERT_COLUMNS = {
         "alert_id", "strategy_id", "strategy_name", "ors_id", "account_id",
         "instrument_id", "side", "price", "qty", "reason",
+        "severity", "occurrence_count", "last_seen",
         "status", "created_at", "acked_at", "acked_by"
     };
 
@@ -81,12 +82,19 @@ public class StrategyAlertController {
         String reasonKey = request.code() == null || request.code().isBlank()
             ? (request.reason() == null ? "" : request.reason())
             : request.code().trim();
+        String reason = request.reason() == null ? "" : request.reason();
+        String fingerprint = (reasonKey + "|" + request.strategyId() + "|"
+            + request.instrumentId() + "|" + side);
+        if (fingerprint.length() > 240) fingerprint = fingerprint.substring(0, 240);
+        String severity = severityFor(reasonKey);
         Map<String, Object> latest = mapper.findLatest(request.strategyId(),
             request.instrumentId(), side, reasonKey);
         if (latest != null) {
             if ("NEW".equals(String.valueOf(latest.get("status")))) {
+                long count = mapper.bumpAlert(((Number) latest.get("alert_id")).longValue(),
+                    request.price(), request.qty(), reason);
                 return Map.of("alertId", latest.get("alert_id"),
-                    "status", "NEW", "duplicate", true);
+                    "status", "NEW", "duplicate", true, "occurrenceCount", count);
             }
             Object silencedUntil = latest.get("silenced_until");
             if (silencedUntil != null
@@ -104,8 +112,7 @@ public class StrategyAlertController {
         String requestId = MDC.get(RequestIdFilter.MDC_KEY);
         Long alertId = mapper.insertAlert(request.strategyId(), request.orsId(), accountId,
             request.instrumentId(), side, request.price(), request.qty(),
-            request.reason() == null ? "" : request.reason(),
-            reasonKey,
+            reason, reasonKey, fingerprint, severity,
             requestId == null ? "unknown" : requestId);
         String json = "{\"type\":\"strategy-alert\",\"alertId\":" + alertId
             + ",\"strategyId\":\"" + escape(request.strategyId())
@@ -167,6 +174,23 @@ public class StrategyAlertController {
             }
             return ordered;
         }).toList();
+    }
+
+    /** P0 = cannot trade, P1 = degraded, P2 = informational. */
+    static String severityFor(String code) {
+        String value = code == null ? "" : code.toUpperCase();
+        if (value.contains("RISK") || value.contains("REJECT") || value.contains("HALT")
+            || value.contains("MARGIN") || value.contains("FUND") || value.contains("KILL")) {
+            return "P0";
+        }
+        if (value.startsWith("DATA") || value.contains("INDICATOR")
+            || value.contains("DISCONNECT") || value.contains("PNL")) {
+            return "P1";
+        }
+        // Market data staleness blocks new orders, so it is P0 even though the
+        // indicator-specific staleness above is only degraded.
+        if (value.contains("STALE")) return "P0";
+        return "P2";
     }
 
     private static String escape(String value) {

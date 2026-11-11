@@ -17,6 +17,12 @@ public interface StrategyCenterMapper {
 
     List<Map<String, Object>> listStrategies(@Param("accountIds") List<String> accountIds);
 
+    /** Today's order counts for the trader KPI; scoped to the caller's accounts. */
+    Map<String, Object> todayOrderStats(@Param("accountIds") List<String> accountIds);
+
+    /** Unacknowledged P0 alerts seen in the last five minutes: the trader blocker. */
+    Map<String, Object> recentBlockingAlerts(@Param("accountIds") List<String> accountIds);
+
     Map<String, Object> findStrategy(@Param("strategyId") String strategyId);
 
     Map<String, Object> findInstrument(@Param("instrumentId") String instrumentId);

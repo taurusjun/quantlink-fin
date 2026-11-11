@@ -3,8 +3,12 @@ import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import DataTable from '../components/DataTable'
+import { useConfirm } from '../components/ConfirmDialog'
+import { formatDateTime } from '../utils/format'
 import {
-  Alert, Box, Button, Card, Chip, Divider, MenuItem, Stack, Tab, Table, TableBody,
+  Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent,
+  DialogTitle, Divider, MenuItem, Stack, Tab, TableBody,
   TableCell, TableHead, TablePagination, TableRow, Tabs, TextField, Typography,
 } from '@mui/material'
 
@@ -25,6 +29,8 @@ type Order = {
   book_id?: string
   environment?: string
   created_at: string
+  error_msg?: string
+  cancel_attempts?: number
 }
 
 type Trade = {
@@ -70,13 +76,15 @@ const csvValue = (value: unknown) => {
 }
 
 export default function OrdersV2() {
+  const confirm = useConfirm()
   const [searchParams, setSearchParams] = useSearchParams()
   const [tab, setTab] = useState(0)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [strategies, setStrategies] = useState<StrategyOption[]>([])
   const [accountId, setAccountId] = useState(searchParams.get('accountId') ?? '')
   const [strategyId, setStrategyId] = useState(searchParams.get('strategyId') ?? '')
-  const [status, setStatus] = useState('ALL')
+  // The blotter opens on what still needs action: today's unfinished orders.
+  const [status, setStatus] = useState('OPEN')
   const [range, setRange] = useState<'TODAY' | 'ALL'>('TODAY')
   const [orders, setOrders] = useState<Order[]>([])
   const [trades, setTrades] = useState<Trade[]>([])
@@ -88,6 +96,11 @@ export default function OrdersV2() {
   const [size, setSize] = useState(20)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [selected, setSelected] = useState<number[]>([])
+  const [batchMessage, setBatchMessage] = useState('')
+  const [detailOrder, setDetailOrder] = useState<Order | null>(null)
+  const [detailTrades, setDetailTrades] = useState<Trade[]>([])
+  const [detailLoading, setDetailLoading] = useState(false)
 
   useEffect(() => {
     apiGet<Account[]>('/api/v1/accounts').then(setAccounts).catch(() => setAccounts([]))
@@ -95,6 +108,11 @@ export default function OrdersV2() {
       .then((data) => setStrategies(data.strategies ?? []))
       .catch(() => setStrategies([]))
   }, [])
+
+  useEffect(() => {
+    setSelected([])
+    setBatchMessage('')
+  }, [tab, page, status, range, accountId, strategyId])
 
   // Positions feed the tab badge; load them on mount so the count is never 0.
   useEffect(() => {
@@ -146,7 +164,7 @@ export default function OrdersV2() {
   }, [tab, page, size, accountId, strategyId, status, range])
 
   const [cancelStates, setCancelStates] = useState<Record<number, string>>({})
-  const cancelOrder = async (order: Order) => {
+  const cancelOrder = async (order: Order): Promise<boolean> => {
     setCancelStates((current) => ({ ...current, [order.id]: '撤单中' }))
     try {
       const result = await apiPost<{ canceled: boolean; status: string }>(
@@ -155,10 +173,75 @@ export default function OrdersV2() {
       setCancelStates((current) => ({ ...current, [order.id]: result.canceled ? '撤单已发' : '撤单失败' }))
       setOrders((current) => current.map((row) =>
         row.id === order.id ? { ...row, status: next } : row))
+      return result.canceled
     } catch (ex) {
       setCancelStates((current) => ({
         ...current, [order.id]: ex instanceof Error ? ex.message : '撤单失败',
       }))
+      return false
+    }
+  }
+
+  const cancelMany = async (targets: Order[]) => {
+    if (!targets.length) return
+    const lines = targets.slice(0, 12).map((order, index) =>
+      `${index + 1}. ${order.client_order_id} ${order.instrument_id} `
+      + `${order.side === 'B' ? '买' : '卖'}${order.offset_flag ?? ''} `
+      + `${order.qty}手 ${order.account_id} ${order.strategy_id ?? 'MANUAL'}`)
+    if (targets.length > 12) lines.push(`… 共 ${targets.length} 笔`)
+    const ok = await confirm({
+      title: `撤单 ${targets.length} 笔`,
+      message: `${lines.join('\n')}\n\n将逐单提交撤单请求，失败的单据会保留原因。`,
+      confirmLabel: `撤 ${targets.length} 笔`,
+      danger: true,
+    })
+    if (!ok) return
+    let submitted = 0
+    for (const order of targets) {
+      if (await cancelOrder(order)) submitted += 1
+    }
+    setSelected([])
+    setBatchMessage(`已提交 ${submitted}/${targets.length} 笔撤单`
+      + (submitted < targets.length ? `，${targets.length - submitted} 笔失败` : ''))
+  }
+
+  const cancelFiltered = async () => {
+    const timeQuery = range === 'TODAY'
+      ? `&startMs=${dayjs().startOf('day').valueOf()}&endMs=${dayjs().endOf('day').valueOf()}`
+      : ''
+    const query = `page=1&size=200`
+      + `${accountId ? `&accountId=${encodeURIComponent(accountId)}` : ''}`
+      + `${strategyId ? `&strategyId=${encodeURIComponent(strategyId)}` : ''}`
+      + `${timeQuery}&status=${status}`
+    try {
+      const result = await apiGet<Page<Order>>(`/api/v1/orders/page?${query}`)
+      const targets = result.items.filter((order) =>
+        ['OPEN', 'NEW', 'PARTIAL'].includes(order.status))
+      if (!targets.length) {
+        setBatchMessage('当前筛选没有可撤的未完成订单')
+        return
+      }
+      if (result.total > targets.length) {
+        setBatchMessage(`当前筛选共 ${result.total} 笔，本次只撤前 ${targets.length} 笔`)
+      }
+      await cancelMany(targets)
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : '加载筛选订单失败')
+    }
+  }
+
+  const openDetail = async (order: Order) => {
+    setDetailOrder(order)
+    setDetailTrades([])
+    setDetailLoading(true)
+    try {
+      const result = await apiGet<Page<Trade>>(
+        `/api/v1/trades/page?page=1&size=100&clientOrderId=${order.client_order_id}`)
+      setDetailTrades(result.items)
+    } catch {
+      setDetailTrades([])
+    } finally {
+      setDetailLoading(false)
     }
   }
 
@@ -240,6 +323,16 @@ export default function OrdersV2() {
             <MenuItem value="CANCELED">已撤</MenuItem>
             <MenuItem value="REJECTED">拒绝</MenuItem>
           </TextField>}
+          {tab === 0 && (
+            <>
+              <Button variant="outlined" color="warning" disabled={!selected.length}
+                onClick={() => void cancelMany(orders.filter((order) => selected.includes(order.id)))}>
+                撤选中 ({selected.length})
+              </Button>
+              <Button variant="outlined" color="warning" disabled={orderTotal === 0}
+                onClick={() => void cancelFiltered()}>撤当前筛选 ({orderTotal})</Button>
+            </>
+          )}
           <Button variant="outlined" onClick={exportCsv} disabled={loading}>导出 CSV</Button>
         </Stack>
       </Stack>
@@ -250,6 +343,8 @@ export default function OrdersV2() {
         </Typography>
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {batchMessage && <Alert severity="info" sx={{ mb: 2 }}
+        onClose={() => setBatchMessage('')}>{batchMessage}</Alert>}
       <Card variant="outlined">
         <Tabs value={tab} onChange={(_, value) => { setTab(value); setPage(0) }}>
           <Tab label={`订单 (${orderTotal})`} />
@@ -258,8 +353,16 @@ export default function OrdersV2() {
         </Tabs>
         <Divider />
         {loading ? <PageSkeleton /> : tab === 0 ? (
-          <Table size="small">
+          <DataTable>
             <TableHead><TableRow>
+              <TableCell padding="checkbox">
+                <Checkbox size="small"
+                  checked={orders.length > 0 && orders.every((order) => selected.includes(order.id))}
+                  indeterminate={selected.length > 0
+                    && !orders.every((order) => selected.includes(order.id))}
+                  onChange={(_, checked) => setSelected(checked
+                    ? orders.map((order) => order.id) : [])} />
+              </TableCell>
               <TableCell>订单</TableCell><TableCell>账户</TableCell><TableCell>策略</TableCell>
               <TableCell>合约</TableCell><TableCell>方向</TableCell><TableCell align="right">价格</TableCell>
               <TableCell align="right">数量/成交</TableCell><TableCell>状态</TableCell>
@@ -268,7 +371,13 @@ export default function OrdersV2() {
             </TableRow></TableHead>
             <TableBody>
               {orders.map((order) => (
-                <TableRow key={order.client_order_id}>
+                <TableRow key={order.client_order_id} hover>
+                  <TableCell padding="checkbox">
+                    <Checkbox size="small" checked={selected.includes(order.id)}
+                      onChange={(_, checked) => setSelected((current) => checked
+                        ? [...current, order.id]
+                        : current.filter((id) => id !== order.id))} />
+                  </TableCell>
                   <TableCell>{order.client_order_id}</TableCell>
                   <TableCell>{order.account_id}</TableCell>
                   <TableCell>{order.strategy_id ?? 'MANUAL'}</TableCell>
@@ -281,10 +390,11 @@ export default function OrdersV2() {
                   <TableCell>{order.environment ?? '-'}</TableCell>
                   <TableCell>{order.created_at}</TableCell>
                   <TableCell>
+                    <Button size="small" onClick={() => void openDetail(order)}>详情</Button>
                     {['OPEN', 'NEW', 'PARTIAL'].includes(order.status) ? (
                       <Button size="small" variant="outlined" color="warning"
                         disabled={cancelStates[order.id] === '撤单中'}
-                        onClick={() => cancelOrder(order)}>撤单</Button>
+                        onClick={() => void cancelOrder(order)}>撤单</Button>
                     ) : <Typography variant="caption" color="text.secondary">
                       {cancelStates[order.id] ?? '—'}
                     </Typography>}
@@ -295,11 +405,11 @@ export default function OrdersV2() {
                   </TableCell>
                 </TableRow>
               ))}
-              {!orders.length && <TableRow><TableCell colSpan={12}>没有订单</TableCell></TableRow>}
+              {!orders.length && <TableRow><TableCell colSpan={13}>没有订单</TableCell></TableRow>}
             </TableBody>
-          </Table>
+          </DataTable>
         ) : tab === 1 ? (
-          <Table size="small">
+          <DataTable>
             <TableHead><TableRow>
               <TableCell>成交</TableCell><TableCell>订单</TableCell><TableCell>账户</TableCell>
               <TableCell>归属</TableCell><TableCell>合约</TableCell><TableCell>方向</TableCell>
@@ -326,9 +436,9 @@ export default function OrdersV2() {
               ))}
               {!trades.length && <TableRow><TableCell colSpan={12}>没有成交</TableCell></TableRow>}
             </TableBody>
-          </Table>
+          </DataTable>
         ) : (
-          <Table size="small">
+          <DataTable>
             <TableHead><TableRow>
               <TableCell>账户</TableCell><TableCell>合约</TableCell>
               <TableCell align="right">多</TableCell><TableCell align="right">空</TableCell>
@@ -358,13 +468,84 @@ export default function OrdersV2() {
               ))}
               {!positions.length && <TableRow><TableCell colSpan={7}>没有持仓</TableCell></TableRow>}
             </TableBody>
-          </Table>
+          </DataTable>
         )}
         {tab < 2 && <TablePagination component="div" count={tab === 0 ? orderTotal : tradeTotal}
           page={page} rowsPerPage={size} onPageChange={(_, value) => setPage(value)}
           onRowsPerPageChange={(event) => { setSize(Number(event.target.value)); setPage(0) }}
           rowsPerPageOptions={[10, 20, 50, 100]} />}
       </Card>
+
+      <Dialog open={Boolean(detailOrder)} onClose={() => setDetailOrder(null)}
+        fullWidth maxWidth="md">
+        <DialogTitle>
+          订单 {detailOrder?.client_order_id} · {detailOrder?.instrument_id}
+        </DialogTitle>
+        <DialogContent>
+          {detailOrder && (
+            <Stack spacing={2} sx={{ mt: 0.5 }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)' }, gap: 1.5 }}>
+                <Detail label="账户" value={detailOrder.account_id} />
+                <Detail label="策略" value={detailOrder.strategy_id ?? 'MANUAL'} />
+                <Detail label="状态" value={detailOrder.status} />
+                <Detail label="方向" value={`${detailOrder.side === 'B' ? '买' : '卖'} ${detailOrder.offset_flag ?? ''}`} />
+                <Detail label="价格" value={Number(detailOrder.price).toFixed(4)} />
+                <Detail label="数量" value={`${detailOrder.filled_qty}/${detailOrder.qty}`} />
+                <Detail label="来源/柜台" value={`${detailOrder.source} · ${detailOrder.venue}`} />
+                <Detail label="环境" value={detailOrder.environment ?? '—'} />
+                <Detail label="撤单次数" value={`${detailOrder.cancel_attempts ?? 0}`} />
+                <Detail label="创建时间" value={formatDateTime(detailOrder.created_at)} />
+              </Box>
+              {detailOrder.error_msg && (
+                <Alert severity="error">拒单/错误：{detailOrder.error_msg}</Alert>
+              )}
+              <Typography variant="subtitle2">成交明细</Typography>
+              <DataTable>
+                <TableHead><TableRow>
+                  <TableCell>成交</TableCell><TableCell>价格</TableCell>
+                  <TableCell align="right">数量</TableCell><TableCell align="right">费用</TableCell>
+                  <TableCell>柜台/交易所</TableCell><TableCell>时间</TableCell>
+                </TableRow></TableHead>
+                <TableBody>
+                  {detailTrades.map((trade) => (
+                    <TableRow key={trade.trade_id}>
+                      <TableCell>{trade.trade_id}</TableCell>
+                      <TableCell>{Number(trade.price).toFixed(4)}</TableCell>
+                      <TableCell align="right">{trade.qty}</TableCell>
+                      <TableCell align="right">{Number(trade.fee ?? 0).toFixed(2)}</TableCell>
+                      <TableCell>{trade.counterparty_id ?? '—'} · {trade.exchange ?? '—'}</TableCell>
+                      <TableCell>{formatDateTime(trade.created_at)}</TableCell>
+                    </TableRow>
+                  ))}
+                  {!detailTrades.length && (
+                    <TableRow><TableCell colSpan={6} align="center">
+                      {detailLoading ? '加载中…' : '无成交'}
+                    </TableCell></TableRow>
+                  )}
+                </TableBody>
+              </DataTable>
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          {detailOrder && ['OPEN', 'NEW', 'PARTIAL'].includes(detailOrder.status) && (
+            <Button color="warning" variant="outlined"
+              onClick={async () => { await cancelOrder(detailOrder); setDetailOrder(null) }}>
+              撤单
+            </Button>
+          )}
+          <Button onClick={() => setDetailOrder(null)}>关闭</Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  )
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <Box>
+      <Typography variant="caption" color="text.secondary">{label}</Typography>
+      <Typography variant="body2">{value}</Typography>
     </Box>
   )
 }

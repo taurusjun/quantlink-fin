@@ -112,6 +112,7 @@ class StrategyAlertDedupeIT {
         assertTrue(first.get("alertId") != null);
         assertEquals(true, second.get("duplicate"));
         assertEquals(first.get("alertId"), second.get("alertId"));
+        assertEquals(2L, second.get("occurrenceCount"));
         assertEquals(1, alertCount());
     }
 

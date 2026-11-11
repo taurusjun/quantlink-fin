@@ -49,12 +49,14 @@ public interface ApiMapper {
     long countTrades(@Param("startTs") Timestamp startTs,
                      @Param("endTs") Timestamp endTs,
                      @Param("accountId") String accountId,
-                     @Param("strategyId") String strategyId);
+                     @Param("strategyId") String strategyId,
+                     @Param("clientOrderId") Long clientOrderId);
 
     List<Map<String, Object>> pageTrades(@Param("startTs") Timestamp startTs,
                                          @Param("endTs") Timestamp endTs,
                                          @Param("accountId") String accountId,
                                          @Param("strategyId") String strategyId,
+                                         @Param("clientOrderId") Long clientOrderId,
                                          @Param("limit") int limit,
                                          @Param("offset") int offset);
 

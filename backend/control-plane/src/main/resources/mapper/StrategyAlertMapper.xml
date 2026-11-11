@@ -7,17 +7,21 @@
         SELECT a.alert_id, a.strategy_id,
                COALESCE(NULLIF(s.config_json->>'displayName', ''), s.name) AS strategy_name,
                a.ors_id, a.account_id, a.instrument_id, a.side, a.price,
-               a.qty, a.reason, a.status, a.created_at, a.acked_at, a.acked_by
+               a.qty, a.reason, a.reason_code, a.severity, a.occurrence_count,
+               a.last_seen, a.status, a.created_at, a.acked_at, a.acked_by
         FROM strategy_alerts a
         LEFT JOIN strategies s ON s.id = a.strategy_id
         <where>
             <if test="status != null">AND a.status = #{status}</if>
+            AND (a.status &lt;&gt; 'NEW' OR a.last_seen &gt;= now() - interval '24 hours')
             <if test="today">
                 AND a.created_at &gt;= date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai')
                     AT TIME ZONE 'Asia/Shanghai'
             </if>
         </where>
-        ORDER BY a.alert_id DESC LIMIT #{limit}
+        ORDER BY CASE a.severity WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END,
+                 a.last_seen DESC
+        LIMIT #{limit}
     </select>
 
     <delete id="purgeOld">
@@ -46,12 +50,24 @@
         SELECT #{ackedAt}::timestamptz &gt; now() - interval '30 minutes'
     </select>
 
+    <select id="bumpAlert" resultType="long" flushCache="true">
+        UPDATE strategy_alerts
+        SET occurrence_count = occurrence_count + 1,
+            last_seen = now(),
+            price = #{price},
+            qty = #{qty},
+            reason = #{reason}
+        WHERE alert_id = #{alertId}
+        RETURNING occurrence_count
+    </select>
+
     <select id="insertAlert" resultType="long" flushCache="true">
         INSERT INTO strategy_alerts
             (strategy_id, ors_id, account_id, instrument_id, side, price, qty,
-             reason, reason_code, request_id)
+             reason, reason_code, fingerprint, severity, request_id)
         VALUES (#{strategyId}, #{orsId}, #{accountId}, #{instrumentId}, #{side},
-                #{price}, #{qty}, #{reason}, #{reasonCode}, #{requestId})
+                #{price}, #{qty}, #{reason}, #{reasonCode}, #{fingerprint}, #{severity},
+                #{requestId})
         RETURNING alert_id
     </select>
 

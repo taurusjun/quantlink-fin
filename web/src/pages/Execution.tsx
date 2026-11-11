@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import DataTable from '../components/DataTable'
 import { useConfirm } from '../components/ConfirmDialog'
 import { alpha } from '@mui/material/styles'
 import {
@@ -14,7 +15,6 @@ import {
   MenuItem,
   Stack,
   TextField,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -248,7 +248,7 @@ export default function Execution() {
 
       {data && (
         <>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.5 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0, 1fr))' }, gap: 1.5 }}>
             {[
               ['Agents', String(data.agents.length)],
               ['ORS 实例', String(data.orsInstances.length)],
@@ -277,7 +277,7 @@ export default function Execution() {
           <Card variant="outlined">
             <CardContent>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>Runtime Agents</Typography>
-              <Table size="small">
+              <DataTable>
                 <TableHead>
                   <TableRow>
                     <TableCell>Agent</TableCell>
@@ -298,14 +298,14 @@ export default function Execution() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
+              </DataTable>
             </CardContent>
           </Card>
 
           <Card variant="outlined">
             <CardContent>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>ORS 实例</Typography>
-              <Table size="small">
+              <DataTable>
                 <TableHead>
                   <TableRow>
                     <TableCell>ORS</TableCell>
@@ -352,7 +352,7 @@ export default function Execution() {
                     <TableRow><TableCell colSpan={12} align="center">暂无 ORS 实例</TableCell></TableRow>
                   )}
                 </TableBody>
-              </Table>
+              </DataTable>
             </CardContent>
           </Card>
 
@@ -401,7 +401,7 @@ export default function Execution() {
                           sx={{ bgcolor: alpha(accent, 0.24), color: 'text.primary', fontWeight: 700 }}
                           label={`${rows.length} 条策略`} />
                       </Stack>
-                      <Table size="small">
+                      <DataTable>
                         <TableHead>
                           <TableRow>
                             <TableCell>策略</TableCell>
@@ -451,7 +451,7 @@ export default function Execution() {
                             <TableRow><TableCell colSpan={6}>该 Agent 暂无策略</TableCell></TableRow>
                           )}
                         </TableBody>
-                      </Table>
+                      </DataTable>
                     </Box>
                   )
                 })}
@@ -479,7 +479,7 @@ export default function Execution() {
                 <Button size="small" variant="contained" onClick={() => void bind()}>绑定策略</Button>
                 {bindError && <Typography variant="caption" color="error.main">{bindError}</Typography>}
               </Stack>
-              <Table size="small">
+              <DataTable>
                 <TableHead>
                   <TableRow>
                     <TableCell>Agent</TableCell>
@@ -523,14 +523,14 @@ export default function Execution() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
+              </DataTable>
             </CardContent>
           </Card>
 
           <Card variant="outlined">
             <CardContent>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>策略部署</Typography>
-              <Table size="small">
+              <DataTable>
                 <TableHead>
                   <TableRow>
                     <TableCell>策略</TableCell>
@@ -566,7 +566,7 @@ export default function Execution() {
                     <TableRow><TableCell colSpan={6} align="center">暂无部署记录</TableCell></TableRow>
                   )}
                 </TableBody>
-              </Table>
+              </DataTable>
             </CardContent>
           </Card>
 

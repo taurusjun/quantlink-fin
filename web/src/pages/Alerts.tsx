@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { apiGet, apiPost } from '../api/client'
 import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
+import PageHeader from '../components/PageHeader'
+import DataTable from '../components/DataTable'
 import { useConfirm } from '../components/ConfirmDialog'
 import {
   Alert,
@@ -14,7 +16,6 @@ import {
   Checkbox,
   Chip,
   Stack,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -32,6 +33,9 @@ type StrategyAlert = {
   price: number
   qty: number
   reason: string
+  severity?: string
+  occurrence_count?: number
+  last_seen?: string
   status: string
   created_at: string
   acked_at: string | null
@@ -143,12 +147,8 @@ export default function Alerts() {
 
   return (
     <Stack spacing={2} data-testid="alerts-page">
-      <Box>
-        <Typography variant="h5">消息中心</Typography>
-        <Typography variant="caption" color="text.secondary">
-          仅显示当天策略提醒；记录保留 7 天
-        </Typography>
-      </Box>
+      <PageHeader title="消息中心"
+        subtitle="同指纹告警聚合为一行；P0 优先，超过 24 小时未处理的告警不再默认展示" />
 
       {error && <Alert severity="error">{error}</Alert>}
 
@@ -176,7 +176,7 @@ export default function Alerts() {
 
       <Card variant="outlined">
         <CardContent>
-          <Table size="small">
+          <DataTable>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox">
@@ -190,8 +190,9 @@ export default function Alerts() {
                 <TableCell>方向</TableCell>
                 <TableCell align="right">价格</TableCell>
                 <TableCell align="right">数量</TableCell>
+                <TableCell>级别</TableCell>
                 <TableCell>原因</TableCell>
-                <TableCell>时间</TableCell>
+                <TableCell>最后</TableCell>
                 <TableCell>状态</TableCell>
                 <TableCell>确认人/时间</TableCell>
                 <TableCell align="right">操作</TableCell>
@@ -215,8 +216,25 @@ export default function Alerts() {
                   <TableCell>{alert.side}</TableCell>
                   <TableCell align="right">{alert.price.toFixed(2)}</TableCell>
                   <TableCell align="right">{alert.qty}</TableCell>
-                  <TableCell>{alert.reason}</TableCell>
-                  <TableCell>{formatDateTime(alert.created_at)}</TableCell>
+                  <TableCell>
+                    <Chip size="small" variant="outlined"
+                      color={alert.severity === 'P0' ? 'error'
+                        : alert.severity === 'P1' ? 'warning' : 'default'}
+                      label={alert.severity ?? 'P2'} />
+                  </TableCell>
+                  <TableCell>
+                    {alert.reason}
+                    {(alert.occurrence_count ?? 1) > 1 && (
+                      <Chip size="small" color="error" variant="outlined" sx={{ ml: 0.5 }}
+                        label={`×${alert.occurrence_count}`} />
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {formatDateTime(alert.last_seen ?? alert.created_at)}
+                    <Typography variant="caption" display="block" color="text.secondary">
+                      首次 {formatDateTime(alert.created_at)}
+                    </Typography>
+                  </TableCell>
                   <TableCell>
                     <Chip size="small" color={alert.status === 'NEW' ? 'warning' : 'success'} label={alert.status} />
                   </TableCell>
@@ -236,12 +254,12 @@ export default function Alerts() {
                 </TableRow>
               ))}
               {visible.length === 0 && (
-                <TableRow><TableCell colSpan={12} align="center">
+                <TableRow><TableCell colSpan={13} align="center">
                   暂无策略提醒 · <Button size="small" onClick={() => void load()}>刷新</Button>
                 </TableCell></TableRow>
               )}
             </TableBody>
-          </Table>
+          </DataTable>
         </CardContent>
       </Card>
     </Stack>

@@ -133,8 +133,20 @@ export default function AppShell() {
     orsRunning?: boolean
     marketFresh?: boolean
     marketAgeMs?: number
+    ors?: Array<{
+      ors_id: string
+      venue_id?: string
+      venue_name?: string
+      status?: string
+      login_status?: string
+      agent_id?: string
+      account_id?: string
+      last_heartbeat?: string
+      lastHeartbeatAgeMs?: number
+    }>
   }
   const [system, setSystem] = useState<SystemStatus | null>(null)
+  const [venueAnchor, setVenueAnchor] = useState<null | HTMLElement>(null)
   const navigate = useNavigate()
   const [reduceOnly, setReduceOnly] = useState(false)
   const [emergency, setEmergency] = useState<null | 'cancel' | 'stop' | 'reduce'>(null)
@@ -336,16 +348,46 @@ export default function AppShell() {
             label={system?.environment ?? 'UNKNOWN'}
             sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
           />
-          <Chip
-            size="small"
-            color={!online ? 'warning' : !connected ? 'error'
-              : system && !system.marketFresh ? 'warning' : 'success'}
-            label={!online ? '离线'
-              : !connected ? '通道断开'
-              : system && !system.marketFresh ? `行情延迟 ${formatMarketAge(system.marketAgeMs)}`
-              : '通道正常'}
-            sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
-          />
+          {(() => {
+            const ors = system?.ors ?? []
+            const orsOnline = ors.filter((row) => String(row.status).toUpperCase() === 'RUNNING').length
+            const orsHalted = ors.some((row) => String(row.status).toUpperCase() === 'HALTED')
+            const venueColor = !online ? 'warning' : orsHalted ? 'error'
+              : ors.length > 0 && orsOnline < ors.length ? 'warning'
+              : !connected ? 'error'
+              : system && !system.marketFresh ? 'warning' : 'success'
+            const venueLabel = !online ? '离线'
+              : ors.length > 0
+                ? `柜台 ${orsOnline}/${ors.length}${orsHalted ? ' · HALTED' : ''}`
+                  + (system && !system.marketFresh ? ` · 行情延迟 ${formatMarketAge(system.marketAgeMs)}` : '')
+                : !connected ? '通道断开'
+                : system && !system.marketFresh ? `行情延迟 ${formatMarketAge(system.marketAgeMs)}`
+                : '通道正常'
+            return (
+              <Chip size="small" color={venueColor} label={venueLabel}
+                onClick={ors.length > 0 ? (event) => setVenueAnchor(event.currentTarget) : undefined}
+                sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }} />
+            )
+          })()}
+          <Menu anchorEl={venueAnchor} open={Boolean(venueAnchor)} onClose={() => setVenueAnchor(null)}>
+            <MenuItem disabled sx={{ opacity: 1 }}>
+              <Typography variant="caption" color="text.secondary">
+                逐柜台健康 · 行情龄为全局最新 tick
+              </Typography>
+            </MenuItem>
+            {(system?.ors ?? []).map((row) => (
+              <MenuItem key={row.ors_id} disabled sx={{ opacity: 1, display: 'block' }}>
+                <Typography variant="body2">
+                  {row.venue_name ?? row.venue_id ?? row.ors_id} · {row.ors_id}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {row.status ?? 'UNKNOWN'} · 登录 {row.login_status ?? '—'}
+                  {' · '}Agent {row.agent_id ?? '—'}
+                  {system?.marketAgeMs != null ? ` · 行情 ${formatMarketAge(system.marketAgeMs)}` : ''}
+                </Typography>
+              </MenuItem>
+            ))}
+          </Menu>
           {calendar && (
             <Chip
               size="small"

@@ -39,6 +39,14 @@ public class SystemStatusController {
     public Map<String, Object> status() {
         List<Map<String, Object>> agents = execution.listAgents();
         List<Map<String, Object>> ors = execution.listOrsInstances();
+        long now = System.currentTimeMillis();
+        for (Map<String, Object> row : ors) {
+            row.put("online", "RUNNING".equalsIgnoreCase(String.valueOf(row.get("status"))));
+            Object heartbeat = row.get("last_heartbeat");
+            if (heartbeat instanceof java.sql.Timestamp ts) {
+                row.put("lastHeartbeatAgeMs", Math.max(0, now - ts.getTime()));
+            }
+        }
         long age = marketData.latestAgeMs();
         if (age < 0) age = Long.MAX_VALUE;
         boolean marketFresh = age < 5000;

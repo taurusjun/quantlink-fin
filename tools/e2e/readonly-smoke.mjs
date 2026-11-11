@@ -139,6 +139,33 @@ for (const target of pages) {
   })
 }
 
+// W1-07: at 900px every page must stay exactly viewport-wide; wide tables
+// scroll inside their card so no action becomes unreachable.
+await page.setViewportSize({ width: 900, height: 900 })
+for (const path of ['/dashboard', '/orders', '/strategy-center', '/alerts', '/execution']) {
+  let failure = ''
+  let overflow = 0
+  try {
+    await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+    await page.waitForTimeout(1500)
+    overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  } catch (error) {
+    failure = String(error).split('\n')[0]
+  }
+  results.push({
+    path: `${path}@900`,
+    core: false,
+    ok: !failure && overflow <= 1,
+    markerOk: true,
+    tableMismatch: '',
+    bodyLength: 0,
+    errors: [],
+    serverErrors: [],
+    venueSelectorCount: 0,
+    failure: failure || (overflow > 1 ? `page scrollWidth exceeds viewport by ${overflow}px` : ''),
+  })
+}
+
 await browser.close()
 
 const failed = results.filter((row) => !row.ok)

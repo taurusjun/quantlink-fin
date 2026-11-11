@@ -84,12 +84,27 @@ public class StrategyCenterController {
         result.put("unassigned", unassigned);
         result.put("unassignedQty", openUnassigned);
         result.put("books", books);
-        result.put("summary", Map.of(
-            "strategyCount", strategies.size(),
-            "accountCount", accounts.size(),
-            "unassignedCount", unassigned.size(),
-            "unassignedQty", openUnassigned
-        ));
+        Map<String, Object> orderStats = mapper.todayOrderStats(access.allowedAccounts());
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("strategyCount", strategies.size());
+        summary.put("accountCount", accounts.size());
+        summary.put("unassignedCount", unassigned.size());
+        summary.put("unassignedQty", openUnassigned);
+        summary.put("orderCount", orderStats == null ? 0 : number(orderStats.get("order_count")));
+        summary.put("fillCount", orderStats == null ? 0 : number(orderStats.get("fill_count")));
+        summary.put("rejectCount", orderStats == null ? 0 : number(orderStats.get("reject_count")));
+        summary.put("recentRejectCount",
+            orderStats == null ? 0 : number(orderStats.get("recent_reject_count")));
+        Object lastReject = orderStats == null ? null : orderStats.get("last_reject_at");
+        summary.put("lastRejectAt", lastReject instanceof java.sql.Timestamp ts
+            ? ts.toInstant().toString() : lastReject);
+        summary.put("rejectReason", orderStats == null ? null : orderStats.get("reject_reason"));
+        Map<String, Object> blockers = mapper.recentBlockingAlerts(access.allowedAccounts());
+        summary.put("blockingAlertCount",
+            blockers == null ? 0 : number(blockers.get("blocking_count")));
+        summary.put("blockingAlertReason",
+            blockers == null ? null : blockers.get("blocking_reason"));
+        result.put("summary", summary);
         return result;
     }
 
