@@ -56,3 +56,29 @@
 2. 期权 IV Rank 仍无生产者：ATM IV 已由 Agent 发布，IV Rank 需要定时任务从 `indicator_daily_history` 计算。
 3. 组合 DELTA/VEGA 仍在控制面聚合（`24-边界` 允许）。
 4. 策略循环里 `toMessage(tick)`、`lastTicks.put`、`lastTimestamp` 装箱仍是每 tick 分配（既有问题）。
+
+## 6. 配置唯一来源（方案 A）与测试补齐
+
+2026-11-11 09:30 用户决定：**版本表是唯一来源**，修掉「更新版本后 runner 仍跑旧配置」。
+
+变更：
+
+- `PUT /strategies/{id}/versions`：提交的 patch 合并到当前生效配置后，写入**完整快照**（`StrategyConfigMerge`）。
+- runner `DeploymentMapper`：按部署固定的 `strategy_version` 读取 `strategy_versions.config_json`，缺行才回退 `strategies.config_json`；回滚立即生效。
+- 策略详情、fork、草稿编辑统一读当前版本快照，避免 base 模板与版本快照分叉。
+- `tools/db/migrate-t055-version-config-snapshot.sql`：把历史半截版本行补成完整快照（已在 190 执行，`SIMVENUE-OPT-01` 从 2 个 key 恢复为 14 个，`optionId=au2612C920`）。
+
+测试（关键：跨「写 API → runner 读库」边界）：
+
+- `StrategyConfigMergeTest`：patch 合并、覆盖、非法 JSON。
+- `StrategyVersionContractIT`：真实 Mapper + 真实 Controller 写版本 → `findStrategy` → `DeploymentConfigLoader.load` 断言新值；回滚断言旧值；版本号唯一约束。
+- `DeploymentVersionConfigIT`：runner 侧部署版本/回滚读取。
+- `SchemaIntegrationTest`：测试库跑完整 V2 迁移，断言 `strategy_versions(strategy_id, version)` 唯一。
+- CI 新增 Postgres 服务 + `tools/testing/prepare-contract-db.sh` + 契约测试步骤。
+- 测试策略文档新增「写→读契约门禁（P0）」：禁止只 mock mapper 断言调用。
+
+已知未处理：
+
+1. `SIMNOW-NIGHT-OPT` 仍缺 `optionId`（等待选定合约）。
+2. 告警未按 `(strategy_id, reason)` 去重：`PAIR-SIMVENUE-MW9C01BR` 今日写入 1881 条 "local risk snapshot is stale"。
+3. 190 上 CP 在 09:32/09:42/09:53 被反复重启（非本次操作），叠加宿主机 load≈67（外部 TradeBot 占满 CPU），runner 的风险快照请求持续超时（fail-closed，不报价）。
