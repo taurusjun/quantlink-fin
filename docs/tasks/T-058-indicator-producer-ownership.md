@@ -1829,6 +1829,261 @@ PAIR 专有 + 多策略      -> STRATEGY_GROUP
 
 不要让共享需求破坏私有隔离；用显式的 `STRATEGY_GROUP` scope 实现“pair 策略之间共享，非 pair 策略不可见”。
 
+### 3.16 简化模型评估（V1 推荐）
+
+结论：**赞成作为 V1**。
+
+```text
+indicator = 运算函数 + 输入场景 + 柜台
+同一柜台的所有指标共享
+策略只按 key 读值
+```
+
+这比 `PRIVATE / STRATEGY_GROUP / COUNTERPARTY` 三层 scope 简单很多，适合当前单团队、单租户、指标以行情派生为主的场景。
+
+#### 模型
+
+```text
+IndicatorOperator   代码里的运算函数：EMA / PAIR_SPREAD / ...
+Indicator           一行配置：operator + inputs + counterparty + params + timeframe
+IndicatorValue      内存 KV：key -> value/asOf/status
+IndicatorHistory    历史/重启恢复/IV Rank
+```
+
+`Indicator` 同时承担“定义 + 使用场景”，不再拆 definition/scope：
+
+```text
+indicator
+  id
+  indicator_key
+  counterparty_id
+  inputs_json          # 一个或多个 leg
+  operator_code
+  operator_version
+  params_json
+  timeframe
+  display_name
+  producer_id
+  enabled
+```
+
+示例：
+
+```text
+indicator_key =
+  v1|SIMNOW|SHFE|au2612|EMA|1m|period=13|field=last
+
+display_name =
+  EMA(au2612, 13, 1m) @ SIMNOW
+```
+
+pair：
+
+```text
+indicator_key =
+  v1|SIMNOW|SHFE|au2612,ag2612|PAIR_SPREAD|1m|ratio=0.82
+
+display_name =
+  PAIR_SPREAD(au2612, ag2612, ratio=0.82) @ SIMNOW
+```
+
+没有 `scope_type`，没有 `strategy_id`，没有私有指标。
+
+#### 数据流
+
+```text
+SIMNOW 行情
+  -> CounterpartyIndicatorEngine
+       -> 按 (counterparty, exchange, instrument) 路由
+       -> 更新对应 indicator 的状态
+       -> 计算
+       -> 写入内存 KV
+            key -> {value, asOf, status, version, producerId}
+  -> 策略 Runner 按 key 读取
+```
+
+策略不计算共享指标，只读取。
+
+#### 必须补的四个约束
+
+**1. 指标必须是纯行情函数**
+
+```text
+允许依赖：
+  tick / bar
+  本柜台其他指标
+  固定参数
+
+禁止依赖：
+  策略持仓
+  策略订单
+  策略私有阈值
+  其他策略状态
+```
+
+否则“所有策略共享”会变成错误共享。
+
+**2. 不要每个 tick 全量重算所有指标**
+
+“所有指标并行计算”应理解为：
+
+```text
+所有被启用、被引用的指标都有状态
+但不是每个 tick 重新遍历全部指标
+```
+
+应使用：
+
+```text
+input key -> indicator state 的路由索引
+增量计算（EMA 只更新当前值，不重算整段历史）
+按 instrument/counterparty 分区并行
+期权链按 batch 更新
+```
+
+否则指标一多，CPU 会随 tick 数量爆炸。
+
+**3. 内存 KV 是读缓存，不是唯一数据源**
+
+值对象至少包含：
+
+```text
+value
+asOf
+status: OK / WARMUP / STALE / NO_DATA / STOPPED
+version
+producerId
+seq
+```
+
+必须有：
+
+- 历史/环形缓冲
+- 定期快照或 DB 持久化
+- producer 重启后的 warmup
+- 消费端 stale 检查
+
+不能只放一个 `double`。
+
+**4. V1 的 pair 指标限制在同一柜台**
+
+```text
+允许：SIMNOW au2612 + SIMNOW ag2612
+暂不支持：SIMNOW au2612 + SIMSHENGLI ag2612
+```
+
+如果以后要跨柜台，必须把 `inputs` 扩展为每个 leg 各自带 counterparty，并引入明确的跨柜台 producer，不能退回全局行情。
+
+#### “pair 策略独有”怎么处理
+
+在简化模型里，它不再是私有指标，而是：
+
+```text
+SIMNOW 柜台上的共享指标
+```
+
+```text
+PAIR-A 使用
+PAIR-B 也可以使用
+其他策略可见但可以不使用
+```
+
+这正好满足“其他 pair 策略仍能选择”。
+
+如果 ratio 不同：
+
+```text
+PAIR_SPREAD(au2612, ag2612, ratio=0.82) @ SIMNOW
+PAIR_SPREAD(au2612, ag2612, ratio=0.75) @ SIMNOW
+```
+
+两个独立 indicator，各自有 key。
+
+#### 管理面板
+
+简化后指标中心只有一层：
+
+```text
+柜台：SIMNOW
+指标列表
+```
+
+列：
+
+```text
+指标名称
+输入合约
+算子/周期
+value / asOf / status
+producer
+被哪些策略引用
+```
+
+创建：
+
+```text
+选择柜台
+选择输入合约
+选择算子/参数
+后端生成 key 和 display_name
+同 key 已存在 -> 返回已有指标
+```
+
+策略向导：
+
+```text
+只显示当前策略绑定柜台的指标
+```
+
+不再有：
+
+```text
+私有指标
+策略组指标
+发布为公共
+```
+
+#### 命名
+
+简化后命名问题也小了：
+
+```text
+display_name = 算子(输入, 参数, timeframe) @ 柜台
+indicator_key = canonical hash
+```
+
+同一个 key 只存在一条指标，不存在重复名称。  
+名称由后端生成，客户端不传名称。
+
+#### 删除/禁用
+
+```text
+无策略引用 -> 可删除
+有策略引用 -> 只能 disable，不能删除
+```
+
+禁用后策略读取到 `STOPPED`，不能静默使用旧值。
+
+#### 和旧 scope 方案的关系
+
+```text
+3.13-3.15 的 PRIVATE / GROUP 是未来的访问控制扩展
+V1 不实现
+```
+
+如果未来出现多租户、策略机密、只允许部分策略可见的需求，再加 `visibility`，不要现在把模型做复杂。
+
+#### V1 验收
+
+- 同一柜台同 key 只创建一个指标
+- 不同柜台同参数生成不同 key
+- 策略只能读取自己柜台的指标
+- 停止一个策略不影响共享指标
+- producer 停止后指标变 STALE，不返回旧值冒充 OK
+- pair 指标可被同柜台其他策略引用
+- ratio 不同生成不同 key
+- 无行情返回 NO_DATA，不返回 0
+
 ## 4. 测试矩阵
 
 ### 4.1 当前测试缺口
