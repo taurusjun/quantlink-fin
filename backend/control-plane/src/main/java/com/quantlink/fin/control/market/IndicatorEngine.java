@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.market;
 
 import com.quantlink.fin.control.mapper.IndicatorMapper;
+import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import com.quantlink.fin.control.mapper.SystemAlertMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @Service
 public class IndicatorEngine {
     private final IndicatorMapper indicatorMapper;
+    private final StrategyCenterMapper strategyMapper;
     private final MarketDataBroadcaster broadcaster;
     private final StrategySignalService signals;
     private final SystemAlertMapper alerts;
@@ -36,7 +38,13 @@ public class IndicatorEngine {
     private final Map<String, Double> emaSlow = new HashMap<>();
     private double basePrice = 873.86;
     private double lastAuPrice = 873.86;
-    private final Map<String, MarketDataService.Tick> lastTicks = new HashMap<>();
+    /**
+     * Venue-scoped ticks for pair indicators. Keyed by counterparty+instrument
+     * so a SimNow tick can never be used to compute a SimShengli/SimVenue
+     * strategy's spread.
+     */
+    private final Map<String, MarketDataService.Tick> scopedTicks = new HashMap<>();
+    private final Map<String, CachedScope> strategyScopes = new HashMap<>();
     private final Map<String, Deque<Double>> pairHistory = new HashMap<>();
     private final Map<String, Long> latencyChecked = new HashMap<>();
     private final Map<String, Double> latencyCache = new HashMap<>();
@@ -52,9 +60,11 @@ public class IndicatorEngine {
     private static final Set<String> LEGACY_IDS = Set.of(
         "spread_au", "fut_ema_au", "delta_pf", "vega_pf");
 
-    public IndicatorEngine(IndicatorMapper indicatorMapper, MarketDataBroadcaster broadcaster,
-                           StrategySignalService signals, SystemAlertMapper alerts) {
+    public IndicatorEngine(IndicatorMapper indicatorMapper, StrategyCenterMapper strategyMapper,
+                           MarketDataBroadcaster broadcaster, StrategySignalService signals,
+                           SystemAlertMapper alerts) {
         this.indicatorMapper = indicatorMapper;
+        this.strategyMapper = strategyMapper;
         this.broadcaster = broadcaster;
         this.signals = signals;
         this.alerts = alerts;
@@ -62,11 +72,23 @@ public class IndicatorEngine {
 
     /** Hot-path call: bounded, non-blocking enqueue only. */
     public void onTick(MarketDataService.Tick tick) {
+        onTick(tick, null, null);
+    }
+
+    /** Hot-path call with the venue context the tick was received on. */
+    public void onTick(MarketDataService.Tick tick, String counterpartyId, String exchange) {
         if (tick == null || tick.lastPrice() <= 0) return;
+        if (counterpartyId != null && !counterpartyId.isBlank()) {
+            scopedTicks.put(scopeKey(counterpartyId, tick.instrumentId()), tick);
+        }
         if (!running) start();
         if (!queue.offer(tick)) {
             droppedTicks.incrementAndGet();
         }
+    }
+
+    private static String scopeKey(String counterpartyId, String instrumentId) {
+        return counterpartyId + "\u0000" + instrumentId;
     }
 
     @PostConstruct
@@ -103,7 +125,6 @@ public class IndicatorEngine {
     }
 
     private void processTick(MarketDataService.Tick tick) {
-        lastTicks.put(tick.instrumentId(), tick);
         if ("au2612".equals(tick.instrumentId())) {
             double price = tick.lastPrice();
             lastAuPrice = price;
@@ -144,10 +165,10 @@ public class IndicatorEngine {
                 // Agent from its scoped option quotes and arrive on Aeron 2012.
                 continue;
             } else if ("PAIR_SPREAD".equals(type)) {
-                value = pairSpread(symbol);
+                value = pairSpread(symbol, strategyId);
                 if (value == null) status = "STALE";
             } else if ("PAIR_ZSCORE".equals(type)) {
-                Double spread = pairSpread(symbol);
+                Double spread = pairSpread(symbol, strategyId);
                 if (spread == null) {
                     status = "STALE";
                 } else {
@@ -222,16 +243,40 @@ public class IndicatorEngine {
         return value instanceof Number number ? number.doubleValue() : null;
     }
 
-    private Double pairSpread(String symbol) {
-        if (symbol == null) return null;
+    Double pairSpread(String symbol, String strategyId) {
+        if (symbol == null || strategyId == null || strategyId.isBlank()) return null;
         String[] legs = symbol.split("[/,]");
         if (legs.length < 2) return null;
-        MarketDataService.Tick first = lastTicks.get(legs[0].trim());
-        MarketDataService.Tick second = lastTicks.get(legs[1].trim());
+        String counterpartyId = counterparty(strategyId);
+        if (counterpartyId == null) return null;
+        MarketDataService.Tick first = scopedTicks.get(scopeKey(counterpartyId, legs[0].trim()));
+        MarketDataService.Tick second = scopedTicks.get(scopeKey(counterpartyId, legs[1].trim()));
         if (first == null || second == null || first.lastPrice() <= 0 || second.lastPrice() <= 0) {
             return null;
         }
         return first.lastPrice() - second.lastPrice();
+    }
+
+    /** The indicator's owner strategy decides which venue's ticks are valid. */
+    private String counterparty(String strategyId) {
+        long now = System.currentTimeMillis();
+        CachedScope cached = strategyScopes.get(strategyId);
+        if (cached != null && now - cached.at() < 30_000) return cached.counterpartyId();
+        String counterpartyId = null;
+        try {
+            Map<String, Object> strategy = strategyMapper.findStrategy(strategyId);
+            if (strategy != null) {
+                Object value = strategy.get("bound_counterparty_id");
+                counterpartyId = value == null ? null : String.valueOf(value);
+            }
+        } catch (RuntimeException ignored) {
+            // Keep the indicator STALE rather than falling back to a global tick.
+        }
+        strategyScopes.put(strategyId, new CachedScope(counterpartyId, now));
+        return counterpartyId;
+    }
+
+    private record CachedScope(String counterpartyId, long at) {
     }
 
     private Double latency(String strategyId) {

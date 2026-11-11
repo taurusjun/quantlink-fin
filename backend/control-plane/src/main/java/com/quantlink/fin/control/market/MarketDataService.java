@@ -134,7 +134,6 @@ public class MarketDataService {
         // SimLocal is retired. SimVenue owns its matching in its own service;
         // the management plane must not feed venue ticks into an in-process
         // SimExchange (that would create a hidden second matching venue).
-        indicatorEngine.onTick(tick);
         if (tickCounter.incrementAndGet() % tickSample == 0) {
             boolean synthetic = tick.source() != null
                 && (tick.source().contains("sim") || tick.source().contains("synthetic"));
@@ -175,6 +174,7 @@ public class MarketDataService {
         }
         scopedVenue.put(venueKey(counterpartyId, clean.instrumentId()), clean);
         accept(clean);
+        indicatorEngine.onTick(clean, counterpartyId, "");
         broadcaster.broadcast(toJson(clean, counterpartyId, ""));
     }
 
@@ -188,6 +188,7 @@ public class MarketDataService {
             scoped.put(scopedKey(counterpartyId, exchange, clean.instrumentId()), clean);
         }
         accept(clean);
+        indicatorEngine.onTick(clean, counterpartyId, exchange == null ? "" : exchange);
         broadcaster.broadcast(toJson(clean, counterpartyId,
             exchange == null ? "" : exchange));
     }
