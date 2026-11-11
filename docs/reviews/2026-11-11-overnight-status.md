@@ -52,7 +52,7 @@
 
 ## 5. 仍未处理（不影响今日开盘）
 
-1. `SIMNOW-NIGHT-OPT` 需要补 `optionId` 后才能激活（当前 INACTIVE + FAILED 是预期）。
+1. ~~`SIMNOW-NIGHT-OPT` 需要补 `optionId`~~：已写入 v2 完整快照（`optionId=au2612C920`，14 个 key），部署 23 已 `ACTIVE / RUNNING / RUNNING`（generation 2），runner 正常进入策略循环，无配置错误。
 2. 期权 IV Rank 仍无生产者：ATM IV 已由 Agent 发布，IV Rank 需要定时任务从 `indicator_daily_history` 计算。
 3. 组合 DELTA/VEGA 仍在控制面聚合（`24-边界` 允许）。
 4. 策略循环里 `toMessage(tick)`、`lastTicks.put`、`lastTimestamp` 装箱仍是每 tick 分配（既有问题）。
