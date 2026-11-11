@@ -67,32 +67,20 @@ public final class SimMdPublisher {
                 t.setDaemon(true);
                 return t;
             });
-            java.util.concurrent.atomic.AtomicReference<java.util.Iterator<MarketDataMessage>>
-                heartbeat = new java.util.concurrent.atomic.AtomicReference<>(
-                    java.util.Collections.emptyIterator());
             scheduler.scheduleAtFixedRate(() -> {
                 MarketDataMessage message = pending.poll();
-                if (message == null) {
-                    if (!lastKnown.isEmpty()) {
-                        if (!heartbeat.get().hasNext()) {
-                            heartbeat.set(new java.util.ArrayList<>(lastKnown.values()).iterator());
-                        }
-                        MarketDataMessage prior = heartbeat.get().next();
-                        publish(publisher, new MarketDataMessage(
-                            prior.instrumentId(), System.currentTimeMillis() * 1_000_000L,
-                            prior.lastPrice(), prior.volume(), prior.openInterest(),
-                            prior.bidPrices(), prior.bidQtys(),
-                            prior.askPrices(), prior.askQtys(), true));
-                    } else if (!sawInput.get()) {
-                        synthetic(publisher);
-                    }
-                } else {
+                if (message != null) {
                     lastKnown.put(message.instrumentId(), message);
-                    publish(publisher, new MarketDataMessage(
-                        message.instrumentId(), System.currentTimeMillis() * 1_000_000L,
-                        message.lastPrice(), message.volume(), message.openInterest(),
-                        message.bidPrices(), message.bidQtys(),
-                        message.askPrices(), message.askQtys(), true));
+                    publish(publisher, refresh(message));
+                } else if (!lastKnown.isEmpty()) {
+                    // Publish every known snapshot each tick. Publishing one
+                    // message per 100ms kept ~60s of history in the 64KB term;
+                    // consumers then read a minute-old backlog before the tail.
+                    for (MarketDataMessage prior : new java.util.ArrayList<>(lastKnown.values())) {
+                        publish(publisher, refresh(prior));
+                    }
+                } else if (!sawInput.get()) {
+                    synthetic(publisher);
                 }
                 // The replay source may not carry every configured leg
                 // (SimVenue's ag2612 is missing today). Fill the gap with the
@@ -172,6 +160,15 @@ public final class SimMdPublisher {
                 System.currentTimeMillis() * 1_000_000L,
                 last, 0, 0, bidPrices, bidQtys, askPrices, askQtys, true));
         }
+    }
+
+    /** Same snapshot with the publish time, so freshness checks see a live tick. */
+    private static MarketDataMessage refresh(MarketDataMessage message) {
+        return new MarketDataMessage(message.instrumentId(),
+            System.currentTimeMillis() * 1_000_000L, message.lastPrice(),
+            message.volume(), message.openInterest(),
+            message.bidPrices(), message.bidQtys(),
+            message.askPrices(), message.askQtys(), true);
     }
 
     private static synchronized void publish(MarketDataPublisher publisher,
