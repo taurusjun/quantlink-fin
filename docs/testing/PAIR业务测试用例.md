@@ -24,14 +24,16 @@ closeout：按日盘/夜盘时段收盘前停止/强平
 ## 2. 测试环境基线
 
 ```text
-账户：SIMLOCAL-001
-ORS：ors-simlocal-001
-策略：PAIR-SIM-001
+账户：SIMVENUE-001          （2026-11-11：SimLocal 已退役，基线迁移到 SimVenue）
+ORS：ors-simvenue-001
+Agent：agent-simvenue-01
+策略：PAIR-SIMVENUE-001
 腿1：ag2612
 腿2：ag2706
 tick：1
 手数：1
 乘数：15
+Aeron：order 3140 / cancel 3141 / update 3142 / trade 3143 / md 1001
 ```
 
 基线配置：
@@ -206,7 +208,7 @@ P2：边界/体验/可恢复性
 
 | ID | 优先级 | 场景 | 条件 | 期望 |
 |---|---|---|---|---|
-| PAIR-DATA-001 | P0 | 费用按账户+合约 | SIMLOCAL-001/ag2612、ag2706 | 两条腿读取各自 fees；缺费用告警 |
+| PAIR-DATA-001 | P0 | 费用按账户+合约 | SIMVENUE-001/ag2612、ag2706 | 两条腿读取各自 fees；缺费用告警 |
 | PAIR-DATA-002 | P0 | 成交与持仓一致 | 下单→成交 | orders/trades/positions 数量一致 |
 | PAIR-DATA-003 | P0 | 日状态快照 | 收盘后 snapshot | avg_px、px1、px2、today/ytd 正确落库 |
 | PAIR-DATA-004 | P1 | 已实现盈亏 | 多次开平 | PnL = 价差收益 - 手续费，数量正确 |
@@ -226,7 +228,10 @@ P2：边界/体验/可恢复性
 | PAIR-NIGHT-005 | P1 | 夜盘后日盘 | 02:30 后到 09:00 | 不下单；09:00 恢复 |
 | PAIR-NIGHT-006 | P1 | DCE/CZCE 夜盘 23:00 | 22:58 | 22:57 停止、22:59 强平 |
 
-### H. SimLocal 撮合模型
+### H. SimVenue 撮合模型（原 SimLocal）
+
+> 2026-11-11：SimLocal 的进程内撮合已删除，改为独立进程 `sim-venue`，
+> 订单走 Aeron 3140/3141，回报走 3142/3143。下表断言不变，撮合归属变了。
 
 | ID | 优先级 | 场景 | 条件 | 期望 |
 |---|---|---|---|---|
@@ -235,7 +240,7 @@ P2：边界/体验/可恢复性
 | PAIR-SIM-003 | P0 | FAK 0 成交 | 腿2 无可成交价 | 不产生持仓，返回明确状态 |
 | PAIR-SIM-004 | P0 | 无报价/涨跌停 | 腿2 bid/ask 为 0 或封板 | 不静默返回；撤腿1、告警、保留可平仓位 |
 | PAIR-SIM-005 | P0 | 委托价 vs 成交价 | 腿2 FAK 委托 49，对手价 50 | 分开断言委托价、成交价、滑点 |
-| PAIR-SIM-006 | P0 | TIF 不被忽略 | Pair runner 发 FAK | SimLocal 必须按 FAK 撮合，不能落成 DAY |
+| PAIR-SIM-006 | P0 | TIF 不被忽略 | Pair runner 发 FAK | `sim-venue` 必须按 FAK 撮合，不能落成 DAY |
 
 ### I. 交易员干预 / 紧急操作
 
@@ -281,7 +286,7 @@ P2：边界/体验/可恢复性
 | 风控/异常 | RISK-001~015 |
 | 数据/费用/告警/UI | DATA-001~008 |
 | 夜盘/多日 | NIGHT-001~006 |
-| SimLocal 撮合 | SIM-001~006 |
+| SimVenue 撮合 | SIM-001~006 |
 | 交易员干预/紧急操作 | OPS-001~007 |
 | 重启/双活 | RESTART-001~006 |
 | 交易时段断点 | SESSION-001~005 |
@@ -314,8 +319,14 @@ orders / trades / positions / daily_state 一致
 | 编号 | 场景 | 预期 |
 |---|---|---|
 | P0-ORDER-01 | runner 直接发 OrderRequest，不调用 HTTP 下单 | 订单行由控制面 Aeron consumer 建立，`request_id` 一致 |
-| P0-ORDER-02 | SimLocal 订单经 2120/2121/2122/2123 | 窗口/成交/撤单均可在 UI 看到 |
+| P0-ORDER-02 | SimVenue 订单经 3140/3141/3142/3143 | 窗口/成交/撤单均可在 UI 看到（原 2120–2123 已废弃） |
 | P0-ORDER-03 | 控制面停止后 runner 撤单 | CancelRequest 仍发到 Aeron，恢复后状态对账 |
 | P0-ORDER-04 | 风险快照超过 riskMaxAgeMillis | OPEN 被拒绝，CLOSE 仍允许 |
 | P0-ORDER-05 | CTP OrderUpdate/Trade | `request_id`、`strategyKey` 与 OrderRequest 一致 |
 | P0-ORDER-06 | 127 订单号 | CTP OrderRef 不超过 12 位，回报可关联 |
+
+---
+
+最后核对：2026-11-11（基线 SIMLOCAL-001 → SIMVENUE-001、2120–2123 → 3140–3143、
+SimLocal 进程内撮合 → 独立进程 `sim-venue`）。逐块自动化映射见
+`docs/testing/e2e-regression-map.yaml` 的 B2 块。

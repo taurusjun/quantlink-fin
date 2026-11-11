@@ -39,18 +39,33 @@ blocks:
       - "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/MarketDataCodec.java"
       - "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java"
       - "backend/sim-venue/src/main/java/**"
-    cases: [E2E-B1-001, E2E-B1-002, E2E-B1-003, E2E-B1-004]
+      - "ctp-adapter/src/**"
+      - "ctp-adapter/tests/**"
+      - "ctp-adapter/include/**"
+    cases: [E2E-B1-001, E2E-B1-002, E2E-B1-003, E2E-B1-004, E2E-B1-005]
     env: []
     destructive: false
     needs_db: false
     notes: |
-      CTP Adapter 是 190 上的独立进程，仓库内只有协议侧（Aeron 1001）与
-      SimVenue md 发布器。断言“行情新鲜度”只允许看 /api/v1/system/status 的
-      marketAgeMs 与 /api/v1/market/status，不得在控制面反算价格。
+      CTP Adapter 是 190 上的独立进程，仓库内只有协议侧（Aeron 1001）、
+      price_sanitize.h 与 SimVenue md 发布器。断言“行情新鲜度”只允许看
+      /api/v1/system/status 的 marketAgeMs 与 /api/v1/market/status，
+      不得在控制面反算价格。
+      规则：适配器 / 采集端改动必须命中 B1，不能只落在 B7 或其它块。
     commands:
+      - name: CTP 价格哨兵清洗（C++，无需 SDK）
+        kind: shell
+        run: "bash tools/testing/ctp-price-test.sh"
+        requires: []
+        destructive: false
       - name: 行情编解码与 Aeron 回环
         kind: gradle
         run: "./gradlew :backend:shared:aeron:test --tests '*MarketDataCodecTest*' --tests '*AeronEchoTest*' --tests '*AeronUdpLoopbackTest*'"
+        requires: []
+        destructive: false
+      - name: runner 行情价格（CTP 哨兵）
+        kind: gradle
+        run: "./gradlew :backend:runtime-runner:test --tests '*AeronMarketDataPriceTest*'"
         requires: []
         destructive: false
       - name: 控制面行情服务单测
@@ -58,9 +73,9 @@ blocks:
         run: "./gradlew :backend:control-plane:test --tests '*MarketDataServiceTest*'"
         requires: []
         destructive: false
-      - name: 只读 API 契约探测（含 marketFresh）
+      - name: 只读 API 价格不变量（ticks/quotes/pair_state）
         kind: python
-        run: "python3 tools/testing/checks/api_readonly_check.py"
+        run: "python3 tools/testing/checks/api_readonly_check.py --suite market"
         requires: [QF_BASE_URL]
         destructive: false
 
@@ -294,7 +309,7 @@ blocks:
       - "backend/control-plane/src/main/resources/mapper/IndicatorMapper.xml"
       - "backend/shared/sbe/src/main/java/com/quantlink/fin/sbe/IndicatorValueEncoder.java"
       - "backend/shared/sbe/src/main/java/com/quantlink/fin/sbe/IndicatorValueDecoder.java"
-    cases: [E2E-B7-001, E2E-B7-002, E2E-B7-003, E2E-B7-004]
+    cases: [E2E-B7-001, E2E-B7-002, E2E-B7-003, E2E-B7-004, E2E-B7-005, E2E-B7-006, E2E-B7-007]
     env: []
     destructive: false
     needs_db: false
@@ -302,6 +317,8 @@ blocks:
       本块此前完全没有自动化。2012 是 Agent -> 控制面单向流；
       控制面只允许“存 + 转发”，不得自己算指标。
       断言点：value_ts 非空且递增、status in OK/WARN/CRIT/NO_DATA、value_version 递增。
+      E2E-B7-005/006/007 覆盖 2026-11-11 实际发生的两类问题：
+      指标串柜台（副本复用源策略、配对指标用全局 tick）与腿停更仍显示 OK。
     commands:
       - name: 指标编解码单测
         kind: gradle
@@ -325,14 +342,15 @@ blocks:
       - "backend/telemetry/src/main/java/com/quantlink/fin/telemetry/AsyncTelemetrySink.java"
       - "web/src/pages/Alerts.tsx"
       - "web/src/pages/SystemAlerts.tsx"
-    cases: [E2E-B8-001, E2E-B8-002, E2E-B8-003, E2E-B8-004, E2E-B8-005, E2E-B8-006]
+    cases: [E2E-B8-001, E2E-B8-002, E2E-B8-003, E2E-B8-004, E2E-B8-005, E2E-B8-006, E2E-B8-007]
     env: []
     destructive: false
     needs_db: false
     notes: |
-      去重键 = (strategy_id, instrument_id, side, reason)。已知缺陷：
-      runner 把动态数值（ageMs=...）写进 reason，导致同一故障每 tick 生成新告警，
-      去重实际失效（2026-11-11 在 190 观测到 alert 8642/8643/8644 连续 NEW）。
+      目标契约（DEF-02 修复后）：去重键 = (strategy_id, instrument_id, side, reason_code)，
+      reason_code 必须稳定（如 RISK_SNAPSHOT_STALE），动态数值只进 message。
+      现状：runner 把 ageMs 写进 reason，同一故障每 tick 生成新告警；
+      2026-11-11 在 190 观测到同一键 50+ 条 NEW（更早的 1881 条由主对话核验）。
     commands:
       - name: 告警引擎单测
         kind: gradle

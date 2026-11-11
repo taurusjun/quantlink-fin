@@ -13,7 +13,7 @@ SET password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, active = TRUE;
 INSERT INTO accounts (id, name, broker, balance, available, margin, account_type)
 VALUES
     ('TEST-001', 'SimNow 测试账户', 'SIMNOW', 1000000, 800000, 200000, 'TRADING'),
-    ('SIMLOCAL-001', 'SimLocal 模拟账户', 'SIMLOCAL', 1000000, 800000, 200000, 'TRADING')
+    ('SIMVENUE-001', 'SimVenue 模拟账户', 'SIMVENUE', 1000000, 800000, 200000, 'TRADING')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO instruments

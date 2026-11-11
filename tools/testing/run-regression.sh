@@ -154,9 +154,17 @@ reachable() {
   [[ "$code" == "200" ]]
 }
 
-PASS=0; FAIL=0; SKIP=0
+PASS=0; FAIL=0; SKIP=0; NOT_RUN=0
 FAILED_RUNS=()
 INDEX=0
+RESULTS_FILE="$(mktemp -t qf-regression-results.XXXXXX)"
+trap 'rm -f "$PLAN_FILE" "$RESULTS_FILE"' EXIT
+
+record() {  # block, kind, name, run, status, exitCode, note
+  printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' \
+    "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    >>"$RESULTS_FILE"
+}
 
 while IFS=$'\x1f' read -r tag block kind destructive requires run name; do
   [[ "$tag" == "CMD" ]] || continue
@@ -189,13 +197,15 @@ while IFS=$'\x1f' read -r tag block kind destructive requires run name; do
   if [[ -n "$skip_reason" ]]; then
     echo "SKIP  $skip_reason"
     SKIP=$((SKIP + 1))
+    record "$block" "$kind" "$name" "$run" "SKIP" 0 "$skip_reason"
     echo
     continue
   fi
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "DRY-RUN 未执行"
-    SKIP=$((SKIP + 1))
+    NOT_RUN=$((NOT_RUN + 1))
+    record "$block" "$kind" "$name" "$run" "NOT_RUN" 0 "dry-run"
     echo
     continue
   fi
@@ -204,22 +214,25 @@ while IFS=$'\x1f' read -r tag block kind destructive requires run name; do
   if bash -c "$run"; then
     echo "PASS  $((SECONDS - start))s"
     PASS=$((PASS + 1))
+    record "$block" "$kind" "$name" "$run" "PASS" 0 ""
   else
     code=$?
     if [[ "$code" -eq 3 ]]; then
       echo "SKIP  脚本返回 3（不可达）"
       SKIP=$((SKIP + 1))
+      record "$block" "$kind" "$name" "$run" "SKIP" 3 "脚本返回 3（不可达）"
     else
       echo "FAIL  exit=$code  $((SECONDS - start))s"
       FAIL=$((FAIL + 1))
       FAILED_RUNS+=("$block $name :: $run")
+      record "$block" "$kind" "$name" "$run" "FAIL" "$code" ""
     fi
   fi
   echo
 done <<<"$PLAN_ROWS"
 
 echo "=================================================================="
-echo "汇总：PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
+echo "汇总：PASS=$PASS FAIL=$FAIL SKIP=$SKIP NOT_RUN=$NOT_RUN"
 if [[ "$FAIL" -gt 0 ]]; then
   echo "失败项："
   for item in "${FAILED_RUNS[@]}"; do
@@ -227,4 +240,89 @@ if [[ "$FAIL" -gt 0 ]]; then
   done
 fi
 echo "=================================================================="
+
+# R2：机器可读的最近一次结果，文档的“最近结果”列以它为准。
+LAST_RUN_PATH="${QF_LAST_RUN:-docs/testing/last-run.json}"
+python3 - "$PLAN_FILE" "$RESULTS_FILE" "$LAST_RUN_PATH" "$DRY_RUN" "$ASSUME_YES" <<'PY'
+import json
+import sys
+
+plan_path, results_path, out_path, dry_run, assume_yes = sys.argv[1:6]
+plan = json.load(open(plan_path, encoding="utf-8"))
+
+rows = []
+with open(results_path, encoding="utf-8") as handle:
+    for line in handle:
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        parts = line.split("\x1f")
+        if len(parts) < 8:
+            parts += [""] * (8 - len(parts))
+        block, kind, name, run, status, code, note, at = parts[:8]
+        rows.append({
+            "block": block, "kind": kind, "name": name, "run": run,
+            "status": status, "exitCode": int(code or 0), "note": note, "at": at,
+        })
+
+PRIORITY = {"FAIL": 4, "SKIP": 3, "NOT_RUN": 2, "PASS": 1}
+
+
+def worst(statuses):
+    if not statuses:
+        return "NOT_RUN"
+    return max(statuses, key=lambda item: PRIORITY.get(item, 0))
+
+
+by_block = {}
+for row in rows:
+    by_block.setdefault(row["block"], []).append(row)
+
+blocks = []
+for block in plan.get("blocks", []):
+    block_id = block["id"]
+    own = by_block.get(block_id, [])
+    blocks.append({
+        "id": block_id,
+        "name": block.get("name", ""),
+        "status": worst([row["status"] for row in own]),
+        "commands": len(own),
+    })
+
+status_by_block = {block["id"]: block["status"] for block in blocks}
+if dry_run == "1":
+    # 演练什么都没跑，块与用例一律 NOT_RUN，避免把“计划过”读成“跑过”。
+    for block in blocks:
+        block["status"] = "NOT_RUN"
+    status_by_block = {block["id"]: "NOT_RUN" for block in blocks}
+cases = []
+for case in plan.get("cases", []):
+    # 用例 ID 形如 E2E-B6-001，第二段是块号
+    parts = case.split("-")
+    block_id = parts[1] if len(parts) >= 3 else ""
+    cases.append({"caseId": case, "block": block_id,
+                  "status": status_by_block.get(block_id, "NOT_RUN")})
+
+payload = {
+    "generatedAt": rows[-1]["at"] if rows else "",
+    "dryRun": dry_run == "1",
+    "assumeYes": assume_yes == "1",
+    "summary": {
+        "commands": len(rows),
+        "PASS": sum(1 for row in rows if row["status"] == "PASS"),
+        "FAIL": sum(1 for row in rows if row["status"] == "FAIL"),
+        "SKIP": sum(1 for row in rows if row["status"] == "SKIP"),
+        "NOT_RUN": sum(1 for row in rows if row["status"] == "NOT_RUN"),
+    },
+    "commands": rows,
+    "blocks": blocks,
+    "cases": cases,
+}
+with open(out_path, "w", encoding="utf-8") as handle:
+    json.dump(payload, handle, ensure_ascii=False, indent=2)
+    handle.write("\n")
+print("last-run → %s（%d 条命令 / %d 条用例）" % (
+    out_path, len(rows), len(cases)))
+PY
+
 [[ "$FAIL" -eq 0 ]]

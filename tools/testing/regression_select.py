@@ -363,11 +363,16 @@ def list_blocks():
             len(block["commands"]),
             "yes" if block.get("needs_db") else "no",
             block.get("name", "")))
+    unique_runs = {str(cmd.get("run", "")).strip()
+                   for block in rows for cmd in block["commands"]
+                   if str(cmd.get("run", "")).strip()}
     print()
-    print("共 %d 个功能块，%d 条用例，%d 条命令" % (
+    print("共 %d 个功能块，%d 条用例，%d 条命令（去重后 %d 条，跨块复用 %d 条）" % (
         len(rows),
         sum(len(b["cases"]) for b in rows),
-        sum(len(b["commands"]) for b in rows)))
+        sum(len(b["commands"]) for b in rows),
+        len(unique_runs),
+        sum(len(b["commands"]) for b in rows) - len(unique_runs)))
 
 
 def main(argv=None):

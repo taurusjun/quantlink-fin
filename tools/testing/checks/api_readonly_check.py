@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import math
 import os
 import re
 import ssl
@@ -58,8 +59,11 @@ class Skip(Exception):
 class Checker:
     def __init__(self, base, user, password, timeout, insecure):
         self.base = base.rstrip("/")
+        self.user = user
+        self.password = password
         self.auth = base64.b64encode(f"{user}:{password}".encode()).decode()
         self.timeout = timeout
+        self.insecure = insecure
         self.context = ssl.create_default_context()
         if insecure:
             self.context.check_hostname = False
@@ -119,6 +123,42 @@ def iso_ok(value):
         return True
     except ValueError:
         return False
+
+
+# --------------------------------------------------------------------------- #
+# 价格不变量
+#
+# CTP 用 DBL_MAX 表示空档位，未清洗时会一路传到 API/WS，让价差变成 1.79e308。
+# 这里统一断言：有限、非负、小于 1e12。lastPrice 额外要求 > 0。
+# 0 是清洗后的“无报价”哨兵（见 ctp-adapter/src/price_sanitize.h），
+# 对 bid/ask 强制 > 0 会把合法的单边盘口误判成故障，所以只对 lastPrice 收紧。
+# --------------------------------------------------------------------------- #
+
+PRICE_LIMIT = 1.0e12
+
+
+def finite_price(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    number = float(value)
+    return math.isfinite(number) and 0.0 <= number < PRICE_LIMIT
+
+
+def positive_price(value):
+    return finite_price(value) and float(value) > 0.0
+
+
+def bad_prices(mapping, keys, strict_positive=False):
+    """返回 (key, value) 列表，元素都是违反价格不变量的字段。"""
+    bad = []
+    for key in keys:
+        if key not in mapping:
+            continue
+        value = mapping[key]
+        ok = positive_price(value) if strict_positive else finite_price(value)
+        if not ok:
+            bad.append((key, value))
+    return bad
 
 
 def suite_health(checker):
@@ -219,6 +259,85 @@ def suite_strategy(checker):
                                       for key in ("orders", "trades", "positions")))
 
 
+def suite_market(checker):
+    """价格合法性：柜台 tick、策略报价、pair_state 三处必须一致且有限。"""
+    status, overview = checker.get("/api/v1/strategy-center/overview")
+    if status != 200 or not isinstance(overview, dict):
+        checker.check("market.overview 可读", lambda: False, "HTTP %s" % status)
+        return
+    strategies = [row for row in (overview.get("strategies") or [])
+                  if row.get("id")][:6]
+
+    sampled = 0
+    violations = []
+    tick_mismatch = []
+    pair_violations = []
+    pair_states = 0
+
+    for row in strategies:
+        strategy_id = urllib.parse.quote(str(row["id"]))
+        code, detail = checker.get("/api/v1/strategy-center/strategies/" + strategy_id)
+        if code != 200 or not isinstance(detail, dict):
+            continue
+        quotes = detail.get("quotes") or {}
+        for instrument, quote in quotes.items():
+            if not isinstance(quote, dict):
+                continue
+            sampled += 1
+            for key, value in (bad_prices(quote, ["lastPrice"], strict_positive=True)
+                               + bad_prices(quote, ["bidPrice", "askPrice"])):
+                violations.append("%s.%s=%r" % (instrument, key, value))
+            bid = quote.get("bidPrice")
+            ask = quote.get("askPrice")
+            if (isinstance(bid, (int, float)) and isinstance(ask, (int, float))
+                    and bid > 0 and ask > 0 and ask < bid):
+                violations.append("%s ask<bid (%s<%s)" % (instrument, ask, bid))
+
+            counterparty = quote.get("counterpartyId")
+            exchange = quote.get("exchange")
+            if counterparty and exchange:
+                query = urllib.parse.urlencode({
+                    "counterpartyId": counterparty,
+                    "exchange": exchange,
+                    "instrumentId": instrument,
+                })
+                code, tick = checker.get("/api/v1/market/ticks?" + query)
+                if code == 200 and isinstance(tick, dict):
+                    left = tick.get("lastPrice")
+                    right = quote.get("lastPrice")
+                    if (isinstance(left, (int, float)) and isinstance(right, (int, float))
+                            and abs(float(left) - float(right)) > 1e-9):
+                        tick_mismatch.append("%s %s vs %s" % (instrument, left, right))
+                    for key, value in bad_prices(tick, ["lastPrice"], strict_positive=True):
+                        violations.append("ticks.%s.%s=%r" % (instrument, key, value))
+
+        if detail.get("pairConfig"):
+            code, state = checker.get("/api/v1/strategy/pair-state/" + strategy_id)
+            if code == 200 and isinstance(state, dict):
+                raw = state.get("state_json")
+                if isinstance(raw, str) and raw.strip():
+                    try:
+                        parsed = json.loads(raw)
+                    except ValueError:
+                        parsed = None
+                    if isinstance(parsed, dict):
+                        pair_states += 1
+                        for key, value in bad_prices(
+                                parsed, ["leg1Bid", "leg1Ask", "leg2Bid", "leg2Ask"]):
+                            pair_violations.append("%s %s=%r" % (row["id"], key, value))
+
+    checker.check("market.quotes 采样数 > 0", lambda: sampled > 0, "sampled=%d" % sampled)
+    checker.check("market.quotes 价格不变量 (0<=v<1e12, last>0)",
+                  lambda: not violations, "; ".join(violations)[:300])
+    checker.check("market.ticks 与策略报价一致", lambda: not tick_mismatch,
+                  "; ".join(tick_mismatch)[:300])
+    checker.check("market.pair_state 价格不变量", lambda: not pair_violations,
+                  "; ".join(pair_violations)[:300])
+    if pair_states == 0:
+        checker.check("market.pair_state 无样本（跳过）", lambda: True,
+                      "没有带 pairConfig 的策略")
+
+
 def suite_risk(checker):
     body = checker.expect(
         "/api/v1/strategy-runtime/risk?strategyId=" + urllib.parse.quote("__none__"),
@@ -308,12 +427,60 @@ def suite_access(checker):
         checker.check("emergency.state 暴露 reduce_only",
                       lambda: any(str(key).startswith("reduce_only")
                                   for key in emergency))
+    suite_viewer_scope(checker)
+
+
+def suite_viewer_scope(checker):
+    """可选：提供 VIEWER 凭据后，验证账户范围与越权 403（R9）。
+
+    只发 GET，不写数据。未提供 QF_VIEWER_USER 时整段跳过。
+    """
+    viewer_user = os.environ.get("QF_VIEWER_USER", "").strip()
+    viewer_password = os.environ.get("QF_VIEWER_PASSWORD", "").strip()
+    if not viewer_user:
+        checker.check("access.viewer 未配置（跳过账户范围检查）", lambda: True,
+                      "设置 QF_VIEWER_USER/QF_VIEWER_PASSWORD 后生效")
+        return
+
+    viewer = Checker(checker.base, viewer_user, viewer_password,
+                     checker.timeout, checker.insecure)
+    code, overview = viewer.get("/api/v1/strategy-center/overview")
+    if code != 200 or not isinstance(overview, dict):
+        checker.check("viewer.overview 可读", lambda: False, "HTTP %s" % code)
+        return
+    granted = {str(row.get("id")) for row in (overview.get("accounts") or [])
+               if row.get("id")}
+
+    # 找一个 viewer 看不到的策略，读详情应 403（AccountAccessService.checkAccount）。
+    admin_code, admin_overview = checker.get("/api/v1/strategy-center/overview")
+    if admin_code != 200 or not isinstance(admin_overview, dict):
+        checker.check("viewer 越权检查需要 admin overview", lambda: False,
+                      "HTTP %s" % admin_code)
+        return
+    admin_accounts = {str(row.get("id")) for row in (admin_overview.get("accounts") or [])
+                      if row.get("id")}
+    phantom = granted - admin_accounts
+    checker.check("viewer.overview 只含真实账户（⊆ admin）", lambda: not phantom,
+                  "多出: " + ", ".join(sorted(phantom)))
+
+    outside = [row for row in (admin_overview.get("strategies") or [])
+               if row.get("accountId") and row["accountId"] not in granted]
+    if not outside:
+        checker.check("viewer 越权样本存在", lambda: True,
+                      "没有未授权账户的策略，跳过 403 检查")
+        return
+    target = urllib.parse.quote(str(outside[0]["id"]))
+    status, body = viewer.get("/api/v1/strategy-center/strategies/" + target)
+    checker.check("viewer 读未授权策略返回 403",
+                  lambda: status == 403,
+                  "HTTP %s %s" % (status, str(body)[:120]))
 
 
 SUITES = {
     "health": suite_health,
     "ops": suite_ops,
     "strategy": suite_strategy,
+    "market": suite_market,
     "risk": suite_risk,
     "indicators": suite_indicators,
     "alerts": suite_alerts,
