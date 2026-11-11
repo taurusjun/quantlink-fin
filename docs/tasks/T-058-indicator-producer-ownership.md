@@ -1012,7 +1012,7 @@ display_name     人类可读名称，可以含括号、逗号、中文
 
 ```text
 definition_id = def_01J9Z6Y8K4QW3
-name_key      = ema_shfe_au2612_1m_p13_last_7f3c2a91
+name_key      = ema_shfe_au2612_1m_p13_last_7f3c2a91b4d2
 display_name  = EMA(au2612, period=13, field=last, timeframe=1m)
 short_name    = EMA(au2612, 13, 1m)
 ```
@@ -1081,7 +1081,7 @@ created_at
 canonical =
 EMA|v1|SHFE|au2612|1m|field=last|period=13
 
-hash = sha256(canonical).substring(0, 8)
+hash = sha256(canonical).substring(0, 12)
 ```
 
 #### 安全 name_key 生成
@@ -1093,7 +1093,7 @@ name_key =
   + "_" + slug(instrument)
   + "_" + slug(timeframe)
   + "_" + slug(重要参数可选)
-  + "_" + hash8
+  + "_" + hash12
 ```
 
 其中 `slug` 只保留：
@@ -1109,7 +1109,7 @@ a-z 0-9 -
 
 ```text
 EMA + SHFE + au2612 + 1m + period=13 + field=last
--> ema_shfe_au2612_1m_p13_last_7f3c2a91
+-> ema_shfe_au2612_1m_p13_last_7f3c2a91b4d2
 ```
 
 hash 后缀保证：
@@ -1206,7 +1206,7 @@ ON indicator_definition (name_key);
 ```json
 {
   "id": "def_01J9Z6Y8K4QW3",
-  "definitionKey": "ema_shfe_au2612_1m_p13_last_7f3c2a91",
+  "definitionKey": "ema_shfe_au2612_1m_p13_last_7f3c2a91b4d2",
   "displayName": "EMA(au2612, period=13, field=last, timeframe=1m)"
 }
 ```
