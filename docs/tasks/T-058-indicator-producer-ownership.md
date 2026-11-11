@@ -1623,6 +1623,212 @@ display  = PAIR-A · PAIR_SPREAD(au2612, ag2612, ratio=0.82)
 - 修改 ratio 生成新版本
 - 同名私有指标创建返回 409
 
+### 3.15 策略专有指标如何被其他 pair 策略选择
+
+需求：
+
+```text
+PAIR-A 创建了一个 pair 指标
+其他 pair 策略也能选择它
+```
+
+可以，但必须明确共享层级。  
+不能让 PAIR-B 直接读取 PAIR-A 的 `STRATEGY_PRIVATE` scope。
+
+#### 三种可见性
+
+| 可见性 | 谁可读 | 典型场景 | 生产者 |
+|---|---|---|---|
+| `PRIVATE` | 仅创建策略 | 参数/阈值/持仓相关 | 策略 Runner |
+| `STRATEGY_GROUP` | 指定策略组 | 所有 pair 策略共享，但不对普通策略开放 | 组级 producer |
+| `COUNTERPARTY` | 同柜台所有策略 | 纯市场统计，固定 legs/params | 柜台 producer |
+
+选择规则：
+
+```text
+只有一个策略使用                 -> PRIVATE
+只有 pair 类策略使用             -> STRATEGY_GROUP
+同柜台所有策略都可以使用         -> COUNTERPARTY
+```
+
+#### 方案 A：GROUP 共享（最符合“pair 专有但可复用”）
+
+增加组作用域：
+
+```text
+indicator_scope
+  id              = scope_pair_group_spread_au_ag_r082
+  definition_id   = def_pair_spread_au2612_ag2612_r082
+  scope_type      = STRATEGY_GROUP
+  group_id        = PAIR_STRATEGIES
+  counterparty_id = SIMNOW
+  producer_id     = producer-pair-group
+```
+
+所有属于 `PAIR_STRATEGIES` 的策略可以选择：
+
+```text
+PAIR-A
+PAIR-B
+PAIR-C
+```
+
+非组策略不可见。
+
+显示：
+
+```text
+PAIR_SPREAD(...) @ SIMNOW / PAIR_STRATEGIES
+```
+
+#### 方案 B：升级为柜台公共指标
+
+如果这个 pair 指标其实是纯市场统计：
+
+```text
+不依赖策略持仓
+不依赖订单
+不依赖策略阈值
+legs/ratio 固定
+只使用同一柜台行情
+```
+
+则可以发布为：
+
+```text
+scope_type      = COUNTERPARTY
+counterparty_id = SIMNOW
+```
+
+显示：
+
+```text
+PAIR_SPREAD(...) @ SIMNOW
+```
+
+同柜台所有策略都能选。  
+创建者只保留审计字段，不保留独占权。
+
+#### 方案 C：选择定义，但各自创建私有 scope
+
+如果其他策略要使用同一个公式，但需要独立参数/独立历史：
+
+```text
+定义：PAIR_SPREAD(au2612, ag2612, ratio=...)
+PAIR-A -> 私有 scope，ratio=0.82
+PAIR-B -> 私有 scope，ratio=0.75
+```
+
+这不是共享同一个值，而是共享模板。  
+参数不同必须创建不同定义/scope，不能共用同一个指标值。
+
+#### 不要让消费者依赖创建者的生命周期
+
+不推荐：
+
+```text
+PAIR-A 的 Runner 计算
+PAIR-B 读取 PAIR-A 的私有 scope
+PAIR-A 停止 -> PAIR-B 指标断流
+```
+
+推荐：
+
+```text
+GROUP scope -> 组级 producer 计算
+或
+COUNTERPARTY scope -> 柜台 producer 计算
+```
+
+这样消费策略的生命周期不会影响共享指标。
+
+#### 选择指标时的校验
+
+PAIR-B 选择时检查：
+
+```text
+1. scope 的 visibility 是否允许 PAIR-B 所在 group
+2. counterparty 是否与策略绑定一致
+3. definition version 是否兼容
+4. 输入 legs 是否在 PAIR-B 可交易范围
+5. 是否已存在同名/同语义指标
+```
+
+通过后只写一条引用：
+
+```text
+strategy_indicator_binding
+  strategy_id = PAIR-B
+  scope_id    = scope_pair_group_spread_au_ag_r082
+```
+
+不复制指标值，不复制定义。
+
+#### 命名
+
+```text
+公共/组共享定义：
+  PAIR_SPREAD(au2612, ag2612, ratio=0.82)
+
+GROUP scope 显示：
+  PAIR_SPREAD(au2612, ag2612, ratio=0.82) @ SIMNOW / PAIR_STRATEGIES
+
+PRIVATE scope 显示：
+  PAIR_SPREAD(...) @ PAIR-A
+```
+
+名称仍然全局唯一。  
+`scope` 的显示后缀不同，但不产生新的定义名。
+
+#### 版本与变更
+
+- GROUP scope 固定 definition version
+- 共享指标升级版本时，不能静默影响 PAIR-B
+- 新版本创建新 scope，由消费策略显式切换
+- PAIR-A 无权修改 PAIR-B 的绑定
+
+#### 管理面板
+
+创建 pair 指标时增加“可见性”：
+
+```text
+仅本策略
+Pair 策略组
+同柜台所有策略
+```
+
+选择“Pair 策略组”后：
+
+```text
+选择 group: PAIR_STRATEGIES
+显示成员策略
+指定 producer: producer-pair-group
+```
+
+策略选择器只显示：
+
+```text
+本策略私有
++ 所在 group 的共享指标
++ 本柜台公共指标
+```
+
+#### 结论
+
+```text
+“pair 策略独有”不等于“只能一个策略使用”
+```
+
+正确模型：
+
+```text
+PAIR 专有 + 单策略      -> PRIVATE
+PAIR 专有 + 多策略      -> STRATEGY_GROUP
+纯市场统计 + 全柜台     -> COUNTERPARTY
+```
+
+不要让共享需求破坏私有隔离；用显式的 `STRATEGY_GROUP` scope 实现“pair 策略之间共享，非 pair 策略不可见”。
+
 ## 4. 测试矩阵
 
 ### 4.1 当前测试缺口
