@@ -16,8 +16,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Parses qf-sim-long stdout and publishes 5-level SimLocal market data to
+ * Parses qf-sim-long stdout and publishes 5-level SimVenue market data to
  * Aeron, so runners can consume it without going through the control plane.
+ *
+ * <p>The publication keeps a small term buffer: with the default 16MB term a
+ * late subscriber starts minutes behind the live tail and every freshness check
+ * (runner maxTickAgeMillis, indicator TTL) sees stale timestamps even though
+ * the feed is running.</p>
  */
 public final class SimMdPublisher {
     private static final Pattern TICK = Pattern.compile(
@@ -38,7 +43,8 @@ public final class SimMdPublisher {
         Aeron.Context context = new Aeron.Context();
         if (!aeronDir.isBlank()) context.aeronDirectoryName(aeronDir);
         try (Aeron aeron = Aeron.connect(context);
-             MarketDataPublisher publisher = new MarketDataPublisher(aeron);
+             MarketDataPublisher publisher = new MarketDataPublisher(
+                 aeron, AeronStreams.CHANNEL + "?term-length=65536", AeronStreams.MARKET_DATA);
              BufferedReader reader = new BufferedReader(
                  new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {

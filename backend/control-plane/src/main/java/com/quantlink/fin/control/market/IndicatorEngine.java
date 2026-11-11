@@ -61,7 +61,7 @@ public class IndicatorEngine {
     private Thread worker;
     private long definitionsAt;
     private long lastScopedSweepAt;
-    private static final long SCOPED_TICK_TTL_MS = 30_000;
+    private static final long SCOPED_TICK_TTL_MS = 60_000;
     private static final long SCOPED_SWEEP_INTERVAL_MS = 60_000;
     private static final Set<String> LEGACY_IDS = Set.of(
         "spread_au", "fut_ema_au", "delta_pf", "vega_pf");
