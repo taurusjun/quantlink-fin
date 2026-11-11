@@ -298,6 +298,61 @@ SIMNOW-NIGHT-OPT · EMA(au2612, 13/51)
 - 复制策略自动生成不重名的私有指标名
 - 公共定义在多个柜台有实例，但定义名只出现一次
 
+### 2.7 不应存在“无柜台的全局行情指标”
+
+系统中的行情只有：
+
+```text
+counterparty + exchange + instrument
+```
+
+不存在一个“全局行情”可以同时代表 SIMNOW / SIMSHENGLI / SIMVENUE。  
+因此按行情驱动的指标不应该有“全局值”。
+
+正确的指标层级调整为：
+
+```text
+INDICATOR_DEFINITION    公共定义/模板，不是值
+COUNTERPARTY           柜台公共指标，必须有 counterparty_id
+STRATEGY_PRIVATE        策略私有指标，必须有 strategy_id
+COMPOSITE               可选的跨柜台聚合，必须声明成员和聚合规则
+```
+
+“全局”只允许出现在两种非值场景：
+
+1. **公共定义**
+   - 例如 `EMA(au2612, 13/51)` 这个公式可以共享
+   - 但值仍然按柜台实例分别存在
+
+2. **显式聚合值**
+   - 例如“SIMNOW/SIMSHENGLI 双柜台 au2612 最新价均值”
+   - 必须记录 `members` 和 `aggregation_rule`
+   - 不能作为任何绑定单一柜台策略的默认行情
+   - 没有明确规则时，宁可不提供
+
+### 迁移规则
+
+现有 `strategy_id IS NULL` 的指标：
+
+```text
+不能继续作为“全局行情指标”
+```
+
+按以下方式处理：
+
+- 能从 instrument/来源确定柜台的：回填 `counterparty_id`，转为柜台公共指标
+- 无法确定来源的：标记 `UNSCOPED`、禁用，并告警
+- `delta_pf`、`vega_pf` 这类依赖策略/持仓的“全局”指标：删除或改为策略私有
+- 所有行情驱动的指标必须在创建/启用时强制要求 `counterparty_id`
+
+### 最终判定
+
+```text
+没有全局行情指标
+只有柜台公共指标和策略私有指标
+全局只能表示“共享定义”，不能表示“共享行情值”
+```
+
 ## 3. 代码修改点
 
 ### 3.1 `IndicatorDefMapper`
