@@ -42,22 +42,49 @@ final class AeronMarketData implements MarketDataProvider {
     }
 
     private void accept(MarketDataMessage message) {
-        double[] bidPrices = message.bidPrices();
-        double[] askPrices = message.askPrices();
-        if (bidPrices.length == 0 || askPrices.length == 0) return;
-        int[] bidQtys = message.bidQtys();
-        int[] askQtys = message.askQtys();
+        double[] bidPrices = prices(message.bidPrices());
+        double[] askPrices = prices(message.askPrices());
+        int[] bidQtys = quantities(message.bidQtys(), bidPrices.length);
+        int[] askQtys = quantities(message.askQtys(), askPrices.length);
+        double bid = bidPrices[0];
+        double ask = askPrices[0];
+        if (bid == 0 && ask == 0) {
+            // CTP's empty-level sentinel (DBL_MAX) used to reach the strategy and
+            // turn every spread into ~1.79e308. A tick with no side is unusable.
+            return;
+        }
         latest.put(message.instrumentId(), new ControlPlaneClient.Tick(
             message.instrumentId(),
-            message.lastPrice(),
-            bidPrices[0],
-            askPrices[0],
-            bidQtys.length == 0 ? 0 : bidQtys[0],
-            askQtys.length == 0 ? 0 : askQtys[0],
+            price(message.lastPrice()),
+            bid,
+            ask,
+            bidQtys[0],
+            askQtys[0],
             message.timestampNanos() / 1_000_000L,
             "aeron",
             bidPrices, bidQtys, askPrices, askQtys
         ));
+    }
+
+    static double price(double value) {
+        // 1e12 is far above any real futures/option price and far below DBL_MAX.
+        return Double.isFinite(value) && value > 0 && value < 1.0e12 ? value : 0;
+    }
+
+    static double[] prices(double[] values) {
+        if (values == null || values.length == 0) return new double[]{0};
+        double[] out = new double[values.length];
+        for (int i = 0; i < values.length; i++) out[i] = price(values[i]);
+        return out;
+    }
+
+    static int[] quantities(int[] values, int length) {
+        int[] out = new int[length];
+        if (values == null) return out;
+        for (int i = 0; i < Math.min(values.length, length); i++) {
+            out[i] = Math.max(0, values[i]);
+        }
+        return out;
     }
 
     @Override

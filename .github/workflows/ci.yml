@@ -29,6 +29,8 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
+      - name: CTP price sanitizer unit test
+        run: tools/testing/ctp-price-test.sh
       - name: Backend tests
         run: ./gradlew test
       - name: Contract test database

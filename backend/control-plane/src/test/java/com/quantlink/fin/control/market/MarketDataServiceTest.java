@@ -22,6 +22,43 @@ class MarketDataServiceTest {
         assertNull(service.tick("SIMNOW", "SHFE", "au2612"));
     }
 
+    @Test
+    void ctpSentinelPricesAreSanitizedBeforeBroadcastAndStorage() {
+        // CTP publishes DBL_MAX for an empty ask side; it must never reach the
+        // venue cache or the WebSocket payload.
+        double sentinel = Double.MAX_VALUE;
+        MarketDataService.Tick raw = new MarketDataService.Tick(
+            "ag2612", sentinel, 37352.0, sentinel, 1373, 0,
+            System.currentTimeMillis(), "aeron", sentinel,
+            new double[]{37352.0, sentinel, sentinel, sentinel, sentinel},
+            new int[]{1373, 0, 0, 0, 0},
+            new double[]{sentinel, sentinel, sentinel, sentinel, sentinel},
+            new int[]{0, 0, 0, 0, 0});
+
+        service.accept(raw, "SIMSHENGLI", "SHFE");
+
+        MarketDataService.Tick stored = service.tick("SIMSHENGLI", "SHFE", "ag2612");
+        assertEquals(0.0, stored.lastPrice());
+        assertEquals(37352.0, stored.bidPrice());
+        assertEquals(0.0, stored.askPrice());
+        assertEquals(37352.0, stored.bidPrices()[0]);
+        assertEquals(0.0, stored.bidPrices()[1]);
+        assertEquals(0.0, stored.askPrices()[0]);
+        assertEquals(0.0, stored.changePct());
+    }
+
+    @Test
+    void tickWithOnlySentinelValuesIsDropped() {
+        double sentinel = Double.MAX_VALUE;
+        MarketDataService.Tick raw = new MarketDataService.Tick(
+            "au2701", sentinel, sentinel, sentinel, 0, 0,
+            System.currentTimeMillis(), "aeron", sentinel);
+
+        service.accept(raw, "SIMSHENGLI", "SHFE");
+
+        assertNull(service.tick("SIMSHENGLI", "SHFE", "au2701"));
+    }
+
     private static MarketDataService.Tick tick(String instrument, double price) {
         return new MarketDataService.Tick(instrument, price, price - 0.01, price + 0.01,
             1, 1, System.currentTimeMillis(), "external-venue", 0);

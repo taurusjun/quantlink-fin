@@ -168,26 +168,69 @@ public class MarketDataService {
      * to a global instrument quote from another venue.
      */
     public synchronized void accept(Tick tick, String counterpartyId) {
-        if (counterpartyId == null || counterpartyId.isBlank()) {
-            // An unattributed tick must never become a global quote.
+        Tick clean = sanitize(tick);
+        if (counterpartyId == null || counterpartyId.isBlank() || clean == null) {
+            // An unattributed or unusable tick must never become a global quote.
             return;
         }
-        scopedVenue.put(venueKey(counterpartyId, tick.instrumentId()), tick);
-        accept(tick);
-        broadcaster.broadcast(toJson(tick, counterpartyId, ""));
+        scopedVenue.put(venueKey(counterpartyId, clean.instrumentId()), clean);
+        accept(clean);
+        broadcaster.broadcast(toJson(clean, counterpartyId, ""));
     }
 
     public synchronized void accept(Tick tick, String counterpartyId, String exchange) {
-        if (counterpartyId == null || counterpartyId.isBlank()) {
+        Tick clean = sanitize(tick);
+        if (counterpartyId == null || counterpartyId.isBlank() || clean == null) {
             return;
         }
-        scopedVenue.put(venueKey(counterpartyId, tick.instrumentId()), tick);
+        scopedVenue.put(venueKey(counterpartyId, clean.instrumentId()), clean);
         if (exchange != null && !exchange.isBlank()) {
-            scoped.put(scopedKey(counterpartyId, exchange, tick.instrumentId()), tick);
+            scoped.put(scopedKey(counterpartyId, exchange, clean.instrumentId()), clean);
         }
-        accept(tick);
-        broadcaster.broadcast(toJson(tick, counterpartyId,
+        accept(clean);
+        broadcaster.broadcast(toJson(clean, counterpartyId,
             exchange == null ? "" : exchange));
+    }
+
+    /**
+     * CTP publishes {@link Double#MAX_VALUE} for an empty price level. A single
+     * sentinel makes mid/spread arithmetic ~1.79e308, so invalid prices are
+     * replaced with 0 ("no quote") at the boundary. A tick with no usable side
+     * at all is discarded instead of poisoning the venue cache.
+     */
+    private static Tick sanitize(Tick tick) {
+        if (tick == null || tick.instrumentId() == null || tick.instrumentId().isBlank()) {
+            return null;
+        }
+        double last = price(tick.lastPrice());
+        double bid = price(tick.bidPrice());
+        double ask = price(tick.askPrice());
+        if (last == 0 && bid == 0 && ask == 0) {
+            return null;
+        }
+        return new Tick(tick.instrumentId(), last, bid, ask,
+            Math.max(0, tick.bidQty()), Math.max(0, tick.askQty()),
+            tick.timestampMs(), tick.source(), change(tick.changePct()),
+            prices(tick.bidPrices()), tick.bidQtys(), prices(tick.askPrices()),
+            tick.askQtys(), Math.max(0, tick.volume()), tick.openInterest());
+    }
+
+    private static double price(double value) {
+        // 1e12 is far above any real futures/option price and far below DBL_MAX.
+        return Double.isFinite(value) && value > 0 && value < 1.0e12 ? value : 0;
+    }
+
+    private static double change(double value) {
+        // DBL_MAX is finite, so a plain isFinite check would still let CTP's
+        // sentinel through. A daily change beyond 1000% is never real.
+        return Double.isFinite(value) && Math.abs(value) < 1000 ? value : 0;
+    }
+
+    private static double[] prices(double[] values) {
+        if (values == null || values.length == 0) return new double[]{0};
+        double[] out = new double[values.length];
+        for (int i = 0; i < values.length; i++) out[i] = price(values[i]);
+        return out;
     }
 
     private static String scopedKey(String counterpartyId, String exchange, String instrumentId) {
