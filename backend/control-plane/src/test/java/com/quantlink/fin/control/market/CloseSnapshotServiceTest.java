@@ -71,10 +71,9 @@ class CloseSnapshotServiceTest {
 
         Map<String, Object> result = service.capture(request());
 
-        assertEquals("MISMATCH", result.get("status"));
+        assertEquals("READY_WITH_UNASSIGNED", result.get("status"));
         assertTrue(((Number) result.get("issueCount")).intValue() > 0);
-        verify(mapper).finishRun(anyString(), eq("MISMATCH"), eq(1), anyString());
-        verify(mapper, never()).insertBaseline(any());
+        verify(mapper).finishRun(anyString(), eq("READY_WITH_UNASSIGNED"), eq(1), anyString());
     }
 
     @Test

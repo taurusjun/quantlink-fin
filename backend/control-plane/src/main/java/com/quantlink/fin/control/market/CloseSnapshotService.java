@@ -78,13 +78,16 @@ public class CloseSnapshotService {
 
         Instant observed = request.sourceObservedAt() == null ? cutoff : request.sourceObservedAt();
         List<Map<String, Object>> issues = new ArrayList<>();
+        boolean blocking = false;
         if (observed.isBefore(cutoff)) {
+            blocking = true;
             issues.add(issue("SOURCE_DATA_STALE", "",
                 "source_observed_at=" + observed + " cutoff_at=" + cutoff));
         }
         if ("AUTO_CLOSE".equals(source)) {
             Instant latest = mapper.latestPositionSnapshotAt();
             if (latest == null || latest.isBefore(cutoff.minusSeconds(180))) {
+                blocking = true;
                 issues.add(issue("POSITION_QUERY_STALE", "",
                     "latest CTP/venue position snapshot=" + latest
                         + " cutoff_at=" + cutoff));
@@ -156,6 +159,7 @@ public class CloseSnapshotService {
             mapper.insertDailyInit(row);
             Instant saved = instant(daily.get("strategy_saved_at"));
             if (saved != null && saved.isBefore(cutoff)) {
+                blocking = true;
                 issues.add(issue("STRATEGY_DAILY_STATE_STALE", strategyId,
                     "strategy_saved_at=" + saved + " cutoff_at=" + cutoff));
             }
@@ -203,12 +207,21 @@ public class CloseSnapshotService {
             int diffLong = accountLong - allocatedLong;
             int diffShort = accountShort - allocatedShort;
             if (diffLong == 0 && diffShort == 0) continue;
+            // Positive differences are explicitly owned by UNASSIGNED. A negative
+            // difference means the strategy/manual allocation exceeds the venue
+            // position, which cannot be made consistent by adding a bucket.
+            if (diffLong < 0 || diffShort < 0) {
+                blocking = true;
+                issues.add(issue("POSITION_ALLOCATION_NEGATIVE", account + "/" + instrument,
+                    "accountLong=" + accountLong + " strategyManualLong=" + allocatedLong
+                        + " accountShort=" + accountShort + " strategyManualShort=" + allocatedShort));
+            } else {
+                issues.add(issue("POSITION_UNASSIGNED", account + "/" + instrument,
+                    "unassignedLong=" + diffLong + " unassignedShort=" + diffShort));
+            }
             PositionView diff = new PositionView(account, "", "", instrument, exchange,
                 0, 0, 0, 0, Math.max(0, diffLong), Math.max(0, diffShort), 0);
             unassigned.computeIfAbsent(account, ignored -> new ArrayList<>()).add(diff);
-            issues.add(issue("POSITION_ALLOCATION_MISMATCH", account + "/" + instrument,
-                "accountLong=" + accountLong + " strategyManualLong=" + allocatedLong
-                    + " accountShort=" + accountShort + " strategyManualShort=" + allocatedShort));
         }
         for (Map.Entry<String, List<PositionView>> entry : unassigned.entrySet()) {
             snapshotCount += insertSnapshot(runId, "UNASSIGNED", entry.getKey(),
@@ -216,7 +229,8 @@ public class CloseSnapshotService {
                 source, cutoff, observed, entry.getValue());
         }
 
-        String status = issues.isEmpty() ? "READY" : "MISMATCH";
+        String status = blocking ? "MISMATCH"
+            : (issues.isEmpty() ? "READY" : "READY_WITH_UNASSIGNED");
         String issuesJson;
         try {
             issuesJson = json.writeValueAsString(issues);
@@ -224,7 +238,7 @@ public class CloseSnapshotService {
             issuesJson = "[]";
         }
         mapper.finishRun(runId, status, issues.size(), issuesJson);
-        if ("READY".equals(status)) {
+        if (!blocking) {
             writeBaselines(runId, cutoff, source);
         }
         log.info("close snapshot run={} day={} session={} status={} snapshots={} issues={}",
