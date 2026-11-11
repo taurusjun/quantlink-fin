@@ -109,11 +109,14 @@ blocks:
         run: "./gradlew :backend:runtime-runner:test --tests '*PairSpreadRunnerTest*'"
         requires: []
         destructive: false
-      - name: Pair 策略 E2E（写策略/部署）
+      # SimVenue is the isolated test venue; the script deletes the strategy,
+      # fork, indicators and deployment it creates, so it can run in the normal
+      # regression instead of being gated behind --yes.
+      - name: Pair 策略 E2E（写策略/部署，自清理）
         kind: node
         run: "node tools/e2e/t030-pair.mjs"
         requires: [QF_BASE_URL]
-        destructive: true
+        destructive: false
 
   - id: B3
     name: 本地风控（快照/fail-closed/限仓/价格偏离/节流）
@@ -292,11 +295,11 @@ blocks:
         run: "node tools/e2e/readonly-smoke.mjs"
         requires: [QF_WEB_URL]
         destructive: false
-      - name: 策略中心写路径 E2E（建策略/部署/fork）
+      - name: 策略中心写路径 E2E（建策略/部署/fork，自清理）
         kind: node
         run: "node tools/e2e/t030-pair.mjs"
         requires: [QF_BASE_URL]
-        destructive: true
+        destructive: false
 
   - id: B7
     name: 指标（Agent 计算 -> 2012 -> 控制面入库 -> 时间戳）
@@ -425,11 +428,12 @@ blocks:
         run: "node tools/e2e/t030-manual-preview.mjs"
         requires: [QF_WEB_URL]
         destructive: false
-      - name: 生命周期写路径 E2E
+      # Same policy: unique ids, UI-created forks are removed in finally.
+      - name: 生命周期写路径 E2E（建策略/版本/停止/fork，自清理）
         kind: node
         run: "node tools/e2e/t030-lifecycle.mjs"
-        requires: [QF_WEB_URL]
-        destructive: true
+        requires: [QF_BASE_URL, QF_WEB_URL]
+        destructive: false
 
   - id: B11
     name: 运维（market watch / 归档回放 / 定时任务 / 备份 / 健康检查）

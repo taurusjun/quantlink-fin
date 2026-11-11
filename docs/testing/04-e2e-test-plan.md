@@ -40,7 +40,7 @@
 | `docs/testing/03-交易执行与开平仓测试用例.md` | 70 | 2/5 | 0/70 | 表格无断言字段与清理；“已知缺口：无今昨仓拆分”已过期；SimLocal 已退役 |
 | `docs/testing/PAIR业务测试用例.md` | 112 | 2/5 | 约 6 条被单测间接覆盖 | 基线 `SIMLOCAL-001`/`ors-simlocal-001` 已退役；`P0-ORDER-02` 的 2120–2123 已改为 3140–3143 |
 | `docs/testing/T-030-策略中心V2测试用例.md` | 71 | 3/5 | 约 8 条有脚本/单测 | 结构最好（有前置/步骤/期望），但无清理、无用例级执行结论 |
-| `tools/e2e/*.mjs` | 13 脚本（12 既有 + 1 新增） | 3/5 | 10 只读 / 3 写 | 无统一入口；`t030-lifecycle.mjs` 硬编码 190 与账号且**无 `exit(1)`**，失败也返回 0；写脚本不清理自己建的策略（190 上已留下 `PAIR-SIMVENUE-*`、`E2E-BROWSER-A`） |
+| `tools/e2e/*.mjs` | 13 脚本（12 既有 + 1 新增） | 4/5 | 10 只读 / 3 写 | `t030-pair.mjs` / `t030-lifecycle.mjs` 已改为唯一 ID、`QF_BASE_URL`/`QF_WEB_URL` 注入、失败 `exit(1)`、`finally` 删除策略/fork/指标/部署；在 SimVenue（隔离测试柜台）上纳入常规回归 |
 | Java 测试 | 53 类 / 129 条 | 4/5 | 129 | 8 条默认 skipped；`ExecutionOffsetPolicy`、`ApprovalGuard`、`IndicatorPublisher` 无测试 |
 | `.github/workflows/ci.yml` | 3 job + CTP 单测步骤 | 3/5 | — | `--tests` 只绑定到它前面那一个 test task；CI 的 `*IT` 步骤实际让控制面跑了全量（已实测，见 §7.10），建议改成逐 task 传参 |
 | `tests/visual` | 2 spec | 3/5 | 有基线 | `webServer` 只起 web 不起控制面，本地无 8080 时全部 ECONNREFUSED；未进 CI |
@@ -175,9 +175,9 @@
 
 | 用例 | 状态 | 最近结果 | 覆盖命令 / 缺口 |
 |---|---|---|---|
-| E2E-B6-001 | AUTO（破坏性） | NOT_RUN | `t030-pair.mjs` 建策略 → 部署 → fork；未加 `--yes` |
+| E2E-B6-001 | AUTO（自清理） | NOT_RUN | `t030-pair.mjs` 建策略 → 部署 → fork → finally 删除；SimVenue 隔离 |
 | E2E-B6-002 | MANUAL | NOT_RUN | 缺：删除保护（ACTIVE/持仓/历史 → 409） |
-| E2E-B6-003 | AUTO（破坏性） | NOT_RUN | `t030-pair.mjs` fork 断言；未加 `--yes` |
+| E2E-B6-003 | AUTO（自清理） | NOT_RUN | `t030-pair.mjs` fork 断言（含指标 ID 重映射）；`finally` 删除副本 |
 | E2E-B6-004 | AUTO | FAIL 11-11（外部在途） | `StrategyVersionContractIT`；另一对话在 `ac7a6dd` 新增的 `versionApiRejectsAnIndicatorOwnedByAnotherStrategy` 当前失败，与版本快照/回滚无关 |
 | E2E-B6-005 | MANUAL | NOT_RUN | 缺：换 Agent/ORS → 409 |
 | E2E-B6-006 | MANUAL | NOT_RUN | 缺：有持仓改版本 → 409 carry |
@@ -588,8 +588,8 @@ $ python3 tools/testing/regression_select.py \
   2. [gradle][safe] ./gradlew :backend:control-plane:test --tests '*StrategyConfigMergeTest*' --tests '*StrategyConfigValidatorTest*'
   3. [python][safe] python3 tools/testing/checks/api_readonly_check.py --suite strategy
   4. [node][safe] node tools/e2e/readonly-smoke.mjs
-  5. [node][DESTRUCTIVE] node tools/e2e/t030-pair.mjs
-契约库：需要   破坏性：有，需要 --yes
+  5. [node][safe] node tools/e2e/t030-pair.mjs   # SimVenue 隔离 + 自清理
+契约库：需要   破坏性：无（写路径脚本自带清理）
 ```
 
 样例 2（按块）：`--block B6` 输出同上（无变更文件列表）。
@@ -636,8 +636,9 @@ $ QF_IT_DB_URL=... bash tools/testing/run-regression.sh --all
 EXIT=1
 ```
 
-`--all` 的 12 条 SKIP = 7 条缺 `QF_BASE_URL` + 3 条缺 `QF_WEB_URL`
-+ 2 条破坏性（`t030-pair.mjs`、`t030-lifecycle.mjs`）未加 `--yes`。
+`--all` 的 12 条 SKIP 全部是缺环境变量（`QF_BASE_URL` / `QF_WEB_URL`），
+其中包含 `t030-pair.mjs` 与 `t030-lifecycle.mjs`：设置变量后它们会直接执行，
+并在 `finally` 删除自己创建的策略/fork/指标/部署，不再需要 `--yes`。
 唯一的 FAIL 是他人正在修改的 `StrategyVersionContractIT`（详见 §10.4）。
 ```
 
