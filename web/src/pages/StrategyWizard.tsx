@@ -56,6 +56,12 @@ type SourceDetail = {
     price_ratio?: number
     tick_size?: number
     max_pair_position?: number
+    entry_spread?: number
+    exit_spread?: number
+    remove_spread?: number
+    alpha?: number
+    hedge_timeout_millis?: number
+    cooldown_millis?: number
   } | null
   indicators?: Array<{ id: string }>
 }
@@ -93,6 +99,16 @@ export default function StrategyWizard() {
   const [leg2, setLeg2] = useState('ag2706')
   const [maxPosition, setMaxPosition] = useState('20')
   const [maxLoss, setMaxLoss] = useState('20000')
+  const [pairParams, setPairParams] = useState({
+    priceRatio: 1,
+    tickSize: 1,
+    entrySpread: 0.2,
+    exitSpread: 0.1,
+    removeSpread: 0.1,
+    alpha: 0.0000240672,
+    hedgeTimeoutMillis: 60000,
+    cooldownMillis: 60000,
+  })
   const [mode, setMode] = useState('SHADOW')
   const [contexts, setContexts] = useState<Context[]>([])
   const [orsId, setOrsId] = useState('')
@@ -141,6 +157,18 @@ export default function StrategyWizard() {
         const targetParts = String(data.strategy.target ?? '').split(' / ')
         setUnderlying(String(pair?.leg1 ?? sourceConfig.underlying ?? targetParts[0] ?? 'au2612'))
         if (pair?.leg2) setLeg2(pair.leg2)
+        if (pair) {
+          setPairParams({
+            priceRatio: pair.price_ratio ?? 1,
+            tickSize: pair.tick_size ?? 1,
+            entrySpread: pair.entry_spread ?? 0.2,
+            exitSpread: pair.exit_spread ?? 0.1,
+            removeSpread: pair.remove_spread ?? 0.1,
+            alpha: pair.alpha ?? 0.0000240672,
+            hedgeTimeoutMillis: pair.hedge_timeout_millis ?? 60000,
+            cooldownMillis: pair.cooldown_millis ?? 60000,
+          })
+        }
         setExpiry(String(sourceConfig.expiry ?? '202612'))
         const quoting = (sourceConfig.quoting ?? {}) as Record<string, unknown>
         setMaxPosition(String(quoting.maxPosition ?? 20))
@@ -245,11 +273,15 @@ export default function StrategyWizard() {
         await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/pair-config`, {
           leg1: underlying.trim(),
           leg2: leg2.trim(),
-          priceRatio: 1,
-          tickSize: 1,
+          priceRatio: pairParams.priceRatio,
+          tickSize: pairParams.tickSize,
           maxPairPosition: Number(maxPosition) || 1,
-          entrySpread: 0.2,
-          exitSpread: 0.1,
+          entrySpread: pairParams.entrySpread,
+          exitSpread: pairParams.exitSpread,
+          removeSpread: pairParams.removeSpread,
+          alpha: pairParams.alpha,
+          hedgeTimeoutMillis: pairParams.hedgeTimeoutMillis,
+          cooldownMillis: pairParams.cooldownMillis,
         })
       }
       if (overrideEnabled) {
@@ -268,7 +300,8 @@ export default function StrategyWizard() {
           id: `${strategyId}-${source.indicator_type.toLowerCase()}-${index}`,
           name: `${name.trim()} · ${source.name}`,
           indicatorType: source.indicator_type,
-          symbol: underlying,
+          symbol: type === 'futures_pair'
+            ? `${underlying.trim()}/${leg2.trim()}` : underlying,
           strategyId,
           timeframe: '1m',
           paramsJson: source.params_json ?? '{}',
