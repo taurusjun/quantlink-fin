@@ -289,7 +289,7 @@ public:
         if (tick == nullptr || !tickHandler_) return;
         Tick snapshot;
         snapshot.instrumentId = tick->InstrumentID;
-        snapshot.lastPrice = sanitizeMarketPrice(tick->LastPrice);
+        snapshot.lastPrice = quantlink::sanitizeMarketPrice(tick->LastPrice);
         snapshot.openInterest = tick->OpenInterest;
         snapshot.volume = tick->Volume;
         snapshot.timestampNanos = depthTimestampNanos(tick);
@@ -299,10 +299,10 @@ public:
         const int askQtys[] = {tick->AskVolume1, tick->AskVolume2, tick->AskVolume3, tick->AskVolume4, tick->AskVolume5};
         for (int i = 0; i < Tick::DEPTH; i++) {
             // DBL_MAX is CTP's "empty level" sentinel; publish 0 instead.
-            snapshot.bidPrices[i] = sanitizeMarketPrice(bids[i]);
-            snapshot.bidQtys[i] = sanitizeMarketQty(bidQtys[i]);
-            snapshot.askPrices[i] = sanitizeMarketPrice(asks[i]);
-            snapshot.askQtys[i] = sanitizeMarketQty(askQtys[i]);
+            snapshot.bidPrices[i] = quantlink::sanitizeMarketPrice(bids[i]);
+            snapshot.bidQtys[i] = quantlink::sanitizeMarketQty(bidQtys[i]);
+            snapshot.askPrices[i] = quantlink::sanitizeMarketPrice(asks[i]);
+            snapshot.askQtys[i] = quantlink::sanitizeMarketQty(askQtys[i]);
         }
         snapshot.bidPrice = snapshot.bidPrices[0];
         snapshot.bidQty = snapshot.bidQtys[0];
