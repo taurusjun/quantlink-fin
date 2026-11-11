@@ -221,7 +221,7 @@ while IFS=$'\x1f' read -r tag block kind destructive requires run name; do
     # network-dependent suites; the write-path scripts are self-cleaning and use
     # unique ids, so a retry cannot duplicate data.
     if [[ "$code" -ne 3 && "$requires" == *QF_*URL* ]]; then
-      echo "RETRY exit=$code（网络/控制面抖动，重试一次）"
+      echo "RETRY exit=${code}（网络/控制面抖动，重试一次）"
       if bash -c "$run"; then
         echo "PASS(after retry)  $((SECONDS - start))s"
         PASS=$((PASS + 1))
