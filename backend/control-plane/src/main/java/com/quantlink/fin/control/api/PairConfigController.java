@@ -54,7 +54,7 @@ public class PairConfigController {
         }
         Map<String, Object> out = new LinkedHashMap<>(pair);
         out.put("common", commonConfigStore.effective(id));
-        out.put("dailyState", dailyState(id));
+        out.put("dailyState", loadDailyState(id, null, null));
         out.put("fees", feesForStrategy(id, strategyAccount(id)));
         return out;
     }
@@ -99,8 +99,14 @@ public class PairConfigController {
     }
 
     @GetMapping("/strategies/{id}/daily-state")
-    public Map<String, Object> dailyState(@PathVariable String id) {
-        Map<String, Object> row = dailyStateMapper.find(id);
+    public Map<String, Object> dailyState(@PathVariable String id,
+                                          @RequestParam(required = false) String version,
+                                          @RequestParam(required = false) Long deploymentId) {
+        return loadDailyState(id, version, deploymentId);
+    }
+
+    private Map<String, Object> loadDailyState(String id, String version, Long deploymentId) {
+        Map<String, Object> row = dailyStateMapper.find(id, version, deploymentId);
         return row == null ? Map.of("strategyId", id) : row;
     }
 
@@ -121,7 +127,7 @@ public class PairConfigController {
         row.put("maxPnl", number(body, "maxPnl", 0));
         row.put("pnl", number(body, "pnl", 0));
         dailyStateMapper.upsert(row);
-        return dailyState(id);
+        return loadDailyState(id, null, null);
     }
 
     @PostMapping("/strategies/{id}/daily-state/snapshot")
@@ -160,7 +166,9 @@ public class PairConfigController {
 
     @GetMapping("/strategy-runtime/pair")
     public Map<String, Object> runtime(@RequestParam String strategyId,
-                                       @RequestParam String orsId) {
+                                       @RequestParam String orsId,
+                                       @RequestParam(required = false) String version,
+                                       @RequestParam(required = false) Long deploymentId) {
         Map<String, Object> config = get(strategyId);
         Map<String, Object> ors = pairConfigMapper.findOrs(orsId);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -182,6 +190,7 @@ public class PairConfigController {
             String.valueOf(config.get("leg2")), today));
         out.put("strategyId", strategyId);
         out.put("orsId", orsId);
+        out.put("dailyState", loadDailyState(strategyId, version, deploymentId));
         out.put("accountId", ors == null ? "" : ors.get("account_id"));
         return out;
     }

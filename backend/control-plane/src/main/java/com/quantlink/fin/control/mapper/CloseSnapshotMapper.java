@@ -68,6 +68,8 @@ public interface CloseSnapshotMapper {
 
     Map<String, Object> findRun(@Param("runId") String runId);
 
+    List<Map<String, Object>> listRuns(@Param("limit") int limit);
+
     Map<String, Object> findLatestBaseline(@Param("scopeType") String scopeType,
                                            @Param("scopeId") String scopeId,
                                            @Param("instrumentId") String instrumentId);

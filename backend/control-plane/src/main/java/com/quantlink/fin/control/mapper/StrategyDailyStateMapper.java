@@ -8,7 +8,9 @@ import java.util.Map;
 
 @Mapper
 public interface StrategyDailyStateMapper {
-    Map<String, Object> find(@Param("strategyId") String strategyId);
+    Map<String, Object> find(@Param("strategyId") String strategyId,
+                             @Param("version") String version,
+                             @Param("deploymentId") Long deploymentId);
 
     Map<String, Object> findDeployment(@Param("strategyId") String strategyId);
 

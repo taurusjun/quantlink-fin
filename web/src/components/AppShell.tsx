@@ -72,6 +72,7 @@ const NAV_GROUPS = [
       { to: '/fees', label: '费率配置', icon: <SettingsIcon fontSize="small" /> },
       { to: '/calendar', label: '交易日历', icon: <CalendarMonthIcon fontSize="small" /> },
       { to: '/scheduler', label: '任务调度', icon: <ScheduleIcon fontSize="small" /> },
+      { to: '/snapshots', label: '持仓快照', icon: <HistoryIcon fontSize="small" /> },
     ],
   },
   {

@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -43,6 +44,12 @@ public class CloseSnapshotController {
             ? new CloseSnapshotService.Request(null, null, null, "MANUAL", null, null)
             : new CloseSnapshotService.Request(request.tradingDay(), request.sessionType(),
                 request.runKey(), request.source(), request.cutoffAt(), request.sourceObservedAt()));
+    }
+
+    @GetMapping
+    public List<Map<String, Object>> list(
+        @RequestParam(defaultValue = "50") int limit) {
+        return mapper.listRuns(Math.max(1, Math.min(limit, 200)));
     }
 
     @GetMapping("/{runId}")

@@ -225,8 +225,14 @@ public final class ControlPlaneClient {
     }
 
     public Map<String, Object> pairRuntimeConfig() throws IOException, InterruptedException {
-        HttpResponse<String> response = get("/api/v1/strategy-runtime/pair?strategyId="
-            + encode(config.strategyId()) + "&orsId=" + encode(config.orsId()));
+        String url = "/api/v1/strategy-runtime/pair?strategyId="
+            + encode(config.strategyId()) + "&orsId=" + encode(config.orsId())
+            + "&version=" + encode(config.version());
+        String deploymentId = config.get("deploymentId", "");
+        if (!deploymentId.isBlank()) {
+            url += "&deploymentId=" + encode(deploymentId);
+        }
+        HttpResponse<String> response = get(url);
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             return Map.of();
         }

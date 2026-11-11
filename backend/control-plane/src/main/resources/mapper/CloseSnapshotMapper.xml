@@ -180,6 +180,14 @@
         WHERE run_id = #{runId}::uuid
     </select>
 
+    <select id="listRuns" resultType="java.util.Map">
+        SELECT run_id, trading_day, session_type, run_key, status, cutoff_at,
+               started_at, completed_at, source, issue_count, issues_json::text AS issues_json
+        FROM position_snapshot_run
+        ORDER BY created_at DESC
+        LIMIT #{limit}
+    </select>
+
     <select id="listItemsForRun" resultType="java.util.Map">
         SELECT i.snapshot_id, i.instrument_id, i.exchange, i.today_long, i.today_short,
                i.yesterday_long, i.yesterday_short, i.long_qty, i.short_qty, i.avg_price

@@ -9,6 +9,12 @@
                avg_px, ytd1, today1, ytd2, px1, px2, max_pnl, pnl, updated_at
         FROM strategy_daily_state
         WHERE strategy_id = #{strategyId}
+        <if test="version != null and version != ''">
+          AND strategy_version = #{version}
+        </if>
+        <if test="deploymentId != null">
+          AND deployment_id = #{deploymentId}
+        </if>
         ORDER BY trade_date DESC
         LIMIT 1
     </select>
