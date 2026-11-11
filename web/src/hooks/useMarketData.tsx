@@ -1,6 +1,24 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { fetchWsTicket, isOfflineDemo } from '../api/client'
 
+export type MarketTick = {
+  counterpartyId: string
+  exchange: string
+  instrumentId: string
+  lastPrice: number
+  bidPrice: number
+  askPrice: number
+  bidQty: number
+  askQty: number
+  changePct: number
+  timestampMs: number
+  source: string
+}
+
+export function scopedTickKey(counterpartyId: string, exchange: string, instrumentId: string) {
+  return `${counterpartyId}:${exchange}:${instrumentId}`
+}
+
 export type MarketIndicator = {
   id: string
   value: number
@@ -68,6 +86,7 @@ export type StrategyPnl = {
 }
 
 type MarketData = {
+  ticks: Record<string, MarketTick>
   indicators: Record<string, MarketIndicator>
   signals: Record<string, StrategySignal>
   strategyPnl: Record<string, StrategyPnl>
@@ -102,6 +121,7 @@ export function useMarketEvent(handler: WsListener) {
 }
 
 export function MarketDataProvider({ children }: { children: ReactNode }) {
+  const [ticks, setTicks] = useState<Record<string, MarketTick>>({})
   const [indicators, setIndicators] = useState<Record<string, MarketIndicator>>({})
   const [signals, setSignals] = useState<Record<string, StrategySignal>>({})
   const [strategyPnl, setStrategyPnl] = useState<Record<string, StrategyPnl>>({})
@@ -141,6 +161,8 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
           const payload = JSON.parse(event.data) as never as {
             type?: string
             instrumentId?: string
+            counterpartyId?: string
+            exchange?: string
             id?: string
             strategyId?: string
           }
@@ -167,6 +189,13 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
             }))
           } else if (payload.type === 'portfolio') {
             setPortfolio(payload as never as PortfolioEvent)
+          } else if (payload.type === 'tick'
+            && payload.counterpartyId && payload.exchange && payload.instrumentId) {
+            const tick = payload as never as MarketTick
+            setTicks((current) => ({
+              ...current,
+              [scopedTickKey(tick.counterpartyId, tick.exchange, tick.instrumentId)]: tick,
+            }))
           }
         } catch {
           // ignore malformed
@@ -183,7 +212,7 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <MarketDataContext.Provider value={{ indicators, signals, strategyPnl,
+    <MarketDataContext.Provider value={{ ticks, indicators, signals, strategyPnl,
       accountSnapshots, accountPositions, portfolio, connected }}>
       {children}
     </MarketDataContext.Provider>

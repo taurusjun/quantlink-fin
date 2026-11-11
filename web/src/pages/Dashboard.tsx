@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiGet } from '../api/client'
-import { useMarketData } from '../hooks/useMarketData'
+import { scopedTickKey, useMarketData } from '../hooks/useMarketData'
 import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import PageSkeleton from '../components/PageSkeleton'
 import {
@@ -108,6 +108,7 @@ export default function Dashboard() {
     indicators: liveIndicators,
     accountSnapshots,
     accountPositions,
+    ticks,
     portfolio,
     connected,
   } = useMarketData()
@@ -300,26 +301,40 @@ export default function Dashboard() {
                   <TableCell>账户 / 合约</TableCell>
                   <TableCell align="right">净</TableCell>
                   <TableCell align="right">均价</TableCell>
+                  <TableCell align="right">柜台最新</TableCell>
+                  <TableCell align="right">龄</TableCell>
                 </TableRow></TableHead>
                 <TableBody>
                   {Object.values(accountPositions)
                     .filter((position) => position.longQty !== 0 || position.shortQty !== 0)
                     .sort((left, right) => `${left.accountId}:${left.instrumentId}`
                       .localeCompare(`${right.accountId}:${right.instrumentId}`))
-                    .map((position) => (
-                      <TableRow key={`${position.accountId}:${position.instrumentId}`}>
-                        <TableCell>
-                          <Typography variant="body2">{position.instrumentId}</Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {position.accountId} · {position.counterpartyId ?? '-'}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right">{position.longQty - position.shortQty}</TableCell>
-                        <TableCell align="right">{money(position.avgPrice)}</TableCell>
-                      </TableRow>
-                    ))}
+                    .map((position) => {
+                      const tick = position.counterpartyId && position.exchange
+                        ? ticks[scopedTickKey(position.counterpartyId, position.exchange,
+                          position.instrumentId)]
+                        : undefined
+                      const ageMs = tick?.timestampMs
+                        ? Math.max(0, Date.now() - tick.timestampMs) : null
+                      return (
+                        <TableRow key={`${position.accountId}:${position.instrumentId}`}>
+                          <TableCell>
+                            <Typography variant="body2">{position.instrumentId}</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {position.accountId} · {position.counterpartyId ?? '-'} · {position.exchange ?? '-'}
+                            </Typography>
+                          </TableCell>
+                          <TableCell align="right">{position.longQty - position.shortQty}</TableCell>
+                          <TableCell align="right">{money(position.avgPrice)}</TableCell>
+                          <TableCell align="right">{tick?.lastPrice ? money(tick.lastPrice) : 'N/A'}</TableCell>
+                          <TableCell align="right">
+                            {ageMs == null ? 'N/A' : `${Math.round(ageMs / 1000)}s`}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   {Object.values(accountPositions).length === 0 && (
-                    <TableRow><TableCell colSpan={3}>等待账户持仓快照</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={5}>等待账户持仓快照</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>

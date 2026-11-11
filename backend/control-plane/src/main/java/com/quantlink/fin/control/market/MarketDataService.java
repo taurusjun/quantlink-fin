@@ -169,16 +169,16 @@ public class MarketDataService {
      */
     public synchronized void accept(Tick tick, String counterpartyId) {
         if (counterpartyId == null || counterpartyId.isBlank()) {
-            accept(tick);
+            // An unattributed tick must never become a global quote.
             return;
         }
         scopedVenue.put(venueKey(counterpartyId, tick.instrumentId()), tick);
         accept(tick);
+        broadcaster.broadcast(toJson(tick, counterpartyId, ""));
     }
 
     public synchronized void accept(Tick tick, String counterpartyId, String exchange) {
         if (counterpartyId == null || counterpartyId.isBlank()) {
-            accept(tick);
             return;
         }
         scopedVenue.put(venueKey(counterpartyId, tick.instrumentId()), tick);
@@ -186,6 +186,8 @@ public class MarketDataService {
             scoped.put(scopedKey(counterpartyId, exchange, tick.instrumentId()), tick);
         }
         accept(tick);
+        broadcaster.broadcast(toJson(tick, counterpartyId,
+            exchange == null ? "" : exchange));
     }
 
     private static String scopedKey(String counterpartyId, String exchange, String instrumentId) {
@@ -255,8 +257,10 @@ public class MarketDataService {
             || value.contains("external");
     }
 
-    private static String toJson(Tick tick) {
-        return "{\"type\":\"tick\",\"instrumentId\":\"" + tick.instrumentId()
+    private static String toJson(Tick tick, String counterpartyId, String exchange) {
+        return "{\"type\":\"tick\",\"counterpartyId\":\"" + counterpartyId
+            + "\",\"exchange\":\"" + exchange
+            + "\",\"instrumentId\":\"" + tick.instrumentId()
             + "\",\"lastPrice\":" + tick.lastPrice()
             + ",\"bidPrice\":" + tick.bidPrice()
             + ",\"askPrice\":" + tick.askPrice()

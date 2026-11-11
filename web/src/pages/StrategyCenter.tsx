@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
-import { useMarketData, type StrategyPnl } from '../hooks/useMarketData'
+import { scopedTickKey, useMarketData, type StrategyPnl } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
 import { useConfirm } from '../components/ConfirmDialog'
 import {
@@ -1392,7 +1392,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
     || ['ACTIVE', 'DEPLOYING'].includes(
       String(strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())
     || ['ACTIVE', 'RUNNING'].includes(String(strategy.strategyStatus ?? '').toUpperCase())
-  const { strategyPnl, indicators: liveIndicators, connected } = useMarketData()
+  const { strategyPnl, indicators: liveIndicators, connected, ticks } = useMarketData()
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
@@ -1436,9 +1436,15 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
     return Math.max(oldest, ts > 0 ? Math.floor((Date.now() - ts) / 1000) : 0)
   }, 0)
   const targetInstrument = String(strategy.target ?? '').split('/')[0].trim()
-  const targetTick = targetInstrument ? detail.quotes?.[targetInstrument] : undefined
-  const leg1Tick = detail.pairConfig?.leg1 ? detail.quotes?.[detail.pairConfig.leg1] : undefined
-  const leg2Tick = detail.pairConfig?.leg2 ? detail.quotes?.[detail.pairConfig.leg2] : undefined
+  const liveScoped = (instrument?: string | null) => {
+    if (!instrument) return undefined
+    const base = detail.quotes?.[instrument]
+    if (!base) return undefined
+    return ticks[scopedTickKey(base.counterpartyId, base.exchange, instrument)] ?? base
+  }
+  const targetTick = liveScoped(targetInstrument)
+  const leg1Tick = liveScoped(detail.pairConfig?.leg1)
+  const leg2Tick = liveScoped(detail.pairConfig?.leg2)
   const quoteHint = !strategy.counterpartyId ? '未绑定柜台/账户' : '等待柜台行情'
 
   useEffect(() => {
