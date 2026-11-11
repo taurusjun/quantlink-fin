@@ -91,6 +91,10 @@
         WHERE s.id = #{strategyId}
     </select>
 
+    <select id="findInstrument" resultType="java.util.Map">
+        SELECT id, exchange FROM instruments WHERE id = #{instrumentId}
+    </select>
+
     <select id="listPositions" resultType="java.util.Map">
         SELECT p.book_id, p.position_epoch, p.account_id, p.counterparty_id, p.exchange,
                p.instrument_id, p.source, p.stale,

@@ -19,6 +19,8 @@ public interface StrategyCenterMapper {
 
     Map<String, Object> findStrategy(@Param("strategyId") String strategyId);
 
+    Map<String, Object> findInstrument(@Param("instrumentId") String instrumentId);
+
     List<Map<String, Object>> listPositions(@Param("strategyId") String strategyId);
 
     List<Map<String, Object>> listIndicators(@Param("strategyId") String strategyId);

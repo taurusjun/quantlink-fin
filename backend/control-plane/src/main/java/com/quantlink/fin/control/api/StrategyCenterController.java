@@ -3,6 +3,7 @@ package com.quantlink.fin.control.api;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import com.quantlink.fin.control.mapper.StrategyPnlMapper;
+import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.StrategyRuntimeCache;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,8 +24,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.security.Principal;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -42,13 +45,16 @@ public class StrategyCenterController {
     private final StrategyPnlMapper pnlMapper;
     private final StrategyRuntimeCache runtime;
     private final AuditMapper audit;
+    private final MarketDataService marketData;
 
     public StrategyCenterController(StrategyCenterMapper mapper, StrategyPnlMapper pnlMapper,
-                                    StrategyRuntimeCache runtime, AuditMapper audit) {
+                                    StrategyRuntimeCache runtime, AuditMapper audit,
+                                    MarketDataService marketData) {
         this.mapper = mapper;
         this.pnlMapper = pnlMapper;
         this.runtime = runtime;
         this.audit = audit;
+        this.marketData = marketData;
     }
 
     @GetMapping("/overview")
@@ -142,6 +148,8 @@ public class StrategyCenterController {
         int ts = Math.max(1, Math.min(tradeSize, 100));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("strategy", strategyView(row));
+        Map<String, Object> pairConfig = mapper.findPairConfig(id);
+        result.put("quotes", scopedQuotes(row, pairConfig));
         // Agent-published positions are authoritative for real-time. If the
         // Agent has not published yet (e.g. undeployed strategy), read the
         // persisted ledger; never recompute it in the management plane.
@@ -149,7 +157,7 @@ public class StrategyCenterController {
         result.put("positions", livePositions.isEmpty()
             ? rows(mapper.listPositions(id)) : livePositions);
         result.put("indicators", rows(mapper.listIndicators(id)));
-        result.put("pairConfig", mapper.findPairConfig(id));
+        result.put("pairConfig", pairConfig);
         result.put("pnl", pnlView(id));
         result.put("orders", rows(mapper.pageOrders(id, os, (op - 1) * os)));
         result.put("orderPage", op);
@@ -365,6 +373,56 @@ public class StrategyCenterController {
                 "parentVersion", parent == null ? "" : parent)));
         return Map.of("strategyId", id, "version", version, "parentVersion",
             parent == null ? "" : parent);
+    }
+
+    /**
+     * Quotes are only valid inside the strategy's bound counterparty/exchange
+     * context. Never fall back to the global latest-tick cache: the same symbol
+     * can be quoted by SimVenue, SimNow and a real broker at different prices.
+     */
+    private Map<String, Object> scopedQuotes(Map<String, Object> row,
+                                             Map<String, Object> pairConfig) {
+        String counterparty = string(row.get("bound_counterparty_id"));
+        if (counterparty == null || counterparty.isBlank()) {
+            return Map.of();
+        }
+        Set<String> instruments = new LinkedHashSet<>();
+        if (pairConfig != null) {
+            String leg1 = string(pairConfig.get("leg1"));
+            String leg2 = string(pairConfig.get("leg2"));
+            if (leg1 != null && !leg1.isBlank()) instruments.add(leg1);
+            if (leg2 != null && !leg2.isBlank()) instruments.add(leg2);
+        }
+        if (instruments.isEmpty()) {
+            String target = string(row.get("target"));
+            if (target != null) {
+                for (String part : target.split("/")) {
+                    String instrument = part.trim();
+                    if (!instrument.isBlank()) instruments.add(instrument);
+                }
+            }
+        }
+        Map<String, Object> quotes = new LinkedHashMap<>();
+        for (String instrument : instruments) {
+            Map<String, Object> meta = mapper.findInstrument(instrument);
+            String exchange = meta == null ? "" : string(meta.get("exchange"));
+            MarketDataService.Tick tick = marketData.tick(counterparty, exchange, instrument);
+            if (tick == null) continue;
+            Map<String, Object> quote = new LinkedHashMap<>();
+            quote.put("instrumentId", tick.instrumentId());
+            quote.put("exchange", exchange);
+            quote.put("counterpartyId", counterparty);
+            quote.put("lastPrice", tick.lastPrice());
+            quote.put("bidPrice", tick.bidPrice());
+            quote.put("askPrice", tick.askPrice());
+            quote.put("bidQty", tick.bidQty());
+            quote.put("askQty", tick.askQty());
+            quote.put("changePct", tick.changePct());
+            quote.put("timestampMs", tick.timestampMs());
+            quote.put("source", tick.source());
+            quotes.put(instrument, quote);
+        }
+        return quotes;
     }
 
     private Map<String, Object> strategyView(Map<String, Object> row) {
