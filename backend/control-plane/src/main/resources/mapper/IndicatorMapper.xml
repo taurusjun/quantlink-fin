@@ -7,7 +7,8 @@
         SELECT d.id, d.name, d.indicator_type, d.symbol, d.strategy_id, d.timeframe,
                d.params_json::text AS params_json, d.unit, d.color, d.version,
                d.warning_threshold, d.critical_threshold, d.enabled,
-               v.value, v.status, v.message, v.ts AS value_ts, v.version AS value_version
+               v.value, COALESCE(v.status, 'NO_DATA') AS status, v.message,
+               v.ts AS value_ts, v.version AS value_version
         FROM indicator_defs d
         LEFT JOIN LATERAL (
             SELECT version, value, status, message, ts

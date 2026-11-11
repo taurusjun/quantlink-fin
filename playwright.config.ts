@@ -1,5 +1,13 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// Visual regression can run against the deployed SHADOW host instead of a
+// local vite preview: QF_WEB_URL=https://... npx playwright test
+const externalBaseURL = process.env.QF_WEB_URL
+const baseURL = externalBaseURL ?? 'http://127.0.0.1:4173'
+const basicAuth = Buffer.from(
+  `${process.env.QF_CONTROL_USER ?? 'test_admin'}:${process.env.QF_CONTROL_PASSWORD ?? 'test'}`,
+).toString('base64')
+
 export default defineConfig({
   testDir: './tests/visual/specs',
   outputDir: './tests/visual/diffs',
@@ -17,7 +25,17 @@ export default defineConfig({
     },
   },
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL,
+    ignoreHTTPSErrors: true,
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: baseURL,
+          localStorage: [{ name: 'qf_basic_auth', value: basicAuth }],
+        },
+      ],
+    },
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
     colorScheme: 'dark',
@@ -25,7 +43,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  webServer: {
+  webServer: externalBaseURL ? undefined : {
     command: 'pnpm --filter @quantlink-fin/web preview --port 4173',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: true,

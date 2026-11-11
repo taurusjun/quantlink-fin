@@ -50,9 +50,26 @@ public class PairStateController {
     public Map<String, Object> get(@PathVariable String strategyId) {
         List<Map<String, Object>> rows = mapper.findPairState(strategyId);
         if (rows.isEmpty()) {
-            return Map.of("strategyId", strategyId, "stateJson", "{}", "updatedAt", "");
+            Map<String, Object> empty = new LinkedHashMap<>();
+            empty.put("strategy_id", strategyId);
+            empty.put("ors_id", null);
+            empty.put("state_json", "{}");
+            empty.put("updated_at", null);
+            empty.put("ageMs", -1);
+            empty.put("stale", true);
+            return empty;
         }
-        return withResponseColumns(rows.get(0));
+        Map<String, Object> row = withResponseColumns(rows.get(0));
+        Object updatedAt = row.get("updated_at");
+        long updatedMs = updatedAt instanceof java.sql.Timestamp timestamp
+            ? timestamp.getTime()
+            : updatedAt instanceof java.time.OffsetDateTime offset
+                ? offset.toInstant().toEpochMilli() : 0L;
+        long ageMs = updatedMs > 0
+            ? Math.max(0L, System.currentTimeMillis() - updatedMs) : -1L;
+        row.put("ageMs", ageMs);
+        row.put("stale", ageMs < 0 || ageMs > 60_000L);
+        return row;
     }
 
     /**
