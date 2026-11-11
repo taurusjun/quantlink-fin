@@ -1243,6 +1243,200 @@ IndicatorNameNormalizer       NFKC/trim/casefold
 
 当前 `IndicatorController` 直接接收 `id`/`name`/`symbol`/`paramsJson`，需要改成后端生成标识，避免客户端传入特殊字符和伪造 ID。
 
+### 3.13 私有指标的定义开放边界
+
+结论：
+
+```text
+可以开放“定义能力”
+不开放“跨策略可见性”
+```
+
+#### 三种“开放”要分开
+
+| 需求 | 是否允许 | 说明 |
+|---|---|---|
+| 策略所有者自定义私有指标 | 允许 | 在策略作用域内创建、修改、预览 |
+| 其他策略直接引用私有指标 | 不允许 | 私有 scope 只属于一个策略 |
+| 私有指标直接变成柜台公共指标 | 不允许 | 必须走发布/审核，生成公共 scope |
+| 私有指标上传任意 Java/Groovy 代码 | 不允许 | 使用安全 DSL/AST 或受控算子 |
+| 私有指标引用本柜台公共指标 | 允许 | 必须同 counterparty |
+| 私有指标引用其他策略私有指标 | 不允许 | 避免隐式耦合 |
+
+#### 私有指标的定义方式
+
+建议支持三类，按风险从低到高：
+
+```text
+1. 参数化算子
+   EMA(period=13)
+   RSI(period=14)
+
+2. 算子组合
+   EMA(13) - EMA(51)
+   (close - SMA(20)) / ATR(14)
+
+3. 受限表达式 DSL
+   if(ema(close,13) > ema(close,51), 1, 0)
+```
+
+DSL 只允许：
+
+```text
+算术运算
+比较运算
+白名单函数：ema/sma/std/atr/rank/abs/min/max/if
+有界窗口
+有界循环/无循环
+只读当前策略可见的行情和指标
+```
+
+禁止：
+
+```text
+网络/文件/数据库访问
+反射/类加载
+线程/定时器
+随机数
+当前系统时间参与计算
+访问其他策略数据
+无限循环/无限窗口
+```
+
+#### 数据流
+
+```text
+策略 Runner
+  -> 加载 strategy_id 对应的私有定义
+  -> 解析依赖
+  -> 读取本柜台公共 scope 值
+  -> 读取本策略私有状态
+  -> 计算私有指标
+  -> 发布 STRATEGY scope 值
+```
+
+策略 Runner 只发布自己的私有 scope，不能发布公共 scope。
+
+#### 依赖规则
+
+```text
+私有指标 A
+  -> 可以依赖：本柜台公共指标、同策略私有指标
+  -> 不可以依赖：其他柜台公共指标、其他策略私有指标
+```
+
+必须做：
+
+- 依赖环检测
+- 缺失依赖时 `NO_DATA`，不能填 0
+- 依赖的 as-of 时间不得晚于当前计算时间
+- 依赖跨柜台直接拒绝保存
+
+#### 命名和版本
+
+私有定义仍然遵守统一命名规则：
+
+```text
+definition_key = operator|version|exchange|instrument|timeframe|params
+name_key       = 安全字符 + hash
+display_name   = 策略名 · 指标名
+```
+
+建议显示：
+
+```text
+PAIR-A · EMA(au2612, 13, 1m)
+```
+
+但 `display_name` 全局不重复。
+
+私有定义必须版本化：
+
+```text
+strategy 配置固定 private_definition_version
+编辑参数 -> 生成新版本，不原地修改
+已部署策略继续使用旧版本
+升级版本必须显式操作
+```
+
+#### 管理面板
+
+策略详情增加“私有指标”区域：
+
+```text
+新建
+编辑（生成新版本）
+复制
+预览
+启用/禁用
+查看依赖
+查看历史
+```
+
+编辑器能力：
+
+- 选择算子/参数
+- 组合已有指标
+- 表达式校验
+- 依赖图/环检测
+- 历史回放预览
+- 保存前显示生成后的 display_name 和 name_key
+
+权限：
+
+```text
+策略 owner/管理员：可定义
+其他用户：只读或不可见
+```
+
+#### API
+
+```text
+POST /api/v1/strategies/{strategyId}/private-indicators
+```
+
+请求只接收结构化定义：
+
+```json
+{
+  "operator": "EXPRESSION",
+  "expression": "ema(close, 13) - ema(close, 51)",
+  "timeframe": "1m",
+  "inputs": ["close"]
+}
+```
+
+返回：
+
+```json
+{
+  "id": "def_private_...",
+  "scopeId": "scope_strategy_...",
+  "definitionKey": "...",
+  "displayName": "PAIR-A · EMA(au2612, 13/51, 1m)",
+  "version": 1
+}
+```
+
+#### 发布为公共指标
+
+私有指标不能直接改 `scope_type`。  
+发布流程必须是：
+
+```text
+私有指标
+  -> 申请发布
+  -> 参数/依赖/性能/命名审核
+  -> 创建公共定义
+  -> 创建 COUNTERPARTY scope
+  -> 由柜台 producer 接管计算
+```
+
+历史数据不能自动合并：
+
+- 公式/参数相同：可以复用定义，但历史要标注生产者和 scope
+- 公式/参数不同：新建定义，不继承旧历史
+
 ## 4. 测试矩阵
 
 ### 4.1 当前测试缺口
