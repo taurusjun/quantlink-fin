@@ -64,5 +64,19 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
       },
     },
+    {
+      name: 'web-dark-1280x800',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: 'web-dark-900x900',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 900, height: 900 },
+      },
+    },
   ],
 })

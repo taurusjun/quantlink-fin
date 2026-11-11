@@ -74,3 +74,25 @@ jobs:
           cache: gradle
       - name: SBE codec generation
         run: ./gradlew :backend:sbe:build
+
+  visual-layout:
+    runs-on: ubuntu-latest
+    # Only runs where a deployed SHADOW host is configured as a repository variable.
+    if: vars.QF_WEB_URL != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Layout + navigation invariants
+        env:
+          QF_WEB_URL: ${{ vars.QF_WEB_URL }}
+          QF_CONTROL_USER: ${{ secrets.QF_CONTROL_USER }}
+          QF_CONTROL_PASSWORD: ${{ secrets.QF_CONTROL_PASSWORD }}
+        run: pnpm exec playwright test tests/visual/specs/w4-layout.spec.ts

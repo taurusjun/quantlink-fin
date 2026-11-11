@@ -45,7 +45,6 @@ import RefreshIcon from '@mui/icons-material/Refresh'
 import NotificationsIcon from '@mui/icons-material/Notifications'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
-import ScheduleIcon from '@mui/icons-material/Schedule'
 
 const DRAWER_WIDTH = 220
 
@@ -55,12 +54,24 @@ const NAV_GROUPS = [
     items: [
       { to: '/', label: '交易驾驶舱', icon: <DashboardIcon fontSize="small" /> },
       { to: '/strategy-center', label: '策略中心', icon: <TuneIcon fontSize="small" /> },
-      { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
-      { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
       { to: '/orders', label: '订单与成交', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/manual-book', label: '手工簿', icon: <ReceiptLongIcon fontSize="small" /> },
-      { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/alerts', label: '消息中心', icon: <NotificationsIcon fontSize="small" /> },
+    ],
+  },
+  {
+    label: '行情与指标',
+    items: [
+      { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
+      { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
+    ],
+  },
+  {
+    label: '风控与账务',
+    items: [
+      { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
+      { to: '/execution', label: '执行拓扑', icon: <MonitorHeartIcon fontSize="small" /> },
+      { to: '/system-alerts', label: '系统告警', icon: <WarningAmberIcon fontSize="small" /> },
     ],
   },
   {
@@ -71,23 +82,12 @@ const NAV_GROUPS = [
       { to: '/venues', label: '柜台与账户', icon: <SettingsIcon fontSize="small" /> },
       { to: '/fees', label: '费率配置', icon: <SettingsIcon fontSize="small" /> },
       { to: '/calendar', label: '交易日历', icon: <CalendarMonthIcon fontSize="small" /> },
-      { to: '/scheduler', label: '任务调度', icon: <ScheduleIcon fontSize="small" /> },
-      { to: '/snapshots', label: '持仓快照', icon: <HistoryIcon fontSize="small" /> },
     ],
   },
   {
-    label: '策略',
+    label: '系统',
     items: [
-      { to: '/execution', label: '执行拓扑', icon: <MonitorHeartIcon fontSize="small" /> },
-    ],
-  },
-  {
-    label: '运维与审计',
-    items: [
-      { to: '/monitor', label: '系统监控', icon: <MonitorHeartIcon fontSize="small" /> },
-      { to: '/system-alerts', label: '系统告警', icon: <WarningAmberIcon fontSize="small" /> },
       { to: '/audit', label: '审计日志', icon: <HistoryIcon fontSize="small" /> },
-      { to: '/approvals', label: '变更审批', icon: <HistoryIcon fontSize="small" /> },
     ],
   },
 ]
@@ -184,6 +184,18 @@ export default function AppShell() {
       } else if (event.key === '/' && !event.metaKey && !event.ctrlKey) {
         event.preventDefault()
         setSearchOpen(true)
+      } else if (event.key === 'F2') {
+        event.preventDefault()
+        navigate('/orders')
+      } else if (event.key === 'F3') {
+        event.preventDefault()
+        navigate('/manual-book')
+      } else if (event.key === 'F8') {
+        event.preventDefault()
+        setEmergency('cancel')
+      } else if (event.key === 'F12') {
+        event.preventDefault()
+        setEmergency('stop')
       }
     }
     window.addEventListener('keydown', onKey)
@@ -277,6 +289,25 @@ export default function AppShell() {
     } finally {
       setBusy(false)
     }
+  }
+  const exportDailyReport = () => {
+    if (!postClose) return
+    const lines = ['type,account,instrument,long,short,avg_price,equity,available,margin']
+    for (const position of postClose.positions) {
+      lines.push(['POSITION', position.account_id, position.instrument_id,
+        position.long_qty, position.short_qty, position.avg_price, '', '', ''].join(','))
+    }
+    for (const account of postClose.accounts) {
+      lines.push(['ACCOUNT', account.id, '', '', '', '',
+        account.balance, account.available, account.margin].join(','))
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `close-report-${new Date().toISOString().slice(0, 10)}.csv`
+    anchor.click()
+    URL.revokeObjectURL(url)
   }
   const openPostClose = () => {
     setClockOpen(true)
@@ -520,6 +551,13 @@ export default function AppShell() {
             {sessionClock.nextOpen ? `（下一开盘 ${sessionClock.nextOpen} ${sessionClock.nextOpenLabel ?? ''}）` : ''}
           </Alert>
         )}
+        {sessionClock?.trading && sessionClock.minutesToClose != null
+          && sessionClock.minutesToClose <= 15 && (
+          <Alert severity="warning" data-testid="close-checklist-banner" sx={{ mb: 2 }}
+            action={<Button color="inherit" size="small" onClick={openPostClose}>收盘清单</Button>}>
+            距收盘 {Math.max(0, sessionClock.minutesToClose)} 分钟：核对持仓、未完成订单与账户权益，并导出日报。
+          </Alert>
+        )}
         {reduceOnly && (
           <Alert severity="warning" data-testid="reduce-only-banner" sx={{ mb: 2 }}
             action={<Button color="inherit" size="small" onClick={async () => {
@@ -590,6 +628,7 @@ export default function AppShell() {
           )}
         </DialogContent>
         <DialogActions>
+          <Button onClick={exportDailyReport} disabled={!postClose}>导出日报</Button>
           <Button onClick={() => setClockOpen(false)}>关闭</Button>
         </DialogActions>
       </Dialog>

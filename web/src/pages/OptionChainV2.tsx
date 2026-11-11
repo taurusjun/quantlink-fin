@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import DataTable from '../components/DataTable'
 import {
-  Alert, Box, Card, CardContent, MenuItem, Stack, Table, TableBody, TableCell,
+  Alert, Box, Card, CardContent, MenuItem, Stack, TableBody, TableCell,
   TableHead, TableRow, TextField, Typography,
 } from '@mui/material'
 
@@ -135,7 +136,8 @@ export default function OptionChainV2() {
               {' · '}Vega 原始值/1.0 vol；IV chg 无历史样本时不显示
             </Typography>
           </CardContent>
-          <Table size="small" sx={{ '& td, & th': { whiteSpace: 'nowrap' } }}>
+          <IvSmile rows={rows} />
+          <DataTable>
             <TableHead>
               <TableRow>
                 <TableCell align="center" colSpan={6}>Call</TableCell>
@@ -177,9 +179,42 @@ export default function OptionChainV2() {
               ))}
               {!rows.length && <TableRow><TableCell colSpan={13}>该柜台/标的/到期月没有期权链数据</TableCell></TableRow>}
             </TableBody>
-          </Table>
+          </DataTable>
         </Card>
       )}
+    </Box>
+  )
+}
+
+function IvSmile({ rows }: { rows: Row[] }) {
+  const usable = rows.filter((row) => row.strike > 0
+    && (row.callIV != null || row.putIV != null))
+  if (usable.length < 2) return null
+  const strikes = usable.map((row) => row.strike)
+  const minStrike = Math.min(...strikes)
+  const maxStrike = Math.max(...strikes)
+  const ivs = usable.flatMap((row) => [row.callIV, row.putIV])
+    .filter((value): value is number => value != null && value > 0)
+  if (!ivs.length) return null
+  const minIv = Math.min(...ivs)
+  const maxIv = Math.max(...ivs)
+  const x = (strike: number) => 40 + ((strike - minStrike) / ((maxStrike - minStrike) || 1)) * 520
+  const y = (iv: number) => 150 - ((iv - minIv) / ((maxIv - minIv) || 1)) * 120
+  const points = (side: 'call' | 'put') => usable
+    .filter((row) => row[`${side}IV`] != null)
+    .map((row) => `${x(row.strike)},${y(Number(row[`${side}IV`]))}`)
+    .join(' ')
+  return (
+    <Box sx={{ px: 2, pt: 1 }} data-testid="iv-smile">
+      <svg viewBox="0 0 600 180" width="100%" height="180" role="img" aria-label="IV 微笑曲线">
+        <line x1="40" y1="150" x2="560" y2="150" stroke="currentColor" opacity="0.2" />
+        <polyline points={points('call')} fill="none" stroke="#1976d2" strokeWidth="2" />
+        <polyline points={points('put')} fill="none" stroke="#ed6c02" strokeWidth="2" />
+        <text x="40" y="170" fontSize="10" fill="currentColor">{minStrike}</text>
+        <text x="520" y="170" fontSize="10" fill="currentColor">{maxStrike}</text>
+        <text x="8" y="24" fontSize="10" fill="#1976d2">Call IV</text>
+        <text x="8" y="38" fontSize="10" fill="#ed6c02">Put IV</text>
+      </svg>
     </Box>
   )
 }

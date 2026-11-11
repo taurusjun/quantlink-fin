@@ -110,6 +110,7 @@ function pnlColor(value: unknown) {
 
 export default function Dashboard() {
   const navigate = useNavigate()
+  const kiosk = new URLSearchParams(window.location.search).get('kiosk') === '1'
   const { alerts } = useStrategyAlerts(30_000)
   const {
     strategyPnl,
@@ -183,10 +184,10 @@ export default function Dashboard() {
   if (loading && !overview) return <PageSkeleton cards={4} />
 
   return (
-    <Stack spacing={2} data-testid="dashboard-page">
+    <Stack spacing={kiosk ? 1 : 2} data-testid="dashboard-page" data-kiosk={kiosk ? 'true' : undefined}>
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between"
         alignItems={{ xs: 'stretch', md: 'center' }} spacing={1}>
-        <Box>
+        <Box sx={{ display: kiosk ? 'none' : 'block' }}>
           <Typography variant="h5">交易驾驶舱</Typography>
           <Typography variant="caption" color="text.secondary">
             策略交易台 · Agent PnL / 指标 / 账户走 WebSocket · {connected ? 'WS 已连接' : 'WS 未连接'}
