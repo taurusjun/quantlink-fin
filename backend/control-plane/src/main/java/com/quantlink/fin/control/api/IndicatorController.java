@@ -1,8 +1,11 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.control.config.RequestIdFilter;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.IndicatorMapper;
+import org.slf4j.MDC;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -12,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
 import java.util.LinkedHashMap;
@@ -115,8 +119,8 @@ public class IndicatorController {
         if (Boolean.FALSE.equals(request.enabled())
             && existing.get("strategy_id") != null
             && !String.valueOf(existing.get("strategy_id")).isBlank()) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.CONFLICT,
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
                 "indicator is referenced by a strategy; unbind before disabling");
         }
         boolean definitionChanged = changed(existing, "name", request.name())
@@ -172,7 +176,9 @@ public class IndicatorController {
     }
 
     private void audit(Principal principal, String action, String target) {
-        auditMapper.insert(principal == null ? "anonymous" : principal.getName(), action, target, "{}");
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+        auditMapper.insertWithRequest(principal == null ? "anonymous" : principal.getName(),
+            action, target, "{}", requestId == null || requestId.isBlank() ? "unknown" : requestId);
     }
 
     /**
