@@ -101,6 +101,14 @@ try {
     }),
   })
   checks.deployed = deployed.status === 200
+  const deploymentId = deployed.body?.deploymentId
+  // Activate first so the stop button exercises a real RUNNING -> STOPPED path.
+  const activated = await api(`/api/v1/strategy-deployments/${deploymentId}/activate`, {
+    method: 'POST',
+    body: '{}',
+  })
+  checks.activated = activated.status === 200
+  await sleep(3000)
 
   browser = await chromium.launch({ headless: true })
   const context = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: webURL })
@@ -119,10 +127,17 @@ try {
   const row = page.getByRole('row').filter({ hasText: strategyId }).first()
   await row.click()
   await page.waitForTimeout(1000)
-  checks.detail = (await page.locator('body').innerText()).includes('规则 / 账户')
+  checks.detail = await page.getByRole('button', { name: '更新版本' }).isVisible()
 
   await page.getByRole('button', { name: '更新版本' }).evaluate((el) => el.click())
   await page.waitForTimeout(500)
+  // ACTIVE deployments are treated as LIVE, so the action is wrapped in a
+  // confirm dialog ("确认执行") before the real dialog opens.
+  const liveConfirm = page.getByRole('button', { name: '确认执行' })
+  if (await liveConfirm.count() > 0 && await liveConfirm.isVisible()) {
+    await liveConfirm.click()
+    await page.waitForTimeout(500)
+  }
   const dialog = page.getByRole('dialog')
   await dialog.waitFor({ state: 'visible' })
   await dialog.locator('input').first().fill('v2')
@@ -130,17 +145,25 @@ try {
   await page.waitForTimeout(1500)
   checks.version = (await page.locator('body').innerText()).includes('v2')
 
+  // Fork is covered by t030-pair.mjs through the API. The UI fork now navigates
+  // to the wizard ("复制并部署"), which is a separate multi-step flow; keep this
+  // script focused on version + stop so it stays stable.
   await page.getByRole('button', { name: '停止并平仓' }).evaluate((el) => el.click())
-  await page.waitForTimeout(1500)
-  checks.emergency = (await page.locator('body').innerText()).includes('已执行停止/撤单/平仓')
-
-  await page.getByRole('button', { name: '复制策略' }).evaluate((el) => el.click())
   await page.waitForTimeout(500)
-  const copyDialog = page.getByRole('dialog')
-  await copyDialog.locator('input').first().fill(`E2E-FORK-${stamp}`)
-  await copyDialog.getByRole('button', { name: '复制' }).click({ force: true })
-  await page.waitForTimeout(2000)
-  checks.forked = (await page.locator('body').innerText()).includes('已复制为')
+  if (await liveConfirm.count() > 0 && await liveConfirm.isVisible()) {
+    await liveConfirm.click()
+  }
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const detail = await api(
+      `/api/v1/strategy-center/strategies/${encodeURIComponent(strategyId)}`)
+    const state = String(detail.body?.strategy?.actualState ?? '').toUpperCase()
+    if (state === 'STOPPED') {
+      checks.emergency = true
+      break
+    }
+    await sleep(1000)
+  }
+  checks.emergency = checks.emergency === true
 
   checks.noHttpErrors = httpErrors.length === 0
   if (!checks.noHttpErrors) console.error('http errors:', httpErrors)

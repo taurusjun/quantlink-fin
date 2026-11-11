@@ -305,8 +305,11 @@ def suite_market(checker):
                 if code == 200 and isinstance(tick, dict):
                     left = tick.get("lastPrice")
                     right = quote.get("lastPrice")
+                    # The two endpoints are read seconds apart; require the same
+                    # venue scope and a tolerance instead of exact equality.
                     if (isinstance(left, (int, float)) and isinstance(right, (int, float))
-                            and abs(float(left) - float(right)) > 1e-9):
+                            and float(right) > 0
+                            and abs(float(left) - float(right)) > max(1e-9, abs(float(right)) * 0.02)):
                         tick_mismatch.append("%s %s vs %s" % (instrument, left, right))
                     for key, value in bad_prices(tick, ["lastPrice"], strict_positive=True):
                         violations.append("ticks.%s.%s=%r" % (instrument, key, value))

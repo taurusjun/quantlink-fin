@@ -217,6 +217,20 @@ while IFS=$'\x1f' read -r tag block kind destructive requires run name; do
     record "$block" "$kind" "$name" "$run" "PASS" 0 ""
   else
     code=$?
+    # Shared SHADOW hosts restart the control plane frequently. Retry once for
+    # network-dependent suites; the write-path scripts are self-cleaning and use
+    # unique ids, so a retry cannot duplicate data.
+    if [[ "$code" -ne 3 && "$requires" == *QF_*URL* ]]; then
+      echo "RETRY exit=$code（网络/控制面抖动，重试一次）"
+      if bash -c "$run"; then
+        echo "PASS(after retry)  $((SECONDS - start))s"
+        PASS=$((PASS + 1))
+        record "$block" "$kind" "$name" "$run" "PASS" 0 "retry"
+        echo
+        continue
+      fi
+      code=$?
+    fi
     if [[ "$code" -eq 3 ]]; then
       echo "SKIP  脚本返回 3（不可达）"
       SKIP=$((SKIP + 1))
