@@ -190,6 +190,13 @@ public class TradingController {
             ? String.valueOf(existing.get("strategy_type")) : request.strategyType();
         try {
             StrategyConfigValidator.validate(type, config);
+            for (String indicatorId : StrategyIndicatorRemap.indicatorIds(config)) {
+                String owner = strategyCenter.indicatorOwner(indicatorId);
+                if (owner == null || !owner.equals(id)) {
+                    throw new IllegalArgumentException("indicator " + indicatorId
+                        + " is not owned by strategy " + id);
+                }
+            }
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }

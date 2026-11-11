@@ -340,9 +340,16 @@ public class StrategyCenterController {
         }
         mapper.forkStrategy(id, newId, name, version);
         mapper.insertStrategyBook(newId);
-        mapper.copyVersionForFork(id, newId, version, actor, "fork from " + id);
+        // Indicator ids embed their owner. Clone the definitions and rewrite the
+        // copied config, otherwise the copy shows the source strategy's live
+        // indicators (possibly produced by another Agent/venue).
+        java.util.Map<String, String> indicatorMap = forkIndicators(id, newId);
+        String forkedConfig = StrategyIndicatorRemap.remap(
+            string(source.get("config_json")), indicatorMap);
+        mapper.updateStrategyConfig(newId, forkedConfig);
+        mapper.insertVersion(newId, version, forkedConfig,
+            string(source.get("current_version")), actor, "fork from " + id);
         mapper.copyPairConfigForFork(id, newId);
-        mapper.copyIndicatorsForFork(id, newId);
         audit.insert(actor, "STRATEGY_FORK", id,
             CommonConfigPayload.toJson(Map.of("newStrategyId", newId, "version", version)));
         return Map.of("strategyId", newId, "parentStrategyId", id,
@@ -375,6 +382,7 @@ public class StrategyCenterController {
         }
         try {
             StrategyConfigValidator.validate(string(source.get("strategy_type")), fullConfig);
+            validateIndicatorOwnership(id, fullConfig);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
@@ -520,6 +528,32 @@ public class StrategyCenterController {
         out.put("positionRows", row.get("position_rows"));
         out.put("unassignedCount", row.get("unassigned_count"));
         return out;
+    }
+
+    private java.util.Map<String, String> forkIndicators(String sourceId, String newId) {
+        java.util.Map<String, String> mapping = new java.util.LinkedHashMap<>();
+        int index = 0;
+        for (Map<String, Object> def : mapper.listIndicators(sourceId)) {
+            String oldId = string(def.get("id"));
+            String type = string(def.get("indicator_type"));
+            if (oldId == null || oldId.isBlank() || type == null || type.isBlank()) continue;
+            index++;
+            String copyId = newId + "-" + type.toLowerCase(java.util.Locale.ROOT) + "-" + index;
+            mapper.insertIndicatorFork(copyId, newId, oldId);
+            mapping.put(oldId, copyId);
+        }
+        return mapping;
+    }
+
+    /** A strategy may only reference indicators produced by its own Agent. */
+    private void validateIndicatorOwnership(String strategyId, String configJson) {
+        for (String indicatorId : StrategyIndicatorRemap.indicatorIds(configJson)) {
+            String owner = mapper.indicatorOwner(indicatorId);
+            if (owner == null || !owner.equals(strategyId)) {
+                throw new IllegalArgumentException("indicator " + indicatorId
+                    + " is not owned by strategy " + strategyId);
+            }
+        }
     }
 
     private Access access(Authentication authentication) {

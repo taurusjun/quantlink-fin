@@ -48,6 +48,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StrategyVersionContractIT {
     private static final String STRATEGY_ID = "IT-CONTRACT-VERSION";
     private static final String INVALID_STRATEGY_ID = "IT-CONTRACT-BAD";
+    private static final String FORK_SOURCE_ID = "IT-CONTRACT-FORK-SRC";
+    private static final String FORK_TARGET_ID = "IT-CONTRACT-FORK-DST";
+    private static final String SOURCE_INDICATOR = "IT-CONTRACT-FORK-SRC-pair_spread-1";
     private static final long DEPLOYMENT_ID = 990002L;
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -136,6 +139,38 @@ class StrategyVersionContractIT {
     }
 
     @Test
+    void forkRewritesIndicatorsToTheCopysOwnDefinitions() throws Exception {
+        Map<String, Object> result = controller.fork(FORK_SOURCE_ID,
+            Map.of("newId", FORK_TARGET_ID, "name", "it fork"),
+            new UsernamePasswordAuthenticationToken("it_admin", "n/a", List.of()));
+        assertEquals(FORK_TARGET_ID, result.get("strategyId"));
+
+        Map<String, Object> target = mapper.findStrategy(FORK_TARGET_ID);
+        JsonNode config = JSON.readTree(String.valueOf(target.get("config_json")));
+        String copyIndicator = config.path("indicators").get(0).asText();
+        assertEquals(FORK_TARGET_ID + "-pair_spread-1", copyIndicator);
+        assertEquals(FORK_TARGET_ID, mapper.indicatorOwner(copyIndicator));
+        assertTrue(!copyIndicator.equals(SOURCE_INDICATOR));
+
+        // The version snapshot the runner reads must carry the same remapped id.
+        JsonNode versionConfig = JSON.readTree(versionConfigOf(FORK_TARGET_ID, "v0.1.0"));
+        assertEquals(copyIndicator, versionConfig.path("indicators").get(0).asText());
+    }
+
+    @Test
+    void versionApiRejectsAnIndicatorOwnedByAnotherStrategy() {
+        org.springframework.web.server.ResponseStatusException error =
+            org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> controller.version(STRATEGY_ID, Map.of(
+                    "version", "v-foreign",
+                    "config", "{\"indicators\":[\"" + SOURCE_INDICATOR + "\"]}"),
+                    new UsernamePasswordAuthenticationToken("it_admin", "n/a", List.of())));
+        assertEquals(400, error.getStatusCode().value());
+        assertTrue(String.valueOf(error.getReason()).contains("not owned"));
+    }
+
+    @Test
     void versionApiRejectsConfigTheRunnerCannotStart() throws Exception {
         org.springframework.web.server.ResponseStatusException error =
             org.junit.jupiter.api.Assertions.assertThrows(
@@ -189,6 +224,21 @@ class StrategyVersionContractIT {
             statement.executeUpdate("INSERT INTO strategies (id, name, strategy_type, config_json) "
                 + "VALUES ('" + INVALID_STRATEGY_ID + "', 'it invalid', 'option_quoting', "
                 + "'{\"underlying\":\"au2612\"}'::jsonb)");
+            statement.executeUpdate("INSERT INTO strategies (id, name, strategy_type, config_json) "
+                + "VALUES ('" + FORK_SOURCE_ID + "', 'it fork source', 'futures_pair', "
+                + "'{\"leg1\":\"ag2612\",\"leg2\":\"au2612\","
+                + "\"indicators\":[\"" + SOURCE_INDICATOR + "\"]}'::jsonb)");
+            statement.executeUpdate("INSERT INTO strategy_versions "
+                + "(strategy_id, version, config_json, created_by) VALUES "
+                + "('" + FORK_SOURCE_ID + "', 'v0.1.0', "
+                + "'{\"leg1\":\"ag2612\",\"leg2\":\"au2612\","
+                + "\"indicators\":[\"" + SOURCE_INDICATOR + "\"]}'::jsonb, 'it')");
+            statement.executeUpdate("UPDATE strategies SET current_version = 'v0.1.0' "
+                + "WHERE id = '" + FORK_SOURCE_ID + "'");
+            statement.executeUpdate("INSERT INTO indicator_defs "
+                + "(id, name, indicator_type, symbol, strategy_id) VALUES "
+                + "('" + SOURCE_INDICATOR + "', 'spread', 'PAIR_SPREAD', 'au2612', "
+                + "'" + FORK_SOURCE_ID + "')");
             statement.executeUpdate("INSERT INTO strategy_versions "
                 + "(strategy_id, version, config_json, created_by) VALUES "
                 + "('" + STRATEGY_ID + "', 'v1', "
@@ -222,6 +272,12 @@ class StrategyVersionContractIT {
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate("DELETE FROM strategy_deployments WHERE deployment_id = " + DEPLOYMENT_ID);
             statement.executeUpdate("DELETE FROM strategy_versions WHERE strategy_id = '" + STRATEGY_ID + "'");
+            statement.executeUpdate("DELETE FROM strategy_versions WHERE strategy_id IN ('"
+                + FORK_TARGET_ID + "', '" + FORK_SOURCE_ID + "')");
+            statement.executeUpdate("DELETE FROM indicator_defs WHERE strategy_id IN ('"
+                + FORK_TARGET_ID + "', '" + FORK_SOURCE_ID + "')");
+            statement.executeUpdate("DELETE FROM strategies WHERE id IN ('"
+                + FORK_TARGET_ID + "', '" + FORK_SOURCE_ID + "')");
             statement.executeUpdate("DELETE FROM strategy_versions WHERE strategy_id = '" + INVALID_STRATEGY_ID + "'");
             statement.executeUpdate("DELETE FROM strategies WHERE id = '" + INVALID_STRATEGY_ID + "'");
             statement.executeUpdate("DELETE FROM strategies WHERE id = '" + STRATEGY_ID + "'");
@@ -240,6 +296,18 @@ class StrategyVersionContractIT {
             try (java.sql.ResultSet rows = statement.executeQuery()) {
                 rows.next();
                 return rows.getInt(1);
+            }
+        }
+    }
+
+    private static String versionConfigOf(String strategyId, String version) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement(
+            "SELECT config_json::text FROM strategy_versions WHERE strategy_id = ? AND version = ?")) {
+            statement.setString(1, strategyId);
+            statement.setString(2, version);
+            try (java.sql.ResultSet rows = statement.executeQuery()) {
+                assertTrue(rows.next(), "version not found: " + strategyId + "/" + version);
+                return rows.getString(1);
             }
         }
     }

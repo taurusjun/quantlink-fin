@@ -129,15 +129,17 @@ public interface StrategyCenterMapper {
     int setCurrentVersion(@Param("strategyId") String strategyId,
                           @Param("version") String version);
 
-    int copyVersionForFork(@Param("sourceId") String sourceId,
-                           @Param("newId") String newId,
-                           @Param("version") String version,
-                           @Param("createdBy") String createdBy,
-                           @Param("changeNote") String changeNote);
+    String indicatorOwner(@Param("id") String id);
+
+    int insertIndicatorFork(@Param("copyId") String copyId,
+                            @Param("newStrategyId") String newStrategyId,
+                            @Param("sourceIndicatorId") String sourceIndicatorId);
+
+    int updateStrategyConfig(@Param("strategyId") String strategyId,
+                             @Param("configJson") String configJson);
+
 
     int copyPairConfigForFork(@Param("sourceId") String sourceId,
                               @Param("newId") String newId);
 
-    int copyIndicatorsForFork(@Param("sourceId") String sourceId,
-                              @Param("newId") String newId);
 }

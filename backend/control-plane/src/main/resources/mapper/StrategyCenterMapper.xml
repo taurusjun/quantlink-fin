@@ -489,17 +489,6 @@
         UPDATE strategies SET current_version = #{version} WHERE id = #{strategyId}
     </update>
 
-    <insert id="copyVersionForFork">
-        INSERT INTO strategy_versions
-            (strategy_id, version, config_json, parent_version, created_by, change_note)
-        SELECT #{newId}, #{version}, COALESCE(cv.config_json, s.config_json),
-               s.current_version, #{createdBy}, #{changeNote}
-        FROM strategies s
-        LEFT JOIN strategy_versions cv
-               ON cv.strategy_id = s.id AND cv.version = s.current_version
-        WHERE s.id = #{sourceId}
-        ON CONFLICT (strategy_id, version) DO NOTHING
-    </insert>
 
     <insert id="copyPairConfigForFork">
         INSERT INTO strategy_pair_configs
@@ -514,17 +503,25 @@
         ON CONFLICT (strategy_id) DO NOTHING
     </insert>
 
-    <insert id="copyIndicatorsForFork">
+    <select id="indicatorOwner" resultType="string">
+        SELECT strategy_id FROM indicator_defs WHERE id = #{id}
+    </select>
+
+    <insert id="insertIndicatorFork">
         INSERT INTO indicator_defs
             (id, name, indicator_type, symbol, strategy_id, timeframe, params_json,
              unit, color, warning_threshold, critical_threshold, enabled)
-        SELECT #{newId} || '-copy-' || d.indicator_type,
-               d.name, d.indicator_type, d.symbol, #{newId}, d.timeframe, d.params_json,
-               d.unit, d.color, d.warning_threshold, d.critical_threshold, d.enabled
+        SELECT #{copyId}, d.name, d.indicator_type, d.symbol, #{newStrategyId}, d.timeframe,
+               d.params_json, d.unit, d.color, d.warning_threshold, d.critical_threshold,
+               d.enabled
         FROM indicator_defs d
-        WHERE d.strategy_id = #{sourceId}
+        WHERE d.id = #{sourceIndicatorId}
         ON CONFLICT (id) DO NOTHING
     </insert>
+
+    <update id="updateStrategyConfig">
+        UPDATE strategies SET config_json = #{configJson}::jsonb WHERE id = #{strategyId}
+    </update>
 
     <insert id="insertVersion">
         INSERT INTO strategy_versions
