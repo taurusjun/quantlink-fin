@@ -86,6 +86,14 @@
         FROM strategies
     </select>
 
+    <select id="listPairStrategies" resultType="java.util.Map">
+        SELECT id AS strategy_id, current_version
+        FROM strategies
+        WHERE strategy_type = 'futures_pair'
+          AND strategy_status = 'ACTIVE'
+        ORDER BY id
+    </select>
+
     <insert id="insertSnapshot">
         INSERT INTO position_snapshot
             (snapshot_id, run_id, scope_type, scope_id, account_id,

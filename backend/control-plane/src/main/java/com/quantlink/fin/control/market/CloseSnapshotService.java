@@ -15,6 +15,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -129,7 +130,9 @@ public class CloseSnapshotService {
         }
 
         List<Map<String, Object>> dailyStates = mapper.listDailyStates();
+        Set<String> dailyStateIds = new HashSet<>();
         for (Map<String, Object> daily : dailyStates) {
+            dailyStateIds.add(text(daily.get("strategy_id")));
             String strategyId = text(daily.get("strategy_id"));
             DeploymentView deployment = deployments.get(strategyId);
             String version = deployment == null
@@ -162,6 +165,15 @@ public class CloseSnapshotService {
                 blocking = true;
                 issues.add(issue("STRATEGY_DAILY_STATE_STALE", strategyId,
                     "strategy_saved_at=" + saved + " cutoff_at=" + cutoff));
+            }
+        }
+
+        for (Map<String, Object> pair : mapper.listPairStrategies()) {
+            String strategyId = text(pair.get("strategy_id"));
+            if (!dailyStateIds.contains(strategyId)) {
+                blocking = true;
+                issues.add(issue("STRATEGY_DAILY_STATE_MISSING", strategyId,
+                    "active futures_pair strategy has no daily_state row"));
             }
         }
 

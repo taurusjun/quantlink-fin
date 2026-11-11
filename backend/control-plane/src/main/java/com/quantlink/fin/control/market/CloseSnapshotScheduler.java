@@ -28,12 +28,12 @@ public class CloseSnapshotScheduler {
         this.calendar = calendar;
     }
 
-    @Scheduled(cron = "0 5 15 * * MON-FRI", zone = "Asia/Shanghai")
+    @Scheduled(cron = "0 6 15 * * MON-FRI", zone = "Asia/Shanghai")
     void dayClose() {
         capture("DAY");
     }
 
-    @Scheduled(cron = "0 35 2 * * TUE-SAT", zone = "Asia/Shanghai")
+    @Scheduled(cron = "0 36 2 * * TUE-SAT", zone = "Asia/Shanghai")
     void nightClose() {
         capture("NIGHT");
     }

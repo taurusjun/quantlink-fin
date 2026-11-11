@@ -43,6 +43,8 @@ public interface CloseSnapshotMapper {
 
     List<Map<String, Object>> listStrategyVersions();
 
+    List<Map<String, Object>> listPairStrategies();
+
     int insertSnapshot(@Param("row") Map<String, Object> row);
 
     int insertItem(@Param("snapshotId") String snapshotId,
