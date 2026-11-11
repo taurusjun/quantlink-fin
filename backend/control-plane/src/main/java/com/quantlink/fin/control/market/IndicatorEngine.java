@@ -1,7 +1,9 @@
 package com.quantlink.fin.control.market;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.mapper.IndicatorMapper;
 import com.quantlink.fin.control.mapper.StrategyCenterMapper;
+import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.control.mapper.SystemAlertMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -48,6 +50,9 @@ public class IndicatorEngine {
     /** Only the qf-indicator-engine worker accesses this map. */
     private final Map<String, CachedScope> strategyScopes = new HashMap<>();
     private final Map<String, String> instrumentExchanges = new HashMap<>();
+    private final Map<String, Double> positionQty = new HashMap<>();
+    private final Map<String, Long> positionQtyAt = new HashMap<>();
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final Map<String, Deque<Double>> pairHistory = new HashMap<>();
     private final Map<String, Long> latencyChecked = new HashMap<>();
     private final Map<String, Double> latencyCache = new HashMap<>();
@@ -172,6 +177,9 @@ public class IndicatorEngine {
                 // P1-03 phase 2: option IV / IV rank / 25Δ RR are computed by the
                 // Agent from its scoped option quotes and arrive on Aeron 2012.
                 continue;
+            } else if ("DELTA".equals(type)) {
+                value = delta(strategyId, symbol);
+                if (value == null) status = "STALE";
             } else if ("PAIR_SPREAD".equals(type)) {
                 value = pairSpread(symbol, strategyId);
                 if (value == null) status = "STALE";
@@ -249,6 +257,74 @@ public class IndicatorEngine {
 
     private static Double threshold(Object value) {
         return value instanceof Number number ? number.doubleValue() : null;
+    }
+
+    private static double number(Object value, double fallback) {
+        return value instanceof Number number ? number.doubleValue() : fallback;
+    }
+
+    /**
+     * Portfolio delta for one instrument: net position x per-unit delta. Futures
+     * contribute 1 per lot; options use Black-Scholes with the strategy config
+     * and the scoped underlying price.
+     */
+    Double delta(String strategyId, String instrumentId) {
+        if (strategyId == null || strategyId.isBlank()
+            || instrumentId == null || instrumentId.isBlank()) {
+            return null;
+        }
+        Double perUnit = instrumentDelta(strategyId, instrumentId);
+        if (perUnit == null) return null;
+        Double qty = netPosition(strategyId, instrumentId);
+        if (qty == null) return null;
+        return qty * perUnit;
+    }
+
+    private double instrumentDelta(String strategyId, String instrumentId) {
+        try {
+            Map<String, Object> instrument = strategyMapper.findInstrument(instrumentId);
+            if (instrument == null) return 1.0;
+            if (!"OPTION".equalsIgnoreCase(text(instrument.get("instrument_type")))) {
+                return 1.0;
+            }
+            Map<String, Object> strategy = strategyMapper.findStrategy(strategyId);
+            if (strategy == null) return 1.0;
+            Map<String, Object> config = JSON.readValue(
+                String.valueOf(strategy.getOrDefault("config_json", "{}")), Map.class);
+            double strike = number(config.get("strike"), 0);
+            double years = number(config.get("years"), 0.05);
+            double rate = number(config.get("rate"), 0.02);
+            double iv = number(config.get("iv"), 0.18);
+            boolean call = !Boolean.FALSE.equals(config.get("call"));
+            String underlying = String.valueOf(config.getOrDefault("underlying",
+                config.getOrDefault("underlyingId", "")));
+            String counterpartyId = counterparty(strategyId);
+            if (strike <= 0 || counterpartyId == null || underlying.isBlank()) return 1.0;
+            MarketDataService.Tick tick = scopedTick(counterpartyId, underlying);
+            if (tick == null || tick.lastPrice() <= 0) return 1.0;
+            return OptionPricing.greeks(tick.lastPrice(), strike, years, rate, iv, call).delta();
+        } catch (RuntimeException | java.io.IOException ignored) {
+            return 1.0;
+        }
+    }
+
+    private Double netPosition(String strategyId, String instrumentId) {
+        String key = strategyId + "|" + instrumentId;
+        long now = System.currentTimeMillis();
+        Long at = positionQtyAt.get(key);
+        if (at != null && now - at < 2_000) return positionQty.get(key);
+        double total = 0;
+        try {
+            for (Map<String, Object> row : strategyMapper.listPositions(strategyId)) {
+                if (!instrumentId.equals(text(row.get("instrument_id")))) continue;
+                total += number(row.get("long_qty"), 0) - number(row.get("short_qty"), 0);
+            }
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+        positionQty.put(key, total);
+        positionQtyAt.put(key, now);
+        return total;
     }
 
     Double pairSpread(String symbol, String strategyId) {
