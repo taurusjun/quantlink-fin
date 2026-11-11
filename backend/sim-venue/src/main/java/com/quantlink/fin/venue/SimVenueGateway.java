@@ -5,7 +5,6 @@ import org.slf4j.LoggerFactory;
 
 import com.quantlink.fin.aeron.AccountSnapshotPublisher;
 import com.quantlink.fin.aeron.MarketDataMessage;
-import com.quantlink.fin.aeron.MarketDataPublisher;
 import com.quantlink.fin.aeron.MarketDataSubscriber;
 import com.quantlink.fin.sbe.CancelRequestV2Decoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
@@ -51,8 +50,6 @@ public final class SimVenueGateway implements AutoCloseable {
         int tradeStream,
         String mdChannel,
         int mdStream,
-        String mdOutChannel,
-        int mdOutStream,
         Path snapshotFile,
         Path journalFile,
         Path healthFile
@@ -63,7 +60,6 @@ public final class SimVenueGateway implements AutoCloseable {
     private final SimExchange exchange;
     private final VenueStore store;
     private final MarketDataSubscriber marketData;
-    private final MarketDataPublisher marketDataOut;
     private final Subscription orderRequests;
     private final Subscription cancelRequests;
     private final Publication orderUpdates;
@@ -105,8 +101,6 @@ public final class SimVenueGateway implements AutoCloseable {
         this.updateSequence = new java.util.concurrent.atomic.AtomicLong(
             this.sequence * 1_000_000L);
         this.marketData = new MarketDataSubscriber(aeron, config.mdChannel(), config.mdStream());
-        this.marketDataOut = config.mdOutStream() > 0
-            ? new MarketDataPublisher(aeron, config.mdOutChannel(), config.mdOutStream()) : null;
         this.orderRequests = aeron.addSubscription(config.orderChannel(), config.orderStream());
         this.cancelRequests = aeron.addSubscription(config.cancelChannel(), config.cancelStream());
         this.orderUpdates = aeron.addPublication(config.updateChannel(), config.updateStream());
@@ -181,17 +175,6 @@ public final class SimVenueGateway implements AutoCloseable {
             new com.quantlink.fin.sim.SimMarketData(
                 message.instrumentId(), message.bidPrices(), message.bidQtys(),
                 message.askPrices(), message.askQtys()));
-        if (marketDataOut != null) {
-            // Republish with the venue's receive time. Upstream replay feeds can
-            // carry an old exchange timestamp; copying it would make SHADOW/LIVE
-            // pre-trade freshness checks reject every order even though the
-            // venue itself is current.
-            marketDataOut.publish(new MarketDataMessage(
-                message.instrumentId(), System.nanoTime(), message.lastPrice(),
-                message.volume(), message.openInterest(),
-                message.bidPrices(), message.bidQtys(),
-                message.askPrices(), message.askQtys(), message.synthetic()));
-        }
         for (SimExchange.SimResult result : results) {
             remember(result.update());
             DeployCtx ctx = ctx(result.update().clientOrderId());
@@ -420,7 +403,6 @@ public final class SimVenueGateway implements AutoCloseable {
     @Override
     public void close() {
         marketData.close();
-        if (marketDataOut != null) marketDataOut.close();
         orderRequests.close();
         cancelRequests.close();
         orderUpdates.close();

@@ -1,0 +1,88 @@
+package com.quantlink.fin.venue;
+
+import com.quantlink.fin.aeron.MarketDataMessage;
+import com.quantlink.fin.aeron.MarketDataPublisher;
+import io.aeron.Aeron;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Market-data generator owned by the simulated venue.
+ *
+ * <p>After SimLocal was retired the external {@code SimMdPublisher} bridge was
+ * left behind, so two processes wrote stream 1001 and consumers frequently
+ * read a stale term. The venue is the single writer now: it publishes its own
+ * quotes for the configured instruments with wall-clock timestamps.</p>
+ */
+final class SimVenueMarketDataGenerator implements AutoCloseable {
+
+    record Instrument(String id, double basePrice, double tickSize) {
+    }
+
+    static final List<Instrument> DEFAULT_INSTRUMENTS = List.of(
+        new Instrument("ag2612", 11_800.0, 1.0),
+        new Instrument("ag2706", 11_850.0, 1.0),
+        new Instrument("au2612", 875.0, 0.02),
+        new Instrument("au2612C920", 1.80, 0.01),
+        new Instrument("au2612P900", 6.80, 0.01)
+    );
+
+    private final MarketDataPublisher publisher;
+    private final List<Instrument> instruments;
+    private final ScheduledExecutorService scheduler;
+    private final Map<String, Double> lastPrices = new ConcurrentHashMap<>();
+    private final Random random = new Random(42);
+
+    SimVenueMarketDataGenerator(Aeron aeron, String channel, int stream,
+                                List<Instrument> instruments) {
+        this.publisher = new MarketDataPublisher(aeron, channel, stream);
+        this.instruments = List.copyOf(instruments);
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "sim-venue-md");
+            thread.setDaemon(true);
+            return thread;
+        });
+        scheduler.scheduleAtFixedRate(this::publish, 0, 100, TimeUnit.MILLISECONDS);
+    }
+
+    private void publish() {
+        long now = System.currentTimeMillis() * 1_000_000L;
+        for (Instrument instrument : instruments) {
+            double previous = lastPrices.getOrDefault(instrument.id(), instrument.basePrice());
+            double last = previous + random.nextGaussian() * instrument.basePrice() * 0.00005;
+            lastPrices.put(instrument.id(), last);
+
+            double tick = instrument.tickSize();
+            double bid = Math.round((last - tick) / tick) * tick;
+            double ask = Math.round((last + tick) / tick) * tick;
+            double[] bidPrices = new double[5];
+            int[] bidQtys = new int[5];
+            double[] askPrices = new double[5];
+            int[] askQtys = new int[5];
+            for (int level = 0; level < 5; level++) {
+                bidPrices[level] = round(bid - tick * level, tick);
+                askPrices[level] = round(ask + tick * level, tick);
+                bidQtys[level] = 5 + random.nextInt(20);
+                askQtys[level] = 5 + random.nextInt(20);
+            }
+            publisher.publish(new MarketDataMessage(instrument.id(), now, last, 0, 0,
+                bidPrices, bidQtys, askPrices, askQtys, true));
+        }
+    }
+
+    private static double round(double price, double tick) {
+        return Math.round(price / tick) * tick;
+    }
+
+    @Override
+    public void close() {
+        scheduler.shutdownNow();
+        publisher.close();
+    }
+}

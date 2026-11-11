@@ -35,7 +35,7 @@ blocks:
       - "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/ControlPlaneMarketData.java"
       - "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/MarketDataProvider.java"
       - "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/MarketDataProviderFactory.java"
-      - "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/SimMdPublisher.java"
+      - "backend/sim-venue/src/main/java/com/quantlink/fin/venue/SimVenueMarketDataGenerator.java"
       - "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/MarketDataCodec.java"
       - "backend/shared/aeron/src/main/java/com/quantlink/fin/aeron/AeronStreams.java"
       - "backend/sim-venue/src/main/java/**"

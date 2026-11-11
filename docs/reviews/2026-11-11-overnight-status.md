@@ -130,3 +130,16 @@
 - 指标 TTL 30s → 60s。
 
 效果：15:26 时 `PAIR-SIMVENUE-MW9C01BR-PAIR_SPREAD = 10925.55`，链路已打通；但控制面每次重启后会再次读到旧 tick（订阅加入的是旧 image/term），需要重启顺序或 join-at-tail 才能稳定。shengli 真实行情仍是分钟级，`STALE` 正确。
+
+## 9. SimVenue 行情收口到模拟交易所（2026-11-11 16:40）
+
+SimLocal 遗留的 `SimMdPublisher`（`qf-sim-long → 1001`）已删除：
+
+- 行情生成移入 `sim-venue`（`SimVenueMarketDataGenerator`），默认 5 个合约、100ms 一条、时间戳为当前时间；
+- `sim-venue` 成为 1001 的唯一写入方，删除 `--md-out-*` 回显路径；
+- `quantlink-fin-sim-feed.service`（含 190 上的 drop-in）已停用并删除；
+- `ors_instances.md_channel` 恢复默认 `aeron:ipc`（64KB term 在小 term 轮转下会冻结发布位置）；
+- 消费端保留 synthetic 过期过滤（>60s 丢弃），作为回放场景的兜底。
+
+验证：1001 上 `ag2612/au2612` 的 tick age < 1s；控制面 scoped tick age 8s；
+`PAIR-SIMVENUE-MW9C01BR-PAIR_SPREAD = 10923.77`（16:36:49），链路恢复。
