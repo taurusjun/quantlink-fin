@@ -631,6 +631,106 @@ filterStrategy=__none__   未关联
 6. 删除 global fallback 和旧字段
 ```
 
+### 3.10 柜台公共指标由谁计算
+
+推荐：
+
+```text
+CounterpartyIndicatorProducer
+每个 counterparty 一个独立 producer
+```
+
+它不是策略 Runner，也不是管理面。
+
+职责：
+
+```text
+1. 只订阅该柜台的 scoped 行情
+2. 只计算该柜台的 COUNTERPARTY scope 指标
+3. 以 producer_id + counterparty_id + scope_id 发布
+4. 发布心跳、health、stale 状态
+5. 不处理订单、不持有策略持仓、不依赖某个策略生命周期
+```
+
+部署位置两种可选：
+
+### 方案 A：Agent 内的独立 producer（推荐）
+
+```text
+Runtime Agent (agent-simnow-01)
+  ├─ strategy runners
+  └─ counterparty indicator producer
+       └─ CTP/SimNow scoped market data
+```
+
+优点：
+
+- 能直接使用该 Agent 已登录的柜台行情
+- 不需要第二条 CTP 登录
+- 与策略 Runner 分离，策略停止不影响公共指标
+- 后续可给 producer 单独健康检查和重启
+
+要求：
+
+- 同一 counterparty 只能有一个 active producer
+- 用 `indicator_scopes.producer_id` 或 Agent lease 做 leader 约束
+- producer 不能从策略私有的临时行情缓存里取价，必须使用柜台 scoped tick
+
+### 方案 B：独立数据进程/服务
+
+```text
+CounterpartyIndicatorService
+  -> 订阅 Aeron MD scoped stream
+  -> 计算公共指标
+  -> 发布 Aeron 2012
+```
+
+优点：
+
+- 完全不绑定策略 Runner
+- 可单独扩容/重启
+- 适合后续多品种、多期权链
+
+代价：
+
+- 需要独立进程管理和行情订阅
+- 需要处理与 Agent 的 leader/fencing
+
+### 不推荐
+
+- **管理面计算公共指标**：违反“管理面不计算行情/指标”的架构边界
+- **每个策略 Runner 各自计算**：重复计算、互相覆盖、策略停止就断流
+- **CTP Adapter 主循环直接计算**：Adapter 负责行情/交易转发，不应把指标计算耦合进热路径
+- **多个 Agent 同时计算同一柜台公共指标**：必须 leader 唯一
+
+### OPT_IV_RANK 的特殊性
+
+`OPT_IV_RANK` 不是纯 tick 指标：
+
+```text
+ATM IV 当前值
+  + N 日历史样本
+  -> IV Rank
+```
+
+建议：
+
+- `OPT_ATM_IV` / `OPT_25D_RR` 由 counterparty producer 实时计算
+- `OPT_IV_RANK` 由同一个 producer 读取该 scope 的 `indicator_daily_history`，或由独立指标历史任务定时计算
+- 无历史时发布 `NO_DATA`，不能用当前 IV 冒充
+
+### 策略如何读取
+
+策略 Runner 不计算公共指标，只读：
+
+```text
+scopeType=COUNTERPARTY
+counterpartyId=自己的绑定柜台
+indicatorScopeId=对应实例
+```
+
+策略私有指标仍由策略 Runner 自己计算。
+
 ## 4. 测试矩阵
 
 ### 4.1 当前测试缺口
