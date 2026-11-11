@@ -1,10 +1,12 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import DataTable from '../components/DataTable'
 import { useConfirm } from '../components/ConfirmDialog'
+import FreshnessBadge from '../components/FreshnessBadge'
+import { useMarketEvent } from '../hooks/useMarketData'
 import { formatDateTime } from '../utils/format'
 import {
   Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent,
@@ -96,6 +98,7 @@ export default function OrdersV2() {
   const [size, setSize] = useState(20)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
   const [selected, setSelected] = useState<number[]>([])
   const [batchMessage, setBatchMessage] = useState('')
   const [detailOrder, setDetailOrder] = useState<Order | null>(null)
@@ -113,6 +116,18 @@ export default function OrdersV2() {
     setSelected([])
     setBatchMessage('')
   }, [tab, page, status, range, accountId, strategyId])
+
+  // Orders/trades arrive on the global socket; refresh the blotter instead of polling.
+  const reloadTimer = useRef<number | undefined>(undefined)
+  useMarketEvent((payload) => {
+    const type = String(payload.type ?? '')
+    if (!['order', 'order-update', 'trade', 'trade-update', 'execution'].includes(type)) return
+    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+    reloadTimer.current = window.setTimeout(() => setReloadTick((n) => n + 1), 400)
+  })
+  useEffect(() => () => {
+    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+  }, [])
 
   // Positions feed the tab badge; load them on mount so the count is never 0.
   useEffect(() => {
@@ -161,7 +176,7 @@ export default function OrdersV2() {
       if (!cancelled) setLoading(false)
     })
     return () => { cancelled = true }
-  }, [tab, page, size, accountId, strategyId, status, range])
+  }, [tab, page, size, accountId, strategyId, status, range, reloadTick])
 
   const [cancelStates, setCancelStates] = useState<Record<number, string>>({})
   const cancelOrder = async (order: Order): Promise<boolean> => {
@@ -338,9 +353,7 @@ export default function OrdersV2() {
       </Stack>
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
         <Chip size="small" label={strategyId ? `策略 ${strategyId}` : '全部策略'} />
-        <Typography variant="caption" color="text.secondary">
-          asOf {asOf ? new Date(asOf).toLocaleString('zh-CN') : '-'}
-        </Typography>
+        <FreshnessBadge asOf={asOf} label="订单/成交" />
       </Stack>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {batchMessage && <Alert severity="info" sx={{ mb: 2 }}
@@ -388,7 +401,7 @@ export default function OrdersV2() {
                   <TableCell><Chip size="small" label={order.status} color={statusColor(order.status)} /></TableCell>
                   <TableCell>{order.source} · {order.venue}</TableCell>
                   <TableCell>{order.environment ?? '-'}</TableCell>
-                  <TableCell>{order.created_at}</TableCell>
+                  <TableCell>{formatDateTime(order.created_at)}</TableCell>
                   <TableCell>
                     <Button size="small" onClick={() => void openDetail(order)}>详情</Button>
                     {['OPEN', 'NEW', 'PARTIAL'].includes(order.status) ? (
@@ -431,7 +444,7 @@ export default function OrdersV2() {
                   <TableCell align="right">{Number(trade.fee ?? 0).toFixed(2)}</TableCell>
                   <TableCell>{trade.counterparty_id ?? '-'} · {trade.exchange ?? '-'}</TableCell>
                   <TableCell>{trade.environment ?? '-'}</TableCell>
-                  <TableCell>{trade.created_at}</TableCell>
+                  <TableCell>{formatDateTime(trade.created_at)}</TableCell>
                 </TableRow>
               ))}
               {!trades.length && <TableRow><TableCell colSpan={12}>没有成交</TableCell></TableRow>}
@@ -461,7 +474,7 @@ export default function OrdersV2() {
                       <TableCell align="right">{position.short_qty}</TableCell>
                       <TableCell align="right">{position.long_qty - position.short_qty}</TableCell>
                       <TableCell align="right">{Number(position.avg_price).toFixed(4)}</TableCell>
-                      <TableCell>{position.updated_at ?? '-'}</TableCell>
+                      <TableCell>{position.updated_at ? formatDateTime(position.updated_at) : '-'}</TableCell>
                     </TableRow>
                   ))}
                 </Fragment>

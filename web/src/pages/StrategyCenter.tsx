@@ -435,7 +435,7 @@ export default function StrategyCenter() {
   const [columnAnchor, setColumnAnchor] = useState<HTMLElement | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState(0)
+  const [tab, setTab] = useState(() => searchParams.get('tab') === 'unassigned' ? 2 : 0)
   const [detailInitialTab, setDetailInitialTab] = useState(0)
   const deepLinkOpened = useRef('')
   const [detail, setDetail] = useState<StrategyDetail | null>(null)
@@ -1695,7 +1695,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
           </Stack>
         </CardContent></Card>
         <Card variant="outlined"><CardContent>
-          <Typography variant="caption" color="text.secondary">策略 PnL（账本）</Typography>
+          <Typography variant="caption" color="text.secondary">策略 PnL（运行体上报，非账户口径）</Typography>
           <Typography variant="h5" color={pnlColor(displayedPnl)}>{money(displayedPnl)}</Typography>
           <Typography variant="caption" color="text.secondary">
             现金流 {money(livePnl?.cashFlow ?? detail.pnl.cashFlow)} · 费用 {money(livePnl?.fees ?? detail.pnl.fees)}

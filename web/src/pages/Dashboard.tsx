@@ -230,7 +230,8 @@ export default function Dashboard() {
           hint={agentPnl == null ? '等待 Agent 事件' : '来自策略运行体'} />
         <Metric label="未归属" value={`${overview?.summary.unassignedCount ?? 0} / ${overview?.summary.unassignedQty ?? 0} 手`}
           tone={(overview?.summary.unassignedCount ?? 0) > 0 ? 'warning.main' : undefined}
-          hint="账户持仓减策略/手工" />
+          hint="点击下钻认领"
+          onClick={() => navigate('/strategy-center?tab=unassigned')} />
         <Metric label="柜台权益" value={equity == null ? '—' : `${snapshotPartial ? '~' : ''}${money(equity)}`}
           hint={`${accountHint} · 可用 ${money(available)} · 保证金 ${money(margin)}`} />
       </Box>
@@ -409,14 +410,16 @@ export default function Dashboard() {
   )
 }
 
-function Metric({ label, value, hint, tone }: {
+function Metric({ label, value, hint, tone, onClick }: {
   label: string
   value: string | number
   hint?: string
   tone?: string
+  onClick?: () => void
 }) {
   return (
-    <Card variant="outlined">
+    <Card variant="outlined" onClick={onClick}
+      sx={onClick ? { cursor: 'pointer', '&:hover': { borderColor: 'primary.main' } } : undefined}>
       <CardContent sx={{ py: 1.4, '&:last-child': { pb: 1.4 } }}>
         <Typography variant="caption" color="text.secondary">{label}</Typography>
         <Typography variant="h5" color={tone} sx={{ my: 0.4, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>

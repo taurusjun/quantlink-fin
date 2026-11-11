@@ -222,9 +222,16 @@ public class IndicatorEngine {
             } else {
                 continue;
             }
-            if (value != null && "OK".equals(status)) {
-                Double warning = threshold(definition.get("warning_threshold"));
-                Double critical = threshold(definition.get("critical_threshold"));
+            Double warning = threshold(definition.get("warning_threshold"));
+            Double critical = threshold(definition.get("critical_threshold"));
+            boolean noThreshold = (warning == null || warning == 0)
+                && (critical == null || critical == 0);
+            if (noThreshold && "OK".equals(status)) {
+                // An indicator without warning/critical levels cannot be judged,
+                // so it must not render as a healthy "OK".
+                status = "UNCONFIGURED";
+                message = "warning/critical not configured";
+            } else if (value != null && "OK".equals(status)) {
                 if (critical != null && value >= critical) {
                     status = "CRIT";
                     message = ">= critical " + critical;
