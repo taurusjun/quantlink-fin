@@ -20,6 +20,7 @@ import java.util.Set;
 /** Consumes CTP adapter 5-level market data from Aeron into MarketDataService. */
 @Component
 public class MarketDataAeronConsumer {
+    private static final long MAX_SYNTHETIC_AGE_MS = 60_000;
     private final MarketDataService marketData;
     private final AeronOrderMapper mapper;
     private final boolean enabled;
@@ -96,7 +97,20 @@ public class MarketDataAeronConsumer {
         }
     }
 
+    static boolean staleSynthetic(long timestampNanos, boolean synthetic, long nowMs) {
+        if (!synthetic) return false;
+        return nowMs - timestampNanos / 1_000_000L > MAX_SYNTHETIC_AGE_MS;
+    }
+
     private void accept(MarketDataMessage message, String counterpartyId) {
+        // SimVenue replay publications retain their previous term. A subscriber
+        // that joins late starts at the term head and would replay minutes of
+        // history; drop that backlog and pick up the live tail. Real CTP feeds
+        // are not synthetic and are never filtered here.
+        if (staleSynthetic(message.timestampNanos(), message.synthetic(),
+                System.currentTimeMillis())) {
+            return;
+        }
         double[] bidPrices = message.bidPrices();
         int[] bidQtys = message.bidQtys();
         double[] askPrices = message.askPrices();

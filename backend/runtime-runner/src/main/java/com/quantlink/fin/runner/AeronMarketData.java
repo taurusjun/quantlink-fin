@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Direct Aeron market-data subscription for the strategy hot path. */
 final class AeronMarketData implements MarketDataProvider {
+    private static final long MAX_SYNTHETIC_AGE_MS = 60_000;
     private final Aeron aeron;
     private final MarketDataSubscriber subscriber;
     private final Map<String, ControlPlaneClient.Tick> latest = new ConcurrentHashMap<>();
@@ -42,6 +43,11 @@ final class AeronMarketData implements MarketDataProvider {
     }
 
     private void accept(MarketDataMessage message) {
+        if (isStaleSynthetic(message.timestampNanos(), message.synthetic(),
+                System.currentTimeMillis())) {
+            // Skip the retained SimVenue backlog; pick up the live tail.
+            return;
+        }
         double[] bidPrices = prices(message.bidPrices());
         double[] askPrices = prices(message.askPrices());
         int[] bidQtys = quantities(message.bidQtys(), bidPrices.length);
@@ -70,6 +76,11 @@ final class AeronMarketData implements MarketDataProvider {
             "aeron",
             bidPrices, bidQtys, askPrices, askQtys
         ));
+    }
+
+    static boolean isStaleSynthetic(long timestampNanos, boolean synthetic, long nowMs) {
+        if (!synthetic) return false;
+        return nowMs - timestampNanos / 1_000_000L > MAX_SYNTHETIC_AGE_MS;
     }
 
     static boolean shouldReplace(long existingMs, long candidateMs) {
