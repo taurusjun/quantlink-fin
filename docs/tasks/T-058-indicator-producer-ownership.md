@@ -1043,11 +1043,14 @@ API 不应要求客户端传一个完整名称再解析。
 
 ```text
 operator_code
+operator_version
 exchange
 instrument_id
 timeframe
 effective_params
 ```
+
+`operator_version` 必须参与 key：EMA 的初始化方式、复权方式或边界处理一旦变化， 同一个名称下的历史值就不再可比。
 
 不参与 key 的字段：
 
@@ -1076,7 +1079,7 @@ created_at
 
 ```text
 canonical =
-EMA|SHFE|au2612|1m|field=last|period=13
+EMA|v1|SHFE|au2612|1m|field=last|period=13
 
 hash = sha256(canonical).substring(0, 8)
 ```
