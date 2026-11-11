@@ -18,13 +18,17 @@ import org.apache.ibatis.datasource.pooled.PooledDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
@@ -159,9 +163,9 @@ class StrategyVersionContractIT {
 
     @Test
     void versionApiRejectsAnIndicatorOwnedByAnotherStrategy() {
-        org.springframework.web.server.ResponseStatusException error =
-            org.junit.jupiter.api.Assertions.assertThrows(
-                org.springframework.web.server.ResponseStatusException.class,
+        ResponseStatusException error =
+            Assertions.assertThrows(
+                ResponseStatusException.class,
                 () -> controller.version(STRATEGY_ID, Map.of(
                     "version", "v-foreign",
                     "config", "{\"indicators\":[\"" + SOURCE_INDICATOR + "\"]}"),
@@ -172,9 +176,9 @@ class StrategyVersionContractIT {
 
     @Test
     void versionApiRejectsConfigTheRunnerCannotStart() throws Exception {
-        org.springframework.web.server.ResponseStatusException error =
-            org.junit.jupiter.api.Assertions.assertThrows(
-                org.springframework.web.server.ResponseStatusException.class,
+        ResponseStatusException error =
+            Assertions.assertThrows(
+                ResponseStatusException.class,
                 () -> controller.version(INVALID_STRATEGY_ID, Map.of(
                     "version", "v2",
                     "config", "{\"strike\":925}"), new UsernamePasswordAuthenticationToken(
@@ -209,7 +213,7 @@ class StrategyVersionContractIT {
         try {
             statement.executeUpdate();
             return false;
-        } catch (java.sql.SQLException ex) {
+        } catch (SQLException ex) {
             return "23505".equals(ex.getSQLState());
         }
     }
@@ -293,7 +297,7 @@ class StrategyVersionContractIT {
         try (PreparedStatement statement = connection.prepareStatement(
             "SELECT count(*) FROM strategy_versions WHERE strategy_id = ?")) {
             statement.setString(1, strategyId);
-            try (java.sql.ResultSet rows = statement.executeQuery()) {
+            try (ResultSet rows = statement.executeQuery()) {
                 rows.next();
                 return rows.getInt(1);
             }
@@ -305,7 +309,7 @@ class StrategyVersionContractIT {
             "SELECT config_json::text FROM strategy_versions WHERE strategy_id = ? AND version = ?")) {
             statement.setString(1, strategyId);
             statement.setString(2, version);
-            try (java.sql.ResultSet rows = statement.executeQuery()) {
+            try (ResultSet rows = statement.executeQuery()) {
                 assertTrue(rows.next(), "version not found: " + strategyId + "/" + version);
                 return rows.getString(1);
             }
@@ -317,7 +321,7 @@ class StrategyVersionContractIT {
             "SELECT config_json::text FROM strategy_versions WHERE strategy_id = ? AND version = ?")) {
             statement.setString(1, STRATEGY_ID);
             statement.setString(2, version);
-            try (java.sql.ResultSet rows = statement.executeQuery()) {
+            try (ResultSet rows = statement.executeQuery()) {
                 assertTrue(rows.next(), "version not found: " + version);
                 return rows.getString(1);
             }

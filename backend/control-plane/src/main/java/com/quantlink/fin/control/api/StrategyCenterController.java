@@ -5,6 +5,8 @@ import com.quantlink.fin.control.mapper.StrategyCenterMapper;
 import com.quantlink.fin.control.mapper.StrategyPnlMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.StrategyRuntimeCache;
+import com.quantlink.fin.control.config.RequestIdFilter;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,6 +29,7 @@ import java.security.Principal;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -127,7 +131,7 @@ public class StrategyCenterController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
         }
         String operator = principal == null ? "system" : principal.getName();
-        audit.insert(operator, "STRATEGY_DELETE", id, "{}");
+        insertAudit(operator, "STRATEGY_DELETE", id, "{}");
         return Map.of("strategyId", id, "deleted", true);
     }
 
@@ -311,7 +315,7 @@ public class StrategyCenterController {
         }
         mapper.reassignTrade(tradeId, bookId, strategyId);
         mapper.insertAssignment(tradeId, bookId, (int) number(unassigned.get("qty")), reason, actor);
-        audit.insert(actor, "UNASSIGNED_ASSIGN", tradeId,
+        insertAudit(actor, "UNASSIGNED_ASSIGN", tradeId,
             CommonConfigPayload.toJson(Map.of("bookId", bookId,
                 "strategyId", strategyId == null ? "" : strategyId, "reason", reason)));
         return Map.of("claimed", true, "tradeId", tradeId, "bookId", bookId);
@@ -328,7 +332,7 @@ public class StrategyCenterController {
         checkAccount(access, string(source.get("bound_account_id")));
         Authentication auth = authentication;
         String actor = auth == null ? "system" : auth.getName();
-        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String suffix = forkSuffix();
         String newId = body == null || body.get("newId") == null || body.get("newId").isBlank()
             ? id + "-FORK-" + suffix : body.get("newId");
         String name = body == null || body.get("name") == null || body.get("name").isBlank()
@@ -340,23 +344,25 @@ public class StrategyCenterController {
         }
         mapper.forkStrategy(id, newId, name, version);
         mapper.insertStrategyBook(newId);
-        // Indicator ids embed their owner. Clone the definitions and rewrite the
-        // copied config, otherwise the copy shows the source strategy's live
-        // indicators (possibly produced by another Agent/venue).
-        java.util.Map<String, String> indicatorMap = forkIndicators(id, newId);
-        String forkedConfig = StrategyIndicatorRemap.remap(
-            string(source.get("config_json")), indicatorMap);
+        // Indicator ids embed their owner. Clone private definitions and rewrite
+        // the copied config; global/shared ids stay shared. Otherwise the copy
+        // shows the source strategy's live indicators (possibly produced by
+        // another Agent/venue).
+        String sourceConfig = string(source.get("config_json"));
+        Map<String, String> indicatorMap = forkIndicators(id, newId, sourceConfig);
+        String forkedConfig = StrategyIndicatorRemap.remap(sourceConfig, indicatorMap);
         mapper.updateStrategyConfig(newId, forkedConfig);
         mapper.insertVersion(newId, version, forkedConfig,
             string(source.get("current_version")), actor, "fork from " + id);
         mapper.copyPairConfigForFork(id, newId);
-        audit.insert(actor, "STRATEGY_FORK", id,
+        insertAudit(actor, "STRATEGY_FORK", id,
             CommonConfigPayload.toJson(Map.of("newStrategyId", newId, "version", version)));
         return Map.of("strategyId", newId, "parentStrategyId", id,
             "version", version, "positionQty", 0);
     }
 
     @PutMapping("/strategies/{id}/versions")
+    @Transactional
     public Map<String, Object> version(@PathVariable String id,
                                        @RequestBody Map<String, String> body,
                                        Authentication authentication) {
@@ -382,14 +388,14 @@ public class StrategyCenterController {
         }
         try {
             StrategyConfigValidator.validate(string(source.get("strategy_type")), fullConfig);
-            validateIndicatorOwnership(id, fullConfig);
+            StrategyIndicatorOwnership.validate(mapper, id, fullConfig);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
         mapper.insertVersion(id, version, fullConfig, parent, actor,
             body.getOrDefault("changeNote", ""));
         mapper.setCurrentVersion(id, version);
-        audit.insert(actor, "STRATEGY_VERSION", id,
+        insertAudit(actor, "STRATEGY_VERSION", id,
             CommonConfigPayload.toJson(Map.of("version", version,
                 "parentVersion", parent == null ? "" : parent)));
         return Map.of("strategyId", id, "version", version, "parentVersion",
@@ -530,30 +536,58 @@ public class StrategyCenterController {
         return out;
     }
 
-    private java.util.Map<String, String> forkIndicators(String sourceId, String newId) {
-        java.util.Map<String, String> mapping = new java.util.LinkedHashMap<>();
+    private Map<String, String> forkIndicators(String sourceId, String newId,
+                                                String sourceConfig) {
+        Map<String, String> mapping = new LinkedHashMap<>();
+        List<Map<String, Object>> defs = mapper.listIndicators(sourceId);
+        List<Map<String, String>> rows = new ArrayList<>();
         int index = 0;
-        for (Map<String, Object> def : mapper.listIndicators(sourceId)) {
+        for (Map<String, Object> def : defs) {
             String oldId = string(def.get("id"));
             String type = string(def.get("indicator_type"));
             if (oldId == null || oldId.isBlank() || type == null || type.isBlank()) continue;
             index++;
-            String copyId = newId + "-" + type.toLowerCase(java.util.Locale.ROOT) + "-" + index;
-            mapper.insertIndicatorFork(copyId, newId, oldId);
+            String copyId = newId + "-" + type.toLowerCase(Locale.ROOT) + "-" + index;
+            Map<String, String> row = new LinkedHashMap<>();
+            row.put("copyId", copyId);
+            row.put("sourceId", oldId);
+            rows.add(row);
             mapping.put(oldId, copyId);
+        }
+        if (!rows.isEmpty()) {
+            int inserted = mapper.insertIndicatorForks(newId, rows);
+            if (inserted != rows.size()) {
+                throw new IllegalStateException("indicator copy conflict for strategy " + newId);
+            }
+        }
+        // Shared/global indicators are intentionally not cloned: they have no
+        // owner Agent. Preserve only ids that exist and have null ownership;
+        // missing or foreign private ids are dropped by remap().
+        List<String> unowned = StrategyIndicatorRemap.indicatorIds(sourceConfig).stream()
+            .filter(id -> !mapping.containsKey(id))
+            .toList();
+        Map<String, String> owners = StrategyIndicatorOwnership.owners(mapper, unowned);
+        for (String id : unowned) {
+            if (owners.containsKey(id) && owners.get(id) == null) {
+                mapping.put(id, id);
+            }
         }
         return mapping;
     }
 
-    /** A strategy may only reference indicators produced by its own Agent. */
-    private void validateIndicatorOwnership(String strategyId, String configJson) {
-        for (String indicatorId : StrategyIndicatorRemap.indicatorIds(configJson)) {
-            String owner = mapper.indicatorOwner(indicatorId);
-            if (owner == null || !owner.equals(strategyId)) {
-                throw new IllegalArgumentException("indicator " + indicatorId
-                    + " is not owned by strategy " + strategyId);
-            }
+    private static String forkSuffix() {
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+        if (requestId != null && !requestId.isBlank()) {
+            return UUID.nameUUIDFromBytes(requestId.getBytes(StandardCharsets.UTF_8))
+                .toString().replace("-", "").substring(0, 8);
         }
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+
+    private void insertAudit(String actor, String action, String target, String payloadJson) {
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+        audit.insertWithRequest(actor, action, target, payloadJson,
+            requestId == null || requestId.isBlank() ? "unknown" : requestId);
     }
 
     private Access access(Authentication authentication) {

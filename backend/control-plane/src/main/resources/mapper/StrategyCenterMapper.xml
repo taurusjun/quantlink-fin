@@ -507,6 +507,15 @@
         SELECT strategy_id FROM indicator_defs WHERE id = #{id}
     </select>
 
+    <select id="indicatorOwners" resultType="java.util.Map">
+        SELECT id, strategy_id
+        FROM indicator_defs
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
     <insert id="insertIndicatorFork">
         INSERT INTO indicator_defs
             (id, name, indicator_type, symbol, strategy_id, timeframe, params_json,
@@ -516,6 +525,23 @@
                d.enabled
         FROM indicator_defs d
         WHERE d.id = #{sourceIndicatorId}
+        ON CONFLICT (id) DO NOTHING
+    </insert>
+
+    <insert id="insertIndicatorForks">
+        INSERT INTO indicator_defs
+            (id, name, indicator_type, symbol, strategy_id, timeframe, params_json,
+             unit, color, warning_threshold, critical_threshold, enabled)
+        SELECT v.copy_id, d.name, d.indicator_type, d.symbol, #{newStrategyId}, d.timeframe,
+               d.params_json, d.unit, d.color, d.warning_threshold, d.critical_threshold,
+               d.enabled
+        FROM (
+            VALUES
+            <foreach collection="rows" item="row" separator=",">
+                (#{row.copyId}, #{row.sourceId})
+            </foreach>
+        ) AS v(copy_id, source_id)
+        JOIN indicator_defs d ON d.id = v.source_id
         ON CONFLICT (id) DO NOTHING
     </insert>
 

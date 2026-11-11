@@ -1,7 +1,10 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.config.ApprovalGuard;
+import com.quantlink.fin.control.config.RequestIdFilter;
 import java.util.ArrayList;
+import org.slf4j.MDC;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -146,21 +149,28 @@ public class TradingController {
     }
 
     @PostMapping("/strategies")
+    @Transactional
     public Map<String, Object> createStrategy(@RequestBody StrategyRequest request, Principal principal) {
+        String config = request.configJson() == null ? "{}" : request.configJson();
+        try {
+            StrategyConfigValidator.validate(request.strategyType(), config);
+            StrategyIndicatorOwnership.validate(strategyCenter, request.name(), config);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
         mapper.insertStrategy(request.name(), request.strategyType(),
             request.status() == null ? "DRAFT" : request.status(),
-            request.version() == null ? "v0.1.0" : request.version(),
-            request.configJson() == null ? "{}" : request.configJson());
+            request.version() == null ? "v0.1.0" : request.version(), config);
         strategyCenter.insertStrategyBook(request.name());
         strategyCenter.insertVersion(request.name(),
-            request.version() == null ? "v0.1.0" : request.version(),
-            request.configJson() == null ? "{}" : request.configJson(),
+            request.version() == null ? "v0.1.0" : request.version(), config,
             null, principal == null ? "system" : principal.getName(), "initial version");
         audit(principal, "CREATE_STRATEGY", request.name(), Map.of("type", String.valueOf(request.strategyType())));
         return Map.of("id", request.name(), "status", request.status() == null ? "DRAFT" : request.status());
     }
 
     @PutMapping("/strategies/{id}")
+    @Transactional
     public Map<String, Object> updateStrategy(@PathVariable String id,
                                                @RequestBody StrategyRequest request, Principal principal) {
         // A: the version snapshot is the effective config; the base column is
@@ -190,13 +200,7 @@ public class TradingController {
             ? String.valueOf(existing.get("strategy_type")) : request.strategyType();
         try {
             StrategyConfigValidator.validate(type, config);
-            for (String indicatorId : StrategyIndicatorRemap.indicatorIds(config)) {
-                String owner = strategyCenter.indicatorOwner(indicatorId);
-                if (owner == null || !owner.equals(id)) {
-                    throw new IllegalArgumentException("indicator " + indicatorId
-                        + " is not owned by strategy " + id);
-                }
-            }
+            StrategyIndicatorOwnership.validate(strategyCenter, id, config);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
@@ -635,8 +639,10 @@ public class TradingController {
     }
 
     private void audit(Principal principal, String action, String target, Map<String, Object> payload) {
-        auditMapper.insert(principal == null ? "anonymous" : principal.getName(), action, target,
-            toJson(payload));
+        String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+        auditMapper.insertWithRequest(principal == null ? "anonymous" : principal.getName(),
+            action, target, toJson(payload),
+            requestId == null || requestId.isBlank() ? "unknown" : requestId);
     }
 
     /**

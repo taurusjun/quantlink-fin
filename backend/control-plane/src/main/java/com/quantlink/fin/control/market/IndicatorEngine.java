@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -39,12 +40,13 @@ public class IndicatorEngine {
     private double basePrice = 873.86;
     private double lastAuPrice = 873.86;
     /**
-     * Venue-scoped ticks for pair indicators. Keyed by counterparty+instrument
-     * so a SimNow tick can never be used to compute a SimShengli/SimVenue
-     * strategy's spread.
+     * Venue-scoped ticks for pair indicators. Keyed by
+     * counterparty+exchange+instrument so a SimNow tick can never be used to
+     * compute a SimShengli/SimVenue strategy's spread.
      */
-    private final Map<String, MarketDataService.Tick> scopedTicks = new HashMap<>();
-    private final Map<String, CachedScope> strategyScopes = new HashMap<>();
+    private final Map<String, MarketDataService.Tick> scopedTicks = new ConcurrentHashMap<>();
+    private final Map<String, CachedScope> strategyScopes = new ConcurrentHashMap<>();
+    private final Map<String, String> instrumentExchanges = new HashMap<>();
     private final Map<String, Deque<Double>> pairHistory = new HashMap<>();
     private final Map<String, Long> latencyChecked = new HashMap<>();
     private final Map<String, Double> latencyCache = new HashMap<>();
@@ -79,7 +81,7 @@ public class IndicatorEngine {
     public void onTick(MarketDataService.Tick tick, String counterpartyId, String exchange) {
         if (tick == null || tick.lastPrice() <= 0) return;
         if (counterpartyId != null && !counterpartyId.isBlank()) {
-            scopedTicks.put(scopeKey(counterpartyId, tick.instrumentId()), tick);
+            scopedTicks.put(scopeKey(counterpartyId, exchange, tick.instrumentId()), tick);
         }
         if (!running) start();
         if (!queue.offer(tick)) {
@@ -87,8 +89,9 @@ public class IndicatorEngine {
         }
     }
 
-    private static String scopeKey(String counterpartyId, String instrumentId) {
-        return counterpartyId + "\u0000" + instrumentId;
+    private static String scopeKey(String counterpartyId, String exchange, String instrumentId) {
+        return counterpartyId + "\u0000" + (exchange == null ? "" : exchange)
+            + "\u0000" + instrumentId;
     }
 
     @PostConstruct
@@ -249,12 +252,40 @@ public class IndicatorEngine {
         if (legs.length < 2) return null;
         String counterpartyId = counterparty(strategyId);
         if (counterpartyId == null) return null;
-        MarketDataService.Tick first = scopedTicks.get(scopeKey(counterpartyId, legs[0].trim()));
-        MarketDataService.Tick second = scopedTicks.get(scopeKey(counterpartyId, legs[1].trim()));
+        MarketDataService.Tick first = scopedTick(counterpartyId, legs[0].trim());
+        MarketDataService.Tick second = scopedTick(counterpartyId, legs[1].trim());
         if (first == null || second == null || first.lastPrice() <= 0 || second.lastPrice() <= 0) {
             return null;
         }
+        long now = System.currentTimeMillis();
+        if (!fresh(first, now) || !fresh(second, now)) return null;
         return first.lastPrice() - second.lastPrice();
+    }
+
+    private MarketDataService.Tick scopedTick(String counterpartyId, String instrumentId) {
+        String exchange = instrumentExchange(instrumentId);
+        MarketDataService.Tick tick = scopedTicks.get(scopeKey(counterpartyId, exchange, instrumentId));
+        return tick != null ? tick : scopedTicks.get(scopeKey(counterpartyId, "", instrumentId));
+    }
+
+    private String instrumentExchange(String instrumentId) {
+        String cached = instrumentExchanges.get(instrumentId);
+        if (cached != null) return cached;
+        String exchange = "";
+        try {
+            Map<String, Object> instrument = strategyMapper.findInstrument(instrumentId);
+            if (instrument == null) return exchange;
+            exchange = text(instrument.get("exchange"));
+        } catch (RuntimeException ignored) {
+            // Do not cache a transient lookup failure; retry on the next sample.
+            return exchange;
+        }
+        instrumentExchanges.put(instrumentId, exchange);
+        return exchange;
+    }
+
+    private static boolean fresh(MarketDataService.Tick tick, long now) {
+        return tick.timestampMs() <= 0 || now - tick.timestampMs() <= 30_000;
     }
 
     /** The indicator's owner strategy decides which venue's ticks are valid. */

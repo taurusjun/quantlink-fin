@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
+import { cloneIndicatorsForStrategy } from '../utils/indicatorCopies'
 import CommonConfigFields, {
   commonConfigToValues,
   commonValuesToPayload,
@@ -234,11 +235,25 @@ export default function StrategyWizard() {
     setError('')
     try {
       const strategyId = editId || systemStrategyId(name)
+      const indicatorSymbol = type === 'futures_pair'
+        ? `${underlying.trim()}/${leg2.trim()}` : underlying.trim()
       if (isEdit) {
+        const ownedIndicators = await cloneIndicatorsForStrategy({
+          strategyId,
+          sourceIds: selectedIndicators,
+          indicators,
+          namePrefix: name.trim(),
+          symbol: indicatorSymbol,
+          idSuffix: String(Date.now()),
+        })
         await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}`, {
           name: name.trim(),
           strategyType: type,
-          configJson: JSON.stringify({ ...config, displayName: name.trim() }),
+          configJson: JSON.stringify({
+            ...config,
+            displayName: name.trim(),
+            indicators: ownedIndicators,
+          }),
         })
         if (type === 'futures_pair') {
           await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/pair-config`, {
@@ -254,20 +269,39 @@ export default function StrategyWizard() {
         navigate('/strategy-center')
         return
       }
+      // Create the strategy first (indicator definitions have a strategy FK),
+      // then clone selected indicators, and only then write the final config.
+      // This keeps every config reference owned by the new strategy while
+      // allowing global/shared indicators to be selected.
       await apiPost('/api/v1/strategies', {
         name: strategyId,
         strategyType: type,
         status: 'DRAFT',
         version: 'v0.1.0',
-        configJson: JSON.stringify({ ...config, displayName: name.trim() }),
+        configJson: JSON.stringify({
+          ...config,
+          displayName: name.trim(),
+          indicators: [],
+        }),
+      })
+      const ownedIndicators = await cloneIndicatorsForStrategy({
+        strategyId,
+        sourceIds: selectedIndicators,
+        indicators,
+        namePrefix: name.trim(),
+        symbol: indicatorSymbol,
       })
       // The create API uses `name` as the stable strategy ID. Set the
-      // trader-facing display name separately so copy/new does not turn into
-      // a generated STRAT-... label in the strategy list.
+      // trader-facing display name and owned indicator ids separately.
       await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}`, {
         name: name.trim(),
         strategyType: type,
-        configJson: JSON.stringify({ ...config, displayName: name.trim() }),
+        version: 'v0.1.0',
+        configJson: JSON.stringify({
+          ...config,
+          displayName: name.trim(),
+          indicators: ownedIndicators,
+        }),
       })
       if (type === 'futures_pair') {
         await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/pair-config`, {
@@ -287,29 +321,6 @@ export default function StrategyWizard() {
       if (overrideEnabled) {
         await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/common-config`,
           commonValuesToPayload(overrideValues))
-      }
-      // Attach copies of the selected indicator definitions to this strategy.
-      // This keeps the shared indicator center unchanged while preserving the
-      // selected type/threshold/params for the new strategy.
-      let index = 0
-      for (const id of selectedIndicators) {
-        const source = indicators.find((row) => row.id === id)
-        if (!source) continue
-        index += 1
-        await apiPost('/api/v1/indicators', {
-          id: `${strategyId}-${source.indicator_type.toLowerCase()}-${index}`,
-          name: `${name.trim()} · ${source.name}`,
-          indicatorType: source.indicator_type,
-          symbol: type === 'futures_pair'
-            ? `${underlying.trim()}/${leg2.trim()}` : underlying,
-          strategyId,
-          timeframe: '1m',
-          paramsJson: source.params_json ?? '{}',
-          unit: source.unit,
-          warningThreshold: source.warning_threshold ?? null,
-          criticalThreshold: source.critical_threshold ?? null,
-          enabled: true,
-        }).catch(() => undefined)
       }
       if (selected) {
         await apiPost(`/api/v1/agents/${encodeURIComponent(selected.agent_id)}/strategies`, {

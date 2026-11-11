@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
+import { cloneIndicatorsForStrategy } from '../utils/indicatorCopies'
 import { scopedTickKey, useMarketData, type StrategyPnl } from '../hooks/useMarketData'
 import PageSkeleton from '../components/PageSkeleton'
 import { useConfirm } from '../components/ConfirmDialog'
@@ -486,6 +487,14 @@ export default function StrategyCenter() {
         config = {}
       }
       const pair = editSource.strategyType === 'futures_pair'
+      const ownedIndicators = await cloneIndicatorsForStrategy({
+        strategyId: editSource.id,
+        sourceIds: editIndicators,
+        indicators: indicatorOptions,
+        namePrefix: editName.trim() || editSource.name,
+        symbol: pair ? `${editLeg1.trim()}/${editLeg2.trim()}` : editTarget.trim(),
+        idSuffix: String(Date.now()),
+      })
       const next = {
         ...config,
         displayName: editName.trim(),
@@ -496,7 +505,7 @@ export default function StrategyCenter() {
           maxPosition: Number(editMaxPosition) || 0,
           maxLoss: Number(editMaxLoss) || 0,
         },
-        indicators: editIndicators,
+        indicators: ownedIndicators,
       }
       await apiPut(`/api/v1/strategies/${encodeURIComponent(editSource.id)}`, {
         name: editName.trim() || editSource.name,
@@ -514,7 +523,7 @@ export default function StrategyCenter() {
           maxPairPosition: Number(editMaxPosition) || 1,
         })
       }
-      const selected = new Set(editIndicators)
+      const selected = new Set(ownedIndicators)
       const privateIndicators = indicatorOptions.filter((item) => item.strategy_id === editSource.id)
       for (const item of privateIndicators) {
         if (!selected.has(item.id)) {
@@ -523,26 +532,6 @@ export default function StrategyCenter() {
             enabled: false,
           }).catch(() => undefined)
         }
-      }
-      let copyIndex = 0
-      for (const id of editIndicators) {
-        if (privateIndicators.some((item) => item.id === id)) continue
-        const source = indicatorOptions.find((item) => item.id === id)
-        if (!source) continue
-        copyIndex += 1
-        await apiPost('/api/v1/indicators', {
-          id: `${editSource.id}-${source.indicator_type.toLowerCase()}-edit-${Date.now()}-${copyIndex}`,
-          name: `${editName.trim() || editSource.name} · ${source.name}`,
-          indicatorType: source.indicator_type,
-          symbol: pair ? editLeg1.trim() : editTarget.trim(),
-          strategyId: editSource.id,
-          timeframe: '1m',
-          paramsJson: source.params_json ?? '{}',
-          unit: source.unit ?? '',
-          warningThreshold: source.warning_threshold ?? null,
-          criticalThreshold: source.critical_threshold ?? null,
-          enabled: true,
-        }).catch(() => undefined)
       }
       setEditSource(null)
       setError(`策略 ${editSource.id} 已更新；绑定柜台/账户不变`)

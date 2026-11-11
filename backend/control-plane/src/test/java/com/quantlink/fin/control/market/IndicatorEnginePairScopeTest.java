@@ -18,6 +18,11 @@ class IndicatorEnginePairScopeTest {
         mock(IndicatorMapper.class), strategies, mock(MarketDataBroadcaster.class),
         mock(StrategySignalService.class), mock(SystemAlertMapper.class));
 
+    {
+        when(strategies.findInstrument("ag2612")).thenReturn(Map.of("exchange", "SHFE"));
+        when(strategies.findInstrument("au2612")).thenReturn(Map.of("exchange", "SHFE"));
+    }
+
     @Test
     void pairSpreadUsesOnlyTheStrategysOwnVenue() {
         when(strategies.findStrategy("PAIR-A"))
@@ -29,6 +34,18 @@ class IndicatorEnginePairScopeTest {
         engine.onTick(tick("au2612", 999.0), "SIMNOW", "SHFE");
 
         assertEquals(50.0, engine.pairSpread("ag2612/au2612", "PAIR-A"));
+    }
+
+    @Test
+    void sameInstrumentOnAnotherExchangeDoesNotLeak() {
+        when(strategies.findStrategy("PAIR-D"))
+            .thenReturn(Map.of("bound_counterparty_id", "SIMVENUE"));
+
+        engine.onTick(tick("ag2612", 100.0), "SIMVENUE", "SHFE");
+        engine.onTick(tick("au2612", 50.0), "SIMVENUE", "SHFE");
+        engine.onTick(tick("au2612", 999.0), "SIMVENUE", "INE");
+
+        assertEquals(50.0, engine.pairSpread("ag2612/au2612", "PAIR-D"));
     }
 
     @Test

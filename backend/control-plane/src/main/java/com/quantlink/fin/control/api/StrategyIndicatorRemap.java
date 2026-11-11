@@ -1,9 +1,14 @@
 package com.quantlink.fin.control.api;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.quantlink.fin.control.config.RequestIdFilter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +24,7 @@ import java.util.Map;
  * values while the copy looked frozen. Fork must remap ids to the copies.</p>
  */
 public final class StrategyIndicatorRemap {
+    private static final Logger log = LoggerFactory.getLogger(StrategyIndicatorRemap.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private StrategyIndicatorRemap() {
@@ -66,7 +72,10 @@ public final class StrategyIndicatorRemap {
         try {
             return JSON.readTree(configJson == null || configJson.isBlank()
                 ? "{}" : configJson);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+        } catch (JsonProcessingException ex) {
+            log.warn("invalid strategy indicator config requestId={} length={}",
+                MDC.get(RequestIdFilter.MDC_KEY),
+                configJson == null ? 0 : configJson.length(), ex);
             return null;
         }
     }
