@@ -195,7 +195,7 @@ export default function AppShell() {
   useEffect(() => {
     const latest = alerts[0]?.alert_id ?? 0
     if (latest > 0 && latest !== previousAlertId.current) {
-      setMessage(`策略触发提醒：${alerts[0]?.strategy_id} · ${alerts[0]?.instrument_id}`)
+      setMessage(`策略触发提醒：${alerts[0]?.strategy_name ?? alerts[0]?.strategy_id} · ${alerts[0]?.instrument_id}`)
     }
     previousAlertId.current = latest
   }, [alerts])

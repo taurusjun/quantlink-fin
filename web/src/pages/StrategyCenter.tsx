@@ -1516,6 +1516,25 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
                 setActionMessage(ex instanceof Error ? ex.message : '停用失败')
               } finally { setActionBusy(false) }
             }}>停用策略</Button>
+          <Button size="small" variant="outlined" color="warning"
+            disabled={busy || actionBusy || !strategy.deploymentId || (!deploymentActive && !strategyRunning)}
+            onClick={async () => {
+              if (!strategy.deploymentId) return
+              if (!(await confirm({
+                title: '停止策略',
+                message: `停止策略 ${strategy.name}？\n停止后 actualState 将置为 STOPPED，之后才能删除。`,
+                confirmLabel: '停止',
+                danger: true,
+              }))) return
+              setActionBusy(true); setActionMessage('')
+              try {
+                await apiPost(`/api/v1/strategy-deployments/${strategy.deploymentId}/stop`, {})
+                setActionMessage('策略已停止（STOPPED）')
+                onRefresh()
+              } catch (ex) {
+                setActionMessage(ex instanceof Error ? ex.message : '停止失败')
+              } finally { setActionBusy(false) }
+            }}>停止策略</Button>
           <Button size="small" variant="outlined" onClick={() => liveAck(() => setVersionOpen(true), '更新版本')}
             disabled={busy}>更新版本</Button>
           <Button size="small" variant="outlined" onClick={onCopy} disabled={busy}>复制策略</Button>
@@ -1523,8 +1542,8 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, b
             onClick={() => liveAck(onEmergency, '停止并平仓')}
             disabled={busy}>停止并平仓</Button>
           <Button size="small" color="error" variant="text"
-            disabled={busy || actionBusy || strategyRunning}
-            title={strategyRunning ? '请先停止策略并等待 actualState=STOPPED' : undefined}
+            disabled={busy || actionBusy}
+            title={strategyRunning ? '删除前必须先停止策略，点击后后端会校验 actualState' : undefined}
             onClick={async () => {
               if (!(await confirm({
                 title: '删除策略',

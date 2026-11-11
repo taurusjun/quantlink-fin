@@ -4,10 +4,12 @@
 <mapper namespace="com.quantlink.fin.control.mapper.StrategyAlertMapper">
 
     <select id="list" resultType="java.util.Map">
-        SELECT a.alert_id, a.strategy_id, a.ors_id, a.account_id,
-               a.instrument_id, a.side, a.price, a.qty, a.reason,
-               a.status, a.created_at, a.acked_at, a.acked_by
+        SELECT a.alert_id, a.strategy_id,
+               COALESCE(NULLIF(s.config_json->>'displayName', ''), s.name) AS strategy_name,
+               a.ors_id, a.account_id, a.instrument_id, a.side, a.price,
+               a.qty, a.reason, a.status, a.created_at, a.acked_at, a.acked_by
         FROM strategy_alerts a
+        LEFT JOIN strategies s ON s.id = a.strategy_id
         <where>
             <if test="status != null">AND a.status = #{status}</if>
             <if test="today">

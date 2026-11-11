@@ -336,7 +336,7 @@ export default function Dashboard() {
               <Stack spacing={1}>
                 {alerts.slice(0, 5).map((alert) => (
                   <Box key={alert.alert_id}>
-                    <Typography variant="body2">{alert.strategy_id} · {alert.instrument_id}</Typography>
+                    <Typography variant="body2">{alert.strategy_name ?? alert.strategy_id} · {alert.instrument_id}</Typography>
                     <Typography variant="caption" color="text.secondary">
                       {alert.side} {alert.qty} @ {money(alert.price)} · {alert.reason}
                     </Typography>

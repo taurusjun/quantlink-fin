@@ -5,6 +5,7 @@ import { useMarketEvent } from './useMarketData'
 export type StrategyAlert = {
   alert_id: number
   strategy_id: string
+  strategy_name?: string | null
   ors_id: string | null
   account_id: string | null
   instrument_id: string

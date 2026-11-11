@@ -26,6 +26,7 @@ import {
 type StrategyAlert = {
   alert_id: number
   strategy_id: string
+  strategy_name?: string | null
   instrument_id: string
   side: string
   price: number
@@ -206,7 +207,10 @@ export default function Alerts() {
                         ? [...current, alert.alert_id]
                         : current.filter((id) => id !== alert.alert_id))} />
                   </TableCell>
-                  <TableCell>{alert.strategy_id}</TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{alert.strategy_name ?? alert.strategy_id}</Typography>
+                    <Typography variant="caption" color="text.secondary">{alert.strategy_id}</Typography>
+                  </TableCell>
                   <TableCell>{alert.instrument_id}</TableCell>
                   <TableCell>{alert.side}</TableCell>
                   <TableCell align="right">{alert.price.toFixed(2)}</TableCell>

@@ -233,6 +233,14 @@ export default function StrategyWizard() {
         version: 'v0.1.0',
         configJson: JSON.stringify({ ...config, displayName: name.trim() }),
       })
+      // The create API uses `name` as the stable strategy ID. Set the
+      // trader-facing display name separately so copy/new does not turn into
+      // a generated STRAT-... label in the strategy list.
+      await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}`, {
+        name: name.trim(),
+        strategyType: type,
+        configJson: JSON.stringify({ ...config, displayName: name.trim() }),
+      })
       if (type === 'futures_pair') {
         await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}/pair-config`, {
           leg1: underlying.trim(),

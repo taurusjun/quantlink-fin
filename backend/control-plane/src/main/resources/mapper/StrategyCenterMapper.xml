@@ -31,7 +31,9 @@
     </select>
 
     <sql id="strategySelect">
-        SELECT s.id, s.name, s.strategy_type, s.status, s.version,
+        SELECT s.id,
+               COALESCE(NULLIF(s.config_json->>'displayName', ''), s.name) AS name,
+               s.strategy_type, s.status, s.version,
                COALESCE(cv.config_json, s.config_json)::text AS config_json,
                CASE WHEN s.strategy_type = 'futures_pair'
                     THEN COALESCE(NULLIF((COALESCE(cv.config_json, s.config_json))->>'leg1', ''),

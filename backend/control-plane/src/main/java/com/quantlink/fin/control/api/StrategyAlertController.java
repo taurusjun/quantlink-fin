@@ -34,7 +34,7 @@ public class StrategyAlertController {
     }
 
     private static final String[] ALERT_COLUMNS = {
-        "alert_id", "strategy_id", "ors_id", "account_id",
+        "alert_id", "strategy_id", "strategy_name", "ors_id", "account_id",
         "instrument_id", "side", "price", "qty", "reason",
         "status", "created_at", "acked_at", "acked_by"
     };
