@@ -95,11 +95,13 @@ public class TradingCalendarController {
             ? Math.max(0, Duration.between(now, activeCloseAt).toMinutes()) : null;
         String nextOpen = null;
         String nextOpenLabel = null;
+        LocalDateTime nextOpenAt = null;
         for (InstrumentSessionService.Phase phase : sessionService.phases(instrumentId)) {
             if (!phase.tradable()) continue;
             LocalDateTime candidate = now.toLocalDate().atTime(phase.start());
             if (!candidate.isAfter(now)) candidate = candidate.plusDays(1);
-            if (nextOpen == null || candidate.isBefore(now.toLocalDate().atTime(parse(nextOpen)))) {
+            if (nextOpenAt == null || candidate.isBefore(nextOpenAt)) {
+                nextOpenAt = candidate;
                 nextOpen = phase.start().format(TIME);
                 nextOpenLabel = phase.label();
             }
