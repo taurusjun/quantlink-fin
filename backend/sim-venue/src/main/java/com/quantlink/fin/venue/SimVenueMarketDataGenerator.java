@@ -3,6 +3,8 @@ package com.quantlink.fin.venue;
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataPublisher;
 import io.aeron.Aeron;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,8 @@ import java.util.concurrent.TimeUnit;
  * quotes for the configured instruments with wall-clock timestamps.</p>
  */
 final class SimVenueMarketDataGenerator implements AutoCloseable {
+    private static final Logger log =
+        LoggerFactory.getLogger(SimVenueMarketDataGenerator.class);
 
     record Instrument(String id, double basePrice, double tickSize) {
     }
@@ -87,6 +91,8 @@ final class SimVenueMarketDataGenerator implements AutoCloseable {
         // a driver/subscriber churn; recreate it instead of publishing into the
         // void forever.
         if (publishFailures > 100) {
+            log.warn("[sim-venue-md] reset publication after {} failures: last={} {}",
+                publishFailures, publisher.lastResult(), publisher.diagnostics());
             publishFailures = 0;
             try {
                 publisher.close();

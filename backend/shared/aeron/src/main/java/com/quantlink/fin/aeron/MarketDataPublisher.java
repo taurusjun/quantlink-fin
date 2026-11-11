@@ -7,6 +7,7 @@ import org.agrona.concurrent.UnsafeBuffer;
 
 public final class MarketDataPublisher implements AutoCloseable {
     private final Publication publication;
+    private volatile long lastResult;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
 
@@ -18,21 +19,38 @@ public final class MarketDataPublisher implements AutoCloseable {
         this.publication = aeron.addPublication(channel, streamId);
     }
 
+    /** Last offer result (negative Aeron code when the sample was dropped). */
+    public long lastResult() {
+        return lastResult;
+    }
+
+    /** Publication state captured when a reset is needed. */
+    public String diagnostics() {
+        return "connected=" + publication.isConnected()
+            + " pos=" + publication.position()
+            + " termBufferLength=" + publication.termBufferLength()
+            + " channel=" + publication.channel()
+            + " stream=" + publication.streamId();
+    }
+
     public long publish(MarketDataMessage message) {
         int length = MarketDataCodec.encode(message, buffer, 0);
         long result = Publication.NOT_CONNECTED;
         for (int attempt = 0; attempt < 100; attempt++) {
             result = publication.offer(buffer, 0, length);
             if (result >= 0) {
+                lastResult = result;
                 return result;
             }
             if (result == Publication.NOT_CONNECTED || result == Publication.CLOSED) {
                 // A stopped/restarted consumer must never wedge the feed thread.
                 // Drop this sample; the next tick will retry.
+                lastResult = result;
                 return result;
             }
             idle.idle();
         }
+        lastResult = result;
         return result;
     }
 
