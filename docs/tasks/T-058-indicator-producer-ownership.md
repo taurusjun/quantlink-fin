@@ -990,6 +990,256 @@ SIMNOW 写在 scope 里
 策略只引用 scope，不参与计算
 ```
 
+### 3.12 指标定义命名规则
+
+`EMA(au2612, 13, 1m)` 适合展示，但不适合做：
+
+- 数据库主键
+- URL path
+- 文件/日志 key
+- 唯一索引
+- 跨系统交换 ID
+
+#### 三个名称分开
+
+```text
+definition_id    不透明 ID，永不复用
+name_key         安全字符的规范化 key，用于唯一约束
+display_name     人类可读名称，可以含括号、逗号、中文
+```
+
+示例：
+
+```text
+definition_id = def_01J9Z6Y8K4QW3
+name_key      = ema_shfe_au2612_1m_p13_last_7f3c2a91
+display_name  = EMA(au2612, period=13, field=last, timeframe=1m)
+short_name    = EMA(au2612, 13, 1m)
+```
+
+#### 名称不是身份
+
+不要把 `display_name` 反向解析成参数。参数以结构化字段为准：
+
+```json
+{
+  "operator": "EMA",
+  "exchange": "SHFE",
+  "instrumentId": "au2612",
+  "timeframe": "1m",
+  "params": {
+    "period": 13,
+    "field": "last"
+  }
+}
+```
+
+后端根据这些字段生成 `name_key` 和 `display_name`。  
+API 不应要求客户端传一个完整名称再解析。
+
+#### 定义 key 的规范化
+
+参与 key 的字段：
+
+```text
+operator_code
+exchange
+instrument_id
+timeframe
+effective_params
+```
+
+不参与 key 的字段：
+
+```text
+display_name
+color
+thresholds
+counterparty_id
+strategy_id
+producer_id
+created_at
+```
+
+因为柜台和策略属于 scope，不属于定义。
+
+规范化步骤：
+
+1. `exchange` 用交易所主数据规范为大写，例如 `SHFE`
+2. `instrument_id` 用合约主数据规范，不做字符串猜测
+3. `timeframe` 用枚举，例如 `1m`，不允许 `60s`/`1min` 混用
+4. `params` 合并算子默认值，得到 effective params
+5. 数字用 `BigDecimal.stripTrailingZeros()`，`13` 和 `13.0` 归一
+6. 枚举值转小写并校验
+7. 按算子 schema 定义的参数顺序排序，不依赖 JSON map 顺序
+8. 生成 canonical JSON，再计算 SHA-256
+
+```text
+canonical =
+EMA|SHFE|au2612|1m|field=last|period=13
+
+hash = sha256(canonical).substring(0, 8)
+```
+
+#### 安全 name_key 生成
+
+```text
+name_key =
+  slug(operator)
+  + "_" + slug(exchange)
+  + "_" + slug(instrument)
+  + "_" + slug(timeframe)
+  + "_" + slug(重要参数可选)
+  + "_" + hash8
+```
+
+其中 `slug` 只保留：
+
+```text
+a-z 0-9 -
+```
+
+其他字符统一替换为 `-`，连续 `-` 合并，首尾 `-` 去掉。  
+因此 `name_key` 天然适合 URL、日志、文件、索引。
+
+示例：
+
+```text
+EMA + SHFE + au2612 + 1m + period=13 + field=last
+-> ema_shfe_au2612_1m_p13_last_7f3c2a91
+```
+
+hash 后缀保证：
+
+- 参数值含任意字符也不会破坏 key
+- 参数很长也不会超过字段长度
+- 不同参数不会因为 slug 截断而碰撞
+- 参数顺序不同但语义相同，得到同一个 key
+
+#### display_name 生成模板
+
+基础指标：
+
+```text
+<OPERATOR>(<instrument>, <param>=<value>, ..., timeframe=<timeframe>)
+```
+
+示例：
+
+```text
+EMA(au2612, period=13, field=last, timeframe=1m)
+```
+
+短名称可以按算子 schema 使用位置参数：
+
+```text
+EMA(au2612, 13, 1m)
+```
+
+但短名称只用于展示，不参与唯一性判断。
+
+多腿指标：
+
+```text
+SPREAD(leg1=au2612, leg2=ag2612, timeframe=1m)
+```
+
+期权指标：
+
+```text
+OPT_ATM_IV(underlying=au2612, timeframe=1m)
+OPT_25D_RR(underlying=au2612, expiry=2612, timeframe=1m)
+```
+
+scope 显示名：
+
+```text
+<display_name> @ <counterparty>
+```
+
+例如：
+
+```text
+EMA(au2612, period=13, field=last, timeframe=1m) @ SIMNOW
+```
+
+`@ SIMNOW` 是派生展示，不单独存入定义名。
+
+#### 唯一约束
+
+```sql
+-- 定义语义唯一
+CREATE UNIQUE INDEX uq_indicator_definition_key
+ON indicator_definition (definition_key);
+
+-- 展示名规范化后唯一
+CREATE UNIQUE INDEX uq_indicator_definition_name
+ON indicator_definition (name_key);
+```
+
+规则：
+
+- 相同 `definition_key`：复用已有定义，不重复创建
+- 相同 `name_key` 但不同语义：返回 `409 Conflict`
+- `display_name` 可以修改，但不能改变 `definition_id`/`definition_key`
+- 修改参数必须创建新定义，不能原地改语义
+
+#### API 设计
+
+创建请求只接收结构化字段：
+
+```json
+{
+  "operator": "EMA",
+  "exchange": "SHFE",
+  "instrumentId": "au2612",
+  "timeframe": "1m",
+  "params": {"period": 13, "field": "last"}
+}
+```
+
+后端返回：
+
+```json
+{
+  "id": "def_01J9Z6Y8K4QW3",
+  "definitionKey": "ema_shfe_au2612_1m_p13_last_7f3c2a91",
+  "displayName": "EMA(au2612, period=13, field=last, timeframe=1m)"
+}
+```
+
+不要接受客户端直接提交：
+
+```text
+name = "EMA(au2612, 13, 1m)"
+```
+
+然后从字符串反解参数。  
+名称是输出，不是输入。
+
+#### 实现位置
+
+新增：
+
+```text
+IndicatorOperatorSchema       参数类型/default/顺序
+IndicatorNameGenerator        display_name + name_key
+IndicatorDefinitionKeyFactory definition_key + hash
+IndicatorNameNormalizer       NFKC/trim/casefold
+```
+
+`IndicatorController.create` 改为：
+
+```text
+校验结构化参数
+-> 生成 definition_key
+-> 查重
+-> 生成 name_key/display_name
+-> 插入
+```
+
+当前 `IndicatorController` 直接接收 `id`/`name`/`symbol`/`paramsJson`，需要改成后端生成标识，避免客户端传入特殊字符和伪造 ID。
+
 ## 4. 测试矩阵
 
 ### 4.1 当前测试缺口
