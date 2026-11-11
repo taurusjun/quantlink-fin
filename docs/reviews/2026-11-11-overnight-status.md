@@ -141,5 +141,9 @@ SimLocal 遗留的 `SimMdPublisher`（`qf-sim-long → 1001`）已删除：
 - `ors_instances.md_channel` 恢复默认 `aeron:ipc`（64KB term 在小 term 轮转下会冻结发布位置）；
 - 消费端保留 synthetic 过期过滤（>60s 丢弃），作为回放场景的兜底。
 
-验证：1001 上 `ag2612/au2612` 的 tick age < 1s；控制面 scoped tick age 8s；
-`PAIR-SIMVENUE-MW9C01BR-PAIR_SPREAD = 10923.77`（16:36:49），链路恢复。
+验证：1001 上 `ag2612/au2612` 的 tick age < 1s；控制面 scoped tick age 0.1s；
+`PAIR-SIMVENUE-MW9C01BR-PAIR_SPREAD = 10889.37`（17:19:12），链路恢复。
+
+补充：venue 的 IPC publication 在运行约 2 分钟后会再次冻结（`offer` 持续失败）。
+`SimVenueMarketDataGenerator` 现在连续失败 100 次就关闭并重建 publication，已实测
+跨过该时间点后仍持续发布。

@@ -33,7 +33,11 @@ final class SimVenueMarketDataGenerator implements AutoCloseable {
         new Instrument("au2612P900", 6.80, 0.01)
     );
 
-    private final MarketDataPublisher publisher;
+    private final Aeron aeron;
+    private final String channel;
+    private final int stream;
+    private MarketDataPublisher publisher;
+    private int publishFailures;
     private final List<Instrument> instruments;
     private final ScheduledExecutorService scheduler;
     private final Map<String, Double> lastPrices = new ConcurrentHashMap<>();
@@ -41,6 +45,9 @@ final class SimVenueMarketDataGenerator implements AutoCloseable {
 
     SimVenueMarketDataGenerator(Aeron aeron, String channel, int stream,
                                 List<Instrument> instruments) {
+        this.aeron = aeron;
+        this.channel = channel;
+        this.stream = stream;
         this.publisher = new MarketDataPublisher(aeron, channel, stream);
         this.instruments = List.copyOf(instruments);
         this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -71,8 +78,22 @@ final class SimVenueMarketDataGenerator implements AutoCloseable {
                 bidQtys[level] = 5 + random.nextInt(20);
                 askQtys[level] = 5 + random.nextInt(20);
             }
-            publisher.publish(new MarketDataMessage(instrument.id(), now, last, 0, 0,
+            long result = publisher.publish(new MarketDataMessage(
+                instrument.id(), now, last, 0, 0,
                 bidPrices, bidQtys, askPrices, askQtys, true));
+            publishFailures = result >= 0 ? 0 : publishFailures + 1;
+        }
+        // Aeron occasionally leaves an IPC publication in a closed state after
+        // a driver/subscriber churn; recreate it instead of publishing into the
+        // void forever.
+        if (publishFailures > 100) {
+            publishFailures = 0;
+            try {
+                publisher.close();
+            } catch (RuntimeException ignored) {
+                // already closed
+            }
+            publisher = new MarketDataPublisher(aeron, channel, stream);
         }
     }
 
