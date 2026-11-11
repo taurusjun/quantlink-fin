@@ -45,7 +45,8 @@ public class IndicatorEngine {
      * compute a SimShengli/SimVenue strategy's spread.
      */
     private final Map<String, MarketDataService.Tick> scopedTicks = new ConcurrentHashMap<>();
-    private final Map<String, CachedScope> strategyScopes = new ConcurrentHashMap<>();
+    /** Only the qf-indicator-engine worker accesses this map. */
+    private final Map<String, CachedScope> strategyScopes = new HashMap<>();
     private final Map<String, String> instrumentExchanges = new HashMap<>();
     private final Map<String, Deque<Double>> pairHistory = new HashMap<>();
     private final Map<String, Long> latencyChecked = new HashMap<>();
@@ -59,6 +60,9 @@ public class IndicatorEngine {
     private volatile boolean running;
     private Thread worker;
     private long definitionsAt;
+    private long lastScopedSweepAt;
+    private static final long SCOPED_TICK_TTL_MS = 30_000;
+    private static final long SCOPED_SWEEP_INTERVAL_MS = 60_000;
     private static final Set<String> LEGACY_IDS = Set.of(
         "spread_au", "fut_ema_au", "delta_pf", "vega_pf");
 
@@ -106,6 +110,7 @@ public class IndicatorEngine {
     private void run() {
         while (running || !queue.isEmpty()) {
             try {
+                sweepScopedTicks(System.currentTimeMillis());
                 MarketDataService.Tick tick = queue.poll(250, TimeUnit.MILLISECONDS);
                 if (tick != null) processTick(tick);
             } catch (InterruptedException ex) {
@@ -285,7 +290,18 @@ public class IndicatorEngine {
     }
 
     private static boolean fresh(MarketDataService.Tick tick, long now) {
-        return tick.timestampMs() <= 0 || now - tick.timestampMs() <= 30_000;
+        return !stale(tick, now);
+    }
+
+    private static boolean stale(MarketDataService.Tick tick, long now) {
+        return tick.timestampMs() > 0 && now - tick.timestampMs() > SCOPED_TICK_TTL_MS;
+    }
+
+    /** Worker-only sweep; removes venue ticks no longer usable by pair indicators. */
+    private void sweepScopedTicks(long now) {
+        if (now - lastScopedSweepAt < SCOPED_SWEEP_INTERVAL_MS) return;
+        lastScopedSweepAt = now;
+        scopedTicks.entrySet().removeIf(entry -> stale(entry.getValue(), now));
     }
 
     /** The indicator's owner strategy decides which venue's ticks are valid. */
