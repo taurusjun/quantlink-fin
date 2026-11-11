@@ -452,6 +452,37 @@ public class StrategyCenterController {
         return quotes;
     }
 
+    /** Single trader-facing state; desired/actual remain available for ops. */
+    static String runState(Map<String, Object> row) {
+        if (row.get("deployment_id") == null) return "UNDEPLOYED";
+        String actual = upper(row.get("actual_state"));
+        String desired = upper(row.get("desired_state"));
+        String status = upper(row.get("status"));
+        String deploymentStatus = upper(row.get("deployment_status"));
+        String deploymentState = upper(row.get("deployment_state"));
+        if (actual.equals("FAILED") || actual.equals("ERROR") || status.equals("FAILED")) {
+            return "ERROR";
+        }
+        if (actual.equals("HALTED")) return "HALTED";
+        if (actual.equals("STOPPING")) return "STOPPING";
+        if (actual.equals("STOPPED")) {
+            if (deploymentStatus.equals("BOUND") || deploymentState.equals("INACTIVE")) {
+                return "INACTIVE";
+            }
+            return "STOPPED";
+        }
+        if (actual.equals("STARTING")
+            || (desired.equals("RUNNING") && actual.equals("UNKNOWN"))) {
+            return "STARTING";
+        }
+        if (actual.equals("RUNNING")) return "ACTIVE";
+        return "INACTIVE";
+    }
+
+    private static String upper(Object value) {
+        return value == null ? "" : String.valueOf(value).toUpperCase();
+    }
+
     private Map<String, Object> strategyView(Map<String, Object> row) {
         String id = string(row.get("id"));
         Map<String, Object> out = new LinkedHashMap<>();
@@ -471,6 +502,7 @@ public class StrategyCenterController {
         out.put("deploymentId", row.get("deployment_id"));
         out.put("generation", row.get("generation"));
         out.put("actualState", row.get("actual_state"));
+        out.put("runState", runState(row));
         out.put("accountId", row.get("bound_account_id"));
         out.put("accountName", row.get("account_name"));
         out.put("counterpartyId", row.get("bound_counterparty_id"));

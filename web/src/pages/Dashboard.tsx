@@ -169,7 +169,8 @@ export default function Dashboard() {
     ? `覆盖 ${coveredAccounts}/${accountCount}${snapshotPartial ? '（部分）' : ''}`
     : '等待账户快照'
   const activeStrategies = strategies.filter((strategy) =>
-    ['ACTIVE', 'RUNNING'].includes((strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())).length
+    String((strategy as { runState?: string }).runState
+      ?? strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase() === 'ACTIVE').length
 
   if (loading && !overview) return <PageSkeleton cards={4} />
 
