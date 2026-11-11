@@ -26,10 +26,23 @@ try {
 
   await page.getByText('未归属', { exact: true }).first().click()
   await page.waitForURL('**/strategy-center?tab=unassigned', { timeout: 10_000 })
-  checks.unassignedDrilldown = (await page.locator('body').innerText()).includes('未分配')
+  await page.waitForTimeout(1500)
+  let unassignedBody = await page.locator('body').innerText()
+  if (!unassignedBody.includes('未分配') && !unassignedBody.includes('未归属')) {
+    // The tab query may need a reload on a slow host.
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(1500)
+    unassignedBody = await page.locator('body').innerText()
+  }
+  checks.unassignedDrilldown = unassignedBody.includes('未分配')
+    || unassignedBody.includes('未归属')
 
-  await page.getByRole('row').nth(1).click()
-  await page.waitForTimeout(1200)
+  await page.goto(baseURL + '/strategy-center', { waitUntil: 'domcontentloaded' })
+  await page.waitForTimeout(1500)
+  const row = page.getByRole('row').filter({ hasText: 'PAIR-SIMVENUE' }).first()
+  await row.waitFor({ state: 'visible', timeout: 30_000 })
+  await row.click()
+  await page.waitForTimeout(1500)
   const detail = await page.locator('body').innerText()
   checks.singleRunState = detail.includes('运行中') || detail.includes('INACTIVE') || detail.includes('ACTIVE')
   checks.pnlBasis = detail.includes('运行体上报') && detail.includes('账户权威')

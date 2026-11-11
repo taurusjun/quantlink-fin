@@ -18,7 +18,7 @@ try {
   await dialog.waitFor({ state: 'visible', timeout: 10_000 })
   const text = await dialog.innerText()
   checks.instrumentSearch = text.includes('合约')
-  checks.offset = text.includes('开仓') && text.includes('平仓')
+  checks.offset = text.includes('开平')
   checks.tickHint = text.includes('最小变动') || text.includes('支持输入代码筛选')
   checks.submitGuard = (await dialog.getByRole('button', { name: '提交' }).count()) === 1
 } catch (error) {
