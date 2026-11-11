@@ -413,7 +413,7 @@
 
 ## 5. 已知缺陷（本次实测发现）
 
-### DEF-2026-11-11-01 启用指标可能既无 value 也无 status
+### DEF-2026-11-11-01 启用指标可能既无 value 也无 status（已修复 2026-11-11 18:10）
 
 - 现象：`GET /api/v1/indicators` 中 `enabled=true` 的
   `STRAT-SIMNOW-PAIR-VEDO8-delta-1`、`STRAT-SIMNOW-PAIR2-VFKM4-delta-1`
@@ -422,10 +422,11 @@
   `T-030 TC-068/TC-070` 的“不得显示空白”。
 - 断言位置：`tools/testing/checks/api_readonly_check.py` 的
   `启用指标要么有 value 要么 status=NO_DATA` 与 `status 在 OK/WARN/CRIT/NO_DATA/STALE 内`。
-- 建议：INSERT 时默认 `status='NO_DATA'`；或在读取层对 null 归一。
-  修复后从 `KNOWN_DEFECTS` 中删除这两条。
+- 修复：`IndicatorMapper` 读取层 `COALESCE(v.status,'NO_DATA')`；两条 DELTA 指标现在返回
+  `status=NO_DATA`（生产者仍未实现，待产品决定是否补控制面聚合）。
+- 待办：从 `KNOWN_DEFECTS` 删除这两条（探测脚本下次运行时确认）。
 
-### DEF-2026-11-11-02 告警去重实际失效
+### DEF-2026-11-11-02 告警去重实际失效（已修复 2026-11-11 18:05）
 
 - 现象：190 上同一策略/合约/方向连续产生 50+ 条 `status=NEW` 告警，
   `reason` 形如 `PAIR order rejected: local risk snapshot is stale; loaded=true ageMs=153989 maxAgeMs=15000`。
