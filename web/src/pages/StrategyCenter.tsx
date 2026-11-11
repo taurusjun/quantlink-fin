@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import { cloneIndicatorsForStrategy } from '../utils/indicatorCopies'
 import { scopedTickKey, useMarketData, type StrategyPnl } from '../hooks/useMarketData'
+import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
 import { useConfirm } from '../components/ConfirmDialog'
 import {
@@ -826,7 +827,7 @@ export default function StrategyCenter() {
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
-          <Chip size="small" label={`快照 ${overview?.generatedAt?.slice(11, 19) ?? '-'}`} />
+          <Chip size="small" label={`快照 ${formatDateTime(overview?.generatedAt)}`} />
           <Button size="small" variant="outlined"
             onClick={() => navigate('/strategy-center/new')}>新建策略</Button>
           <Button size="small" variant="outlined" onClick={openManual}>手工下单</Button>
@@ -1388,6 +1389,18 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
       String(strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())
     || ['ACTIVE', 'RUNNING'].includes(String(strategy.strategyStatus ?? '').toUpperCase())
   const { strategyPnl, indicators: liveIndicators, connected, ticks } = useMarketData()
+  const openVersion = () => {
+    const running = ['ACTIVE', 'RUNNING', 'STARTING', 'DEPLOYING', 'UNKNOWN'].includes(
+      String(strategy.actualState ?? '').toUpperCase())
+      || ['ACTIVE', 'DEPLOYING'].includes(
+        String(strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())
+    if (!running && !strategy.deploymentId) {
+      onEdit()
+      return
+    }
+    setVersionConfig(strategy.configJson ?? '{}')
+    setVersionOpen(true)
+  }
   const livePnl = strategyPnl[strategy.id]
   const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
@@ -1489,7 +1502,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
           <Button size="small" onClick={() => navigate(`/orders?strategyId=${encodeURIComponent(strategy.id)}`)}>
             订单 / 成交
           </Button>
-          <Button size="small" variant="contained" onClick={() => liveAck(onEdit, '编辑策略')}
+          <Button size="small" variant="contained" onClick={() => liveAck(openVersion, '编辑策略')}
             disabled={busy}>编辑策略</Button>
           <Button size="small" variant="contained" color="success"
             disabled={busy || actionBusy || deploymentActive || !strategy.deploymentId}
@@ -1536,7 +1549,8 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
                 setActionMessage(ex instanceof Error ? ex.message : '停止失败')
               } finally { setActionBusy(false) }
             }}>停止策略</Button>
-          <Button size="small" variant="outlined" onClick={() => liveAck(() => setVersionOpen(true), '更新版本')}
+          <Button size="small" variant="outlined"
+            onClick={() => liveAck(() => { setVersionConfig(strategy.configJson ?? '{}'); setVersionOpen(true) }, '更新版本')}
             disabled={busy}>更新版本</Button>
           <Button size="small" variant="outlined" onClick={onCopy} disabled={busy}>复制策略</Button>
           <Button size="small" color="error" variant="outlined"

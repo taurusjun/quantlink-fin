@@ -164,6 +164,10 @@ export default function Dashboard() {
     ?? Object.values(accountSnapshots).reduce((sum, row) => sum + row.available, 0)
   const margin = portfolio?.margin
     ?? Object.values(accountSnapshots).reduce((sum, row) => sum + row.margin, 0)
+  const snapshotPartial = accountCount > 0 && coveredAccounts < accountCount
+  const accountHint = accountCount > 0
+    ? `覆盖 ${coveredAccounts}/${accountCount}${snapshotPartial ? '（部分）' : ''}`
+    : '等待账户快照'
   const activeStrategies = strategies.filter((strategy) =>
     ['ACTIVE', 'RUNNING'].includes((strategy.deploymentState ?? strategy.deploymentStatus ?? '').toUpperCase())).length
 
@@ -202,8 +206,8 @@ export default function Dashboard() {
         <Metric label="未归属" value={`${overview?.summary.unassignedCount ?? 0} / ${overview?.summary.unassignedQty ?? 0} 手`}
           tone={(overview?.summary.unassignedCount ?? 0) > 0 ? 'warning.main' : undefined}
           hint="账户持仓减策略/手工" />
-        <Metric label="柜台权益" value={equity == null ? '—' : money(equity)}
-          hint={`可用 ${money(available)} · 保证金 ${money(margin)}`} />
+        <Metric label="柜台权益" value={equity == null ? '—' : `${snapshotPartial ? '~' : ''}${money(equity)}`}
+          hint={`${accountHint} · 可用 ${money(available)} · 保证金 ${money(margin)}`} />
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 340px' }, gap: 2 }}>

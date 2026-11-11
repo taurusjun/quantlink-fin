@@ -88,6 +88,7 @@ for (const target of pages) {
   page.on('response', onResponse)
   let body = ''
   let failure = ''
+  let tableMismatch = ''
   try {
     await page.goto(target.path, { waitUntil: 'domcontentloaded', timeout: 45_000 })
     // The SHADOW host is heavily loaded: wait up to 10s for the page component
@@ -99,6 +100,18 @@ for (const target of pages) {
       const ready = target.marker ? body.includes(target.marker) : body.length > 200
       if (ready) break
     } while (Date.now() < deadline)
+    if (target.path === '/execution') {
+      tableMismatch = await page.evaluate(() => {
+        for (const table of document.querySelectorAll('table')) {
+          const heads = table.querySelectorAll('thead th').length
+          const firstRow = table.tBodies[0]?.rows[0]
+          if (firstRow && firstRow.cells.length !== heads) {
+            return `${heads} headers vs ${firstRow.cells.length} cells`
+          }
+        }
+        return ''
+      })
+    }
   } catch (error) {
     failure = String(error).split('\n')[0]
   }
@@ -111,12 +124,13 @@ for (const target of pages) {
     : 0
 
   const ok = !failure && markerOk && errors.length === 0 && serverErrors.length === 0
-    && venueSelectorCount === 0
+    && venueSelectorCount === 0 && !tableMismatch
   results.push({
     path: target.path,
     core: Boolean(target.core),
     ok,
     markerOk,
+    tableMismatch,
     bodyLength: body.length,
     errors,
     serverErrors,

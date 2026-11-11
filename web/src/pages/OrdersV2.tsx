@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
-import { apiGet } from '../api/client'
+import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import {
   Alert, Box, Button, Card, Chip, Divider, MenuItem, Stack, Tab, Table, TableBody,
@@ -9,6 +9,7 @@ import {
 } from '@mui/material'
 
 type Order = {
+  id: number
   client_order_id: number
   account_id: string
   strategy_id?: string | null
@@ -95,22 +96,22 @@ export default function OrdersV2() {
       .catch(() => setStrategies([]))
   }, [])
 
+  // Positions feed the tab badge; load them on mount so the count is never 0.
   useEffect(() => {
-    if (tab !== 2) return
     let cancelled = false
-    setLoading(true)
-    setError('')
     apiGet<PositionRow[]>('/api/v1/positions')
       .then((data) => {
         if (!cancelled) setPositions(accountId ? data.filter((row) => row.account_id === accountId) : data)
       })
-      .catch((ex) => { if (!cancelled) setError(ex instanceof Error ? ex.message : '持仓加载失败') })
-      .finally(() => { if (!cancelled) setLoading(false) })
+      .catch(() => { /* the positions tab shows the error when opened */ })
     return () => { cancelled = true }
-  }, [tab, accountId])
+  }, [accountId])
 
   useEffect(() => {
-    if (tab === 2) return
+    if (tab === 2) {
+      setLoading(false)
+      return
+    }
     let cancelled = false
     setLoading(true)
     setError('')
@@ -143,6 +144,23 @@ export default function OrdersV2() {
     })
     return () => { cancelled = true }
   }, [tab, page, size, accountId, strategyId, status, range])
+
+  const [cancelStates, setCancelStates] = useState<Record<number, string>>({})
+  const cancelOrder = async (order: Order) => {
+    setCancelStates((current) => ({ ...current, [order.id]: '撤单中' }))
+    try {
+      const result = await apiPost<{ canceled: boolean; status: string }>(
+        `/api/v1/strategy/orders/${order.id}/cancel`, {})
+      const next = result.canceled ? 'CANCEL_REQUESTED' : `CANCEL_FAILED(${result.status})`
+      setCancelStates((current) => ({ ...current, [order.id]: result.canceled ? '撤单已发' : '撤单失败' }))
+      setOrders((current) => current.map((row) =>
+        row.id === order.id ? { ...row, status: next } : row))
+    } catch (ex) {
+      setCancelStates((current) => ({
+        ...current, [order.id]: ex instanceof Error ? ex.message : '撤单失败',
+      }))
+    }
+  }
 
   const updateStrategy = (value: string) => {
     setStrategyId(value)
@@ -246,6 +264,7 @@ export default function OrdersV2() {
               <TableCell>合约</TableCell><TableCell>方向</TableCell><TableCell align="right">价格</TableCell>
               <TableCell align="right">数量/成交</TableCell><TableCell>状态</TableCell>
               <TableCell>来源/柜台</TableCell><TableCell>环境</TableCell><TableCell>时间</TableCell>
+              <TableCell>操作</TableCell>
             </TableRow></TableHead>
             <TableBody>
               {orders.map((order) => (
@@ -261,9 +280,22 @@ export default function OrdersV2() {
                   <TableCell>{order.source} · {order.venue}</TableCell>
                   <TableCell>{order.environment ?? '-'}</TableCell>
                   <TableCell>{order.created_at}</TableCell>
+                  <TableCell>
+                    {['OPEN', 'NEW', 'PARTIAL'].includes(order.status) ? (
+                      <Button size="small" variant="outlined" color="warning"
+                        disabled={cancelStates[order.id] === '撤单中'}
+                        onClick={() => cancelOrder(order)}>撤单</Button>
+                    ) : <Typography variant="caption" color="text.secondary">
+                      {cancelStates[order.id] ?? '—'}
+                    </Typography>}
+                    {cancelStates[order.id] && ['OPEN', 'NEW', 'PARTIAL'].includes(order.status)
+                      && <Typography variant="caption" display="block" color="text.secondary">
+                        {cancelStates[order.id]}
+                      </Typography>}
+                  </TableCell>
                 </TableRow>
               ))}
-              {!orders.length && <TableRow><TableCell colSpan={11}>没有订单</TableCell></TableRow>}
+              {!orders.length && <TableRow><TableCell colSpan={12}>没有订单</TableCell></TableRow>}
             </TableBody>
           </Table>
         ) : tab === 1 ? (

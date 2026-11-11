@@ -187,7 +187,7 @@ public class TradingController {
         });
         if (deployed) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "strategy is deployed; create a new version instead of editing the live config");
+                "策略已部署，不能直接修改生效配置；请使用“更新版本”创建新版本");
         }
         String actor = principal == null ? "system" : principal.getName();
         String parent = String.valueOf(existing.getOrDefault("current_version",

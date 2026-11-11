@@ -284,7 +284,6 @@ export default function Execution() {
                     <TableCell>主机</TableCell>
                     <TableCell>版本</TableCell>
                     <TableCell>状态</TableCell>
-                    <TableCell>账户登录</TableCell>
                     <TableCell>心跳</TableCell>
                   </TableRow>
                 </TableHead>
@@ -315,6 +314,7 @@ export default function Execution() {
                     <TableCell>Agent</TableCell>
                     <TableCell>Adapter</TableCell>
                     <TableCell>状态</TableCell>
+                    <TableCell>登录</TableCell>
                     <TableCell>PID</TableCell>
                     <TableCell>心跳</TableCell>
                     <TableCell align="right">Fencing</TableCell>

@@ -21,8 +21,24 @@ export function formatGreek(value: number | null | undefined, digits = 2): strin
 export function formatDateTime(value: number | string | Date | null | undefined): string {
   if (value == null) return dash
   const date = value instanceof Date ? value : new Date(value)
-  return Number.isNaN(date.getTime()) ? dash
-    : date.toLocaleString('zh-CN', { hour12: false })
+  if (Number.isNaN(date.getTime())) return dash
+  const text = date.toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    hour12: false,
+  })
+  return `${text} CST`
+}
+
+/** Round a price to the instrument tick size (order entry must not send 866.5739...). */
+export function roundToTick(price: number, tickSize: number): number {
+  if (!Number.isFinite(price) || !Number.isFinite(tickSize) || tickSize <= 0) return price
+  return Math.round(price / tickSize) * tickSize
+}
+
+export function isTickAligned(price: number, tickSize: number): boolean {
+  if (!Number.isFinite(price) || !Number.isFinite(tickSize) || tickSize <= 0) return false
+  const steps = price / tickSize
+  return Math.abs(steps - Math.round(steps)) < 1e-6
 }
 
 export function formatAge(ms: number | null | undefined): string {
