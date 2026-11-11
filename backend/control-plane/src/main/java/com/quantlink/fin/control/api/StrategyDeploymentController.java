@@ -260,6 +260,10 @@ public class StrategyDeploymentController {
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown deployment: " + id);
         }
+        // A stopped deployment must also make the strategy status match the
+        // actual state; otherwise the trader-facing delete guard keeps showing
+        // ACTIVE after a successful stop.
+        mapper.pauseStrategyIfNoActiveDeployments(id);
         // P1-12: stopping a strategy is high risk and must be auditable.
         auditMapper.insert(operator, "DEPLOY_STOP", String.valueOf(id), "{}");
         return Map.of("deploymentId", id, "status", "STOPPED");

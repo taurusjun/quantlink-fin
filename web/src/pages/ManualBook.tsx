@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
 import { useConfirm } from '../components/ConfirmDialog'
+import { scopedTickKey, useMarketData } from '../hooks/useMarketData'
 import {
   Alert, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent,
   DialogTitle, Divider, FormControlLabel, MenuItem, Stack, Switch, Tab,
@@ -106,6 +107,7 @@ const isOpen = (status: string) =>
 
 export default function ManualBook() {
   const confirm = useConfirm()
+  const { ticks } = useMarketData()
   const [data, setData] = useState<Overview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -143,6 +145,13 @@ export default function ManualBook() {
   const [reduceState, setReduceState] = useState<Record<string, string>>({})
   const [reduceBusy, setReduceBusy] = useState(false)
 
+  const venueForAccount = (account: string) => {
+    if (account.startsWith('SIMVENUE')) return 'SIMVENUE'
+    if (account.startsWith('SIMSHENGLI') || account === 'TEST-SHENGLI') return 'SIMSHENGLI'
+    if (account.startsWith('SIMNOW') || account === 'TEST-001') return 'SIMNOW'
+    return 'SIMVENUE'
+  }
+
   const load = useCallback(() => {
     setLoading(true)
     setError('')
@@ -169,31 +178,36 @@ export default function ManualBook() {
       return
     }
     let cancelled = false
-    let timer: number | undefined
-    const loadQuote = () => {
-      apiGet<{
-        instrumentId: string
-        exchange: string
-        lastPrice: number
-        bidPrice: number
-        askPrice: number
-        timestampMs: number
-        counterpartyId?: string
-      }>(`/api/v1/manual-book/quote?accountId=${encodeURIComponent(newAccount)}&instrumentId=${encodeURIComponent(newInstrument)}`)
-        .then((quote) => {
-          if (cancelled) return
-          setNewQuote(quote)
-          if (quote.lastPrice > 0) setNewPrice(String(quote.lastPrice))
-        })
-        .catch(() => { /* no scoped quote: keep manual price */ })
-    }
-    loadQuote()
-    timer = window.setInterval(loadQuote, 1000)
-    return () => {
-      cancelled = true
-      if (timer) window.clearInterval(timer)
-    }
+    apiGet<{
+      instrumentId: string
+      exchange: string
+      lastPrice: number
+      bidPrice: number
+      askPrice: number
+      timestampMs: number
+      counterpartyId?: string
+    }>(`/api/v1/manual-book/quote?accountId=${encodeURIComponent(newAccount)}&instrumentId=${encodeURIComponent(newInstrument)}`)
+      .then((quote) => {
+        if (cancelled) return
+        setNewQuote(quote)
+        if (quote.lastPrice > 0) setNewPrice(String(quote.lastPrice))
+      })
+      .catch(() => { /* no scoped quote: keep manual price */ })
+    return () => { cancelled = true }
   }, [newOpen, newAccount, newInstrument])
+
+  const newQuoteKey = newQuote
+    ? scopedTickKey(newQuote.counterpartyId ?? venueForAccount(newAccount),
+      newQuote.exchange ?? '', newInstrument)
+    : ''
+  const liveNewQuote = newQuoteKey ? ticks[newQuoteKey] : undefined
+  const displayedNewQuote = liveNewQuote ?? newQuote
+
+  useEffect(() => {
+    if (liveNewQuote?.lastPrice && liveNewQuote.lastPrice > 0) {
+      setNewPrice(String(liveNewQuote.lastPrice))
+    }
+  }, [liveNewQuote?.timestampMs, liveNewQuote?.lastPrice])
 
   useEffect(() => {
     if (!reduceAccount && data?.books.length) setReduceAccount(data.books[0].account_id)
@@ -317,13 +331,6 @@ export default function ManualBook() {
     } finally {
       setReduceBusy(false)
     }
-  }
-
-  const venueForAccount = (account: string) => {
-    if (account.startsWith('SIMVENUE')) return 'SIMVENUE'
-    if (account.startsWith('SIMSHENGLI') || account === 'TEST-SHENGLI') return 'SIMSHENGLI'
-    if (account.startsWith('SIMNOW') || account === 'TEST-001') return 'SIMNOW'
-    return 'SIMVENUE'
   }
 
   const newOrderPayload = () => ({
@@ -578,9 +585,9 @@ export default function ManualBook() {
                 <MenuItem value="FOK">FOK</MenuItem>
               </TextField>
               <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
-                柜台：{newQuote?.counterpartyId ?? venueForAccount(newAccount)}
-                {' · '}交易所 {newQuote?.exchange ?? '-'}
-                {newQuote ? ` · 买一 ${money(newQuote.bidPrice)} / 卖一 ${money(newQuote.askPrice)}` : ' · 无 scoped 行情'}
+                柜台：{displayedNewQuote?.counterpartyId ?? venueForAccount(newAccount)}
+                {' · '}交易所 {displayedNewQuote?.exchange ?? '-'}
+                {displayedNewQuote ? ` · 买一 ${money(displayedNewQuote.bidPrice)} / 卖一 ${money(displayedNewQuote.askPrice)}` : ' · 无 scoped 行情'}
               </Typography>
             </Stack>
             {newPreview && (

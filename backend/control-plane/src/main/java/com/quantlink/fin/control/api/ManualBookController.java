@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
+import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.EmergencyMapper;
 import com.quantlink.fin.control.mapper.StrategyCenterMapper;
@@ -35,22 +36,25 @@ public class ManualBookController {
     private final ManualOrderPublisher publisher;
     private final AuditMapper audit;
     private final ScopedQuoteService quotes;
+    private final AeronOrderMapper orders;
 
     public ManualBookController(StrategyCenterMapper mapper, AccountAccessService access,
                                 EmergencyMapper emergency, ManualOrderPublisher publisher,
-                                AuditMapper audit, ScopedQuoteService quotes) {
+                                AuditMapper audit, ScopedQuoteService quotes,
+                                AeronOrderMapper orders) {
         this.mapper = mapper;
         this.access = access;
         this.emergency = emergency;
         this.publisher = publisher;
         this.audit = audit;
         this.quotes = quotes;
+        this.orders = orders;
     }
 
     @GetMapping("/quote")
-    public MarketDataService.Tick quote(@RequestParam String accountId,
-                                        @RequestParam String instrumentId,
-                                        Authentication authentication) {
+    public Map<String, Object> quote(@RequestParam String accountId,
+                                     @RequestParam String instrumentId,
+                                     Authentication authentication) {
         String user = authentication == null ? null : authentication.getName();
         access.requireRead(user, accountId);
         MarketDataService.Tick tick = quotes.forAccount(accountId, instrumentId);
@@ -58,7 +62,19 @@ public class ManualBookController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                 "scoped quote not found for " + accountId + "/" + instrumentId);
         }
-        return tick;
+        Map<String, Object> quote = new LinkedHashMap<>();
+        quote.put("counterpartyId", orders.findCounterpartyForAccount(accountId));
+        quote.put("exchange", orders.findExchange(instrumentId));
+        quote.put("instrumentId", tick.instrumentId());
+        quote.put("lastPrice", tick.lastPrice());
+        quote.put("bidPrice", tick.bidPrice());
+        quote.put("askPrice", tick.askPrice());
+        quote.put("bidQty", tick.bidQty());
+        quote.put("askQty", tick.askQty());
+        quote.put("changePct", tick.changePct());
+        quote.put("timestampMs", tick.timestampMs());
+        quote.put("source", tick.source());
+        return quote;
     }
 
     @GetMapping
