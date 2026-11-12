@@ -1,9 +1,9 @@
 # 指标引擎 POC 结论
 
 - 日期：2026-11-12
-- 代码：`backend/indicator-engine`，commit `fecaf4c`
+- 代码：`backend/indicator-engine`，commit `39abc94`
 - 设计参考：`docs/architecture/27-指标目录与Agent内存热加载.md`
-- 状态：**核心语义 PASS；真实 Archive E2E 未验证**
+- 状态：**POC 核心语义 PASS；27 作为生产实施规范仍未通过**
 
 ## 1. POC 目的
 
@@ -17,6 +17,32 @@
 ```
 
 不是完整生产实现。
+
+## 1.1 POC 与 27 号文档的关系
+
+POC **基于 27 号文档的方向**，但不是 27 的完整实现或验收。
+
+POC 做了这些简化：
+
+```text
+logical position    代替真实 Aeron byte position
+内存 lease            代替控制面 lease API + DB CAS
+LiveFeed             代替真实 Aeron live image/handoff
+单 engine / 单指标    代替多策略共享
+内存 Archive          代替真实 Archive 读取（仅真实 spike 例外）
+无 DB/catalog/outbox/ACK
+无 1d / pair / 期权链
+```
+
+因此：
+
+```text
+POC PASS
+  = 核心机制可行
+  ≠ 27 号文档已经是生产可实施规范
+```
+
+27 号文档仍存在第六轮评审指出的 position/live barrier/tokenEpoch/seq/applyCut/1d 六个 P0。POC 通过不能替代这些协议决策。
 
 ## 2. POC 范围
 
@@ -134,9 +160,10 @@ shadow 数据库破坏性 reset
 
 ```text
 1. 冻结 POC，不再扩展切片
-2. 最多补一次真实 Aeron Archive 1001 回放 spike
-3. spike 通过 -> POC 结束
-4. 另开生产实现阶段，再决定 SQL/Java 迁移/UI
+2. 真实 Archive 1001 replay + SBE -> Engine 已完成
+3. POC 收口
+4. 另开生产阶段：先把 27 的六个 P0 收敛成生产 ADR
+5. 再决定 SQL/Java 迁移/UI
 ```
 
 POC 的交付物是：
@@ -153,12 +180,14 @@ POC 的交付物是：
 核心架构假设：PASS
 真实 Archive transport/replay：PASS
 真实 Archive -> SBE -> 指标 Engine：PASS
+27 作为生产实施规范：REJECT（第六轮）
 生产实现：未开始
 ```
 
-下一步只需要决定：
+下一步：
 
 ```text
-A. 做一次真实 Archive 1001 replay spike
-B. 直接进入生产实现规划
+POC 收口
+-> 把第六轮 6 个 P0 收敛成一页生产 ADR
+-> 进入生产实现
 ```
