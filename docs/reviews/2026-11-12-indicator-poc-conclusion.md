@@ -107,7 +107,7 @@ POC 的交付物是：
 
 ```text
 核心架构假设：PASS
-真实 Archive E2E：PENDING
+真实 Archive E2E：PENDING（spike CLI 已就绪，缺 Archive 环境）
 生产实现：未开始
 ```
 

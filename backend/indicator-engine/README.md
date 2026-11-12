@@ -45,6 +45,17 @@ JAVA_HOME=/opt/homebrew/Cellar/openjdk@25/25.0.5.0.3 \
   ./gradlew :backend:indicator-engine:test
 ```
 
+真实 Archive spike（需在 Archive 所在服务器执行）：
+
+```bash
+java -Daeron.dir=/var/lib/quantlink-fin/aeron \
+  -cp "build/libs/*:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:..." \
+  com.quantlink.fin.indicator.slice.ArchiveReplaySpike \
+  --source-stream 1001 --replay-stream 9001 --duration-seconds 10
+```
+
+当前没有可连接的 Archive 服务，所以还没有真实回放证据。
+
 当前测试结果：
 
 ```text
