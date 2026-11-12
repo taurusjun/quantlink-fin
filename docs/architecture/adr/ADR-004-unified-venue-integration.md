@@ -1,9 +1,10 @@
 # ADR-004 统一交易场所接入层
 
-- 状态：**DRAFT — 待架构评审**
+- 状态：**DRAFT — 架构评审 CHANGES REQUIRED**
 - 日期：2026-11-12
 - 范围：CTP Adapter、SimVenue Adapter、Replay Adapter 与交易核心之间的统一接入
 - 关联：
+  - `docs/reviews/2026-11-12-adr-004-venue-review.md`
   - `docs/architecture/19-独立模拟交易所与正式接入.md`
   - `docs/architecture/22-多柜台接入与管理系统设计.md`
   - `docs/architecture/adr/ADR-001-indicator-replay-contract.md`
