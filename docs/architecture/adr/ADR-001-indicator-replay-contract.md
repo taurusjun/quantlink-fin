@@ -1,6 +1,6 @@
 # ADR-001 指标回放与生产协议
 
-- 状态：**APPROVED（协议决策）— production 仍受 D1 golden + 27 更新约束**
+- 状态：**APPROVED（协议决策）— D1 golden PASS；production 等待 27 更新**
 - 日期：2026-11-12
 - 决策范围：第六轮架构评审的 6 个 P0
 - 关联：
@@ -51,7 +51,7 @@ frameStart = frameEnd - header.frameLength()
 
 | # | 协议决策 | 证据状态 |
 |---|---|---|
-| D1 | CLOSED | 3.5 的真实 Archive 最后一帧 golden 待跑；跑通前 production 仍 BLOCKED |
+| D1 | CLOSED | 真实 Archive 最后一帧 golden 已 PASS（recording 1021）；production 只等 27 更新 |
 | D2 | CLOSED | 顺序、image barrier、replay 完成校验、per-input drain 已定义 |
 | D3 | CLOSED | 首轮评审已 CLOSED；本次补 `valueSeq` 作用域 |
 | D4 | CLOSED | `sourceSessionId + publicationEpoch + seq` 已定义 |
@@ -171,6 +171,17 @@ eventAsOf == 最后一帧 SBE timestamp
 ```
 
 通过后才满足 D1 的 production 准入，协议决策本身已 CLOSED。
+
+2026-11-12 在 190 上已通过：
+
+```text
+recordingId=1021
+lastFrameStart=33554319
+lastFrameEnd=33554592
+lastFrameLength=273
+lastPayloadLength=241
+lastFrameEnd == toPositionExclusive
+```
 
 ## 4. D2：live barrier
 
@@ -556,8 +567,8 @@ D1-D6 协议决策 CLOSED
 POC: CLOSED / CORE PASS
 27 doc: REJECT
 ADR-001: APPROVED（协议决策）
-D1 golden: PENDING
-Production: BLOCKED
+D1 golden: PASS（recording 1021）
+Production: BLOCKED，等待 27 更新/取代
 ```
 
 ## 12. Targeted Re-review Questions

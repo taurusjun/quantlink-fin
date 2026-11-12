@@ -1,7 +1,7 @@
 # 指标引擎 POC 结论
 
 - 日期：2026-11-12
-- 代码：`backend/indicator-engine`，commit `39abc94`
+- 代码：`backend/indicator-engine`，commit `f73879e`
 - 设计参考：`docs/architecture/27-指标目录与Agent内存热加载.md`
 - 状态：**POC CLOSED（核心语义 PASS）；27 作为生产实施规范仍未通过；生产 BLOCKED**
 
@@ -135,20 +135,45 @@ MarketEvent 可驱动 EmaState
 真实 tick 样本数 23298
 ```
 
-### A2 证据边界（2026-11-12 定向评审补充）
+### A2 原始证据边界与 D1 golden（2026-11-12 补充）
 
-A2 **只证明 SBE 解码与 EMA 计算**，不证明 position/cut 语义。
-
-`AeronArchiveAdapter` 当前把 Aeron `Header.position()` 当作 fragment 起点，并把 `FragmentHandler.length`（payload 长度）当作 `fragmentLength`：
+A2 最初只证明 SBE 解码与 EMA 计算，不证明 position/cut 语义。  
+最初的 `AeronArchiveAdapter` 把 Aeron `Header.position()` 当作 fragment 起点，并把 `FragmentHandler.length`（payload 长度）当作 `fragmentLength`：
 
 ```text
 Header.position()       = 帧结束位置（Aeron 1.54: termOffset + aligned frame length）
 FragmentHandler.length  = payload 长度
 ```
 
-因此 `MarketEvent.nextPosition = position + length` 会错位；`lastCut()` 又设置 `position = nextPosition = stopPosition`，也不符合 ADR-001 的 position 定义。A2 的 `samples=23298` 不能作为“cut/replay 边界正确”的证据。
+该实现已修正为：
 
-这项修复属于生产实现前必须完成的 golden test，不是 POC 结论的推翻。
+```text
+frameStart = header.position() - header.frameLength()
+nextPosition = header.position()
+payload length 仅用于 SBE 解码
+```
+
+在 190 上重跑真实 recording 1021，golden 结果：
+
+```json
+{"recordingId":1021,"sessionId":-306253239,"from":0,"to":33554592,
+ "instrument":"au2612","fragments":116509,
+ "lastFrameStart":33554319,"lastFrameEnd":33554592,
+ "lastFrameLength":273,"lastPayloadLength":241,
+ "lastEventTimeMillis":1794317080150,
+ "samples":23298,"ema":873.4737274374}
+```
+
+校验：
+
+```text
+lastFrameStart + lastFrameLength == lastFrameEnd   PASS
+lastFrameEnd == toPositionExclusive                PASS
+lastFrameLength != lastPayloadLength                PASS (273 vs 241)
+```
+
+这证明 Archive replay 的最后一帧被消费，frameStart/frameEnd 与 payload length 已分离。  
+`lastCut()` 仍使用 descriptor stopPosition 作为范围终点，production 必须按 ADR-001 改为 journal/tail replay。
 
 仍未验证：
 
@@ -195,6 +220,7 @@ POC 的交付物是：
 核心架构假设：PASS
 真实 Archive transport/replay：PASS
 真实 Archive -> SBE -> 指标 Engine：PASS
+D1 最后一帧 golden：PASS
 27 作为生产实施规范：REJECT（第六轮）
 生产实现：未开始
 ```
@@ -212,6 +238,8 @@ POC 收口
 
 ```text
 POC：CLOSED（CORE PASS）
+D1 最后一帧 golden：PASS
 27 号文档：REJECT（作为生产实施规范）
-生产：BLOCKED，等待 ADR APPROVED
+ADR-001：APPROVED（协议决策）
+生产：BLOCKED，等待 27 更新/取代
 ```
