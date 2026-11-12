@@ -1,8 +1,9 @@
 # T-059 指标生产验收测试矩阵
 
-- 状态：**DESIGN — 待实现后执行**
+- 状态：**DESIGN — 测试评审 CHANGES REQUIRED，暂不可执行**
 - 日期：2026-11-12
 - 关联计划：`docs/tasks/T-059-indicator-production-plan.md`
+- 测试评审：`docs/reviews/2026-11-12-t059-test-review.md`
 - 设计依据：ADR-001 / ADR-002 / ADR-003
 - 环境约定：
   - schema/DB：`*_shadow`，禁止在生产库执行

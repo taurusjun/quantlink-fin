@@ -1,6 +1,6 @@
 # T-059 指标生产实现计划
 
-- 状态：**DRAFT — 待执行确认**
+- 状态：**DRAFT — 测试评审 CHANGES REQUIRED**
 - 日期：2026-11-12
 - 设计依据：
   - `docs/architecture/adr/ADR-001-indicator-replay-contract.md`（APPROVED）
@@ -8,6 +8,7 @@
   - `docs/architecture/adr/ADR-003-indicator-runtime-residual-p1.md`（APPROVED）
   - `tools/db/schema-indicator-v2.sql`
 - 验收测试矩阵：`docs/testing/T-059-indicator-production-acceptance.md`
+- 测试评审：`docs/reviews/2026-11-12-t059-test-review.md`（APPROVED WITH CHANGES）
 - 现状：POC 和协议已完成；生产 Java、schema 实库、UI、运维尚未开始。
 
 > 本计划不包含 V1 兼容迁移。调试阶段允许破坏性 reset；旧 `indicator_defs` / `indicator_values`
