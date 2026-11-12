@@ -11,6 +11,7 @@ import java.util.List;
  */
 public final class IndicatorRuntime implements AutoCloseable {
     private final IndicatorEngine engine;
+    private final Archive archive;
     private final ControlPlaneIndicatorClient client;
     private final RemoteLeaseAuthority leases;
     private final String engineId;
@@ -24,6 +25,7 @@ public final class IndicatorRuntime implements AutoCloseable {
                             ControlPlaneIndicatorClient client,
                             String counterpartyId, String engineId, String agentId,
                             long ttlSeconds) {
+        this.archive = archive;
         this.client = client;
         this.engineId = engineId;
         this.counterpartyId = counterpartyId;
@@ -36,8 +38,10 @@ public final class IndicatorRuntime implements AutoCloseable {
         client.register(engineId, counterpartyId, agentId);
         lease = leases.acquire(engineId);
         engine.start(lease);
-        List<IndicatorSpec> specs = loadCatalog();
-        engine.loadCatalog(specs);
+        engine.seedLiveCut(archive.lastCut());
+        for (IndicatorSpec spec : loadCatalog()) {
+            engine.addIndicator(spec);
+        }
         applyAndAckDelta();
         client.heartbeat(engineId);
     }

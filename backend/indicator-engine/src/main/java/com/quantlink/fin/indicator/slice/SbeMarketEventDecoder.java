@@ -1,6 +1,7 @@
 package com.quantlink.fin.indicator.slice;
 
 import com.quantlink.fin.sbe.MarketDataDecoder;
+import com.quantlink.fin.sbe.MarketDataV2Decoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import org.agrona.DirectBuffer;
 
@@ -22,6 +23,25 @@ public final class SbeMarketEventDecoder implements AeronArchiveAdapter.EventDec
     public MarketEvent decode(DirectBuffer buffer, int offset, int length,
                               long frameStart, int frameLength, int sessionId) {
         try {
+            MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, offset);
+            if (header.templateId() == MarketDataV2Decoder.TEMPLATE_ID) {
+                MarketDataV2Decoder d = new MarketDataV2Decoder()
+                    .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+                String instrument = d.instrumentId();
+                if (instrument.isBlank()) return null;
+                String counterparty = d.counterpartyId();
+                if (counterparty.isBlank()) counterparty = defaultCounterparty;
+                String exchange = d.exchange();
+                if (exchange.isBlank()) exchange = defaultExchange;
+                if (counterparty.isBlank() || exchange.isBlank()) return null;
+                double price = d.lastPrice();
+                if (!(price > 0) || !Double.isFinite(price)) return null;
+                long eventMillis = d.timestamp();
+                if (eventMillis > 10_000_000_000L) eventMillis /= 1_000_000L;
+                return new MarketEvent(counterparty, exchange, instrument,
+                    sessionId, d.seq(), frameStart, Math.max(1, frameLength),
+                    eventMillis, price);
+            }
             MarketDataDecoder d = new MarketDataDecoder()
                 .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
             String instrument = d.instrumentId();
