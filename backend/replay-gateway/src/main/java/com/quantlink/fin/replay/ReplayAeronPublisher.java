@@ -6,18 +6,51 @@ import io.aeron.Aeron;
 
 import java.nio.file.Path;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 public final class ReplayAeronPublisher implements AutoCloseable {
     private final MarketDataPublisher publisher;
+    private final String venueId;
+    private final String exchange;
+    private final String engineId;
+    private final long sourceSessionId;
+    private final long sourcePublicationEpoch;
+    private final long replayEpoch;
+    private final String replaySessionId;
+    private final long recordingId;
+    private final String environment;
+    private final ConcurrentHashMap<String, AtomicLong> seqByInstrument = new ConcurrentHashMap<>();
+    private final AtomicLong framePosition = new AtomicLong();
 
     public ReplayAeronPublisher(Aeron aeron) {
         this(aeron, com.quantlink.fin.aeron.AeronStreams.CHANNEL,
-            com.quantlink.fin.aeron.AeronStreams.MARKET_DATA);
+            com.quantlink.fin.aeron.AeronStreams.MARKET_DATA,
+            "REPLAY", "SHFE", "replay-engine", 1, 1, 1,
+            "replay-session", 1, "REPLAY");
     }
 
     public ReplayAeronPublisher(Aeron aeron, String channel, int stream) {
+        this(aeron, channel, stream, "REPLAY", "SHFE", "replay-engine", 1, 1, 1,
+            "replay-session", 1, "REPLAY");
+    }
+
+    public ReplayAeronPublisher(Aeron aeron, String channel, int stream,
+                                String venueId, String exchange, String engineId,
+                                long sourceSessionId, long sourcePublicationEpoch,
+                                long replayEpoch, String replaySessionId,
+                                long recordingId, String environment) {
         this.publisher = new MarketDataPublisher(aeron, channel, stream);
+        this.venueId = venueId;
+        this.exchange = exchange;
+        this.engineId = engineId;
+        this.sourceSessionId = sourceSessionId;
+        this.sourcePublicationEpoch = sourcePublicationEpoch;
+        this.replayEpoch = replayEpoch;
+        this.replaySessionId = replaySessionId;
+        this.recordingId = recordingId;
+        this.environment = environment;
     }
 
     public void publish(ReplayTick tick) {
@@ -25,7 +58,13 @@ public final class ReplayAeronPublisher implements AutoCloseable {
     }
 
     public void publish(ReplayTick tick, long timestampNanos) {
-        publisher.publish(toMessage(tick, timestampNanos));
+        long seq = seqByInstrument
+            .computeIfAbsent(tick.instrumentId(), ignored -> new AtomicLong())
+            .incrementAndGet();
+        publisher.publishReplay(toMessage(tick, timestampNanos), venueId, exchange,
+            sourceSessionId, sourcePublicationEpoch, seq, System.currentTimeMillis() * 1_000_000L,
+            environment, replayEpoch, replaySessionId, recordingId,
+            framePosition.incrementAndGet(), engineId);
     }
 
     public ReplayStats replay(Path file, Set<String> symbols, long limit) throws Exception {

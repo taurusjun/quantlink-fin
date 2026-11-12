@@ -40,6 +40,16 @@ public final class MarketDataCodec {
                                long sourceSessionId, long sourcePublicationEpoch, long seq,
                                long publishTime, String environment,
                                MutableDirectBuffer buffer, int offset) {
+        return encodeV2(m, venueId, exchange, sourceSessionId, sourcePublicationEpoch, seq,
+            publishTime, environment, 0, "", 0, 0, "", buffer, offset);
+    }
+
+    public static int encodeV2(MarketDataMessage m, String venueId, String exchange,
+                               long sourceSessionId, long sourcePublicationEpoch, long seq,
+                               long publishTime, String environment,
+                               long replayEpoch, String replaySessionId, long recordingId,
+                               long framePosition, String engineId,
+                               MutableDirectBuffer buffer, int offset) {
         if (venueId == null || venueId.isBlank()) {
             throw new IllegalArgumentException("venueId is required");
         }
@@ -61,11 +71,11 @@ public final class MarketDataCodec {
             .seq(seq)
             .publishTime(publishTime)
             .environment(environment)
-            .replayEpoch(0)
-            .replaySessionId("")
-            .recordingId(0)
-            .framePosition(0)
-            .engineId("");
+            .replayEpoch(Math.max(0, replayEpoch))
+            .replaySessionId(replaySessionId == null ? "" : replaySessionId)
+            .recordingId(Math.max(0, recordingId))
+            .framePosition(Math.max(0, framePosition))
+            .engineId(engineId == null ? "" : engineId);
         MarketDataV2Encoder.BidsEncoder bids = encoder.bidsCount(DEPTH);
         for (int i = 0; i < DEPTH; i++) {
             bids.next().price(price(m.bidPrices(), i)).qty(qty(m.bidQtys(), i));

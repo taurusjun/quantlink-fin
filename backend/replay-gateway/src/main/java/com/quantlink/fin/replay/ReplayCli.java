@@ -30,8 +30,15 @@ public final class ReplayCli {
         int sample = 5;
         boolean publish = false;
         String channel = AeronStreams.CHANNEL;
-        int stream = AeronStreams.MARKET_DATA;
+        int stream = 1011;
         String aeronDir = "";
+        String venueId = "REPLAY";
+        String exchange = "SHFE";
+        String engineId = "replay-engine";
+        long replayEpoch = 1;
+        String replaySession = "replay-session";
+        long recordingId = 1;
+        String environment = "REPLAY";
         double speed = 0;
         long startNanos = 0;
         long endNanos = 0;
@@ -48,6 +55,13 @@ public final class ReplayCli {
                 case "--channel" -> channel = require(args, ++i, "--channel");
                 case "--stream" -> stream = Integer.parseInt(require(args, ++i, "--stream"));
                 case "--aeron-dir" -> aeronDir = require(args, ++i, "--aeron-dir");
+                case "--venue-id" -> venueId = require(args, ++i, "--venue-id");
+                case "--exchange" -> exchange = require(args, ++i, "--exchange");
+                case "--engine-id" -> engineId = require(args, ++i, "--engine-id");
+                case "--replay-epoch" -> replayEpoch = Long.parseLong(require(args, ++i, "--replay-epoch"));
+                case "--replay-session" -> replaySession = require(args, ++i, "--replay-session");
+                case "--recording-id" -> recordingId = Long.parseLong(require(args, ++i, "--recording-id"));
+                case "--environment" -> environment = require(args, ++i, "--environment");
                 case "--speed" -> speed = Double.parseDouble(require(args, ++i, "--speed"));
                 case "--start" -> startNanos = parseTime(require(args, ++i, "--start"));
                 case "--end" -> endNanos = parseTime(require(args, ++i, "--end"));
@@ -65,6 +79,10 @@ public final class ReplayCli {
         }
         if (speed < 0) {
             throw new IllegalArgumentException("--speed must be >= 0");
+        }
+        if (publish && stream != 1011 && (stream < 9001 || stream > 9999)) {
+            throw new IllegalArgumentException(
+                "--publish requires --stream 1011 (test) or 9001-9999 (replay)");
         }
         if (startNanos > 0 && endNanos > 0 && startNanos > endNanos) {
             throw new IllegalArgumentException("--start must be <= --end");
@@ -84,7 +102,9 @@ public final class ReplayCli {
         }
         final boolean rebase = rebaseTimestamps;
         try (Aeron aeron = Aeron.connect(context);
-             ReplayAeronPublisher publisher = new ReplayAeronPublisher(aeron, channel, stream)) {
+             ReplayAeronPublisher publisher = new ReplayAeronPublisher(aeron, channel, stream,
+                 venueId, exchange, engineId, 1, 1, replayEpoch, replaySession,
+                 recordingId, environment)) {
             ReplayStats stats = run(file, symbols, prefixes, limit, startNanos, endNanos,
                 speed, sample, tick -> publisher.publish(tick,
                     rebase ? System.currentTimeMillis() * 1_000_000L
@@ -171,7 +191,13 @@ public final class ReplayCli {
               --sample N           print first N ticks (default 5)
               --publish            publish SBE MarketData to Aeron
               --channel <channel>  default aeron:ipc
-              --stream N           default 1001; use 3150 for isolated replay
+              --stream N           default 1011; publish requires 1011 or 9001-9999
+              --venue-id <id>      venueId carried by replay envelopes (default REPLAY)
+              --engine-id <id>     replay engine identity
+              --replay-epoch N     replay epoch
+              --replay-session S   replay session identity
+              --recording-id N     Archive recording id
+              --environment E      default REPLAY
               --aeron-dir <dir>    Aeron media driver directory
               --speed N            0 = as fast as possible, 1 = realtime, 10 = 10x
               --rebase-timestamps  publish with current wall-clock timestamps
