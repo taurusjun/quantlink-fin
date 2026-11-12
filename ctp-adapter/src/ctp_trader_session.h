@@ -289,6 +289,7 @@ public:
         if (tick == nullptr || !tickHandler_) return;
         Tick snapshot;
         snapshot.instrumentId = tick->InstrumentID;
+        snapshot.exchange = exchangeFor(tick->InstrumentID);
         snapshot.lastPrice = quantlink::sanitizeMarketPrice(tick->LastPrice);
         snapshot.openInterest = tick->OpenInterest;
         snapshot.volume = tick->Volume;
@@ -1015,6 +1016,15 @@ private:
     std::atomic<int> requestId_{0};
     int frontId_{0};
     int sessionId_{0};
+
+public:
+    std::uint64_t sourceSessionId() const override {
+        if (frontId_ == 0 && sessionId_ == 0) return 1;
+        return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(frontId_)) << 32)
+            | static_cast<std::uint32_t>(sessionId_);
+    }
+
+private:
     std::atomic<bool> mdReady_{false};
     std::chrono::steady_clock::time_point mdStartedAt_{};
     bool accountReady_{false};

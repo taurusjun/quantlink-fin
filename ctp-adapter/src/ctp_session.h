@@ -24,6 +24,7 @@ enum class Side {
 struct Tick {
     static constexpr int DEPTH = 5;
     std::string instrumentId;
+    std::string exchange;
     double bidPrice{};
     int bidQty{};
     double askPrice{};
@@ -206,6 +207,9 @@ public:
         return {};
     }
     virtual SessionState state() const = 0;
+
+    /** CTP FrontID/SessionID or a synthetic value; used as sourceSessionId. */
+    virtual std::uint64_t sourceSessionId() const { return 1; }
 
     // Optional simulation hooks. Live CTP ignores them.
     virtual void feedTick(const Tick&) {

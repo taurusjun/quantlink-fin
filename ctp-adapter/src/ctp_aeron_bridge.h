@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <map>
+#include <ctime>
 #include <iostream>
 #include <atomic>
 #include <deque>
@@ -24,7 +26,7 @@
 #include "quantlink_fin_sbe/CancelRequestV2.h"
 #include "quantlink_fin_sbe/CtpOrderSnapshot.h"
 #include "quantlink_fin_sbe/CtpTradeSnapshot.h"
-#include "quantlink_fin_sbe/MarketData.h"
+#include "quantlink_fin_sbe/MarketDataV2.h"
 #include "quantlink_fin_sbe/MessageHeader.h"
 #include "quantlink_fin_sbe/OrderRequest.h"
 #include "quantlink_fin_sbe/OrderRequestV2.h"
@@ -52,9 +54,21 @@ public:
                    int cancelStream = 2004, std::string agentId = "",
                    std::string boundAccount = "", long expectedFencingToken = 0,
                    int positionStream = 2006, int accountStream = 2007,
-                   int orderSnapshotStream = 2008, int tradeSnapshotStream = 2009)
+                   int orderSnapshotStream = 2008, int tradeSnapshotStream = 2009,
+                   std::string venueId = "", std::string environment = "SHADOW",
+                   std::string mdChannel = "aeron:ipc",
+                   std::string orderChannel = "aeron:ipc",
+                   std::string cancelChannel = "aeron:ipc",
+                   std::string updateChannel = "aeron:ipc",
+                   std::string tradeChannel = "aeron:ipc",
+                   std::string positionChannel = "aeron:ipc",
+                   std::string accountChannel = "aeron:ipc",
+                   std::string orderSnapshotChannel = "aeron:ipc",
+                   std::string tradeSnapshotChannel = "aeron:ipc")
         : session_(session), agentId_(std::move(agentId)),
           boundAccount_(std::move(boundAccount)),
+          venueId_(std::move(venueId)), environment_(std::move(environment)),
+          publicationEpoch_(epochNanos()),
           expectedFencingToken_(expectedFencingToken) {
         loadOrderSequence();
         aeron::Context context;
@@ -69,17 +83,17 @@ public:
             std::cerr << "[ctp-aeron] media driver error: " << ex.what() << std::endl;
         });
         aeron_ = aeron::Aeron::connect(context);
-        mdPub_ = findPublication(aeron_->addPublication("aeron:ipc", mdStream));
-        updatePub_ = findPublication(aeron_->addPublication("aeron:ipc", updateStream));
-        tradePub_ = findPublication(aeron_->addPublication("aeron:ipc", tradeStream));
-        orderSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", orderStream));
-        cancelSub_ = findSubscription(aeron_->addSubscription("aeron:ipc", cancelStream));
-        positionPub_ = findPublication(aeron_->addPublication("aeron:ipc", positionStream));
-        accountPub_ = findPublication(aeron_->addPublication("aeron:ipc", accountStream));
+        mdPub_ = findPublication(aeron_->addPublication(mdChannel, mdStream));
+        updatePub_ = findPublication(aeron_->addPublication(updateChannel, updateStream));
+        tradePub_ = findPublication(aeron_->addPublication(tradeChannel, tradeStream));
+        orderSub_ = findSubscription(aeron_->addSubscription(orderChannel, orderStream));
+        cancelSub_ = findSubscription(aeron_->addSubscription(cancelChannel, cancelStream));
+        positionPub_ = findPublication(aeron_->addPublication(positionChannel, positionStream));
+        accountPub_ = findPublication(aeron_->addPublication(accountChannel, accountStream));
         orderSnapshotPub_ = findPublication(
-            aeron_->addPublication("aeron:ipc", orderSnapshotStream));
+            aeron_->addPublication(orderSnapshotChannel, orderSnapshotStream));
         tradeSnapshotPub_ = findPublication(
-            aeron_->addPublication("aeron:ipc", tradeSnapshotStream));
+            aeron_->addPublication(tradeSnapshotChannel, tradeSnapshotStream));
 
         session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
         session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
@@ -88,6 +102,7 @@ public:
     }
 
     void publishPositions(const std::string& accountId, const std::vector<PositionSnapshot>& positions) {
+        const std::string snapshotId = std::to_string(epochNanos());
         for (const auto& position : positions) {
             alignas(64) char storage[2048];
             std::memset(storage, 0, sizeof(storage));
@@ -96,6 +111,9 @@ public:
             message.wrapAndApplyHeader(storage, 0, sizeof(storage))
                 .putAccountId(accountId)
                 .putInstrumentId(position.instrumentId)
+                .putEnvironment(environment_)
+                .putSnapshotId(snapshotId)
+                .source(quantlink_fin_sbe::DataSource::CTP)
                 .longQty(position.longQty)
                 .shortQty(position.shortQty)
                 .todayLong(position.todayLong)
@@ -121,6 +139,9 @@ public:
         end.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .putAccountId(accountId)
             .putInstrumentId("")
+            .putEnvironment(environment_)
+            .putSnapshotId(snapshotId)
+            .source(quantlink_fin_sbe::DataSource::CTP)
             .timestamp(epochNanos())
             .deploymentId(0)
             .deploymentGeneration(0)
@@ -130,6 +151,7 @@ public:
     }
 
     void publishAccount(const std::string& accountId, const AccountSnapshot& account) {
+        const std::string snapshotId = std::to_string(epochNanos());
         alignas(64) char storage[1024];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
@@ -145,7 +167,12 @@ public:
             .positionProfit(0)
             .timestamp(epochNanos())
             .deposit(account.deposit)
-            .withdraw(account.withdraw);
+            .withdraw(account.withdraw)
+            .putCounterpartyId(venueId_)
+            .putEnvironment(environment_)
+            .putSnapshotId(snapshotId)
+            .putTradingDay(currentTradingDay())
+            .staleAfterMs(5000);
         offer(*accountPub_, buffer, message.encodedLength() + 8);
     }
 
@@ -235,6 +262,22 @@ public:
                                 aeron::index_t length, const aeron::Header&) {
             quantlink_fin_sbe::CancelRequestV2 cancel;
             cancel.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
+            const std::string cancelVenue = fixed(cancel.counterpartyId(), 32);
+            const std::string cancelAccount = fixed(cancel.accountId(), 16);
+            const bool staleFencing = expectedFencingToken_ > 0
+                && cancel.fencingToken() != static_cast<std::uint64_t>(expectedFencingToken_);
+            if ((!venueId_.empty() && cancelVenue != venueId_)
+                || (!boundAccount_.empty() && cancelAccount != boundAccount_)
+                || staleFencing) {
+                OrderReport rejected;
+                rejected.clientOrderId = cancel.clientOrderId();
+                rejected.status = "REJECTED";
+                rejected.reason = !venueId_.empty() && cancelVenue != venueId_ ? "WRONG_VENUE"
+                    : !boundAccount_.empty() && cancelAccount != boundAccount_ ? "ACCOUNT_NOT_BOUND"
+                    : "STALE_FENCING_TOKEN";
+                publishOrder(rejected);
+                return;
+            }
             session_.cancelOrder(cancel.clientOrderId());
         }, 10);
     }
@@ -243,8 +286,10 @@ public:
     void handleOrderRequest(Request& request) {
         const std::string targetAgent = fixed(request.targetAgentId(), 32);
         const std::string account = fixed(request.accountId(), 16);
+        const std::string requestVenue = fixed(request.counterpartyId(), 32);
         if ((!agentId_.empty() && targetAgent != agentId_)
             || (!boundAccount_.empty() && account != boundAccount_)
+            || (!venueId_.empty() && requestVenue != venueId_)
             || (expectedFencingToken_ > 0 && request.fencingToken() != expectedFencingToken_)) {
             OrderReport rejected;
             rejected.clientOrderId = request.clientOrderId();
@@ -254,6 +299,7 @@ public:
             rejected.status = "REJECTED";
             rejected.reason = !agentId_.empty() && targetAgent != agentId_ ? "WRONG_AGENT"
                 : !boundAccount_.empty() && account != boundAccount_ ? "ACCOUNT_NOT_BOUND"
+                : !venueId_.empty() && requestVenue != venueId_ ? "WRONG_VENUE"
                 : "STALE_FENCING_TOKEN";
             publishOrder(rejected);
             return;
@@ -384,14 +430,30 @@ private:
         alignas(64) char storage[65536];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
-        quantlink_fin_sbe::MarketData message;
+        if (venueId_.empty()) {
+            mdDropped_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        quantlink_fin_sbe::MarketDataV2 message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .putInstrumentId(tick.instrumentId)
             .timestamp(tick.timestampNanos)
             .lastPrice(tick.lastPrice)
             .volume(tick.volume)
             .openInterest(tick.openInterest)
-            .synthetic(0);
+            .synthetic(0)
+            .putCounterpartyId(venueId_)
+            .putExchange(tick.exchange)
+            .sourceSessionId(currentSourceSessionId())
+            .sourcePublicationEpoch(publicationEpoch_)
+            .seq(nextMdSeq(tick.instrumentId))
+            .publishTime(epochNanos())
+            .putEnvironment(environment_)
+            .replayEpoch(0)
+            .putReplaySessionId("")
+            .recordingId(0)
+            .framePosition(0)
+            .putEngineId("");
         auto& bids = message.bidsCount(Tick::DEPTH);
         for (int i = 0; i < Tick::DEPTH; i++) {
             bids.next().price(tick.bidPrices[i]).qty(tick.bidQtys[i]);
@@ -430,12 +492,16 @@ private:
             .putStrategyKey(report.strategyKey)
             .sequence(nextOrderSequence())
             .putAccountId(boundAccount_)
+            .putCounterpartyId(venueId_)
             .deploymentId(report.deploymentId)
             .deploymentGeneration(report.deploymentGeneration)
             .putRouteId(report.routeId.c_str())
             .orderEpoch(report.orderEpoch)
             .fencingToken(expectedFencingToken_)
-            .putEnvironment(report.environment.c_str());
+            .putEnvironment(report.environment.c_str())
+            .sourceSessionId(currentSourceSessionId())
+            .sourcePublicationEpoch(publicationEpoch_)
+            .eventTime(epochNanos());
         offer(*updatePub_, buffer, message.encodedLength() + 8);
     }
 
@@ -460,13 +526,36 @@ private:
             .putRequestId(trade.requestId)
             .putStrategyKey(trade.strategyKey)
             .putAccountId(boundAccount_)
+            .putCounterpartyId(venueId_)
             .deploymentId(trade.deploymentId)
             .deploymentGeneration(trade.deploymentGeneration)
             .putRouteId(trade.routeId.c_str())
             .orderEpoch(trade.orderEpoch)
             .fencingToken(expectedFencingToken_)
-            .putEnvironment(trade.environment.c_str());
+            .putEnvironment(trade.environment.c_str())
+            .fee(0)
+            .sourceSessionId(currentSourceSessionId())
+            .sourcePublicationEpoch(publicationEpoch_);
         offer(*tradePub_, buffer, message.encodedLength() + 8);
+    }
+
+    std::uint64_t currentSourceSessionId() const {
+        const auto id = session_.sourceSessionId();
+        return id == 0 ? 1 : id;
+    }
+
+    std::uint64_t nextMdSeq(const std::string& instrumentId) {
+        std::lock_guard<std::mutex> lock(mdSeqMutex_);
+        return ++mdSeqByInstrument_[instrumentId];
+    }
+
+    static std::string currentTradingDay() {
+        std::time_t now = std::time(nullptr);
+        std::tm tm{};
+        localtime_r(&now, &tm);
+        char buffer[9];
+        std::strftime(buffer, sizeof(buffer), "%Y%m%d", &tm);
+        return std::string(buffer);
     }
 
     std::uint64_t nextOrderSequence() {
@@ -529,6 +618,11 @@ private:
     std::shared_ptr<aeron::Subscription> cancelSub_;
     std::string agentId_;
     std::string boundAccount_;
+    std::string venueId_;
+    std::string environment_;
+    std::uint64_t publicationEpoch_{0};
+    std::mutex mdSeqMutex_;
+    std::map<std::string, std::uint64_t> mdSeqByInstrument_;
     long expectedFencingToken_{0};
     static constexpr const char* kOrderSequenceFile = "./ctp_order_event_seq.tsv";
     std::atomic<std::uint64_t> orderEventSequence_{0};

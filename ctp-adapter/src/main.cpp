@@ -79,7 +79,8 @@ bool containsTime(const std::string& times, const std::string& hhmm) {
 
 void usage() {
     std::cout << "usage: qf-ctp-adapter --config <ors_server.cfg> [--simulate] "
-                 "[--instrument au2612] [--instrument ag2612]\n";
+                 "[--instrument au2612] [--instrument ag2612] "
+                 "[--venue-id SIMNOW] [--md-stream 1100]\n";
 }
 
 }  // namespace
@@ -104,6 +105,17 @@ int main(int argc, char** argv) {
     int accountStream = 2007;
     int orderSnapshotStream = 2008;
     int tradeSnapshotStream = 2009;
+    std::string venueId;
+    std::string environment = "SHADOW";
+    std::string mdChannel = "aeron:ipc";
+    std::string orderChannel = "aeron:ipc";
+    std::string cancelChannel = "aeron:ipc";
+    std::string updateChannel = "aeron:ipc";
+    std::string tradeChannel = "aeron:ipc";
+    std::string positionChannel = "aeron:ipc";
+    std::string accountChannel = "aeron:ipc";
+    std::string orderSnapshotChannel = "aeron:ipc";
+    std::string tradeSnapshotChannel = "aeron:ipc";
     int positionIntervalSeconds = 30;
     int mdQueryIntervalSeconds = 10;
     std::string feeOutputDir = "/var/lib/quantlink-fin/fee";
@@ -142,6 +154,28 @@ int main(int argc, char** argv) {
             streamSeconds = std::atoi(argv[++i]);
         } else if (arg == "--aeron-dir" && i + 1 < argc) {
             aeronDir = argv[++i];
+        } else if (arg == "--venue-id" && i + 1 < argc) {
+            venueId = argv[++i];
+        } else if (arg == "--environment" && i + 1 < argc) {
+            environment = argv[++i];
+        } else if (arg == "--md-channel" && i + 1 < argc) {
+            mdChannel = argv[++i];
+        } else if (arg == "--order-channel" && i + 1 < argc) {
+            orderChannel = argv[++i];
+        } else if (arg == "--cancel-channel" && i + 1 < argc) {
+            cancelChannel = argv[++i];
+        } else if (arg == "--update-channel" && i + 1 < argc) {
+            updateChannel = argv[++i];
+        } else if (arg == "--trade-channel" && i + 1 < argc) {
+            tradeChannel = argv[++i];
+        } else if (arg == "--position-channel" && i + 1 < argc) {
+            positionChannel = argv[++i];
+        } else if (arg == "--account-channel" && i + 1 < argc) {
+            accountChannel = argv[++i];
+        } else if (arg == "--order-snapshot-channel" && i + 1 < argc) {
+            orderSnapshotChannel = argv[++i];
+        } else if (arg == "--trade-snapshot-channel" && i + 1 < argc) {
+            tradeSnapshotChannel = argv[++i];
         } else if (arg == "--md-stream" && i + 1 < argc) {
             mdStream = std::atoi(argv[++i]);
         } else if (arg == "--order-stream" && i + 1 < argc) {
@@ -343,7 +377,10 @@ int main(int argc, char** argv) {
             bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session,
                 mdStream, orderStream, updateStream, tradeStream, cancelStream,
                 agentId, boundAccount, expectedFencingToken, positionStream, accountStream,
-                orderSnapshotStream, tradeSnapshotStream);
+                orderSnapshotStream, tradeSnapshotStream,
+                venueId, environment,
+                mdChannel, orderChannel, cancelChannel, updateChannel, tradeChannel,
+                positionChannel, accountChannel, orderSnapshotChannel, tradeSnapshotChannel);
             if (!skipMd && !instruments.empty()) {
                 // Seed the control plane with the venue's last depth snapshot after
                 // a restart/close; live OnRtnDepthMarketData updates follow.

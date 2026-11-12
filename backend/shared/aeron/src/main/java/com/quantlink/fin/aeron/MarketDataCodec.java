@@ -2,6 +2,8 @@ package com.quantlink.fin.aeron;
 
 import com.quantlink.fin.sbe.MarketDataDecoder;
 import com.quantlink.fin.sbe.MarketDataEncoder;
+import com.quantlink.fin.sbe.MarketDataV2Decoder;
+import com.quantlink.fin.sbe.MarketDataV2Encoder;
 import com.quantlink.fin.sbe.MessageHeaderDecoder;
 import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import org.agrona.DirectBuffer;
@@ -35,6 +37,13 @@ public final class MarketDataCodec {
     }
 
     public static MarketDataMessage decode(DirectBuffer buffer, int offset, int length) {
+        MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, offset);
+        if (header.templateId() == MarketDataV2Encoder.TEMPLATE_ID) {
+            return decodeV2(buffer, offset);
+        }
+        if (header.templateId() != MarketDataEncoder.TEMPLATE_ID) {
+            throw new IllegalArgumentException("unknown market data template: " + header.templateId());
+        }
         MarketDataDecoder decoder = new MarketDataDecoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
 
@@ -74,6 +83,35 @@ public final class MarketDataCodec {
             askQtys,
             decoder.synthetic() != 0
         );
+    }
+
+    public static MarketDataMessage decodeV2(DirectBuffer buffer, int offset) {
+        MarketDataV2Decoder decoder = new MarketDataV2Decoder()
+            .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+        VenueEnvelopeValidator.requireMarketDataV2(decoder);
+
+        double[] bidPrices = new double[DEPTH];
+        int[] bidQtys = new int[DEPTH];
+        double[] askPrices = new double[DEPTH];
+        int[] askQtys = new int[DEPTH];
+        int i = 0;
+        for (MarketDataV2Decoder.BidsDecoder bid : decoder.bids()) {
+            if (i >= DEPTH) break;
+            bidPrices[i] = bid.price();
+            bidQtys[i] = bid.qty();
+            i++;
+        }
+        i = 0;
+        for (MarketDataV2Decoder.AsksDecoder ask : decoder.asks()) {
+            if (i >= DEPTH) break;
+            askPrices[i] = ask.price();
+            askQtys[i] = ask.qty();
+            i++;
+        }
+        return new MarketDataMessage(
+            decoder.instrumentId(), decoder.timestamp(), decoder.lastPrice(),
+            decoder.volume(), decoder.openInterest(), bidPrices, bidQtys,
+            askPrices, askQtys, decoder.synthetic() != 0);
     }
 
     private static double price(double[] values, int i) {

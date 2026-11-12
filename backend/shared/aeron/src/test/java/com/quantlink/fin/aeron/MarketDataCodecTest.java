@@ -1,5 +1,7 @@
 package com.quantlink.fin.aeron;
 
+import com.quantlink.fin.sbe.MarketDataV2Encoder;
+import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
 
@@ -36,5 +38,38 @@ class MarketDataCodecTest {
         assertArrayEquals(message.askPrices(), decoded.askPrices());
         assertArrayEquals(message.askQtys(), decoded.askQtys());
         assertEquals(message.synthetic(), decoded.synthetic());
+    }
+
+    @Test
+    void decodesCtpMarketDataV2() {
+        UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
+        var encoder = new MarketDataV2Encoder()
+            .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
+            .instrumentId("au2612")
+            .timestamp(1_760_000_000_000_000_000L)
+            .lastPrice(918.42)
+            .volume(12345)
+            .openInterest(6789)
+            .synthetic((short) 0)
+            .counterpartyId("SIMNOW")
+            .exchange("SHFE")
+            .sourceSessionId(77)
+            .sourcePublicationEpoch(3)
+            .seq(42)
+            .publishTime(1_760_000_000_000_000_100L)
+            .environment("SHADOW")
+            .replayEpoch(0)
+            .replaySessionId("")
+            .recordingId(0)
+            .framePosition(0)
+            .engineId("");
+        encoder.bidsCount(1).next().price(918.40).qty(5);
+        encoder.asksCount(1).next().price(918.44).qty(4);
+
+        MarketDataMessage decoded = MarketDataCodec.decode(buffer, 0, buffer.capacity());
+        assertEquals("au2612", decoded.instrumentId());
+        assertEquals(918.42, decoded.lastPrice(), 1e-9);
+        assertEquals(918.40, decoded.bidPrices()[0], 1e-9);
+        assertEquals(5, decoded.bidQtys()[0]);
     }
 }
