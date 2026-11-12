@@ -14,7 +14,7 @@ import java.util.Optional;
  * temp file + fsync + atomic rename. This is deliberately simple; production
  * can replace it with a segmented WAL without changing the ApplyCut contract.
  */
-public final class FileApplyCutJournal implements AutoCloseable {
+public final class FileApplyCutJournal implements ApplyCutSink, AutoCloseable {
     private final Path directory;
 
     public FileApplyCutJournal(Path directory) throws IOException {

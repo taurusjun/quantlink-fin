@@ -18,6 +18,7 @@ public final class IndicatorRuntime implements AutoCloseable {
     private final String agentId;
     private Lease lease;
     private long catalogVersion;
+    private PendingAck pendingAck;
 
     public IndicatorRuntime(Archive archive, ValueStore values,
                             ControlPlaneIndicatorClient client,
@@ -41,8 +42,19 @@ public final class IndicatorRuntime implements AutoCloseable {
         client.heartbeat(engineId);
     }
 
+    public synchronized void start(MarketDataFeed feed) {
+        start();
+        feed.subscribe(this::onEvent);
+    }
+
     public synchronized void onEvent(MarketEvent event) {
         engine.onEvent(event);
+        if (pendingAck != null && hasReadyValue()) {
+            client.ack(engineId, counterpartyId, "engine-" + engineId + "-" + pendingAck.version,
+                pendingAck.deltaId, pendingAck.epoch, pendingAck.version, "READY",
+                pendingAck.checksum, "");
+            pendingAck = null;
+        }
     }
 
     public synchronized EngineSnapshot.Snapshot snapshot() {
@@ -81,10 +93,19 @@ public final class IndicatorRuntime implements AutoCloseable {
             long version = row.path("catalog_version").asLong();
             long deltaId = row.path("id").asLong();
             String epoch = row.path("catalog_epoch").asText();
+            String checksum = row.path("payload_sha256").asText();
             client.ack(engineId, counterpartyId, "engine-" + engineId + "-" + version,
-                deltaId, epoch, version, "APPLIED", row.path("payload_sha256").asText(), "");
+                deltaId, epoch, version, "APPLIED", checksum, "");
+            pendingAck = new PendingAck(deltaId, epoch, version, checksum);
             catalogVersion = Math.max(catalogVersion, version);
         }
+    }
+
+    private boolean hasReadyValue() {
+        return catalogVersion > 0;
+    }
+
+    private record PendingAck(long deltaId, String epoch, long version, String checksum) {
     }
 
     private static JsonNode read(String json) {

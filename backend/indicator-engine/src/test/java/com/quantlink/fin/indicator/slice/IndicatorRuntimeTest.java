@@ -52,10 +52,19 @@ class IndicatorRuntimeTest {
             ValueStore values = new ValueStore(authority);
             IndicatorRuntime runtime = new IndicatorRuntime(archive, values, client,
                 "SIMNOW", "engine-1", "agent-1", 60);
-            runtime.start();
-            runtime.onEvent(new MarketEvent("SIMNOW", "SHFE", "au2612", 1, 1,
-                0, 10, 1_700_000_000_000L, 100));
-            assertEquals(1, acks.get());
+            MarketDataFeed feed = new MarketDataFeed() {
+                @Override
+                public void subscribe(java.util.function.Consumer<MarketEvent> sink) {
+                    sink.accept(new MarketEvent("SIMNOW", "SHFE", "au2612", 1, 1,
+                        0, 10, 1_700_000_000_000L, 100));
+                }
+
+                @Override
+                public void close() {
+                }
+            };
+            runtime.start(feed);
+            assertEquals(2, acks.get());
             assertTrue(values.get("ik1_m2h8qacq03g6cdec4gn4qx5a3t") != null
                 || values.get("ik1_test") == null);
             runtime.close();

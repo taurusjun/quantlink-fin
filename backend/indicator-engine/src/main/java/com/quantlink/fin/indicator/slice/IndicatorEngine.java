@@ -61,7 +61,7 @@ public final class IndicatorEngine {
      * 4. switch to live and drain buffered events after the cut
      */
     public synchronized ApplyCut addIndicator(IndicatorSpec spec, LiveFeed live,
-                                               FileApplyCutJournal journal) {
+                                               ApplyCutSink journal) {
         if (live != null) live.beginBuffer();
         StreamCut cut = liveCut;
         ApplyCut applyCut = new ApplyCut(

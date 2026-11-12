@@ -24,7 +24,7 @@ import java.util.zip.CRC32C;
  * (segmentId, offset), truncates one torn tail, and fails closed on corruption
  * in the middle of a segment.</p>
  */
-public final class SegmentedApplyCutJournal implements AutoCloseable {
+public final class SegmentedApplyCutJournal implements ApplyCutSink, AutoCloseable {
     public enum RecordType { PREPARED, APPLIED, ABORTED }
 
     public record Entry(RecordType type, long segmentId, long offset, int length,
@@ -80,6 +80,15 @@ public final class SegmentedApplyCutJournal implements AutoCloseable {
     }
 
     private final long maxSegmentBytes;
+
+    @Override
+    public synchronized void write(ApplyCut cut) throws IOException {
+        appendPrepared(cut.applyId(), Long.toString(cut.cut().recordingId()),
+            cut.indicatorId(), "{\"streamId\":" + cut.cut().streamId()
+                + ",\"position\":" + cut.cut().position()
+                + ",\"nextPosition\":" + cut.cut().nextPosition()
+                + ",\"capturedAt\":" + cut.capturedAtMillis() + "}");
+    }
 
     public synchronized Entry appendPrepared(String applyId, String cutId, String indicatorId,
                                              String payload) throws IOException {
