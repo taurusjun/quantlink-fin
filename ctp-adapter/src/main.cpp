@@ -472,6 +472,10 @@ int main(int argc, char** argv) {
             auto nextMdQuery = std::chrono::steady_clock::now()
                 + std::chrono::seconds(std::max(1, mdQueryIntervalSeconds));
             for (long i = 0; i < iterations; i++) {
+                if (bridge && bridge->fatal()) {
+                    std::cerr << "[ctp] Aeron media driver unavailable; stopping adapter\n";
+                    break;
+                }
                 if (bridge) bridge->poll();
                 session->poll();
                 if (!skipMd && i % 100 == 0 && !session->ensureMarketData()) {

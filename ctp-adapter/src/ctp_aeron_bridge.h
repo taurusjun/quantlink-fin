@@ -60,6 +60,14 @@ public:
         aeron::Context context;
         context.aeronDir(dir);
         context.preTouchMappedMemory(true);
+        // The default Aeron handler calls exit() from the conductor thread.
+        // That runs static destructors while the CTP callback threads are still
+        // alive and crashed inside libthosttraderapi_se (SIGSEGV). Record the
+        // failure instead and let main shut CTP down in the correct order.
+        context.errorHandler([this](const std::exception& ex) {
+            fatal_.store(true, std::memory_order_relaxed);
+            std::cerr << "[ctp-aeron] media driver error: " << ex.what() << std::endl;
+        });
         aeron_ = aeron::Aeron::connect(context);
         mdPub_ = findPublication(aeron_->addPublication("aeron:ipc", mdStream));
         updatePub_ = findPublication(aeron_->addPublication("aeron:ipc", updateStream));
@@ -290,6 +298,8 @@ public:
             && cancelSub_->isConnected();
     }
 
+    bool fatal() const { return fatal_.load(std::memory_order_relaxed); }
+
     void close() {
         mdPub_.reset();
         updatePub_.reset();
@@ -500,6 +510,7 @@ private:
 
     CtpSession& session_;
     std::shared_ptr<aeron::Aeron> aeron_;
+    std::atomic<bool> fatal_{false};
     std::shared_ptr<aeron::Publication> mdPub_;
     std::shared_ptr<aeron::Publication> updatePub_;
     std::shared_ptr<aeron::Publication> tradePub_;
