@@ -1,12 +1,13 @@
 # ADR-001 指标回放与生产协议
 
-- 状态：**DRAFT — REVISED AFTER TARGETED REVIEW；尚未批准**
+- 状态：**APPROVED（协议决策）— production 仍受 D1 golden + 27 更新约束**
 - 日期：2026-11-12
 - 决策范围：第六轮架构评审的 6 个 P0
 - 关联：
   - `docs/architecture/27-指标目录与Agent内存热加载.md`（当前 **REJECT**，作为生产实施规范）
   - `docs/reviews/2026-11-12-indicator-catalog-architecture-review-v6.md`
   - `docs/reviews/2026-11-12-adr-001-targeted-review.md`（首轮定向评审：APPROVED WITH CHANGES）
+  - `docs/reviews/2026-11-12-adr-001-final-review.md`（最终定向复审：APPROVED）
   - `docs/reviews/2026-11-12-indicator-poc-conclusion.md`（POC CLOSED / CORE PASS）
 
 > 本 ADR 是生产协议决策，不是实现代码。
@@ -542,9 +543,8 @@ T-058 清理
 
 ```text
 D1-D6 协议决策 CLOSED
-D1 真实 Archive 最后一帧 golden PASS
-  -> targeted re-review
-  -> APPROVED
+  -> targeted re-review APPROVED
+  -> D1 真实 Archive 最后一帧 golden PASS
   -> 更新/取代 27 号文档
   -> 生产实现计划
   -> 生产代码
@@ -555,7 +555,8 @@ D1 真实 Archive 最后一帧 golden PASS
 ```text
 POC: CLOSED / CORE PASS
 27 doc: REJECT
-ADR-001: DRAFT — REVISED，待复审
+ADR-001: APPROVED（协议决策）
+D1 golden: PENDING
 Production: BLOCKED
 ```
 
