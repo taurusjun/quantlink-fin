@@ -320,6 +320,8 @@ feat(indicator): T-059 P2 ...
 | 2026-11-12 | S0-03 | DONE | T-059 remediation |
 | 2026-11-12 | S0-04 | DONE | `docs/architecture/venue-freeze-2026-11-12.md` |
 | 2026-11-12 | V-A0 | PARTIAL | SBE/golden/validator done；DB migration 未应用、190 SimVenue env 未切 |
+| 2026-11-12 | V-A1 | PARTIAL | V-01..12 guards/tests done；真实 CTP 录制帧待接 |
+| 2026-11-12 | V-A2 | PARTIAL | account/venue、adapterKind、stream 冲突校验 done；DB 约束/registry 独立服务待接 |
 | 2026-11-12 | I-P0 | PARTIAL | manifest + canonical indicatorId done；recording fixture/隔离待补 |
 
 ## 9. 第一批执行

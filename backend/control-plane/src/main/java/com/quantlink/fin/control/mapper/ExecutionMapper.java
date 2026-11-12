@@ -26,6 +26,20 @@ public interface ExecutionMapper {
 
     Map<String, Object> findOrs(@Param("orsId") String orsId);
 
+    String findAccountVenue(@Param("accountId") String accountId);
+
+    int countActiveStreamConflicts(@Param("excludeOrsId") String excludeOrsId,
+                                   @Param("orderChannel") String orderChannel,
+                                   @Param("orderStream") int orderStream,
+                                   @Param("cancelChannel") String cancelChannel,
+                                   @Param("cancelStream") int cancelStream,
+                                   @Param("updateChannel") String updateChannel,
+                                   @Param("updateStream") int updateStream,
+                                   @Param("tradeChannel") String tradeChannel,
+                                   @Param("tradeStream") int tradeStream,
+                                   @Param("positionChannel") String positionChannel,
+                                   @Param("positionStream") int positionStream);
+
     int upsertOrs(@Param("orsId") String orsId,
                   @Param("agentId") String agentId,
                   @Param("venueId") String venueId,
@@ -43,7 +57,9 @@ public interface ExecutionMapper {
                   @Param("tradeChannel") String tradeChannel,
                   @Param("tradeStream") int tradeStream,
                   @Param("mdChannel") String mdChannel,
-                  @Param("mdStream") int mdStream);
+                  @Param("mdStream") int mdStream,
+                  @Param("positionChannel") String positionChannel,
+                  @Param("positionStream") int positionStream);
 
     int insertPositionHistory(@Param("accountId") String accountId,
                               @Param("orsId") String orsId);

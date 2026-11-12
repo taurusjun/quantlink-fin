@@ -27,7 +27,8 @@ public class ExecutionController {
         "adapter_kind", "process_key", "status", "pid", "started_at", "error",
         "fencing_token", "order_channel", "order_stream", "cancel_channel", "cancel_stream",
         "update_channel", "update_stream", "trade_channel", "trade_stream",
-        "md_channel", "md_stream", "login_status", "login_at", "last_heartbeat", "updated_at"
+        "md_channel", "md_stream", "position_channel", "position_stream",
+        "login_status", "login_at", "last_heartbeat", "updated_at"
     };
     private static final String[] STRATEGY_BINDING_COLUMNS = {
         "binding_id", "agent_id", "ors_id", "strategy_id", "strategy_name",
@@ -47,7 +48,7 @@ public class ExecutionController {
         "ors_id", "account_id", "account_name", "venue_id", "venue_name", "agent_id",
         "status", "fencing_token", "order_channel", "order_stream", "cancel_channel",
         "cancel_stream", "update_channel", "update_stream", "trade_channel", "trade_stream",
-        "md_channel", "md_stream"
+        "md_channel", "md_stream", "position_channel", "position_stream"
     };
     private static final String[] AGENT_SUMMARY_COLUMNS = {
         "agent_id", "display_name", "hostname", "status", "last_heartbeat", "agent_version"
@@ -111,7 +112,8 @@ public class ExecutionController {
                              String cancelChannel, Integer cancelStream,
                              String updateChannel, Integer updateStream,
                              String tradeChannel, Integer tradeStream,
-                             String mdChannel, Integer mdStream) {
+                             String mdChannel, Integer mdStream,
+                             String positionChannel, Integer positionStream) {
     }
 
     public record PositionRow(String instrumentId, int longQty, int shortQty,
@@ -150,19 +152,48 @@ public class ExecutionController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "orsId, agentId, venueId and accountId are required");
         }
+        String accountVenue = mapper.findAccountVenue(request.accountId());
+        if (accountVenue == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "unknown account: " + request.accountId());
+        }
+        if (!request.venueId().equals(accountVenue)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "account.venue_id does not match request.venueId");
+        }
+        String adapterKind = normalizeAdapterKind(request.adapterKind());
         String channel = "aeron:ipc";
+        String orderChannel = channel(request.orderChannel(), channel);
+        String cancelChannel = channel(request.cancelChannel(), channel);
+        String updateChannel = channel(request.updateChannel(), channel);
+        String tradeChannel = channel(request.tradeChannel(), channel);
+        String mdChannel = channel(request.mdChannel(), channel);
+        String positionChannel = channel(request.positionChannel(), channel);
+        int orderStream = stream(request.orderStream());
+        int cancelStream = stream(request.cancelStream());
+        int updateStream = stream(request.updateStream());
+        int tradeStream = stream(request.tradeStream());
+        int positionStream = stream(request.positionStream());
+        int conflicts = mapper.countActiveStreamConflicts(
+            request.orsId(), orderChannel, orderStream, cancelChannel, cancelStream,
+            updateChannel, updateStream, tradeChannel, tradeStream,
+            positionChannel, positionStream);
+        if (conflicts > 0) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "stream writer conflict for venue/account route");
+        }
         try {
             mapper.upsertOrs(request.orsId(), request.agentId(), request.venueId(),
-                request.accountId(),
-                request.adapterKind() == null ? "SIM" : request.adapterKind(),
+                request.accountId(), adapterKind,
                 request.processKey() == null ? "" : request.processKey(),
                 request.status() == null ? "STOPPED" : request.status(),
                 request.fencingToken() == null ? 0 : request.fencingToken(),
-                channel(request.orderChannel(), channel), stream(request.orderStream()),
-                channel(request.cancelChannel(), channel), stream(request.cancelStream()),
-                channel(request.updateChannel(), channel), stream(request.updateStream()),
-                channel(request.tradeChannel(), channel), stream(request.tradeStream()),
-                channel(request.mdChannel(), channel), stream(request.mdStream()));
+                orderChannel, orderStream,
+                cancelChannel, cancelStream,
+                updateChannel, updateStream,
+                tradeChannel, tradeStream,
+                mdChannel, stream(request.mdStream()),
+                positionChannel, positionStream);
         } catch (org.springframework.dao.DataIntegrityViolationException ex) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "ORS conflicts with account/agent/venue: " + ex.getMostSpecificCause().getMessage());
@@ -176,6 +207,20 @@ public class ExecutionController {
 
     private static int stream(Integer value) {
         return value == null ? 0 : value;
+    }
+
+    private static String normalizeAdapterKind(String value) {
+        if (value == null || value.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "adapterKind is required");
+        }
+        return switch (value) {
+            case "CTP", "CTP_CPP" -> "CTP";
+            case "SIM", "SIM_JAVA" -> "SIM";
+            case "REPLAY", "REPLAY_JAVA" -> "REPLAY";
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "unsupported adapterKind: " + value);
+        };
     }
 
     @GetMapping("/contexts")

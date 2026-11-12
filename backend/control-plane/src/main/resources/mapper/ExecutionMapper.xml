@@ -16,8 +16,8 @@
                o.status, o.pid, o.started_at, o.error, o.fencing_token,
                o.order_channel, o.order_stream, o.cancel_channel, o.cancel_stream,
                o.update_channel, o.update_stream, o.trade_channel, o.trade_stream,
-               o.md_channel, o.md_stream, o.login_status, o.login_at,
-               o.last_heartbeat, o.updated_at
+               o.md_channel, o.md_stream, o.position_channel, o.position_stream,
+               o.login_status, o.login_at, o.last_heartbeat, o.updated_at
         FROM ors_instances o
         LEFT JOIN venue_configs v ON v.id = o.venue_id
         LEFT JOIN accounts a ON a.id = o.account_id
@@ -77,17 +77,35 @@
         SELECT ors_id, agent_id, account_id, status FROM ors_instances WHERE ors_id = #{orsId}
     </select>
 
+    <select id="findAccountVenue" resultType="java.lang.String">
+        SELECT venue_id FROM accounts WHERE id = #{accountId}
+    </select>
+
+    <select id="countActiveStreamConflicts" resultType="int">
+        SELECT count(*) FROM ors_instances
+        WHERE (#{excludeOrsId} IS NULL OR ors_id &lt;&gt; #{excludeOrsId})
+          AND status IN ('RUNNING', 'STARTING')
+          AND (
+              (order_stream &gt; 0 AND order_channel = #{orderChannel} AND order_stream = #{orderStream})
+              OR (cancel_stream &gt; 0 AND cancel_channel = #{cancelChannel} AND cancel_stream = #{cancelStream})
+              OR (update_stream &gt; 0 AND update_channel = #{updateChannel} AND update_stream = #{updateStream})
+              OR (trade_stream &gt; 0 AND trade_channel = #{tradeChannel} AND trade_stream = #{tradeStream})
+              OR (position_stream &gt; 0 AND position_channel = #{positionChannel} AND position_stream = #{positionStream})
+          )
+    </select>
+
     <insert id="upsertOrs">
         INSERT INTO ors_instances
             (ors_id, agent_id, venue_id, account_id, adapter_kind, process_key, status,
              fencing_token, order_channel, order_stream, cancel_channel, cancel_stream,
              update_channel, update_stream, trade_channel, trade_stream,
-             md_channel, md_stream, updated_at)
+             md_channel, md_stream, position_channel, position_stream, updated_at)
         VALUES
             (#{orsId}, #{agentId}, #{venueId}, #{accountId}, #{adapterKind}, #{processKey},
              #{status}, #{fencingToken}, #{orderChannel}, #{orderStream},
              #{cancelChannel}, #{cancelStream}, #{updateChannel}, #{updateStream},
-             #{tradeChannel}, #{tradeStream}, #{mdChannel}, #{mdStream}, now())
+             #{tradeChannel}, #{tradeStream}, #{mdChannel}, #{mdStream},
+             #{positionChannel}, #{positionStream}, now())
         ON CONFLICT (ors_id) DO UPDATE SET
             agent_id = EXCLUDED.agent_id,
             venue_id = EXCLUDED.venue_id,
@@ -106,6 +124,8 @@
             trade_stream = EXCLUDED.trade_stream,
             md_channel = EXCLUDED.md_channel,
             md_stream = EXCLUDED.md_stream,
+            position_channel = EXCLUDED.position_channel,
+            position_stream = EXCLUDED.position_stream,
             updated_at = now()
     </insert>
 
@@ -141,7 +161,7 @@
                v.name AS venue_name, o.agent_id, o.status, o.fencing_token,
                o.order_channel, o.order_stream, o.cancel_channel, o.cancel_stream,
                o.update_channel, o.update_stream, o.trade_channel, o.trade_stream,
-               o.md_channel, o.md_stream
+               o.md_channel, o.md_stream, o.position_channel, o.position_stream
         FROM ors_instances o
         LEFT JOIN accounts a ON a.id = o.account_id
         LEFT JOIN venue_configs v ON v.id = o.venue_id
