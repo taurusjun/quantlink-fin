@@ -21,19 +21,19 @@
     </select>
 
     <select id="listIndicators" resultType="java.util.Map">
-        SELECT d.id, d.name, d.indicator_type, d.symbol, d.unit, d.color,
-               d.warning_threshold, d.critical_threshold,
-               v.value, v.status, v.message,
-               to_char(v.ts AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS value_ts
-        FROM indicator_defs d
-        LEFT JOIN LATERAL (
-            SELECT value, status, message, ts
-            FROM indicator_values
-            WHERE indicator_id = d.id
-            ORDER BY ts DESC LIMIT 1
-        ) v ON TRUE
-        WHERE d.strategy_id = #{strategyId}
-        ORDER BY d.id
+        SELECT i.indicator_id AS id, i.display_name AS name,
+               i.operator_code AS indicator_type,
+               COALESCE(i.inputs_json->>'instrumentId', i.counterparty_id) AS symbol,
+               i.timeframe, i.params_json::text AS params_json,
+               '' AS unit, '' AS color, NULL::numeric AS warning_threshold,
+               NULL::numeric AS critical_threshold,
+               l.value, l.status, l.reason AS message,
+               to_char(l.event_as_of AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS value_ts
+        FROM strategy_indicator_binding b
+        JOIN indicator i ON i.indicator_id = b.indicator_id
+        LEFT JOIN indicator_latest l ON l.indicator_id = i.indicator_id
+        WHERE b.strategy_id = #{strategyId}
+        ORDER BY i.display_key
     </select>
 
     <select id="pageOrders" resultType="java.util.Map">

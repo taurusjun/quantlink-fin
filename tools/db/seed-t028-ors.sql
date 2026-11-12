@@ -7,7 +7,10 @@ VALUES
   'STOPPED', 1000, 2100, 2101, 2102, 2103, 1100, 2006, 'runtime-agent:agent-simnow-01', null),
  ('ors-shengli-test-shengli', 'agent-shengli-01', 'SIMSHENGLI', 'TEST-SHENGLI', 'CTP',
   'runtime-agent:agent-shengli-01', 'STOPPED', 0, 2110, 2111, 2112, 2113, 1110, 2013,
-  'runtime-agent:agent-shengli-01', null)
+  'runtime-agent:agent-shengli-01', null),
+ ('ors-simvenue-001', 'agent-simvenue-01', 'SIMVENUE', 'SIMVENUE-001', 'SIM',
+  'runtime-agent:agent-simvenue-01', 'STOPPED', 0, 3140, 3141, 3142, 3143, 1001, 2014,
+  'runtime-agent:agent-simvenue-01', null)
 ON CONFLICT (ors_id) DO UPDATE SET
   status=EXCLUDED.status,
   order_stream=EXCLUDED.order_stream,

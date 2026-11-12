@@ -43,7 +43,6 @@ public final class RunnerDatabase {
             new JdbcTransactionFactory(), dataSource);
         Configuration configuration = new Configuration(environment);
         configuration.addMapper(DeploymentMapper.class);
-        configuration.addMapper(IndicatorDefMapper.class);
         return new SqlSessionFactoryBuilder().build(configuration);
     }
 

@@ -8,6 +8,16 @@ public final class IndicatorRuntimeMain {
     }
 
     public static void main(String[] args) throws Exception {
+        try {
+            run(args);
+        } catch (Throwable ex) {
+            System.err.println("[indicator-engine] fatal at startup: " + ex
+                + "; exiting for systemd restart");
+            System.exit(1);
+        }
+    }
+
+    private static void run(String[] args) throws Exception {
         String controlPlane = "http://127.0.0.1:18081";
         String user = "test_admin";
         String password = "test";
@@ -47,9 +57,21 @@ public final class IndicatorRuntimeMain {
         AeronMarketDataFeed feed = new AeronMarketDataFeed(aeron, mdChannel, mdStream,
             counterparty, "SHFE");
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            feed.close();
-            runtime.close();
-            aeron.close();
+            try {
+                feed.close();
+            } catch (Throwable ignored) {
+                // Best effort during shutdown.
+            }
+            try {
+                runtime.close();
+            } catch (Throwable ignored) {
+                // Control-plane may already be down; systemd still stops us.
+            }
+            try {
+                aeron.close();
+            } catch (Throwable ignored) {
+                // Best effort.
+            }
         }));
         runtime.start(feed);
         System.out.println("[indicator-engine] started engine=" + engineId

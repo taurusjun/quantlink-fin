@@ -50,6 +50,16 @@
         SELECT venue_type, enabled FROM venue_configs WHERE id = #{venue}
     </select>
 
+    <select id="findVenueByType" resultType="java.lang.String">
+        SELECT id FROM venue_configs
+        WHERE venue_type = #{venueType} AND enabled
+        ORDER BY sort_order, id LIMIT 1
+    </select>
+
+    <select id="findAccountVenue" resultType="java.lang.String">
+        SELECT venue_id FROM accounts WHERE id = #{accountId}
+    </select>
+
     <select id="nextClientOrderId" resultType="java.lang.Long">
         SELECT nextval('client_order_id_seq')
     </select>

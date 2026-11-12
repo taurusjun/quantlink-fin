@@ -18,16 +18,16 @@ class RetentionTaskTest {
     @Test
     void prunesAndRaisesWhenBudgetExceeded() {
         RetentionTask task = new RetentionTask(mapper, alerts, 14, 30, 30, 2_000_000);
-        when(mapper.deleteIndicatorValues(14)).thenReturn(3);
+        when(mapper.deleteIndicatorHistory(14)).thenReturn(3);
         when(mapper.deletePnlSnapshots(30)).thenReturn(4);
         when(mapper.deleteReconciliationRuns(30)).thenReturn(5);
-        when(mapper.indicatorValuesBytes()).thenReturn(2_000_000L);
+        when(mapper.indicatorHistoryBytes()).thenReturn(2_000_000L);
         when(mapper.pnlSnapshotBytes()).thenReturn(1_000_000L);
         when(mapper.reconciliationRunsBytes()).thenReturn(1_000_000L);
 
         task.prune();
 
-        verify(mapper).deleteIndicatorValues(14);
+        verify(mapper).deleteIndicatorHistory(14);
         verify(mapper).deletePnlSnapshots(30);
         verify(mapper).deleteReconciliationRuns(30);
         verify(alerts).raise(eq("RETENTION_TABLE_SIZE"), eq("P2"),
@@ -37,7 +37,7 @@ class RetentionTaskTest {
     @Test
     void resolvesWhenUnderBudget() {
         RetentionTask task = new RetentionTask(mapper, alerts, 14, 30, 30, 10_000_000);
-        when(mapper.indicatorValuesBytes()).thenReturn(1024L);
+        when(mapper.indicatorHistoryBytes()).thenReturn(1024L);
         when(mapper.pnlSnapshotBytes()).thenReturn(1024L);
         when(mapper.reconciliationRunsBytes()).thenReturn(1024L);
 

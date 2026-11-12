@@ -9,7 +9,7 @@ import static org.mockito.Mockito.mock;
 
 class MarketDataServiceTest {
     private final MarketDataService service = new MarketDataService(
-        mock(MarketDataBroadcaster.class), mock(IndicatorEngine.class),
+        mock(MarketDataBroadcaster.class),
         mock(TelemetryService.class), false, "SHADOW", 10);
 
     @Test

@@ -23,12 +23,12 @@ UPDATE ors_instances
 SET position_channel = 'aeron:ipc', position_stream = 2013
 WHERE ors_id = 'ors-shengli-test-shengli' AND position_stream = 0;
 
--- SimVenue does not publish a CTP position stream; keep 0 explicitly.
+-- SimVenue publishes PositionSnapshotV2 on its own stream; never share 2006.
 UPDATE ors_instances
-SET position_stream = 0
-WHERE ors_id = 'ors-simvenue-001' AND position_stream <> 0;
+SET position_channel = 'aeron:ipc', position_stream = 2014
+WHERE ors_id = 'ors-simvenue-001' AND position_stream = 0;
 
 COMMENT ON COLUMN ors_instances.position_channel IS
     'Position snapshot Aeron channel; writer must be unique per (channel, stream).';
 COMMENT ON COLUMN ors_instances.position_stream IS
-    'Position snapshot Aeron stream; 0 means not published by this adapter.';
+    'Position snapshot Aeron stream; 0 means not published by this adapter. SimVenue=2014.';

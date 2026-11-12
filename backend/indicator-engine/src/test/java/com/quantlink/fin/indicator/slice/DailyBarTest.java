@@ -57,4 +57,34 @@ class DailyBarTest {
         bar.onTick(at(FRI.plusDays(1), 1, 0), 101);
         assertEquals(MON, bar.snapshot().tradingDay());
     }
+
+    @Test
+    void holidayNightRollsToFirstTradingDayAfterHoliday() {
+        LocalDate holiday = MON;
+        TradingCalendar cal = new TradingCalendar(Set.of(holiday));
+        DailyBar bar = new DailyBar(cal);
+        bar.onTick(at(FRI, 21, 0), 100);
+        bar.onTick(at(FRI.plusDays(1), 1, 0), 101);
+        assertEquals(LocalDate.of(2026, 11, 17), bar.snapshot().tradingDay());
+    }
+
+    @Test
+    void partialBarStaysOpenUntilDayClose() {
+        DailyBar bar = new DailyBar(CAL);
+        bar.onTick(at(THU, 9, 0), 100);
+        DailyBar.Snapshot partial = bar.onTick(at(THU, 14, 59), 102);
+        assertFalse(partial.closed());
+        assertEquals(102, partial.close(), 1e-9);
+
+        DailyBar.Snapshot closed = bar.onTick(at(THU, 15, 0), 103);
+        assertTrue(closed.closed());
+        assertEquals(103, closed.close(), 1e-9);
+    }
+
+    @Test
+    void noTicksDoesNotCreateSyntheticBar() {
+        DailyBar bar = new DailyBar(CAL);
+        assertEquals(null, bar.snapshot());
+        assertEquals(null, bar.close(at(THU, 15, 0)));
+    }
 }

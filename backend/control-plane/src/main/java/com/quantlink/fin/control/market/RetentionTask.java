@@ -34,10 +34,10 @@ public class RetentionTask {
 
     @Transactional
     public void prune() {
-        int indicators = mapper.deleteIndicatorValues(indicatorDays);
+        int indicators = mapper.deleteIndicatorHistory(indicatorDays);
         int pnl = mapper.deletePnlSnapshots(pnlDays);
         int recon = mapper.deleteReconciliationRuns(reconciliationDays);
-        long bytes = mapper.indicatorValuesBytes() + mapper.pnlSnapshotBytes()
+        long bytes = mapper.indicatorHistoryBytes() + mapper.pnlSnapshotBytes()
             + mapper.reconciliationRunsBytes();
         if (bytes > maxBytes) {
             alerts.raise("RETENTION_TABLE_SIZE", "P2",

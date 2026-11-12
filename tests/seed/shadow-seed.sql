@@ -10,11 +10,19 @@ VALUES
 ON CONFLICT (username) DO UPDATE
 SET password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, active = TRUE;
 
-INSERT INTO accounts (id, name, broker, balance, available, margin, account_type)
+INSERT INTO runtime_agents (agent_id, display_name, hostname, endpoint, status)
 VALUES
-    ('TEST-001', 'SimNow 测试账户', 'SIMNOW', 1000000, 800000, 200000, 'TRADING'),
-    ('SIMVENUE-001', 'SimVenue 模拟账户', 'SIMVENUE', 1000000, 800000, 200000, 'TRADING')
-ON CONFLICT (id) DO NOTHING;
+    ('agent-simnow-01', 'SimNow CTP Agent', 'shadow-agent', '127.0.0.1:19001', 'REGISTERED'),
+    ('agent-shengli-01', 'SimShengli CTP Agent', 'shadow-agent', '127.0.0.1:19002', 'REGISTERED'),
+    ('agent-simvenue-01', 'SimVenue Agent', 'shadow-agent', '127.0.0.1:19003', 'REGISTERED')
+ON CONFLICT (agent_id) DO NOTHING;
+
+INSERT INTO accounts (id, name, broker, balance, available, margin, account_type, venue_id)
+VALUES
+    ('TEST-001', 'SimNow 测试账户', 'SIMNOW', 1000000, 800000, 200000, 'TRADING', 'SIMNOW'),
+    ('TEST-SHENGLI', '盛立测试账户', 'SIMSHENGLI', 1000000, 800000, 200000, 'TRADING', 'SIMSHENGLI'),
+    ('SIMVENUE-001', 'SimVenue 模拟账户', 'SIMVENUE', 1000000, 800000, 200000, 'TRADING', 'SIMVENUE')
+ON CONFLICT (id) DO UPDATE SET venue_id = EXCLUDED.venue_id;
 
 INSERT INTO instruments
     (id, exchange, product, instrument_type, underlying_id, expiry, strike, call_put,
@@ -73,39 +81,12 @@ VALUES
     ('sim-1-au-hedge', 'TEST-STRAT-HEDGE-01', 'v0.1.0', 'UP', 41002)
 ON CONFLICT (instance_id) DO NOTHING;
 
-INSERT INTO indicator_defs
-    (id, name, indicator_type, symbol, timeframe, params_json, unit, color, warning_threshold, critical_threshold)
-VALUES
-    ('iv_atm_au', 'AU 平值 IV', 'OPT_ATM_IV', 'au2612', '1m', '{"expiry":"202612","atmWindow":2}', '%', '#f5a623', 22, 28),
-    ('iv_rank_au', 'AU IV Rank', 'OPT_IV_RANK', 'au2612', '1d', '{"lookback":252,"minSamples":60}', '0-100', '#4fc3f7', 70, 85),
-    ('rr25_au', 'AU 25Δ RR', 'OPT_25D_RR', 'au2612', '1m', '{"delta":0.25,"expiry":"202612"}', 'vol pt', '#ab47bc', 3, 5),
-    ('spread_au', 'AU 盘口价差', 'SPREAD_TICKS', 'au2612', '1s', '{"levels":1}', 'tick', '#26a69a', 2, 4),
-    ('delta_pf', '组合 Delta', 'PORTFOLIO_GREEK', 'PORTFOLIO', '1s', '{"greek":"delta","multiplier":"cash"}', '元', '#ffb74d', 150, 200),
-    ('vega_pf', '组合 Vega', 'PORTFOLIO_GREEK', 'PORTFOLIO', '1s', '{"greek":"vega","unit":"per_vol_point"}', '元/vol', '#ef5350', 3000, 5000),
-    ('fut_ema_au', 'AU EMA 快慢差', 'FUT_EMA', 'au2612', '1m', '{"fast":12,"slow":48}', '元', '#4fc3f7', 1, 2)
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO indicator_values (indicator_id, ts, value, status, message)
-SELECT 'iv_atm_au', now() - (n || ' minutes')::interval, 18.4 + (n % 5) * 0.2, 'OK', ''
-FROM generate_series(1, 30) AS n
-ON CONFLICT DO NOTHING;
-
-INSERT INTO indicator_values (indicator_id, ts, value, status, message)
-VALUES
-    ('iv_atm_au', now(), 19.2, 'OK', ''),
-    ('iv_rank_au', now(), 63.5, 'OK', ''),
-    ('rr25_au', now(), 1.8, 'OK', ''),
-    ('spread_au', now(), 1.0, 'OK', ''),
-    ('delta_pf', now(), 128.4, 'OK', ''),
-    ('vega_pf', now(), -3240, 'OK', '')
-ON CONFLICT DO NOTHING;
-
 INSERT INTO system_state (key, value)
 VALUES ('reduce_only', 'false'), ('trading_enabled', 'true')
 ON CONFLICT (key) DO NOTHING;
 
-INSERT INTO trades (trade_id, client_order_id, instrument_id, side, price, qty, fee)
+INSERT INTO trades (trade_id, account_id, client_order_id, instrument_id, side, price, qty, fee)
 VALUES
-    ('TR0001', 900000001, 'au2612C920', 'B', 15.82, 2, 0.02),
-    ('TR0002', 900000003, 'au2612', 'S', 918.40, 1, 0.09)
+    ('TR0001', 'TEST-001', 900000001, 'au2612C920', 'B', 15.82, 2, 0.02),
+    ('TR0002', 'TEST-001', 900000003, 'au2612', 'S', 918.40, 1, 0.09)
 ON CONFLICT (trade_id) DO NOTHING;

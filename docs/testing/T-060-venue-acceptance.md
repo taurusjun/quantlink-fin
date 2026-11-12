@@ -1,6 +1,6 @@
 # T-060 统一交易场所接入验收矩阵
 
-- 状态：**BASELINE — 可执行**
+- 状态：**EXECUTING — 2026-11-13 核心 P0 已跑，矩阵仍有 PARTIAL/NOT_RUN**
 - 日期：2026-11-12
 - 关联计划：`docs/tasks/T-060-venue-integration-migration.md`
 - 设计依据：ADR-004 / `docs/architecture/venue-contract.md`
@@ -184,3 +184,11 @@ A0 -> A1 -> A2 -> B -> C1/C2/C3 -> D -> F -> E
 ```
 
 B 的 position 拆分必须在两个 CTP 同时启动前完成；C1 的真实回调验收可以后置到 `needs_market` 窗口。
+
+
+## 11. 2026-11-13 执行记录
+
+- 结果与证据：`docs/evidence/T-060/20261113/acceptance.md`
+- 核心通过：A0 身份/SBE、V-01..12、VenuePorts、SimVenue 干净重测、stream 冲突 0、SBE interop。
+- 未通过/未跑：双 CTP 同时在线、真实 CTP 回放/重连、replay 9001 slot、rollback、UI 新 venue、ACC-01..06。
+- 本次修复了 reset 顺序、SimVenue position=2014、accounts.venue_id、SimVenue ORS、trades 唯一键。

@@ -81,6 +81,38 @@ class SegmentedApplyCutJournalTest {
     }
 
     @Test
+    void abortedCutIsNeverTreatedAsApplied(@TempDir Path dir) throws Exception {
+        try (SegmentedApplyCutJournal journal = new SegmentedApplyCutJournal(dir, 4096)) {
+            journal.appendPrepared("a1", "c1", "i1", "{}");
+            journal.appendAborted("a1", "c1", "i1", "{}");
+        }
+        try (SegmentedApplyCutJournal journal = new SegmentedApplyCutJournal(dir, 4096)) {
+            SegmentedApplyCutJournal.Recovery recovery = journal.scan();
+            assertEquals(SegmentedApplyCutJournal.RecordType.ABORTED,
+                recovery.latest("a1").orElseThrow().type());
+            assertEquals(recovery.latest("a1").orElseThrow().endOffset(),
+                recovery.safeCheckpointOffset());
+        }
+    }
+
+    @Test
+    void latestUsesLargestOffsetForTheSameApplyId(@TempDir Path dir) throws Exception {
+        try (SegmentedApplyCutJournal journal = new SegmentedApplyCutJournal(dir, 4096)) {
+            journal.appendPrepared("same", "c1", "i1", "{}");
+            journal.appendApplied("same", "c1", "i1", "{}");
+            journal.appendPrepared("same", "c2", "i1", "{}");
+        }
+        try (SegmentedApplyCutJournal journal = new SegmentedApplyCutJournal(dir, 4096)) {
+            SegmentedApplyCutJournal.Entry latest = journal.scan().latest("same").orElseThrow();
+            assertEquals(SegmentedApplyCutJournal.RecordType.PREPARED, latest.type());
+            assertEquals("c2", latest.cutId());
+            assertEquals(0, journal.scan().safeCheckpointOffset() - journal.scan().entries()
+                .stream().filter(e -> e.type() != SegmentedApplyCutJournal.RecordType.PREPARED)
+                .mapToLong(SegmentedApplyCutJournal.Entry::endOffset).max().orElse(0));
+        }
+    }
+
+    @Test
     void segmentRollKeepsLatestBySegmentAndOffset(@TempDir Path dir) throws Exception {
         try (SegmentedApplyCutJournal journal = new SegmentedApplyCutJournal(dir, 300)) {
             journal.appendPrepared("a1", "c1", "i1", "{}");

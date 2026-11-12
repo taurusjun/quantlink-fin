@@ -21,7 +21,13 @@ esac
 dropdb --if-exists -h "$HOST" -p "$PORT" -U "$USER" "$DB"
 createdb -h "$HOST" -p "$PORT" -U "$USER" "$DB"
 psql -v ON_ERROR_STOP=1 -h "$HOST" -p "$PORT" -U "$USER" -d "$DB" -f tools/db/schema-shadow.sql
-bash tools/db/apply-v2-migrations.sh "$DB" -h "$HOST" -p "$PORT" -U "$USER"
+# Seed accounts/venues before t046: it creates MANUAL books from accounts and
+# backfills orders.book_id. Running t046 before the seed leaves NULL book ids.
 psql -v ON_ERROR_STOP=1 -h "$HOST" -p "$PORT" -U "$USER" -d "$DB" -f tests/seed/shadow-seed.sql
+bash tools/db/apply-v2-migrations.sh "$DB" -h "$HOST" -p "$PORT" -U "$USER"
+psql -v ON_ERROR_STOP=1 -h "$HOST" -p "$PORT" -U "$USER" -d "$DB" -f tools/db/schema-indicator-v2.sql
+psql -v ON_ERROR_STOP=1 -h "$HOST" -p "$PORT" -U "$USER" -d "$DB" -f tools/db/indicator-history-partitions.sql
+psql -v ON_ERROR_STOP=1 -h "$HOST" -p "$PORT" -U "$USER" -d "$DB" -f tools/db/migrate-t060-venue-identity.sql
+psql -v ON_ERROR_STOP=1 -h "$HOST" -p "$PORT" -U "$USER" -d "$DB" -f tools/db/seed-t028-ors.sql
 
 echo "shadow DB reset: $DB"

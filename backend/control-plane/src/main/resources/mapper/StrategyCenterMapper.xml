@@ -183,19 +183,19 @@
     </select>
 
     <select id="listIndicators" resultType="java.util.Map">
-        SELECT d.id, d.name, d.indicator_type, d.symbol, d.unit, d.color,
-               d.warning_threshold, d.critical_threshold,
-               v.value, v.status, v.message,
-               to_char(v.ts AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS value_ts
-        FROM indicator_defs d
-        LEFT JOIN LATERAL (
-            SELECT value, status, message, ts
-            FROM indicator_values
-            WHERE indicator_id = d.id
-            ORDER BY ts DESC LIMIT 1
-        ) v ON TRUE
-        WHERE d.strategy_id = #{strategyId}
-        ORDER BY d.id
+        SELECT i.indicator_id AS id, i.display_name AS name,
+               i.operator_code AS indicator_type,
+               COALESCE(i.inputs_json->>'instrumentId', i.counterparty_id) AS symbol,
+               i.timeframe, i.params_json::text AS params_json,
+               '' AS unit, '' AS color, NULL::numeric AS warning_threshold,
+               NULL::numeric AS critical_threshold,
+               l.value, l.status, l.reason AS message,
+               to_char(l.event_as_of AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS value_ts
+        FROM strategy_indicator_binding b
+        JOIN indicator i ON i.indicator_id = b.indicator_id
+        LEFT JOIN indicator_latest l ON l.indicator_id = i.indicator_id
+        WHERE b.strategy_id = #{strategyId}
+        ORDER BY i.display_key
     </select>
 
     <select id="pageOrders" resultType="java.util.Map">
@@ -538,47 +538,16 @@
         ON CONFLICT (strategy_id) DO NOTHING
     </insert>
 
+    <!-- V2 has no strategy-private indicators. A config reference never owns
+         an indicator; bindings live in strategy_indicator_binding. -->
     <select id="indicatorOwner" resultType="string">
-        SELECT strategy_id FROM indicator_defs WHERE id = #{id}
+        SELECT NULL::text WHERE FALSE
     </select>
 
     <select id="indicatorOwners" resultType="java.util.Map">
-        SELECT id, strategy_id
-        FROM indicator_defs
-        WHERE id IN
-        <foreach collection="ids" item="id" open="(" separator="," close=")">
-            #{id}
-        </foreach>
+        SELECT id, NULL::text AS strategy_id
+        FROM (SELECT unnest(ARRAY[]::text[]) AS id) x
     </select>
-
-    <insert id="insertIndicatorFork">
-        INSERT INTO indicator_defs
-            (id, name, indicator_type, symbol, strategy_id, timeframe, params_json,
-             unit, color, warning_threshold, critical_threshold, enabled)
-        SELECT #{copyId}, d.name, d.indicator_type, d.symbol, #{newStrategyId}, d.timeframe,
-               d.params_json, d.unit, d.color, d.warning_threshold, d.critical_threshold,
-               d.enabled
-        FROM indicator_defs d
-        WHERE d.id = #{sourceIndicatorId}
-        ON CONFLICT (id) DO NOTHING
-    </insert>
-
-    <insert id="insertIndicatorForks">
-        INSERT INTO indicator_defs
-            (id, name, indicator_type, symbol, strategy_id, timeframe, params_json,
-             unit, color, warning_threshold, critical_threshold, enabled)
-        SELECT v.copy_id, d.name, d.indicator_type, d.symbol, #{newStrategyId}, d.timeframe,
-               d.params_json, d.unit, d.color, d.warning_threshold, d.critical_threshold,
-               d.enabled
-        FROM (
-            VALUES
-            <foreach collection="rows" item="row" separator=",">
-                (#{row.copyId}, #{row.sourceId})
-            </foreach>
-        ) AS v(copy_id, source_id)
-        JOIN indicator_defs d ON d.id = v.source_id
-        ON CONFLICT (id) DO NOTHING
-    </insert>
 
     <update id="updateStrategyConfig">
         UPDATE strategies SET config_json = #{configJson}::jsonb WHERE id = #{strategyId}
@@ -636,7 +605,6 @@
         d12 AS (DELETE FROM agent_strategy_bindings WHERE strategy_id = #{strategyId}),
         d13 AS (DELETE FROM runtime_instances WHERE strategy_id = #{strategyId}),
         d14 AS (DELETE FROM deployments WHERE strategy_id = #{strategyId}),
-        d15 AS (DELETE FROM indicator_defs WHERE strategy_id = #{strategyId}),
         d16 AS (DELETE FROM books WHERE book_type = 'STRATEGY' AND display_name = #{strategyId})
         DELETE FROM strategies WHERE id = #{strategyId}
     </delete>

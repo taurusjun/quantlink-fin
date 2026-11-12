@@ -73,7 +73,6 @@ public class MarketDataService {
     }
 
     private final MarketDataBroadcaster broadcaster;
-    private final IndicatorEngine indicatorEngine;
     private final TelemetryService telemetry;
     private final int tickSample;
     private final AtomicLong tickCounter = new AtomicLong();
@@ -90,13 +89,12 @@ public class MarketDataService {
     private final Map<String, Double> basePrices = new LinkedHashMap<>();
     private final Random random = new Random(42);
 
-    public MarketDataService(MarketDataBroadcaster broadcaster, IndicatorEngine indicatorEngine,
+    public MarketDataService(MarketDataBroadcaster broadcaster,
                              TelemetryService telemetry,
                              @Value("${qf.market.auto:false}") boolean autoSimulate,
                              @Value("${qf.environment:SHADOW}") String environment,
                              @Value("${qf.telemetry.tick-sample:10}") int tickSample) {
         this.broadcaster = broadcaster;
-        this.indicatorEngine = indicatorEngine;
         this.telemetry = telemetry;
         this.tickSample = Math.max(1, tickSample);
         if (autoSimulate && "LIVE".equalsIgnoreCase(environment)) {
@@ -176,7 +174,6 @@ public class MarketDataService {
         if (olderThan(clean, scopedVenue.get(venueKey))) return;
         scopedVenue.put(venueKey, clean);
         accept(clean);
-        indicatorEngine.onTick(clean, counterpartyId, "");
         broadcaster.broadcast(toJson(clean, counterpartyId, ""));
     }
 
@@ -195,7 +192,6 @@ public class MarketDataService {
             }
         }
         accept(clean);
-        indicatorEngine.onTick(clean, counterpartyId, exchange == null ? "" : exchange);
         broadcaster.broadcast(toJson(clean, counterpartyId,
             exchange == null ? "" : exchange));
     }

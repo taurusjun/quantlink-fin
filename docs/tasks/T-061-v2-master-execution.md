@@ -47,13 +47,13 @@ T-059：DRAFT，测试评审 CHANGES REQUIRED；整改用例已补
 | venueId | accountId | orsId | adapter | MD | order | cancel | update | trade | position |
 |---|---|---|---:|---:|---:|---:|---:|---:|
 | SIMNOW | TEST-001 | ors-simnow-test-001 | CTP | 1100 | 2100 | 2101 | 2102 | 2103 | 2006 |
-| SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP | 1110 | 2110 | 2111 | 2112 | 2113 | 2006 |
-| SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM | 1001 | 3140 | 3141 | 3142 | 3143 | n/a |
+| SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 |
+| SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM | 1001 | 3140 | 3141 | 3142 | 3143 | 2014 |
 
 已知冲突：
 
 ```text
-position 2006 被两个 CTP 共用
+position 已拆分：SimNow=2006，Shengli=2013，SimVenue=2014
 SimVenue MD=1001 只是模拟行情，不是 CTP 行情
 archive-replay 引用 2102/2103 等 live stream，需确认只读
 ```
@@ -61,11 +61,11 @@ archive-replay 引用 2102/2103 等 live stream，需确认只读
 ### 2.3 实现状态
 
 ```text
-T-060 生产代码：未开始
-T-059 生产 Java：未开始
-indicator schema：未应用到 shadow
-SBE 新字段：未生成
-旧 CTP/SIMVENUE 分支：未删除
+T-060 生产代码：已实现；SimVenue/CTP/Replay wire 已接入
+T-059 生产 Java：P2/P3 已实现并运行；P4 gate 已接入
+indicator schema：已应用到 190 shadow（2026-11-13 reset）
+SBE 新字段：已生成并通过 Java/C++ interop
+旧 CTP/SIMVENUE 分支：核心路径已清；V1 指标 UI/旧表仍保留，见 §6
 ```
 
 ## 3. 执行总览
@@ -354,3 +354,31 @@ feat(indicator): T-059 P2 ...
 ```
 
 S0-04 完成后立即进入 V-A0；不等待 T-059 schema apply。
+
+
+## 6. 2026-11-13 干净重测与验收状态
+
+```text
+shadow reset：schema -> seed -> t046/... -> indicator V2 -> T-060 -> ORS seed（scratch RC=0）
+SimVenue position：独立 stream 2014，control-plane 订阅 2006/2014
+干净重测：positions=6 / position_ledger=6 / venue recon passed=true
+策略单：strategy_positions=2，source=LEDGER
+撤单：CANCELED
+T-060 P0 核心：PASS；矩阵多项 PARTIAL/NOT_RUN
+T-059 D6/R1/P2/P3/P4：PASS；R5/P14/P17/D2/D4/D5/E2E：未完成
+24h soak：engine 自 2026-11-13 00:56:41 运行，soak 自 00:56:57，目标 2026-11-14 00:56:57
+```
+
+证据：`docs/evidence/T-060/20261113/`、`docs/evidence/T-059/20261113/`、`docs/evidence/T-061/20261113/`。
+
+V1 清理：
+- 删除 control-plane `IndicatorEngine`、`IndicatorStreamConsumer`、`IndicatorMapper`、`IndicatorHistoryTask`。
+- 删除 runner `IndicatorPublisher`/`IndicatorDefMapper`。
+- 删除 `schema-shadow.sql` 的 V1 表；`/api/v1/legacy-indicators` 返回 410。
+- 策略详情/策略视图/fork 改读 V2 `strategy_indicator_binding` + `indicator_latest`。
+- 190 shadow `indicator_defs`/`indicator_values` 已不存在；V2 `indicator_engine` 存在。
+
+遗留：
+- 双 CTP/SimShengli 夜盘/真实 CTP 重连/rollback/UI 新 venue 未验收。
+- R5/P14/P17/D2/D4/D5/B13 全量 E2E 未完成。
+- control-plane 重启窗口内 engine 会 fail-fast 重启；已验证自动恢复，但尚未做 24h 连续故障演练。

@@ -126,9 +126,6 @@ public final class RuntimeRunnerMain {
         Portfolio portfolio = new Portfolio(config.initialCash());
         StrategyPnlPublisher pnlPublisher = config.aeronDir() == null || config.aeronDir().isBlank()
             ? null : new StrategyPnlPublisher(config.aeronDir());
-        IndicatorPublisher indicators = config.aeronDir() == null || config.aeronDir().isBlank()
-            ? null : new IndicatorPublisher(config.aeronDir(), config.strategyId());
-        long nextIndicatorPublish = 0;
         Strategy strategy;
         try {
             strategy = StrategyFactory.create(config);
@@ -249,10 +246,6 @@ public final class RuntimeRunnerMain {
                     MarketDataMessage message = toMessage(tick);
                     lastTicks.put(tick.instrumentId(), message);
                     portfolio.mark(tick.instrumentId(), tick.lastPrice());
-                    if (indicators != null) {
-                        indicators.onTick(tick.instrumentId(), tick.bidPrice(),
-                            tick.askPrice(), tick.lastPrice());
-                    }
                     metrics.beginDecision();
                     engine.onMarketData(message);
                     metrics.recordTickToDecision(receivedNanos);
@@ -265,10 +258,6 @@ public final class RuntimeRunnerMain {
                         new java.util.ArrayList<>(portfolio.snapshot().values()));
                 }
                 closeout.drain();
-                if (indicators != null && now >= nextIndicatorPublish) {
-                    indicators.publish(System.currentTimeMillis() * 1_000_000L);
-                    nextIndicatorPublish = now + 1000;
-                }
                 if (pnlPublisher != null && now >= nextPnlPublish) {
                     ControlPlaneClient.DeploymentState state = deployment.get();
                     pnlPublisher.publish(config.strategyId(), controlPlane.accountId(),
@@ -305,7 +294,6 @@ public final class RuntimeRunnerMain {
         marketData.close();
         orderGateway.close();
         if (pnlPublisher != null) pnlPublisher.close();
-        if (indicators != null) indicators.close();
         closeout.close();
     }
 

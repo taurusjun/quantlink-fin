@@ -36,6 +36,10 @@ public interface TradingMapper {
 
     List<Map<String, Object>> findVenue(@Param("venue") String venue);
 
+    String findVenueByType(@Param("venueType") String venueType);
+
+    String findAccountVenue(@Param("accountId") String accountId);
+
     Long nextClientOrderId();
 
     Map<String, Object> findOrderByRequestId(@Param("requestId") String requestId);

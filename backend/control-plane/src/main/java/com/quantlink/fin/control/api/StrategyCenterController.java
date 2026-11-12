@@ -29,7 +29,6 @@ import java.security.Principal;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -364,8 +363,9 @@ public class StrategyCenterController {
         // shows the source strategy's live indicators (possibly produced by
         // another Agent/venue).
         String sourceConfig = string(source.get("config_json"));
-        Map<String, String> indicatorMap = forkIndicators(id, newId, sourceConfig);
-        String forkedConfig = StrategyIndicatorRemap.remap(sourceConfig, indicatorMap);
+        mapper.copyIndicatorBindings(id, newId);
+        // V2 bindings are separate rows; config text is copied unchanged.
+        String forkedConfig = sourceConfig;
         mapper.updateStrategyConfig(newId, forkedConfig);
         mapper.insertVersion(newId, version, forkedConfig,
             string(source.get("current_version")), actor, "fork from " + id);
@@ -581,45 +581,6 @@ public class StrategyCenterController {
         out.put("positionRows", row.get("position_rows"));
         out.put("unassignedCount", row.get("unassigned_count"));
         return out;
-    }
-
-    private Map<String, String> forkIndicators(String sourceId, String newId,
-                                                String sourceConfig) {
-        Map<String, String> mapping = new LinkedHashMap<>();
-        List<Map<String, Object>> defs = mapper.listIndicators(sourceId);
-        List<Map<String, String>> rows = new ArrayList<>();
-        int index = 0;
-        for (Map<String, Object> def : defs) {
-            String oldId = string(def.get("id"));
-            String type = string(def.get("indicator_type"));
-            if (oldId == null || oldId.isBlank() || type == null || type.isBlank()) continue;
-            index++;
-            String copyId = newId + "-" + type.toLowerCase(Locale.ROOT) + "-" + index;
-            Map<String, String> row = new LinkedHashMap<>();
-            row.put("copyId", copyId);
-            row.put("sourceId", oldId);
-            rows.add(row);
-            mapping.put(oldId, copyId);
-        }
-        if (!rows.isEmpty()) {
-            int inserted = mapper.insertIndicatorForks(newId, rows);
-            if (inserted != rows.size()) {
-                throw new IllegalStateException("indicator copy conflict for strategy " + newId);
-            }
-        }
-        // Shared/global indicators are intentionally not cloned: they have no
-        // owner Agent. Preserve only ids that exist and have null ownership;
-        // missing or foreign private ids are dropped by remap().
-        List<String> unowned = StrategyIndicatorRemap.indicatorIds(sourceConfig).stream()
-            .filter(id -> !mapping.containsKey(id))
-            .toList();
-        Map<String, String> owners = StrategyIndicatorOwnership.owners(mapper, unowned);
-        for (String id : unowned) {
-            if (owners.containsKey(id) && owners.get(id) == null) {
-                mapping.put(id, id);
-            }
-        }
-        return mapping;
     }
 
     private static String forkSuffix() {

@@ -33,6 +33,15 @@ SELECT 'trade', trade_channel, trade_stream, count(*)
 FROM ors_instances WHERE status IN ('RUNNING', 'STARTING')
 GROUP BY 1,2,3 HAVING count(*) > 1;
 
+\echo '== md writer conflicts (must be 0 rows) =='
+SELECT md_channel, md_stream, count(*) AS writers
+FROM ors_instances WHERE status IN ('RUNNING', 'STARTING') AND md_stream IS NOT NULL
+GROUP BY 1,2 HAVING count(*) > 1;
+
+\echo '== running ORS without position feed (review; SimVenue must be 2014) =='
+SELECT ors_id, adapter_kind, position_stream
+FROM ors_instances WHERE status IN ('RUNNING', 'STARTING') AND position_stream = 0;
+
 \echo '== position writer conflicts (must be 0 rows after split) =='
 SELECT position_channel, position_stream, count(*) AS writers
 FROM ors_instances

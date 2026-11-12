@@ -1,6 +1,6 @@
 # T-059 测试评审整改与新增用例
 
-- 状态：**ADDENDUM — 关闭测试评审 P0 缺口**
+- 状态：**ADDENDUM — 关键 P0 已执行，R5/P14/P17/D2/D4/D5/E2E 未完成**
 - 日期：2026-11-12
 - 上游评审：`docs/reviews/2026-11-12-t059-test-review.md`
 - 主矩阵：`docs/testing/T-059-indicator-production-acceptance.md`
@@ -161,3 +161,10 @@
 4. 证据缺失 = FAIL；测试报告不能只写“通过”。
 5. T-059 Phase 0 前先完成 TR-D6/R1/R5/P14/P17 的用例实现。
 ```
+
+
+## 12. 2026-11-13 补跑
+
+- 已执行 D6（含节假日/partial/no-data）、R1（含 ABORTED/max offset）、P2 runtime/canonical、P3 snapshot/restore、P4 gate、SBE V2/interop。
+- 新增 `VenueResolverTest`、`VenueReconciliationRouterTest`，修复 SimVenue position 2014 与 reset 可复现性。
+- 结果：`docs/evidence/T-059/20261113/tests.md`、`docs/evidence/T-061/20261113/gradle-tests.log`。

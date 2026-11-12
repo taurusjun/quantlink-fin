@@ -20,6 +20,7 @@ import com.quantlink.fin.control.mapper.TradingMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import com.quantlink.fin.control.market.ReconciliationGateService;
 import com.quantlink.fin.control.market.TradingCalendarService;
+import com.quantlink.fin.control.market.VenueResolver;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -79,6 +80,7 @@ public class TradingController {
     private final AuditMapper auditMapper;
     private final ManualOrderPublisher manualOrderPublisher;
     private final TradingCalendarService tradingCalendar;
+    private final VenueResolver venueResolver;
     private final AccountRiskLimitMapper accountRiskLimits;
     private final StrategyOrderMapper strategyOrders;
     private final InstrumentSessionMapper sessionMapper;
@@ -94,6 +96,7 @@ public class TradingController {
     public TradingController(TradingMapper mapper, AuditMapper auditMapper,
                              ManualOrderPublisher manualOrderPublisher,
                              TradingCalendarService tradingCalendar,
+                         VenueResolver venueResolver,
                              AccountRiskLimitMapper accountRiskLimits,
                              StrategyOrderMapper strategyOrders,
                              InstrumentSessionMapper sessionMapper,
@@ -111,6 +114,7 @@ public class TradingController {
         this.auditMapper = auditMapper;
         this.manualOrderPublisher = manualOrderPublisher;
         this.tradingCalendar = tradingCalendar;
+        this.venueResolver = venueResolver;
         this.accountRiskLimits = accountRiskLimits;
         this.strategyOrders = strategyOrders;
         this.sessionMapper = sessionMapper;
@@ -274,29 +278,19 @@ public class TradingController {
         String side = request.side() == null ? "" : request.side().toUpperCase();
         String offset = normalizeOffset(request.offset());
         String resolvedOffset = String.valueOf(preview.getOrDefault("resolvedOffset", offset));
-        String venue = request.exchange() == null || request.exchange().isBlank()
-            ? "SIMVENUE" : request.exchange().toUpperCase();
-        if ("CTP".equals(venue)) {
-            venue = "SIMNOW";
-        } else if ("SIM".equals(venue)) {
-            venue = "SIMVENUE";
-        } else if ("SHENGLI".equals(venue)) {
-            venue = "SIMSHENGLI";
-        }
-        List<Map<String, Object>> venueRows = mapper.findVenue(venue);
-        if (venueRows.isEmpty()) {
+        VenueResolver.ResolvedVenue venue =
+            venueResolver.resolve(request.exchange(), request.accountId());
+        if (venue == null) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "unknown venue: " + venue);
+                "unknown venue: " + request.exchange());
         }
-        String venueType = String.valueOf(venueRows.get(0).get("venue_type"));
-        boolean venueEnabled = Boolean.TRUE.equals(venueRows.get(0).get("enabled"));
-        if (!venueEnabled) {
+        if (!venue.enabled()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "venue is disabled: " + venue);
+                "venue is disabled: " + venue.id());
         }
         if (!manualOrderPublisher.connected()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "order Aeron bridge is not connected for " + venue);
+                "order Aeron bridge is not connected for " + venue.id());
         }
         List<Map<String, Object>> instrumentRows = mapper.findInstrument(request.instrumentId());
         if ("OPEN".equals(resolvedOffset) && !instrumentRows.isEmpty()
@@ -310,7 +304,7 @@ public class TradingController {
         String timeInForce = normalizeTimeInForce(request.timeInForce());
         try {
             mapper.insertManualOrder(nextId, request.accountId(), request.instrumentId(), side,
-                resolvedOffset, request.price(), request.qty(), venue, requestId,
+                resolvedOffset, request.price(), request.qty(), venue.id(), requestId,
                 timeInForce, "LIMIT", Boolean.TRUE.equals(request.reduceOnly()),
                 tradingCalendar.tradingDayForNow().toString());
         } catch (org.springframework.dao.DuplicateKeyException ex) {
@@ -406,13 +400,6 @@ public class TradingController {
         }
     }
 
-    private static boolean isSimulatedVenue(String exchange) {
-        if (exchange == null) return true;
-        String value = exchange.trim().toUpperCase();
-        return value.isBlank() || "SIM".equals(value) || "SIMLOCAL".equals(value)
-            || "SIMVENUE".equals(value) || "REPLAY".equals(value);
-    }
-
     private static String normalizeOffset(String value) {
         if (value == null || value.isBlank()) return "OPEN";
         String normalized = value.trim().toUpperCase();
@@ -444,7 +431,8 @@ public class TradingController {
         if ("INVALID".equals(offset)) {
             reasons.add("开平必须是 OPEN/CLOSE/CLOSE_TODAY/CLOSE_YESTERDAY");
         }
-        if ("OPEN".equals(offset) && !isSimulatedVenue(request.exchange())) {
+        if ("OPEN".equals(offset)
+            && !venueResolver.isSimulated(request.exchange(), request.accountId())) {
             TradingCalendarService.Status calendar = tradingCalendar.status();
             if (!calendar.available() || !tradingCalendar.tradingDayAllowedNow()) {
                 reasons.add("非交易日或交易日历不可用，禁止开仓");
@@ -495,21 +483,16 @@ public class TradingController {
             reasons.add(resolution.reason());
         }
         if ("OPEN".equals(resolvedOffset)) {
-            String venue = request.exchange() == null || request.exchange().isBlank()
-                ? "SIMVENUE" : request.exchange().trim().toUpperCase();
-            String gateVenue = switch (venue) {
-                case "SIM", "SIMLOCAL", "REPLAY" -> "SIMVENUE";
-                case "SIMNOW" -> "SIMNOW";
-                case "SHENGLI", "SIMSHENGLI" -> "SIMSHENGLI";
-                default -> venue;
-            };
-            List<Map<String, Object>> venueRows = mapper.findVenue(gateVenue);
-            String venueType = venueRows.isEmpty() ? "" :
-                String.valueOf(venueRows.get(0).get("venue_type"));
-            ReconciliationGateService.Result gate = reconciliationGate.check(
-                null, request.accountId(), gateVenue, venueType);
-            if (!gate.passed()) {
-                reasons.add("对账未通过，禁止开仓：" + gate.reason());
+            VenueResolver.ResolvedVenue venue =
+                venueResolver.resolve(request.exchange(), request.accountId());
+            if (venue == null) {
+                reasons.add("未知交易场所: " + request.exchange());
+            } else {
+                ReconciliationGateService.Result gate = reconciliationGate.check(
+                    null, request.accountId(), venue.id(), venue.venueType());
+                if (!gate.passed()) {
+                    reasons.add("对账未通过，禁止开仓：" + gate.reason());
+                }
             }
         }
         if (tick > 0 && request.price() > 0) {

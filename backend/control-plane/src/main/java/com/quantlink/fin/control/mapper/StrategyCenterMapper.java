@@ -139,12 +139,8 @@ public interface StrategyCenterMapper {
 
     List<Map<String, Object>> indicatorOwners(@Param("ids") List<String> ids);
 
-    int insertIndicatorFork(@Param("copyId") String copyId,
-                            @Param("newStrategyId") String newStrategyId,
-                            @Param("sourceIndicatorId") String sourceIndicatorId);
-
-    int insertIndicatorForks(@Param("newStrategyId") String newStrategyId,
-                             @Param("rows") List<Map<String, String>> rows);
+    int copyIndicatorBindings(@Param("sourceStrategyId") String sourceStrategyId,
+                              @Param("newStrategyId") String newStrategyId);
 
     int updateStrategyConfig(@Param("strategyId") String strategyId,
                              @Param("configJson") String configJson);
