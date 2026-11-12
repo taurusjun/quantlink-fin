@@ -137,6 +137,14 @@ CUMULATIVE    需要从起点累计
 BAR           需要完整 bar
 ```
 
+OperatorSchema 还要声明：
+
+```text
+initialReplayLookback(spec)  新指标需要回看多久
+maxReplaySpan(spec)          单次 replay 最大跨度
+warmupRequired(spec)         是否必须有历史
+```
+
 恢复策略由 `stateDependency` 决定，不能用一个全局“tick 是否 replay”开关。
 
 `StateSnapshot`、`TimerEvent`、`Emit`、`FreshnessPolicy` 是框架类型，不由业务代码自定义序列化格式。
@@ -325,7 +333,7 @@ hash 输入是 canonical JSON：
   "exchange": "SHFE",
   "underlying": "au2612",
   "expirySelector": {"type": "nearest", "minDays": 7},
-  "strikeSelector": {"type": "delta_range", "minDelta": 0.05, "maxDelta": 0.95},
+  "strikeSelector": {"type": "delta_range", "minDelta": "0.05", "maxDelta": "0.95"},
   "callPut": "both",
   "field": "mid"
 }
@@ -496,6 +504,7 @@ indicator_lease (
   owner_agent_id,
   owner_engine_id,
   producer_epoch,
+  token_epoch,
   fencing_token,
   status,
   expires_at,
@@ -677,6 +686,7 @@ catalogVersion  同一 epoch 内按 counterparty 单调递增
 
 - 版本按 counterparty 独立，不是全局。
 - 版本由 DB sequence/outbox 生成，不由应用内存计数器生成。
+- `indicator_catalog_outbox (counterparty_id, catalog_version)` 必须唯一。
 - `catalogEpoch` 是不透明代次，只比较“是否相同”，不比较大小。
 - 同一 epoch 内，低 `catalogVersion` 拒绝；epoch 不同 -> 拉全量 snapshot。
 - epoch 变化时清空旧 catalog/plan；State 按新 plan 重建/warmup。
@@ -763,7 +773,9 @@ REJECTED  整批拒绝，旧 plan 继续运行
 
 规则：
 
-- ACK 按 `(engineId, deltaId, status)` 幂等。
+- ACK 按 `(engineId, requestId)` 幂等。
+- `requestId` 由控制面按 `snapshotId/deltaId + status` 生成且稳定；重试不换 ID。
+- 同一 requestId 可先 `APPLIED`，后 `READY`；状态迁移不能回退。
 - 同一 delta 可以先 `APPLIED`，warmup 完成后再 `READY`。
 - ACK 丢失时控制面重发 delta；Engine 不能重复应用。
 - snapshot 也必须返回独立 ACK（`snapshotId`）。
@@ -1150,6 +1162,7 @@ GET /internal/indicators/{indicatorId}/warmup
   "catalogVersion": 44,
   "watermark": "2026-11-12T10:00:00+08:00",
   "warmupTo": "2026-11-12T10:00:00+08:00",
+  "applyWatermark": "2026-11-12T10:00:00+08:00",
   "lastInputAsOf": "...",
   "stateSeq": 12345,
   "checksum": "sha256:...",
@@ -1189,6 +1202,8 @@ GET /internal/indicators/{indicatorId}/warmup
 - `recordingId + position` 必须可重放。
 - `lastInputSeq` 必须与行情消息的 per-input seq 对齐。
 - `warmupTo` 是 snapshot 的预热截止时间，不一定等于 watermark。
+- `applyWatermark` 是 apply 时的直播水位；必须 >= `warmupTo`。
+- apply 前必须回放 `[warmupTo, applyWatermark]`；无法回放则保持 WARMUP。
 
 要求：
 
@@ -1230,9 +1245,10 @@ tick 型：每 30s 或每 N 个 tick
 3. 校验 operatorVersion/keySchemaVersion/catalogEpoch/checksum
 4. 由 producer 线程 restoreState
 5. 以 snapshot.watermark 为起点
-6. 通过 warmup/本地 bar 缓存补算 watermark -> 当前
-7. 补齐 -> OK
-8. 无法补齐 -> WARMUP/NO_DATA
+6. 通过 warmup/本地 bar 缓存补算 watermark -> applyWatermark
+7. 强制回放 `[warmupTo, applyWatermark]`
+8. 补齐且连续 -> OK
+9. 无法补齐 -> WARMUP/NO_DATA，记录缺口区间
 ```
 
 优先级：
@@ -1285,8 +1301,10 @@ tick/1s/1m：分钟级
 ```text
 新指标：
   没有旧 snapshot
-  -> warmupRef 全量回放
-  -> WARMUP -> OK
+  -> OperatorSchema.initialReplayLookback
+  -> 从 Archive/warmupRef 回放到 applyWatermark
+  -> 不足保持 WARMUP
+  -> 足够才 OK
 
 Engine 重启：
   优先 snapshot + 补算
@@ -1311,6 +1329,18 @@ ORS/主机故障：
 ### 9.7 Aeron Archive replay
 
 Aeron Archive 已录制行情 stream `1001`，可作为 tick/1s 指标的可重放输入源。
+
+1001 消息契约必须包含：
+
+```text
+counterpartyId
+exchange
+instrument
+seq             per (counterparty, exchange, instrument, field) 单调
+timestamp
+```
+
+当前 Java `MarketDataMessage`/`MarketDataCodec` 还没有暴露 `counterpartyId/exchange/seq`；SBE encoder 已有 counterparty/exchange 字段，但 codec 未写入，`seq` 仍需补。实现前必须先完成 SBE/Java 契约迁移。
 
 当前事实：
 
@@ -1383,6 +1413,9 @@ IndicatorEngine -> 只订阅 9001 做追赶
 - Archive retention 当前 30 天；`1d` 200 天指标仍需要 `warmupRef` 或日线 series。
 - `1001` 是全市场行情流，replay 必须过滤，不能全量喂给单指标。
 - ArchiveRecorder 在 publisher session 变化时会重新录制；recordingId 变化/间隙必须检测。
+- 1001 必须每天收盘后定时 roll（stop/start recording），否则 active recording 永远不会被 retention 清理。
+- 恢复时使用 recording 链：从 snapshot recording 开始，逐条 replay 到当前 active recording，再切 live。
+- 禁止 `ArchiveReplayTool --latest-for-stream 1001` 直接写回 live 1001。
 - Archive 写入失败/`ARCHIVE_NOT_WRITING` 时，不能把 replay 当成完整历史。
 - 新指标如果没有覆盖 lookback 的 recording，保持 WARMUP。
 - replay 期间策略禁止新开仓；追平并通过 continuity check 后才 OK。
@@ -1395,15 +1428,17 @@ IndicatorEngine -> 只订阅 9001 做追赶
 ```text
 接收线程校验 spec
 -> 预取 warmup artifact
+-> 记录 applyWatermark = 当前直播 head
 -> 构建不可变 PreparedSpec
 -> 放入 producer 的 ApplyAdd 队列
 -> producer 创建 State
 -> producer restore/回放 warmup
+-> 强制回放 [warmupTo, applyWatermark]
 -> 加入新的 CatalogPlan
 -> 建立 RouteIndex/订阅
 -> 原子应用
 -> ACK APPLIED
--> warmup 完成 -> READY
+-> 缺口补齐 -> READY
 ```
 
 接收线程不能创建可变 State。
@@ -1424,16 +1459,27 @@ V1 的 DELETE 是软删除：
 9. ACK
 ```
 
-物理删除只由 retention job 执行，并且必须先清：
+物理删除只由 retention job 执行，且只处理：
+
+```text
+retired_at IS NOT NULL
+enabled = false
+NOT EXISTS (strategy_indicator_binding)
+```
+
+清理顺序：
 
 ```text
 indicator_latest
 indicator_value_history
 indicator_warmup_artifact
-strategy_indicator_binding
+indicator_chain_binding
+indicator
 ```
 
-不能依赖 `ON DELETE CASCADE` 删除历史。
+retention **永远不删除 binding**。  
+有 binding 的指标跳过并告警 `RETENTION_BLOCKED_BY_BINDING`。  
+不能依赖 `ON DELETE CASCADE` 删除历史，也不能静默解绑策略。
 
 墓碑：
 
@@ -1905,6 +1951,14 @@ VALUE_ENGINE_STATE
   status
 ```
 
+规则：
+
+- 分配独立 stream `2013`。
+- `status`：`ACTIVE / REPLAYING / FENCED / LOST / STOPPED`。
+- 策略加入时先请求一帧 `VALUE_ENGINE_STATE` snapshot。
+- gate 阈值：`min(2 * heartbeatInterval, leaseTtl)`。
+- gate 比较 `(tokenEpoch, fencingToken, producerEpoch)`。
+
 entry：
 
 ```text
@@ -1972,12 +2026,11 @@ key_schema_version
 写入 guard：
 
 ```text
-latest 只接受：
-  fencing_token > current.fencing_token
-  或 fencing_token 相同且 seq > current.seq
+latest 只接受字典序更大：
+  (token_epoch, fencing_token, seq)
 
 history 唯一键：
-  (indicator_id, producer_epoch, seq, event_as_of)
+  (indicator_id, producer_epoch, token_epoch, seq, event_as_of)
 
 重复/乱序消息不能回退 latest。
 ```
@@ -2045,9 +2098,16 @@ OPT_IV_RANK(au2612, 20d, 1d) @ SIMNOW
   "exchange": "SHFE",
   "underlying": "au2612",
   "expirySelector": {"type": "nearest", "minDays": 7},
-  "strikeSelector": {"type": "delta_range", "minDelta": 0.05, "maxDelta": 0.95},
+  "strikeSelector": {"type": "delta_range", "minDelta": "0.05", "maxDelta": "0.95"},
   "callPut": "both",
-  "field": "mid",
+  "field": "mid"
+}
+```
+
+编译后的 catalog 派生对象，不进 key：
+
+```json
+{
   "chainSnapshotId": "chain-...",
   "resolvedContracts": ["au2612C900", "au2612P900", "..."]
 }
@@ -2055,7 +2115,8 @@ OPT_IV_RANK(au2612, 20d, 1d) @ SIMNOW
 
 规则：
 
-- **Catalog Builder 负责展开**为具体期权合约，写入 `chainSnapshotId` 和 `resolvedContracts`。
+- **Catalog Builder 负责展开**为具体期权合约，写入 `indicator_chain_snapshot`。
+- `indicator_chain_binding` 记录 indicatorId -> chainSnapshotId -> catalogVersion。
 - IndicatorEngine 不再自行选链，只按 catalog 中的合约订阅。
 - 新增行权价/到期日 -> 控制面生成新的 chain snapshot / catalog version。
 - SubscriptionManager 按具体合约做 refCount；chain 只是批量引用，不代替 per-contract 计数。
@@ -2089,6 +2150,15 @@ indicator_chain_snapshot (
   contracts_json,
   checksum,
   created_at
+)
+
+indicator_chain_binding (
+  indicator_id,
+  chain_snapshot_id,
+  catalog_epoch,
+  catalog_version,
+  effective_from,
+  effective_to
 )
 ```
 
@@ -2207,6 +2277,12 @@ POST /internal/indicator-engines/{engineId}/heartbeat
 POST /internal/indicator-engines/{engineId}/deregister
 ```
 
+规则：
+
+- register 按 counterparty upsert，允许 engine_id 变化。
+- 新柜台创建时在同一事务初始化 `indicator_catalog_state` 和 `indicator_lease(status=EXPIRED, token_epoch=nextval)`。
+- acquire 区分 `LEASE_HELD` 和 `LEASE_NOT_INITIALIZED`。
+
 IndicatorEngine 内部：
 
 ```text
@@ -2297,14 +2373,24 @@ tick 路径目标：
 Snapshot / history I/O 预算：
 
 ```text
-stateSnapshot：只写 dirty state，目标 100 次/秒以内
-批量 fsync，不按 key 单独 fsync
+snapshotsPerSecond = dirtyKeys / snapshotInterval
+stateSnapshot：只写 dirty state
+批量 fsync（10ms 窗口），不按 key 单独 fsync
 历史默认 1m 采样 + 状态变化
 tick/1s 指标不全量写 DB
 按天/月分区，retention job 按分区 drop
 ```
 
-20k 指标不能每 30s 全量 fsync；否则 I/O 会成为瓶颈。
+容量预算：
+
+```text
+20k 指标，tick snapshot 30s -> 约 667 次/秒
+20k 指标，1m bar close -> 约 333 次/秒
+初始目标：1,000 snapshots/秒，批量 fsync
+如果硬件只能 100/s，则 snapshotInterval 至少 200s，或按 key 分片轮转
+```
+
+不能写“100 次/秒”却同时声称 20k 指标每 30s 快照；两者矛盾。
 
 ## 22. 失败与一致性
 
@@ -2464,7 +2550,7 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 | T5 | 热加载 | tick 风暴中新增/删除/改参 | 无丢 tick、无半更新、无全量 WARMUP |
 | T6 | State | 同 key 热加载 | State carry-over，EMA 不清零 |
 | T7 | Warmup | 新增 1m/1d EMA、无历史、文件损坏、operatorVersion 不匹配 | APPLIED/READY 正确；长周期拒绝或预置 |
-| T20 | 状态交接 | 周期 snapshot、kill -9 后恢复、watermark 补算、snapshot 损坏、gap 超限、catalogEpoch 变化 | 状态连续；补齐才 OK；补不齐保持 WARMUP；不产生错误值 |
+| T20 | 状态交接 | 周期 snapshot、kill -9 后恢复、watermark 补算、warmup 08:55 生成 09:30 apply、snapshot 损坏、gap 超限 | 必须回放 `[warmupTo, applyWatermark]` 才 OK；补不齐保持 WARMUP |
 | T8 | Producer | 两个 active、lease 过期、旧 producer 恢复、engine 进程 kill、ORS 存活 | 只有当前 epoch/token 被接受；engine 同机重启；ORS/策略不重启 |
 | T9 | 重启 | ORS/主机 kill、catalog/warmup 写入中、seq 重置 | 策略 fail-closed；同主机恢复；无 standby 切换 |
 | T10 | 新鲜度 | 无 tick、迟到/乱序 tick、bar close、session close、heartbeat | 状态正确；heartbeat 不改 eventAsOf |

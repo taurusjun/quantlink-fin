@@ -6,7 +6,8 @@
 > V1 简化模型：`docs/architecture/27-指标目录与Agent内存热加载.md`  
 > 说明：本文第 3.13-3.15 节的 PRIVATE/GROUP 是历史方案，V1 不实现；V1 以 `27` 号文档为准。  
 > V1 明确：无私有指标、pair 指标同柜台共享、不支持指标依赖指标、不支持跨柜台 pair。  
-> 本文中与此冲突的验收和实现步骤均以 `27` 号文档为准。
+> 本文中与此冲突的验收和实现步骤均以 `27` 号文档为准。  
+> 正文中的 `indicator_defs.strategy_id`、`indicator_values`、owner 校验、PRIVATE/STRATEGY_GROUP 和旧表迁移步骤仅作历史参考，禁止按正文实施。
 
 ## 1. 问题结论
 

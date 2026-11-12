@@ -48,6 +48,7 @@ DROP TABLE IF EXISTS indicator_defs CASCADE;
 -- Also drop new tables if this debug reset is rerun.
 DROP TABLE IF EXISTS indicator_catalog_ack CASCADE;
 DROP TABLE IF EXISTS indicator_engine CASCADE;
+DROP TABLE IF EXISTS indicator_chain_binding CASCADE;
 DROP TABLE IF EXISTS indicator_chain_snapshot CASCADE;
 DROP TABLE IF EXISTS indicator_warmup_artifact CASCADE;
 DROP TABLE IF EXISTS indicator_value_history CASCADE;
@@ -58,7 +59,8 @@ DROP TABLE IF EXISTS indicator_catalog_outbox CASCADE;
 DROP TABLE IF EXISTS indicator_catalog_state CASCADE;
 DROP TABLE IF EXISTS indicator CASCADE;
 DROP TABLE IF EXISTS indicator_operator CASCADE;
-DROP SEQUENCE IF EXISTS indicator_lease_token_seq CASCADE;
+-- Token sequences are intentionally NOT dropped: tokenEpoch/fencingToken
+-- must keep increasing across debug resets and PITR.
 
 -- Remove stale old indicator references from strategy config snapshots.
 -- The new system uses strategy_indicator_binding, not config_json.indicators.
@@ -132,7 +134,7 @@ CREATE TABLE indicator (
     CONSTRAINT uq_indicator_counterparty_display_key
         UNIQUE (counterparty_id, display_key),
     CONSTRAINT ck_indicator_id_format
-        CHECK (indicator_id ~ '^ik1_[0-9a-z]{26}$')
+        CHECK (indicator_id ~ '^ik1_[0-9a-hjkmnp-tv-z]{26}$')
 );
 
 CREATE INDEX idx_indicator_counterparty_enabled
@@ -174,6 +176,9 @@ CREATE INDEX idx_indicator_outbox_pending
     ON indicator_catalog_outbox (counterparty_id, status, id)
     WHERE status IN ('PENDING', 'FAILED');
 
+CREATE UNIQUE INDEX uq_indicator_outbox_version
+    ON indicator_catalog_outbox (counterparty_id, catalog_version);
+
 -- ------------------------------------------------------------
 -- 5. Indicator engine registration and catalog ACK
 -- ------------------------------------------------------------
@@ -212,7 +217,9 @@ CREATE TABLE indicator_catalog_ack (
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT uq_indicator_catalog_ack
-        UNIQUE (engine_id, request_id)
+        UNIQUE (engine_id, request_id),
+    CONSTRAINT ck_indicator_catalog_ack_target
+        CHECK (delta_id IS NOT NULL OR snapshot_id IS NOT NULL)
 );
 
 CREATE INDEX idx_indicator_catalog_ack_counterparty
@@ -222,7 +229,13 @@ CREATE INDEX idx_indicator_catalog_ack_counterparty
 -- 6. Lease / fencing
 -- ------------------------------------------------------------
 
-CREATE SEQUENCE indicator_lease_token_seq
+CREATE SEQUENCE IF NOT EXISTS indicator_lease_token_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE SEQUENCE IF NOT EXISTS indicator_token_epoch_seq
     START WITH 1
     INCREMENT BY 1
     NO MAXVALUE
@@ -303,7 +316,7 @@ CREATE INDEX idx_indicator_latest_status
     ON indicator_latest (status, updated_at);
 
 CREATE TABLE indicator_value_history (
-    id               BIGSERIAL PRIMARY KEY,
+    id               BIGSERIAL,
     indicator_id     TEXT NOT NULL REFERENCES indicator(indicator_id) ON DELETE RESTRICT,
     event_as_of      TIMESTAMPTZ NOT NULL,
     value            NUMERIC(20, 8),
@@ -320,14 +333,20 @@ CREATE TABLE indicator_value_history (
     catalog_epoch    TEXT NOT NULL DEFAULT '',
     catalog_version  BIGINT NOT NULL DEFAULT 0,
     key_schema_version INTEGER NOT NULL DEFAULT 1,
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (id, event_as_of)
+) PARTITION BY RANGE (event_as_of);
+
+-- Debug baseline: default partition. Production can add monthly partitions
+-- and detach/drop old ones via retention job.
+CREATE TABLE indicator_value_history_default
+    PARTITION OF indicator_value_history DEFAULT;
 
 CREATE INDEX idx_indicator_value_history_lookup
     ON indicator_value_history (indicator_id, event_as_of DESC);
 
 CREATE UNIQUE INDEX uq_indicator_value_history_seq
-    ON indicator_value_history (indicator_id, producer_epoch, seq, event_as_of)
+    ON indicator_value_history (indicator_id, producer_epoch, token_epoch, seq, event_as_of)
     WHERE seq > 0;
 
 -- ------------------------------------------------------------
@@ -339,15 +358,18 @@ CREATE TABLE indicator_warmup_artifact (
     operator_version  INTEGER NOT NULL,
     artifact_version  TEXT NOT NULL,
     artifact_type     TEXT NOT NULL
-                      CHECK (artifact_type IN ('bars', 'state', 'series')),
+                      CHECK (artifact_type IN ('bars', 'state', 'series', 'ticks')),
     key_schema_version INTEGER NOT NULL DEFAULT 1,
     uri               TEXT NOT NULL,
     checksum          TEXT NOT NULL,
     signature         TEXT NOT NULL DEFAULT '',
+    key_id            TEXT NOT NULL DEFAULT '',
+    lookback_days     INTEGER,
+    sample_count      BIGINT,
     from_ts           TIMESTAMPTZ,
     to_ts             TIMESTAMPTZ,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (indicator_id, operator_version, artifact_version)
+    PRIMARY KEY (indicator_id, operator_version, artifact_type, artifact_version)
 );
 
 -- Option-chain selector is in indicator.inputs_json; the resolved contract
@@ -365,6 +387,19 @@ CREATE TABLE indicator_chain_snapshot (
 
 CREATE INDEX idx_indicator_chain_snapshot_lookup
     ON indicator_chain_snapshot (counterparty_id, exchange, underlying, as_of DESC);
+
+CREATE TABLE indicator_chain_binding (
+    indicator_id      TEXT NOT NULL REFERENCES indicator(indicator_id) ON DELETE RESTRICT,
+    chain_snapshot_id TEXT NOT NULL REFERENCES indicator_chain_snapshot(chain_snapshot_id) ON DELETE RESTRICT,
+    catalog_epoch     TEXT NOT NULL,
+    catalog_version   BIGINT NOT NULL,
+    effective_from    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    effective_to      TIMESTAMPTZ,
+    PRIMARY KEY (indicator_id, chain_snapshot_id, catalog_epoch, catalog_version)
+);
+
+CREATE INDEX idx_indicator_chain_binding_current
+    ON indicator_chain_binding (indicator_id, effective_to);
 
 -- ------------------------------------------------------------
 -- 10. Seed operator projection and catalog/lease rows
@@ -403,6 +438,7 @@ INSERT INTO indicator_lease (
     owner_agent_id,
     owner_engine_id,
     producer_epoch,
+    token_epoch,
     fencing_token,
     status,
     expires_at,
@@ -415,6 +451,7 @@ SELECT
     NULL,
     NULL,
     NULL,
+    nextval('indicator_token_epoch_seq'),
     0,
     'EXPIRED',
     now(),
