@@ -902,10 +902,11 @@ Engine 重连后比较 catalogVersion
 5. 校验 operator/params/inputs/key
 6. 构建 CatalogPlan
 7. 创建 StateStore
-8. 加载 warmupRef
-9. 构建 RouteIndex/SubscriptionManager
-10. 订阅行情
-11. 发布 READY/APPLIED
+8. 加载 stateSnapshot / warmupRef
+9. 从 watermark 补算到当前
+10. 构建 RouteIndex/SubscriptionManager
+11. 订阅行情
+12. 发布 READY/APPLIED
 ```
 
 ### 8.2 LKG 文件
@@ -913,8 +914,9 @@ Engine 重连后比较 catalogVersion
 路径：
 
 ```text
-<agent-data>/indicator/catalog-<counterparty>.json
-<agent-data>/indicator/warmup/<indicatorId>.warmup
+<engine-data>/indicator/catalog-<counterparty>.json
+<engine-data>/indicator/warmup/<indicatorId>.warmup
+<engine-data>/indicator/state/<indicatorId>/<operatorVersion>/<catalogEpoch>/<stateSeq>.snap
 ```
 
 写入：
@@ -953,7 +955,25 @@ Engine 重连后比较 catalogVersion
 策略可以接受 `WARMUP`，但新开仓必须等 `OK`。  
 不允许策略运行后才发现 key 不存在。
 
-## 9. Warmup
+## 9. Warmup 与状态交接
+
+V1 采用：
+
+```text
+周期 stateSnapshot + watermark
++ warmupRef
++ 从 watermark 补算到恢复时刻
++ 补不齐保持 WARMUP
+```
+
+目标：
+
+- Engine 重启后不丢 EMA/RSI/bar/IV Rank 状态
+- 不从零重放全部历史
+- 不把缺口数据算成 OK
+- 不把状态交接和策略持仓恢复混在一起
+
+状态交接只恢复指标计算状态，不恢复订单、持仓、PnL。
 
 ### 9.1 warmupRef
 
@@ -972,39 +992,166 @@ Engine 重连后比较 catalogVersion
 }
 ```
 
-类型：
+解析：
 
 ```text
-bars          按时间顺序的 bar 序列
-stateSnapshot 上一 producer 的确定性状态快照
+GET /internal/indicators/{indicatorId}/warmup
+  ?operatorVersion=...
+  &from=...
+  &to=...
 ```
 
 规则：
 
 - IndicatorEngine 通过控制面获取 warmup，不直接查指标 DB。
-- warmup 本地缓存，带 checksum。
-- `operatorVersion` 必须匹配，否则拒绝。
-- `stateSnapshot` 只允许同 operatorVersion 使用。
+- warmup 本地缓存，带 checksum/signature。
+- `operatorVersion`、`keySchemaVersion` 必须匹配，否则拒绝。
 - 无 warmup 时允许加载，但 key 状态为 `WARMUP`，原因 `WARMUP_INSUFFICIENT`。
-- 长周期指标（如 `1d`）必须提供 warmup，否则不允许热加载。
-- V1 明确支持的热加载 timeframe：`tick / 1s / 1m / 5m / 1d`；`1d` 依赖 warmupRef。
+- 长周期指标（如 `1d`）无 warmup 时拒绝该 key 的加载。
+- V1 支持的热加载 timeframe：`tick / 1s / 1m / 5m / 1d`；`1d` 依赖 warmupRef。
+- `bars` 只用于小数据内联；大 artifact 只使用 `uri`，避免 delta 过大。
 
-### 9.2 预热顺序
+### 9.2 stateSnapshot
 
-```text
-1. 创建 State
-2. 回放 bars / restore snapshot
-3. 加入 RouteIndex
-4. 状态 WARMUP
-5. 样本足够 -> OK
+`stateSnapshot` 是 Engine 自己周期生成的确定性状态快照，只由 producer 线程创建。
+
+```json
+{
+  "snapshotVersion": 1,
+  "indicatorId": "ik1_...",
+  "keySchemaVersion": 1,
+  "operatorVersion": 1,
+  "catalogEpoch": "01J...",
+  "catalogVersion": 44,
+  "watermark": "2026-11-12T10:00:00+08:00",
+  "lastInputAsOf": "...",
+  "stateSeq": 12345,
+  "checksum": "sha256:...",
+  "state": { ... }
+}
 ```
 
-回放必须确定性：
+`watermark` 表示：
+
+```text
+这个 snapshot 已经计算到哪个 eventAsOf
+```
+
+要求：
+
+- 同 key、同 operatorVersion 才能恢复。
+- `catalogEpoch` 不匹配时不能恢复。
+- `watermark` 不能晚于当前时间。
+- `state` 必须是确定性数据，不包含指针、线程、连接、随机数。
+- 快照只包含指标状态，不包含 RouteIndex/Subscription/ValueKV。
+
+快照写入路径：
+
+```text
+<engine-data>/indicator/state/<indicatorId>/<operatorVersion>/<catalogEpoch>/<stateSeq>.snap
+```
+
+写入：
+
+```text
+临时文件 -> fsync -> 原子 rename
+checksum 校验
+保留最近 N 份（建议 3 份）
+```
+
+生成频率：
+
+```text
+bar 型：每个 bar close
+tick 型：每 30s 或每 N 个 tick
+日线型：每日收盘
+```
+
+不能每个 tick 为所有 key 写快照；按 key 分片、错峰、只写 dirty state。
+
+### 9.3 恢复流程
+
+```text
+1. 获取 lease / 新 epoch
+2. 为每个 key 找最新有效 stateSnapshot
+3. 校验 operatorVersion/keySchemaVersion/catalogEpoch/checksum
+4. 由 producer 线程 restoreState
+5. 以 snapshot.watermark 为起点
+6. 通过 warmup/本地 bar 缓存补算 watermark -> 当前
+7. 补齐 -> OK
+8. 无法补齐 -> WARMUP/NO_DATA
+```
+
+优先级：
+
+```text
+最新 snapshot + 补算
+  > 旧 snapshot + 补算
+  > warmupRef 全量回放
+  > WARMUP
+```
+
+没有 snapshot：
+
+```text
+使用 warmupRef 全量回放
+如果 warmup 不足 -> WARMUP
+```
+
+snapshot 损坏：
+
+```text
+尝试上一份 snapshot
+都失败 -> warmupRef
+仍失败 -> WARMUP/NO_DATA
+```
+
+### 9.4 缺口处理
+
+```text
+gap = 当前 eventAsOf - snapshot.watermark
+```
+
+规则：
+
+- gap 内数据可补齐 -> 恢复 OK
+- gap 超出允许范围 -> 保持 WARMUP，禁止新开仓
+- 关键输入缺失 -> NO_DATA
+- 不能用 0 或不连续数据补缺口
+- 不能因为 heartbeat 继续就认为状态新鲜
+
+`maxRecoveryGap` 按 operator/timeframe 配置：
+
+```text
+tick/1s/1m：分钟级
+1d：交易日级
+```
+
+### 9.5 新指标 vs 重启
+
+```text
+新指标：
+  没有旧 snapshot
+  -> warmupRef 全量回放
+  -> WARMUP -> OK
+
+Engine 重启：
+  优先 snapshot + 补算
+  -> 不重放全部历史
+
+ORS/主机故障：
+  本地 snapshot 可能丢失
+  -> warmupRef 回放
+  -> 补不齐保持 WARMUP
+```
+
+### 9.6 回放确定性
 
 - 不使用当前墙钟参与计算。
 - 不访问外部 I/O。
-- bar 时间使用 eventAsOf。
+- bar 时间使用 `eventAsOf`。
 - 回放结束后的 state 与实时状态使用同一 operator 版本。
+- 回放必须可重复；同输入产生同 checksum。
 
 ## 10. 热加载
 
@@ -1479,6 +1626,7 @@ IndicatorEngine 内部：
 GET  /internal/indicator-catalog?counterpartyId=...
 POST /internal/indicator-catalog/delta
 POST /internal/indicator-catalog/ack
+GET  /internal/indicators/{indicatorId}/warmup?operatorVersion=...&from=...&to=...
 ```
 
 内部接口必须：
@@ -1654,6 +1802,7 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 | T5 | 热加载 | tick 风暴中新增/删除/改参 | 无丢 tick、无半更新、无全量 WARMUP |
 | T6 | State | 同 key 热加载 | State carry-over，EMA 不清零 |
 | T7 | Warmup | 新增 1m/1d EMA、无历史、文件损坏、operatorVersion 不匹配 | APPLIED/READY 正确；长周期拒绝或预置 |
+| T20 | 状态交接 | 周期 snapshot、kill -9 后恢复、watermark 补算、snapshot 损坏、gap 超限、catalogEpoch 变化 | 状态连续；补齐才 OK；补不齐保持 WARMUP；不产生错误值 |
 | T8 | Producer | 两个 active、lease 过期、旧 producer 恢复、engine 进程 kill、ORS 存活 | 只有当前 epoch/token 被接受；engine 同机重启；ORS/策略不重启 |
 | T9 | 重启 | ORS/主机 kill、catalog/warmup 写入中、seq 重置 | 策略 fail-closed；同主机恢复；无 standby 切换 |
 | T10 | 新鲜度 | 无 tick、迟到/乱序 tick、bar close、session close、heartbeat | 状态正确；heartbeat 不改 eventAsOf |
