@@ -110,6 +110,7 @@ CREATE TABLE indicator (
     timeframe           TEXT NOT NULL CHECK (timeframe IN ('tick', '1s', '1m', '5m', '1d')),
 
     display_name        TEXT NOT NULL,
+    display_key         TEXT NOT NULL,
     warmup_ref          TEXT,
     enabled             BOOLEAN NOT NULL DEFAULT TRUE,
 
@@ -122,8 +123,8 @@ CREATE TABLE indicator (
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT uq_indicator_spec_hash UNIQUE (spec_hash),
-    CONSTRAINT uq_indicator_counterparty_display
-        UNIQUE (counterparty_id, display_name),
+    CONSTRAINT uq_indicator_counterparty_display_key
+        UNIQUE (counterparty_id, display_key),
     CONSTRAINT ck_indicator_id_prefix
         CHECK (indicator_id LIKE 'ik1_%')
 );
@@ -190,6 +191,7 @@ CREATE TABLE indicator_catalog_ack (
     engine_id        TEXT NOT NULL,
     counterparty_id  TEXT NOT NULL,
     delta_id         TEXT NOT NULL,
+    snapshot_id      TEXT,
     catalog_epoch    TEXT NOT NULL,
     catalog_version  BIGINT NOT NULL,
     status           TEXT NOT NULL
@@ -270,8 +272,11 @@ CREATE TABLE indicator_latest (
     event_as_of       TIMESTAMPTZ,
     last_input_as_of  TIMESTAMPTZ,
     published_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    heartbeat_at      TIMESTAMPTZ,
+    time_source       TEXT NOT NULL DEFAULT 'LOCAL'
+                      CHECK (time_source IN ('EXCHANGE', 'LOCAL', 'BAR_CLOSE')),
     next_expected_at  TIMESTAMPTZ,
+    removed_at        TIMESTAMPTZ,
+    invalidated_at    TIMESTAMPTZ,
     seq               BIGINT NOT NULL DEFAULT 0 CHECK (seq >= 0),
     producer_id       TEXT NOT NULL DEFAULT '',
     producer_epoch    TEXT NOT NULL DEFAULT '',
@@ -292,6 +297,8 @@ CREATE TABLE indicator_value_history (
     status           TEXT NOT NULL
                      CHECK (status IN ('OK', 'WARMUP', 'STALE', 'NO_DATA', 'STOPPED')),
     reason           TEXT NOT NULL DEFAULT '',
+    time_source      TEXT NOT NULL DEFAULT 'LOCAL'
+                     CHECK (time_source IN ('EXCHANGE', 'LOCAL', 'BAR_CLOSE')),
     seq              BIGINT NOT NULL DEFAULT 0,
     producer_epoch   TEXT NOT NULL DEFAULT '',
     fencing_token    BIGINT NOT NULL DEFAULT 0,
