@@ -333,6 +333,7 @@ feat(indicator): T-059 P2 ...
 | 2026-11-12 | 真实 OrderSysID | PASS | 900000000035 FILLED, exchange_order_id=118156 |
 | 2026-11-12 | 日志止血 | DONE | 1.2GB -> 19MB；Pair gate 日志 30s 节流 |
 | 2026-11-12 | 190 最终验证 | PASS | 5 services active、18 张 indicator 表、V2 quote 双 venue、OrderSysID=118156 |
+| 2026-11-12 | I-P2 catalog/lease/ACK | DONE（core） | create/idempotent/outbox/delta/ACK/lease/engine 9001；P3 runtime 待接 |
 | 2026-11-12 | I-P0 | PARTIAL | manifest + canonical indicatorId done；recording fixture/隔离待补 |
 
 ## 9. 第一批执行

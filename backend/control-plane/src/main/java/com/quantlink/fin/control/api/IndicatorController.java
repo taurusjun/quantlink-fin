@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/indicators")
+@RequestMapping("/api/v1/legacy-indicators")
 public class IndicatorController {
     public record IndicatorRequest(
         String id,
