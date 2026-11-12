@@ -23,7 +23,8 @@
 5. V1 不支持指标依赖指标；多输入由单个 operator 内部完成。
 6. V1 不支持跨柜台 pair，也不支持跨交易所 pair。
 7. V1 不支持任意表达式/代码热加载；新增 operator 代码仍需发布。
-8. V1 一个 counterparty 只有一个 active producer，standby 只加载、不计算。
+8. V1 一个 counterparty 只有一个 active producer；没有备用 ORS，也没有 standby engine。
+   故障时 fail-closed，重启/恢复后重新获得 lease 和新 epoch。
 9. Agent 运行期不读指标数据库；DB 只在管理面和控制面目录构建中使用。
 10. V2 只有 Java control-plane / runtime-agent / strategy-runner；不包含 C++ tbsrc。
     tbsrc 只存在于旧仓库 `quantlink-trading`，是设计参考，不是 V2 运行时组件。
@@ -62,9 +63,9 @@ warmup 由 catalog 携带 warmupRef，Agent 本地缓存
 | `CatalogPlan` | Agent 内由 Catalog 编译出的不可变路由计划 |
 | `ValueKV` | Agent 内 `indicatorId -> IndicatorValue` 的内存表 |
 | `Producer` | 某个 counterparty 的指标计算引擎实例 |
-| `ProducerEpoch` | producer 每次启动/接管的唯一 epoch |
+| `ProducerEpoch` | producer 每次启动/重启的唯一 epoch |
 | `FencingToken` | 单调递增的租约令牌，用于拒绝旧 producer |
-| `Agent` | runtime-agent 进程；内部包含每个已分配柜台一个 indicator engine |
+| `Agent` | runtime-agent 进程；对应一个 ACTIVE ORS 和一个 counterparty，内含一个 indicator engine |
 | `Runtime Agent` | 部署单元，不是策略 Runner，也不是指标对象 |
 | `StrategyBinding` | 策略对某个 indicatorId 的引用 |
 
@@ -347,20 +348,24 @@ Agent：加载 catalog、算指标、写 ValueKV、发布
 
 ### 6.1 部署单元
 
-每个 runtime-agent 进程内包含：
+V1 的部署不变量：
 
 ```text
-CounterpartyIndicatorEngine(simnow)
-CounterpartyIndicatorEngine(simshengli)
+1 柜台 = 1 账户 = 1 ACTIVE ORS = 1 Runtime Agent
+1 Runtime Agent = 1 CounterpartyIndicatorEngine
 ```
 
 每个 engine：
 
+- 与 active ORS 同机，使用该 ORS 的柜台行情；
 - 单线程计算；
 - 一个 counterparty；
 - 一个 active producer；
 - 不依赖任何策略 Runner 的生命周期；
 - 策略 Runner 只读 ValueKV 或只读 Aeron 副本。
+
+V1 没有备用 ORS，也没有 standby engine。  
+ORS/Agent 故障时策略 fail-closed；恢复时在同一 ORS/Agent 上重启并重新获取 lease。
 
 V1 不允许策略 Runner 内嵌指标计算。
 
@@ -384,48 +389,49 @@ indicator_lease (
 状态机：
 
 ```text
-STANDBY -> CANDIDATE -> ACTIVE -> FENCED / EXPIRED
+ACTIVE -> FENCED / EXPIRED
+EXPIRED -> RESTARTING -> ACTIVE
 ```
+
+没有 `STANDBY` 和 `CANDIDATE`，因为 V1 没有备用 ORS/engine。
 
 规则：
 
-- `producer_epoch` 每次启动/接管单调递增，使用 ULID/UUID。
-- `fencing_token` 单调递增整数。
-- active 必须周期续约；过期后 standby 可接管。
+- `producer_epoch` 每次启动/重启唯一，不要求可排序。
+- `fencing_token` 单调递增整数，由 lease authority 分配。
+- active 必须周期续约。
+- active 续约失败超过阈值 -> 本地自 fence，停止计算，ValueKV 标记 `PRODUCER_LOST`。
+- 不自动把指标切到另一个 ORS；恢复必须在同一 ORS/Agent 上重启。
 - 值、ACK、心跳都带 `producerEpoch + fencingToken`。
-- 消费端拒绝低于当前 epoch/token 的消息。
-- 旧 active 恢复后必须被 fence，不能继续写。
+- 消费端按 `fencingToken` 拒绝旧消息。
+- 旧进程恢复后必须被 fence，不能继续写；本地 ValueKV 也必须失效。
 
-### 6.3 Standby
+### 6.3 故障恢复
 
-V1：
+V1 没有 standby，恢复流程是：
 
 ```text
-standby 只加载 catalog 和 warmupRef
-standby 不计算、不发布
+1. active ORS/Agent 故障 -> 策略 fail-closed
+2. 指标值标记 PRODUCER_LOST / STALE
+3. 在同一 ORS/Agent 上重启指标 engine
+4. 获取新的 lease（旧 lease 已过期或被 fence）
+5. 生成新的 producerEpoch/fencingToken
+6. 加载最新 catalog + warmup/stateSnapshot
+7. 将 ValueKV 原子替换为 NO_DATA/PRODUCER_LOST 占位
+8. 发布新 epoch 快照
+9. 进入 ACTIVE
 ```
 
-接管流程：
+恢复期间：
 
 ```text
-1. 获取 lease
-2. 提升 epoch/token
-3. 拉取最新 catalog
-4. 加载 warmup
-5. 清空旧 ValueKV
-6. 发布新 epoch 快照
-7. 进入 ACTIVE
-```
-
-期间策略看到：
-
-```text
-STALE / NO_DATA
+STALE / NO_DATA / PRODUCER_LOST
 禁止新开仓
 允许平仓
 ```
 
-不采用 compute-shadow，避免 V1 双份计算和状态不一致。
+没有“从备用 ORS 接管”这个动作。  
+如果同一 ORS/Agent 无法恢复，交易保持停止并告警，不自动切到其他柜台或 ORS。
 
 ## 7. Catalog
 
@@ -1218,12 +1224,15 @@ ACK REJECTED
 
 ```text
 lease 过期
-standby 接管
-epoch/fencing 递增
+本地自 fence
+ValueKV 标记 PRODUCER_LOST/STALE
 旧 epoch 消息拒绝
-旧 ValueKV 清空
-策略看到 STALE/NO_DATA
+策略 fail-closed
+人工/进程在同一 ORS 上重启
+新 epoch/fencing 生效
 ```
+
+没有 standby 接管，也没有自动切到另一个 ORS。
 
 ### 双写
 
@@ -1280,7 +1289,7 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 | T5 | 热加载 | tick 风暴中新增/删除/改参 | 无丢 tick、无半更新、无全量 WARMUP |
 | T6 | State | 同 key 热加载 | State carry-over，EMA 不清零 |
 | T7 | Warmup | 新增 1m/1d EMA、无历史、文件损坏、operatorVersion 不匹配 | APPLIED/READY 正确；长周期拒绝或预置 |
-| T8 | Producer | 两个 active、lease 过期、旧 producer 恢复、standby 提升 | 只有当前 epoch/token 被接受 |
+| T8 | Producer | 两个 active、lease 过期、旧 producer 恢复、同 ORS 重启 | 只有当前 epoch/token 被接受；无 standby 接管 |
 | T9 | 重启 | kill -9 在 catalog/warmup 写入中、seq 重置 | 状态可恢复；旧 epoch 不覆盖新值 |
 | T10 | 新鲜度 | 无 tick、迟到/乱序 tick、bar close、session close、heartbeat | 状态正确；heartbeat 不改 eventAsOf |
 | T11 | 路由 | 同合约多柜台、同柜台多交易所、pair 缺 leg、期权链、订阅超限 | 不跨柜台泄漏；缺 leg 明确状态 |
