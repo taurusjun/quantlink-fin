@@ -635,7 +635,22 @@ indicator_value_history
 8. T-058 不再出现 PRIVATE/STRATEGY_GROUP 实施步骤。
 ```
 
-## 12. Non-goals
+## 12. Remaining v6 P1
+
+本 ADR 只处理 ADR-001 §10 的 8 个 P1；v6 §4 还有 5 项不在本 ADR 范围：
+
+```text
+P1-R1 applyCut journal 路径/格式/CRC/恢复进度
+P1-R2 tick 工作项 apply 时按 indicatorId 重路由，pre-cut tick 可能重复
+P1-R3 VALUE_ENGINE_STATE 发布线程未独立
+P1-R4 9001 仍写单数，未定义 per-engine stream/channel 分配
+P1-R5 catalogEpoch 变化未保证 tokenEpoch bump
+```
+
+这 5 项必须在生产实现计划中继续关闭，不能因为 ADR-002 APPROVED 就认为
+“v6 所有 REJECT 问题已关闭”。
+
+## 13. Non-goals
 
 ```text
 不实现生产 Java 代码

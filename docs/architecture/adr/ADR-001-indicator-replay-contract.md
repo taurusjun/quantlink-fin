@@ -535,7 +535,7 @@ ACK/outbox 细节
 
 ## 10. P1 Closure
 
-第六轮的 P1 已由 `ADR-002` 收口：
+ADR-002 收口的是 **ADR-001 §10 明确列出的 8 个 P1**，不是 v6 §4 的全部 15 个 P1：
 
 | P1 | 决策 |
 |---|---|
@@ -548,7 +548,25 @@ ACK/outbox 细节
 | operator codeHash | ADR-002 §8 |
 | T-058 清理 | ADR-002 §9 |
 
-ADR-002 的 schema 变更已在 debug `_shadow` 基线验证；生产 Java 实现仍需单独计划。
+### v6 §4 仍剩余的 P1
+
+以下 5 项不在 ADR-001 §10，也未由 ADR-002 收口：
+
+```text
+1. applyCut journal 路径/格式/CRC/恢复进度
+2. tick 工作项 apply 时按 indicatorId 重路由，pre-cut tick 可能重复
+3. VALUE_ENGINE_STATE 发布线程未独立
+4. 9001 仍写单数，未定义 per-engine stream/channel 分配
+5. catalogEpoch 变化未保证 tokenEpoch bump
+```
+
+因此当前状态是：
+
+```text
+v6 P0 协议：CLOSED
+v6 §4 P1：10 closed / 5 open
+生产实现：未开始
+```
 
 ## 11. Approval Gate
 
