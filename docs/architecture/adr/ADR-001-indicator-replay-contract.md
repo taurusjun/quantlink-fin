@@ -1,11 +1,12 @@
 # ADR-001 指标回放与生产协议
 
-- 状态：**DRAFT**
+- 状态：**DRAFT — CHANGES REQUIRED（定向评审 APPROVED WITH CHANGES，尚未批准）**
 - 日期：2026-11-12
 - 决策范围：第六轮架构评审的 6 个 P0
 - 关联：
   - `docs/architecture/27-指标目录与Agent内存热加载.md`（当前 **REJECT**，作为生产实施规范）
   - `docs/reviews/2026-11-12-indicator-catalog-architecture-review-v6.md`
+  - `docs/reviews/2026-11-12-adr-001-targeted-review.md`（定向评审：APPROVED WITH CHANGES）
   - `docs/reviews/2026-11-12-indicator-poc-conclusion.md`（POC CLOSED / CORE PASS）
 
 > 本 ADR 是生产协议决策，不是实现代码。  

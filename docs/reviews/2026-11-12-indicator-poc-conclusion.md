@@ -135,6 +135,21 @@ MarketEvent 可驱动 EmaState
 真实 tick 样本数 23298
 ```
 
+### A2 证据边界（2026-11-12 定向评审补充）
+
+A2 **只证明 SBE 解码与 EMA 计算**，不证明 position/cut 语义。
+
+`AeronArchiveAdapter` 当前把 Aeron `Header.position()` 当作 fragment 起点，并把 `FragmentHandler.length`（payload 长度）当作 `fragmentLength`：
+
+```text
+Header.position()       = 帧结束位置（Aeron 1.54: termOffset + aligned frame length）
+FragmentHandler.length  = payload 长度
+```
+
+因此 `MarketEvent.nextPosition = position + length` 会错位；`lastCut()` 又设置 `position = nextPosition = stopPosition`，也不符合 ADR-001 的 position 定义。A2 的 `samples=23298` 不能作为“cut/replay 边界正确”的证据。
+
+这项修复属于生产实现前必须完成的 golden test，不是 POC 结论的推翻。
+
 仍未验证：
 
 ```text
