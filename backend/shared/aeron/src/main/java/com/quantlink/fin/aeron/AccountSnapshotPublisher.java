@@ -27,6 +27,16 @@ public final class AccountSnapshotPublisher implements AutoCloseable {
                            double frozenMargin, double commission, double closeProfit,
                            double positionProfit, double deposit, double withdraw,
                            long timestampNanos) {
+        return publish(accountId, balance, available, margin, frozenMargin, commission,
+            closeProfit, positionProfit, deposit, withdraw, timestampNanos,
+            "", "", "", "", 0);
+    }
+
+    public boolean publish(String accountId, double balance, double available, double margin,
+                           double frozenMargin, double commission, double closeProfit,
+                           double positionProfit, double deposit, double withdraw,
+                           long timestampNanos, String counterpartyId, String environment,
+                           String snapshotId, String tradingDay, int staleAfterMs) {
         if (accountId == null || accountId.isBlank()) return false;
         AccountSnapshotEncoder encoder = new AccountSnapshotEncoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
@@ -40,7 +50,12 @@ public final class AccountSnapshotPublisher implements AutoCloseable {
             .positionProfit(positionProfit)
             .timestamp(timestampNanos)
             .deposit(deposit)
-            .withdraw(withdraw);
+            .withdraw(withdraw)
+            .counterpartyId(counterpartyId == null ? "" : counterpartyId)
+            .environment(environment == null ? "" : environment)
+            .snapshotId(snapshotId == null ? "" : snapshotId)
+            .tradingDay(tradingDay == null ? "" : tradingDay)
+            .staleAfterMs(Math.max(0, staleAfterMs));
         long result = publication.offer(buffer, 0, encoder.encodedLength());
         return result >= 0;
     }

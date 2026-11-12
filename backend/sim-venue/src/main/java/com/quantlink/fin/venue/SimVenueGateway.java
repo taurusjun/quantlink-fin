@@ -163,9 +163,12 @@ public final class SimVenueGateway implements AutoCloseable {
             positionProfit += position.netQty() * (mark - position.avgPrice());
         }
         double equity = account.cash() + marketValue;
+        long nowNanos = System.currentTimeMillis() * 1_000_000L;
         accountSnapshots.publish(config.accountId(), equity, equity, 0, 0,
             account.fees(), account.realisedPnl(), positionProfit, 0, 0,
-            System.currentTimeMillis() * 1_000_000L);
+            nowNanos, config.venueId(), "SHADOW", String.valueOf(nowNanos),
+            java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE),
+            5000);
     }
 
     private void onMarketData(MarketDataMessage message) {

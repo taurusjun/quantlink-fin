@@ -26,20 +26,26 @@ final class SimVenueMarketDataGenerator implements AutoCloseable {
     private static final Logger log =
         LoggerFactory.getLogger(SimVenueMarketDataGenerator.class);
 
-    record Instrument(String id, double basePrice, double tickSize) {
+    record Instrument(String id, double basePrice, double tickSize, String exchange) {
     }
 
     static final List<Instrument> DEFAULT_INSTRUMENTS = List.of(
-        new Instrument("ag2612", 11_800.0, 1.0),
-        new Instrument("ag2706", 11_850.0, 1.0),
-        new Instrument("au2612", 875.0, 0.02),
-        new Instrument("au2612C920", 1.80, 0.01),
-        new Instrument("au2612P900", 6.80, 0.01)
+        new Instrument("ag2612", 11_800.0, 1.0, "SHFE"),
+        new Instrument("ag2706", 11_850.0, 1.0, "SHFE"),
+        new Instrument("au2612", 875.0, 0.02, "SHFE"),
+        new Instrument("au2612C920", 1.80, 0.01, "SHFE"),
+        new Instrument("au2612P900", 6.80, 0.01, "SHFE")
     );
 
     private final Aeron aeron;
     private final String channel;
     private final int stream;
+    private final String venueId;
+    private final String environment;
+    private final long sourceSessionId;
+    private final long publicationEpoch;
+    private final Map<String, java.util.concurrent.atomic.AtomicLong> seqByInstrument =
+        new ConcurrentHashMap<>();
     private MarketDataPublisher publisher;
     private int publishFailures;
     private final List<Instrument> instruments;
@@ -48,10 +54,15 @@ final class SimVenueMarketDataGenerator implements AutoCloseable {
     private final Random random = new Random(42);
 
     SimVenueMarketDataGenerator(Aeron aeron, String channel, int stream,
-                                List<Instrument> instruments) {
+                                List<Instrument> instruments,
+                                String venueId, String environment) {
         this.aeron = aeron;
         this.channel = channel;
         this.stream = stream;
+        this.venueId = venueId;
+        this.environment = environment;
+        this.sourceSessionId = 1;
+        this.publicationEpoch = Math.max(1, System.currentTimeMillis() * 1_000_000L);
         this.publisher = new MarketDataPublisher(aeron, channel, stream);
         this.instruments = List.copyOf(instruments);
         this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -82,9 +93,15 @@ final class SimVenueMarketDataGenerator implements AutoCloseable {
                 bidQtys[level] = 5 + random.nextInt(20);
                 askQtys[level] = 5 + random.nextInt(20);
             }
-            long result = publisher.publish(new MarketDataMessage(
+            long seq = seqByInstrument
+                .computeIfAbsent(instrument.id(),
+                    ignored -> new java.util.concurrent.atomic.AtomicLong())
+                .incrementAndGet();
+            long result = publisher.publishV2(new MarketDataMessage(
                 instrument.id(), now, last, 0, 0,
-                bidPrices, bidQtys, askPrices, askQtys, true));
+                bidPrices, bidQtys, askPrices, askQtys, true),
+                venueId, instrument.exchange(), sourceSessionId, publicationEpoch,
+                seq, now, environment);
             publishFailures = result >= 0 ? 0 : publishFailures + 1;
         }
         // Aeron occasionally leaves an IPC publication in a closed state after

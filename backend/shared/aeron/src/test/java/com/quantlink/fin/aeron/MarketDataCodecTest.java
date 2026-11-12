@@ -41,6 +41,21 @@ class MarketDataCodecTest {
     }
 
     @Test
+    void encodesAndDecodesVenueMarketDataV2() {
+        MarketDataMessage message = new MarketDataMessage(
+            "au2612", 1_760_000_000_000_000_000L, 918.42, 1, 2,
+            new double[]{918.40}, new int[]{5}, new double[]{918.44}, new int[]{4}, true);
+        UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
+        int length = MarketDataCodec.encodeV2(message, "SIMVENUE", "SHFE",
+            1, 99, 7, 1_760_000_000_000_000_100L, "SHADOW", buffer, 0);
+        MarketDataMessage decoded = MarketDataCodec.decode(buffer, 0, length);
+        assertEquals("au2612", decoded.instrumentId());
+        assertEquals(918.40, decoded.bidPrices()[0], 1e-9);
+        assertEquals(5, decoded.bidQtys()[0]);
+        assertTrue(decoded.synthetic());
+    }
+
+    @Test
     void decodesCtpMarketDataV2() {
         UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
         var encoder = new MarketDataV2Encoder()

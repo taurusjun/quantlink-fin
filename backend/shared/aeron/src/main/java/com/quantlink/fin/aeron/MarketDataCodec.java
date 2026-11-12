@@ -36,6 +36,47 @@ public final class MarketDataCodec {
         return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
     }
 
+    public static int encodeV2(MarketDataMessage m, String venueId, String exchange,
+                               long sourceSessionId, long sourcePublicationEpoch, long seq,
+                               long publishTime, String environment,
+                               MutableDirectBuffer buffer, int offset) {
+        if (venueId == null || venueId.isBlank()) {
+            throw new IllegalArgumentException("venueId is required");
+        }
+        if (sourceSessionId <= 0 || sourcePublicationEpoch <= 0 || seq <= 0) {
+            throw new IllegalArgumentException("session/epoch/seq must be > 0");
+        }
+        MarketDataV2Encoder encoder = new MarketDataV2Encoder()
+            .wrapAndApplyHeader(buffer, offset, new MessageHeaderEncoder())
+            .instrumentId(m.instrumentId())
+            .timestamp(m.timestampNanos())
+            .lastPrice(m.lastPrice())
+            .volume(m.volume())
+            .openInterest(m.openInterest())
+            .synthetic((short) (m.synthetic() ? 1 : 0))
+            .counterpartyId(venueId)
+            .exchange(exchange == null ? "" : exchange)
+            .sourceSessionId(sourceSessionId)
+            .sourcePublicationEpoch(sourcePublicationEpoch)
+            .seq(seq)
+            .publishTime(publishTime)
+            .environment(environment)
+            .replayEpoch(0)
+            .replaySessionId("")
+            .recordingId(0)
+            .framePosition(0)
+            .engineId("");
+        MarketDataV2Encoder.BidsEncoder bids = encoder.bidsCount(DEPTH);
+        for (int i = 0; i < DEPTH; i++) {
+            bids.next().price(price(m.bidPrices(), i)).qty(qty(m.bidQtys(), i));
+        }
+        MarketDataV2Encoder.AsksEncoder asks = encoder.asksCount(DEPTH);
+        for (int i = 0; i < DEPTH; i++) {
+            asks.next().price(price(m.askPrices(), i)).qty(qty(m.askQtys(), i));
+        }
+        return encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH;
+    }
+
     public static MarketDataMessage decode(DirectBuffer buffer, int offset, int length) {
         MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, offset);
         if (header.templateId() == MarketDataV2Encoder.TEMPLATE_ID) {

@@ -324,6 +324,7 @@ feat(indicator): T-059 P2 ...
 | 2026-11-12 | V-A2 | PARTIAL | account/venue、adapterKind、stream 冲突校验 done；DB 约束/registry 独立服务待接 |
 | 2026-11-12 | V-C1 | PARTIAL | CTP channel/venueId/session/epoch/seq/cancel guard done；190 重编译/重启待维护窗口 |
 | 2026-11-12 | V-A1/V-C1 | PARTIAL | MarketDataCodec 兼容 id2/id29；真实 CTP 录制帧待接 |
+| 2026-11-12 | V-C2 | PARTIAL | SimVenue V2 行情/账户上下文 done；190 env 身份切换待维护窗口 |
 | 2026-11-12 | I-P0 | PARTIAL | manifest + canonical indicatorId done；recording fixture/隔离待补 |
 
 ## 9. 第一批执行

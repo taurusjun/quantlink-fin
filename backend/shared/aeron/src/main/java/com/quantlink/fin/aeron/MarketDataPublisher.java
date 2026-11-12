@@ -33,8 +33,20 @@ public final class MarketDataPublisher implements AutoCloseable {
             + " stream=" + publication.streamId();
     }
 
+    public long publishV2(MarketDataMessage message, String venueId, String exchange,
+                          long sourceSessionId, long sourcePublicationEpoch, long seq,
+                          long publishTime, String environment) {
+        int length = MarketDataCodec.encodeV2(message, venueId, exchange, sourceSessionId,
+            sourcePublicationEpoch, seq, publishTime, environment, buffer, 0);
+        return offer(length);
+    }
+
     public long publish(MarketDataMessage message) {
         int length = MarketDataCodec.encode(message, buffer, 0);
+        return offer(length);
+    }
+
+    private long offer(int length) {
         long result = Publication.NOT_CONNECTED;
         for (int attempt = 0; attempt < 100; attempt++) {
             result = publication.offer(buffer, 0, length);

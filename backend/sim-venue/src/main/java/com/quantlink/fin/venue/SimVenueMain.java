@@ -23,7 +23,7 @@ public final class SimVenueMain {
 
     public static void main(String[] args) throws Exception {
         String aeronDir = "";
-        String venueId = "SIMVENUE-001";
+        String venueId = "SIMVENUE";
         String accountId = "SIMVENUE-001";
         String agentId = "";
         long fencingToken = 0;
@@ -35,10 +35,10 @@ public final class SimVenueMain {
         String updateChannel = AeronStreams.CHANNEL;
         String tradeChannel = AeronStreams.CHANNEL;
         String mdChannel = AeronStreams.CHANNEL;
-        int orderStream = 2120;
-        int cancelStream = 2121;
-        int updateStream = 2122;
-        int tradeStream = 2123;
+        int orderStream = 3140;
+        int cancelStream = 3141;
+        int updateStream = 3142;
+        int tradeStream = 3143;
         int mdStream = 1001;
         java.util.List<SimVenueMarketDataGenerator.Instrument> mdInstruments =
             new java.util.ArrayList<>(SimVenueMarketDataGenerator.DEFAULT_INSTRUMENTS);
@@ -68,16 +68,17 @@ public final class SimVenueMain {
                 case "--md-stream" -> mdStream = Integer.parseInt(args[++i]);
                 case "--md-instrument" -> {
                     String[] parts = args[++i].split(":");
-                    if (parts.length != 3) {
+                    if (parts.length < 3 || parts.length > 4) {
                         throw new IllegalArgumentException(
-                            "--md-instrument expects id:basePrice:tickSize");
+                            "--md-instrument expects id:basePrice:tickSize[:exchange]");
                     }
                     if (!customInstruments) {
                         mdInstruments.clear();
                         customInstruments = true;
                     }
                     mdInstruments.add(new SimVenueMarketDataGenerator.Instrument(
-                        parts[0], Double.parseDouble(parts[1]), Double.parseDouble(parts[2])));
+                        parts[0], Double.parseDouble(parts[1]), Double.parseDouble(parts[2]),
+                        parts.length == 4 ? parts[3] : "SHFE"));
                 }
                 case "--snapshot-file" -> snapshot = Path.of(args[++i]);
                 case "--journal-file" -> journal = Path.of(args[++i]);
@@ -103,7 +104,8 @@ public final class SimVenueMain {
         try (Aeron aeron = Aeron.connect(context);
              SimVenueGateway gateway = new SimVenueGateway(aeron, exchange, store, config);
              SimVenueMarketDataGenerator marketData =
-                 new SimVenueMarketDataGenerator(aeron, mdChannel, mdStream, mdInstruments)) {
+                 new SimVenueMarketDataGenerator(aeron, mdChannel, mdStream, mdInstruments,
+                     venueId, "SHADOW")) {
             log.info("[sim-venue] id=" + venueId + " account=" + accountId
                 + " order=" + orderChannel + ":" + orderStream
                 + " update=" + updateChannel + ":" + updateStream
