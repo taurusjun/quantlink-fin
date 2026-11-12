@@ -3,7 +3,7 @@
 - 日期：2026-11-12
 - 代码：`backend/indicator-engine`，commit `39abc94`
 - 设计参考：`docs/architecture/27-指标目录与Agent内存热加载.md`
-- 状态：**POC 核心语义 PASS；27 作为生产实施规范仍未通过**
+- 状态：**POC CLOSED（核心语义 PASS）；27 作为生产实施规范仍未通过；生产 BLOCKED**
 
 ## 1. POC 目的
 
@@ -189,5 +189,14 @@ POC 的交付物是：
 ```text
 POC 收口
 -> 把第六轮 6 个 P0 收敛成一页生产 ADR
--> 进入生产实现
+-> ADR targeted review
+-> APPROVED 后才进入生产实现
+```
+
+## 9. POC 状态
+
+```text
+POC：CLOSED（CORE PASS）
+27 号文档：REJECT（作为生产实施规范）
+生产：BLOCKED，等待 ADR APPROVED
 ```
