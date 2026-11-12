@@ -46,7 +46,31 @@ public final class IndicatorEngine {
      * onEvent(), not replay.
      */
     public synchronized ApplyCut addIndicator(IndicatorSpec spec) {
+        return addIndicator(spec, null, null);
+    }
+
+    /**
+     * Barrier-correct hot add:
+     * 1. subscribe/buffer live BEFORE capturing applyCut
+     * 2. persist applyCut
+     * 3. replay archive only to the cut
+     * 4. switch to live and drain buffered events after the cut
+     */
+    public synchronized ApplyCut addIndicator(IndicatorSpec spec, LiveFeed live,
+                                               FileApplyCutJournal journal) {
+        if (live != null) live.beginBuffer();
         StreamCut cut = liveCut;
+        ApplyCut applyCut = new ApplyCut(
+            java.util.UUID.randomUUID().toString(), spec.indicatorId(), cut,
+            System.currentTimeMillis());
+        if (journal != null) {
+            try {
+                journal.write(applyCut);
+            } catch (java.io.IOException ex) {
+                throw new IllegalStateException("failed to persist applyCut", ex);
+            }
+        }
+
         EmaState state = operator.create(spec);
         archive.replay(cut.recordingId(), 0, cut.nextPosition(), event -> {
             if (event.inputKey().equals(spec.inputKey())) state.onEvent(event);
@@ -54,7 +78,15 @@ public final class IndicatorEngine {
         specs.put(spec.indicatorId(), spec);
         states.put(spec.indicatorId(), state);
         publish(spec, state);
-        return new ApplyCut(cut);
+
+        if (live != null) {
+            live.subscribe(this::onEvent);
+            live.endBuffer();
+            for (MarketEvent event : live.drainAfter(cut.nextPosition())) {
+                if (event.inputKey().equals(spec.inputKey())) onEvent(event);
+            }
+        }
+        return applyCut;
     }
 
     /** Live path: one scoped event at a time. */

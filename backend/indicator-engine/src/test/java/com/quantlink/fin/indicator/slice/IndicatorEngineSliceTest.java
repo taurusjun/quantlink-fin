@@ -1,7 +1,9 @@
 package com.quantlink.fin.indicator.slice;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -103,6 +105,33 @@ class IndicatorEngineSliceTest {
         assertFalse(authority.renew(oldLease));
         assertFalse(values.publish(oldLease, spec().indicatorId(), 999, 1, 1));
         assertTrue(values.publish(newLease, spec().indicatorId(), 100, 2, 2));
+    }
+
+    @Test
+    void liveBarrierDrainsEventsAfterCutAndPersistsApplyCut(@TempDir Path tempDir) throws Exception {
+        InMemoryArchive archive = archiveWith(3);
+        FakeLeaseAuthority authority = new FakeLeaseAuthority(1, 3_600_000);
+        Lease lease = authority.acquire("engine-1");
+        ValueStore values = new ValueStore(authority);
+        IndicatorEngine engine = new IndicatorEngine(archive, authority, values);
+        engine.start(lease);
+        engine.loadCatalog(List.of(spec()));
+        engine.onEvent(event(1, 1_000, 1_700_000_000_000L, 101));
+        engine.onEvent(event(2, 1_100, 1_700_000_060_000L, 102));
+
+        LiveFeed live = new LiveFeed();
+        live.beginBuffer();
+        live.publish(event(3, 1_200, 1_700_000_120_000L, 103));
+
+        try (FileApplyCutJournal journal = new FileApplyCutJournal(tempDir)) {
+            ApplyCut cut = engine.addIndicator(spec(), live, journal);
+            assertEquals(2, cut.cut().position() == 1_100 ? 2 : -1);
+            assertEquals(3, engine.state(spec().indicatorId()).samples());
+            assertTrue(journal.read(cut.applyId()).isPresent());
+
+            live.publish(event(4, 1_300, 1_700_000_180_000L, 104));
+            assertEquals(4, engine.state(spec().indicatorId()).samples());
+        }
     }
 
     @Test

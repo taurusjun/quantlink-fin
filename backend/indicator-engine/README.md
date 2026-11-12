@@ -22,15 +22,18 @@ snapshot:     内存 EngineSnapshot
 - Archive replay：`nextPosition = position + fragmentLength`，不使用 position+1
 - 旧 epoch：bump 后旧 lease 不能 renew，也不能写 ValueStore
 - 重复 seq：同 session 的重复消息被忽略
+- applyCut journal：file journal + fsync + atomic rename，可读取
+- live barrier：先订阅/缓冲 live，replay 到 cut，再 drain cut 之后的 live
+- real Aeron Archive adapter：`AeronArchiveAdapter` 编译通过，封装 startReplay/stopReplay
 
 ## 明确未覆盖
 
-- 真实 Aeron Archive / Aeron IPC
+- 真实 Aeron Archive 的端到端 replay 测试（adapter 已编译，未连真实 archive）
 - 真实 CTP 行情
-- applyCut 落盘/journal
-- live 订阅先于 applyCut 的 barrier/缓冲
+- applyCut 崩溃后从 journal 继续 replay 的完整恢复路径
 - DB、catalog outbox、ACK、warmupRef
 - 多指标、pair、期权链、1d
+- Aeron live subscription 的实际 image/position 映射
 
 这些是下一阶段实现，不应把本切片误认为生产链路。
 
@@ -45,5 +48,5 @@ JAVA_HOME=/opt/homebrew/Cellar/openjdk@25/25.0.5.0.3 \
 
 ```text
 BUILD SUCCESSFUL
-4 tests passed
+5 tests passed
 ```
