@@ -25,7 +25,7 @@
 7. V1 不支持任意表达式/代码热加载；新增 operator 代码仍需发布。
 8. V1 一个 counterparty 只有一个 active producer；没有备用 ORS，也没有 standby engine。
    故障时 fail-closed，重启/恢复后重新获得 lease 和新 epoch。
-9. Agent 运行期不读指标数据库；DB 只在管理面和控制面目录构建中使用。
+9. IndicatorEngine 运行期不读指标数据库；DB 只在管理面和控制面目录构建中使用。
 10. V2 只有 Java control-plane / runtime-agent / strategy-runner；不包含 C++ tbsrc。
     tbsrc 只存在于旧仓库 `quantlink-trading`，是设计参考，不是 V2 运行时组件。
     不建设 C++ 指标 bridge，也不存在第二套 writer。
@@ -36,8 +36,8 @@
 ## 1. 结论
 
 ```text
-Agent   = 版本化指标目录 + 内存计算引擎 + KV
-控制面  = 指标配置 + 校验 + 版本 + 下发
+IndicatorEngine = 版本化指标目录 + 内存计算引擎 + KV
+控制面          = 指标配置 + 校验 + 版本 + 下发
 数据库  = 管理面存储 + 历史 + 审计
 策略    = 按不透明 indicatorId 读值
 ```
@@ -48,7 +48,7 @@ Agent   = 版本化指标目录 + 内存计算引擎 + KV
 指标身份用不透明 hash
 CatalogPlan 不可变，State 由 producer 单线程独占
 每柜台一个 active producer + lease + epoch/fencing
-warmup 由 catalog 携带 warmupRef，Agent 本地缓存
+warmup 由 catalog 携带 warmupRef，IndicatorEngine 本地缓存
 ```
 
 ## 2. 术语
@@ -60,13 +60,14 @@ warmup 由 catalog 携带 warmupRef，Agent 本地缓存
 | `IndicatorState` | 某个 key 的可变计算状态，只由 producer 线程读写 |
 | `IndicatorValue` | 对外发布的不可变值快照 |
 | `Catalog` | 某个 counterparty 的全量指标目录 |
-| `CatalogPlan` | Agent 内由 Catalog 编译出的不可变路由计划 |
-| `ValueKV` | Agent 内 `indicatorId -> IndicatorValue` 的内存表 |
+| `CatalogPlan` | IndicatorEngine 内由 Catalog 编译出的不可变路由计划 |
+| `ValueKV` | IndicatorEngine 内 `indicatorId -> IndicatorValue` 的内存表 |
 | `Producer` | 某个 counterparty 的指标计算引擎实例 |
 | `ProducerEpoch` | producer 每次启动/重启的唯一 epoch |
 | `FencingToken` | 单调递增的租约令牌，用于拒绝旧 producer |
-| `Agent` | runtime-agent 进程；对应一个 ACTIVE ORS 和一个 counterparty，内含一个 indicator engine |
-| `Runtime Agent` | 部署单元，不是策略 Runner，也不是指标对象 |
+| `Agent` | runtime-agent supervisor；对应一个 ACTIVE ORS 和一个 counterparty |
+| `IndicatorEngine` | 与 ORS 同机的独立指标进程，单 writer，不是 ORS，也不登录 CTP |
+| `Runtime Agent` | 部署单元 supervisor，负责拉起 ORS、IndicatorEngine 和策略 Runner |
 | `StrategyBinding` | 策略对某个 indicatorId 的引用 |
 
 ## 3. 四层对象
@@ -319,19 +320,23 @@ canonicalSpec 不同但 displayName 相同 -> 409 Conflict
                     │ Catalog Snapshot / Delta
                     │ Catalog ACK
 ┌───────────────────▼───────────────────────────┐
-│ Runtime Agent                                 │
+│ Runtime Agent Supervisor（同一台主机）        │
 │                                               │
-│  CatalogStore（不可变）                       │
-│  CounterpartyIndicatorEngine（单 writer）     │
+│  ORS（1 ACTIVE，交易账户执行实例）            │
+│  MarketData publisher（柜台行情）             │
+│                                               │
+│  IndicatorEngine（独立进程，单 writer）       │
+│    ├─ CatalogStore（不可变）                  │
 │    ├─ StateStore                              │
 │    ├─ RouteIndex                              │
 │    ├─ SubscriptionManager                     │
 │    ├─ TimerService                            │
-│    └─ ValueKV                                 │
+│    ├─ ValueKV                                 │
+│    └─ Local LKG catalog / warmup cache        │
 │                                               │
-│  Local LKG catalog / warmup cache             │
+│  Strategy Runner(s)                           │
 └───────────────────┬───────────────────────────┘
-                    │ Aeron value snapshot/delta
+                    │ 同机 Aeron IPC
           Strategy Runner / Web / Management
 ```
 
@@ -339,7 +344,8 @@ canonicalSpec 不同但 displayName 相同 -> 409 Conflict
 
 ```text
 控制面：写配置、校验、构建 catalog、发 outbox
-Agent：加载 catalog、算指标、写 ValueKV、发布
+Runtime Agent：拉起 ORS / IndicatorEngine / 策略 Runner
+IndicatorEngine：加载 catalog、算指标、写 ValueKV、发布
 策略：按 indicatorId 读 ValueKV，不计算共享指标
 数据库：管理面事实源 + 历史 + 审计
 ```
@@ -351,21 +357,44 @@ Agent：加载 catalog、算指标、写 ValueKV、发布
 V1 的部署不变量：
 
 ```text
-1 柜台 = 1 账户 = 1 ACTIVE ORS = 1 Runtime Agent
-1 Runtime Agent = 1 CounterpartyIndicatorEngine
+1 柜台 = 1 账户 = 1 ACTIVE ORS
+1 ACTIVE ORS = 1 Runtime Agent Supervisor
+1 Runtime Agent Supervisor = 1 IndicatorEngine 进程
 ```
 
-每个 engine：
+进程形态：
 
-- 与 active ORS 同机，使用该 ORS 的柜台行情；
+```text
+runtime-agent（supervisor）
+  ├─ ORS / CTP session（唯一 active）
+  ├─ MarketData publisher
+  ├─ IndicatorEngine（独立进程）
+  └─ Strategy Runner(s)
+```
+
+IndicatorEngine：
+
+- 与 active ORS 同机；
+- 不登录 CTP，不建立第二套交易会话；
+- 只消费 ORS/Adapter 的本地行情流；
 - 单线程计算；
 - 一个 counterparty；
 - 一个 active producer；
 - 不依赖任何策略 Runner 的生命周期；
-- 策略 Runner 只读 ValueKV 或只读 Aeron 副本。
+- 通过同机 Aeron IPC 发布 ValueKV；
+- 崩溃后由 supervisor 在本机重启，ORS/策略不随之重启。
+
+行情流要求：
+
+```text
+MarketDataMessage 必须携带 counterpartyId/exchange
+或者每个 ORS 使用独立的本地 MD stream
+```
+
+不能靠“全局 instrumentId”猜柜台。
 
 V1 没有备用 ORS，也没有 standby engine。  
-ORS/Agent 故障时策略 fail-closed；恢复时在同一 ORS/Agent 上重启并重新获取 lease。
+ORS/主机故障时策略 fail-closed；恢复时在同一 ORS/主机上重启。
 
 V1 不允许策略 Runner 内嵌指标计算。
 
@@ -401,37 +430,45 @@ EXPIRED -> RESTARTING -> ACTIVE
 - `fencing_token` 单调递增整数，由 lease authority 分配。
 - active 必须周期续约。
 - active 续约失败超过阈值 -> 本地自 fence，停止计算，ValueKV 标记 `PRODUCER_LOST`。
-- 不自动把指标切到另一个 ORS；恢复必须在同一 ORS/Agent 上重启。
+- 不自动把指标切到另一个 ORS；恢复必须在同一主机/ORS 上重启。
 - 值、ACK、心跳都带 `producerEpoch + fencingToken`。
 - 消费端按 `fencingToken` 拒绝旧消息。
 - 旧进程恢复后必须被 fence，不能继续写；本地 ValueKV 也必须失效。
 
 ### 6.3 故障恢复
 
-V1 没有 standby，恢复流程是：
+V1 没有 standby，分两种故障：
+
+#### A. IndicatorEngine 进程崩溃，ORS 仍存活
 
 ```text
-1. active ORS/Agent 故障 -> 策略 fail-closed
-2. 指标值标记 PRODUCER_LOST / STALE
-3. 在同一 ORS/Agent 上重启指标 engine
-4. 获取新的 lease（旧 lease 已过期或被 fence）
-5. 生成新的 producerEpoch/fencingToken
-6. 加载最新 catalog + warmup/stateSnapshot
-7. 将 ValueKV 原子替换为 NO_DATA/PRODUCER_LOST 占位
-8. 发布新 epoch 快照
-9. 进入 ACTIVE
+1. supervisor 发现 engine 进程退出
+2. ValueKV 标记 PRODUCER_LOST / STALE
+3. 策略继续运行，但禁止新开仓
+4. supervisor 在本机重启 IndicatorEngine
+5. 获取新的 lease / epoch / fencingToken
+6. 加载 LKG catalog + warmup/stateSnapshot
+7. 重新订阅 ORS 的本地行情流
+8. 将 ValueKV 原子替换为 NO_DATA/PRODUCER_LOST 占位
+9. 进入 ACTIVE，逐 key 恢复 OK
 ```
 
-恢复期间：
+ORS、账户、策略不重启。
+
+#### B. ORS / 主机故障
 
 ```text
-STALE / NO_DATA / PRODUCER_LOST
-禁止新开仓
-允许平仓
+1. 策略 fail-closed
+2. IndicatorEngine 停止
+3. 指标值标记 PRODUCER_LOST / STALE
+4. 同一主机/ORS 恢复后，按顺序重启 ORS、engine、strategy
+5. 重新获取 lease / epoch
+6. 加载 catalog + warmup
+7. 恢复期间禁止新开仓
 ```
 
 没有“从备用 ORS 接管”这个动作。  
-如果同一 ORS/Agent 无法恢复，交易保持停止并告警，不自动切到其他柜台或 ORS。
+如果同一主机/ORS 无法恢复，交易保持停止并告警，不自动切到其他柜台或 ORS。
 
 ## 7. Catalog
 
@@ -446,7 +483,7 @@ catalogVersion  同一 epoch 内按 counterparty 单调递增
 
 - 版本按 counterparty 独立，不是全局。
 - 版本由 DB sequence/outbox 生成，不由应用内存计数器生成。
-- Agent 收到低版本或低 epoch 的 delta 直接拒绝。
+- IndicatorEngine 收到低版本或低 epoch 的 delta 直接拒绝。
 - epoch 变化时请求全量 snapshot，并清空旧 catalog/state。
 - API 必须带 `counterpartyId`。
 
@@ -491,7 +528,7 @@ catalogVersion  同一 epoch 内按 counterparty 单调递增
 规则：
 
 - `deltaId` 幂等。
-- `baseVersion` 必须等于 Agent 当前版本。
+- `baseVersion` 必须等于 IndicatorEngine 当前版本。
 - `baseChecksum` 必须匹配当前 catalog。
 - 版本跳跃、checksum 不匹配、签名失败都请求全量 snapshot。
 - 任一条非法整批拒绝，保留旧 plan。
@@ -543,9 +580,9 @@ Publisher 只读 outbox 发送 catalog delta。
 先写 DB，再尽力发消息
 ```
 
-否则会出现 DB 已改、Agent 未收到，或 Agent 收到旧版本。
+否则会出现 DB 已改、IndicatorEngine 未收到，或 IndicatorEngine 收到旧版本。
 
-## 8. Agent 启动与本地恢复
+## 8. IndicatorEngine 启动与本地恢复
 
 ### 8.1 启动流程
 
@@ -600,7 +637,7 @@ Publisher 只读 outbox 发送 catalog delta。
 策略部署前必须检查：
 
 ```text
-目标 Agent 已 APPLIED 对应 catalogVersion
+目标 IndicatorEngine 已 APPLIED 对应 catalogVersion
 所需 indicatorId 在 catalog 中存在
 所需 key 状态不是 STOPPED/NO_DATA
 ```
@@ -636,7 +673,7 @@ stateSnapshot 上一 producer 的确定性状态快照
 
 规则：
 
-- Agent 通过控制面获取 warmup，不直接查指标 DB。
+- IndicatorEngine 通过控制面获取 warmup，不直接查指标 DB。
 - warmup 本地缓存，带 checksum。
 - `operatorVersion` 必须匹配，否则拒绝。
 - `stateSnapshot` 只允许同 operatorVersion 使用。
@@ -862,7 +899,7 @@ heartbeat
 
 ```text
 eventAsOf   交易所时间或 bar 收盘时间
-publishedAt Agent 本地写入时间
+publishedAt IndicatorEngine 本地写入时间
 heartbeatAt 心跳时间
 ```
 
@@ -950,7 +987,7 @@ strategy_indicator_binding (
 策略部署时：
 
 ```text
-1. 校验 indicatorId 在目标 Agent catalog 中存在
+1. 校验 indicatorId 在目标 IndicatorEngine catalog 中存在
 2. 校验 counterparty 匹配
 3. 写入 binding
 4. 等 catalog APPLIED
@@ -959,7 +996,7 @@ strategy_indicator_binding (
 运行期：
 
 ```text
-同进程：直接读 Agent ValueKV
+同进程：直接读 IndicatorEngine ValueKV
 跨进程：Aeron snapshot + delta，策略维护只读副本
 ```
 
@@ -1025,7 +1062,7 @@ OPT_IV_RANK(au2612, 20d, 1d) @ SIMNOW
 
 规则：
 
-- Catalog Builder 或 Agent 加载时展开为具体期权合约。
+- Catalog Builder 或 IndicatorEngine 加载时展开为具体期权合约。
 - SubscriptionManager 做 chain 级 refCount 和上限校验。
 - 期权报价缺失 -> 该 strike 不参与；全链无报价 -> NO_DATA。
 - ATM IV / 25Δ RR 不得用标的期货 tick 直接代替。
@@ -1064,7 +1101,7 @@ warmup 进度
 禁用
 启用
 查看使用策略
-查看 Agent 应用状态
+查看 IndicatorEngine 应用状态
 ```
 
 创建：
@@ -1119,7 +1156,7 @@ GET    /api/v1/agents/{agentId}/indicator-status
 - 删除返回 409 如果存在绑定。
 - 错误码结构化：`KEY_CONFLICT`、`BINDING_EXISTS`、`OPERATOR_NOT_FOUND`、`CATALOG_VERSION_GAP`、`SUBSCRIPTION_LIMIT`。
 
-Agent 内部：
+IndicatorEngine 内部：
 
 ```text
 GET  /internal/indicator-catalog?counterpartyId=...
@@ -1156,11 +1193,11 @@ V1 不做任意表达式/代码热加载。
 
 | 项 | 初始上限 |
 |---|---:|
-| 每 Agent 指标数 | 20,000 |
+| 每 IndicatorEngine 指标数 | 20,000 |
 | 每指标 inputs | 16 |
 | 每指标最大窗口 | 4,096 bars |
 | 每条期权链最大合约数 | 5,000 |
-| 每 Agent 订阅数 | 20,000 |
+| 每 IndicatorEngine 订阅数 | 20,000 |
 | ValueKV 条目 | 20,000 |
 | State 内存 | 2 GiB |
 | 单 tick 路由 key 数 | 1,000 |
@@ -1203,13 +1240,24 @@ catalogAge 监控
 超过 catalogMaxAge -> 禁止新开仓
 ```
 
-### Agent 重启
+### IndicatorEngine 重启（ORS 仍存活）
 
 ```text
 LKG + warmup
 重新构建 State
-重新订阅
-旧值清空或标记 STALE
+重新订阅同一 ORS 的本地行情流
+ValueKV 原子替换为 PRODUCER_LOST/NO_DATA
+逐 key 恢复 OK
+ORS/策略不重启
+```
+
+### ORS / 主机故障
+
+```text
+策略 fail-closed
+IndicatorEngine 停止
+同一主机/ORS 恢复后按顺序重启
+没有 standby，没有自动切其他 ORS
 ```
 
 ### 热加载失败
@@ -1237,7 +1285,7 @@ ValueKV 标记 PRODUCER_LOST/STALE
 ### 双写
 
 ```text
-禁止控制面 IndicatorEngine 与 Agent 同时写同一个 key
+禁止控制面 IndicatorEngine 与独立 IndicatorEngine 进程同时写同一个 key
 cutover 期间必须有 feature flag
 ```
 
@@ -1254,8 +1302,8 @@ IndicatorStreamConsumer 按 indicator_id 入库
 迁移阶段：
 
 ```text
-Phase 0：Agent 计算，shadow 对照，不对外作为唯一值
-Phase 1：Agent 成为唯一 writer；控制面 IndicatorEngine 停算
+Phase 0：IndicatorEngine 计算，shadow 对照，不对外作为唯一值
+Phase 1：IndicatorEngine 成为唯一 writer；控制面 IndicatorEngine 停算
 Phase 2：旧路径删除；旧 indicator_id 映射到新 indicatorId
 Phase 3：历史数据按新 key/epoch 归属
 ```
@@ -1263,7 +1311,7 @@ Phase 3：历史数据按新 key/epoch 归属
 规则：
 
 - 任一时刻只能有一个 writer。
-- 不允许自动回退到控制面计算，除非同时关闭 Agent writer。
+- 不允许自动回退到控制面计算，除非同时关闭独立 IndicatorEngine writer。
 - 旧策略配置迁移到 `strategy_indicator_binding`。
 - 旧历史保留，不能 cascade 删除。
 - 迁移脚本和回滚脚本必须一起评审。
@@ -1289,8 +1337,8 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 | T5 | 热加载 | tick 风暴中新增/删除/改参 | 无丢 tick、无半更新、无全量 WARMUP |
 | T6 | State | 同 key 热加载 | State carry-over，EMA 不清零 |
 | T7 | Warmup | 新增 1m/1d EMA、无历史、文件损坏、operatorVersion 不匹配 | APPLIED/READY 正确；长周期拒绝或预置 |
-| T8 | Producer | 两个 active、lease 过期、旧 producer 恢复、同 ORS 重启 | 只有当前 epoch/token 被接受；无 standby 接管 |
-| T9 | 重启 | kill -9 在 catalog/warmup 写入中、seq 重置 | 状态可恢复；旧 epoch 不覆盖新值 |
+| T8 | Producer | 两个 active、lease 过期、旧 producer 恢复、engine 进程 kill、ORS 存活 | 只有当前 epoch/token 被接受；engine 同机重启；ORS/策略不重启 |
+| T9 | 重启 | ORS/主机 kill、catalog/warmup 写入中、seq 重置 | 策略 fail-closed；同主机恢复；无 standby 切换 |
 | T10 | 新鲜度 | 无 tick、迟到/乱序 tick、bar close、session close、heartbeat | 状态正确；heartbeat 不改 eventAsOf |
 | T11 | 路由 | 同合约多柜台、同柜台多交易所、pair 缺 leg、期权链、订阅超限 | 不跨柜台泄漏；缺 leg 明确状态 |
 | T12 | 跨进程 | 晚启动、丢增量、重复增量、重连、背压 | snapshot-on-join；缺口可恢复 |
@@ -1308,7 +1356,7 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 2. OperatorRegistry + schema/state/freshness 接口
 3. IndicatorSpec + canonical key + displayName
 4. Catalog snapshot/delta/outbox/签名
-5. Agent LKG + CatalogPlan + StateStore
+5. IndicatorEngine LKG + CatalogPlan + StateStore
 6. RouteIndex + SubscriptionManager + TimerService
 7. ValueKV + status/asOf/epoch/seq
 8. Warmup Service + warmupRef
@@ -1324,8 +1372,8 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 
 可执行验收：
 
-- Agent 进程启动后，运行期指标 DB 查询数为 0。
-- 新增 EMA/PAIR_SPREAD 指标，Agent PID 不变，catalogVersion 增加，ACK APPLIED。
+- IndicatorEngine 进程启动后，运行期指标 DB 查询数为 0。
+- 新增 EMA/PAIR_SPREAD 指标，IndicatorEngine PID 不变，catalogVersion 增加，ACK APPLIED。
 - 同 key 热加载后 EMA 状态连续，不清零。
 - 删除被引用指标返回 409。
 - 非法 delta 整批拒绝，旧 plan 继续运行。
@@ -1336,7 +1384,7 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 - heartbeat 不改变 eventAsOf。
 - pair 缺 leg 返回 NO_DATA/STALE。
 - 期权链无报价返回 NO_DATA，不用标的 tick 代替。
-- Agent kill -9 后重启，LKG + warmup 恢复，旧 epoch 失效。
+- IndicatorEngine kill -9 后重启，LKG + warmup 恢复，旧 epoch 失效；ORS/策略不重启。
 - 策略在指标未 READY 时不能新开仓，平仓不受影响。
 - 控制面不可用超过 catalogMaxAge 后禁止新开仓。
 - 旧控制面 IndicatorEngine 停用后没有双写。
@@ -1361,7 +1409,7 @@ C++ tbsrc runtime / C++ 指标 bridge
 
 ```text
 指标属于柜台
-目录在 Agent 内存
+目录在 IndicatorEngine 内存
 值在 ValueKV
 热加载只换配置，不换进程
 producer 单 writer + epoch/fencing
@@ -1371,5 +1419,5 @@ warmup 由 catalog ref 提供
 一句话：
 
 ```text
-Agent 持有不可变 CatalogPlan 和可变 StateStore，producer 单线程计算，策略按 indicatorId 读取带时间/状态/epoch 的不可变值。
+IndicatorEngine 持有不可变 CatalogPlan 和可变 StateStore，producer 单线程计算，策略按 indicatorId 读取带时间/状态/epoch 的不可变值。
 ```
