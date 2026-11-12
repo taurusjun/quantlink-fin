@@ -182,8 +182,10 @@ export default function OrdersV2() {
   const cancelOrder = async (order: Order): Promise<boolean> => {
     setCancelStates((current) => ({ ...current, [order.id]: '撤单中' }))
     try {
+      // The cancel endpoint is keyed by client_order_id (CTP OrderRef),
+      // never by the orders.id surrogate primary key.
       const result = await apiPost<{ canceled: boolean; status: string }>(
-        `/api/v1/strategy/orders/${order.id}/cancel`, {})
+        `/api/v1/strategy/orders/${order.client_order_id}/cancel`, {})
       const next = result.canceled ? 'CANCEL_REQUESTED' : `CANCEL_FAILED(${result.status})`
       setCancelStates((current) => ({ ...current, [order.id]: result.canceled ? '撤单已发' : '撤单失败' }))
       setOrders((current) => current.map((row) =>

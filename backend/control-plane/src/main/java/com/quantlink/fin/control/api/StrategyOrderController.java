@@ -45,11 +45,12 @@ public class StrategyOrderController {
         return mapper.listOpenOrders(strategyId);
     }
 
-    @PostMapping("/{id}/cancel")
-    public Map<String, Object> cancel(@PathVariable long id, Principal principal) {
-        Map<String, Object> order = mapper.findOrder(id);
+    @PostMapping("/{clientOrderId}/cancel")
+    public Map<String, Object> cancel(@PathVariable long clientOrderId, Principal principal) {
+        Map<String, Object> order = mapper.findOrder(clientOrderId);
         if (order == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown order: " + id);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "unknown clientOrderId: " + clientOrderId);
         }
         String username = principal == null ? null : principal.getName();
         String accountId = String.valueOf(order.get("account_id"));
@@ -59,18 +60,19 @@ public class StrategyOrderController {
         }
         String status = String.valueOf(order.get("status"));
         if (List.of("FILLED", "CANCELED", "REJECTED", "SEND_FAILED").contains(status)) {
-            return Map.of("clientOrderId", id, "status", status, "canceled", false);
+            return Map.of("clientOrderId", clientOrderId, "status", status, "canceled", false);
         }
         String venue = String.valueOf(order.get("venue"));
         // Mark the intent before publishing: the venue may emit CANCELED before
         // publishCancel returns, and an after-publish update would overwrite it.
-        mapper.updateOrderStatus(id, "CANCEL_REQUESTED", null);
-        boolean canceled = publisher.publishCancel(id, String.valueOf(order.get("account_id")),
+        mapper.updateOrderStatus(clientOrderId, "CANCEL_REQUESTED", null);
+        boolean canceled = publisher.publishCancel(clientOrderId,
+            String.valueOf(order.get("account_id")),
             String.valueOf(order.get("instrument_id"))).published();
         if (!canceled) {
-            mapper.updateOrderStatus(id, "CANCEL_FAILED", null);
+            mapper.updateOrderStatus(clientOrderId, "CANCEL_FAILED", null);
         }
         String next = canceled ? "CANCEL_REQUESTED" : "CANCEL_FAILED";
-        return Map.of("clientOrderId", id, "status", next, "canceled", canceled);
+        return Map.of("clientOrderId", clientOrderId, "status", next, "canceled", canceled);
     }
 }
