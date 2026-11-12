@@ -1,496 +1,1030 @@
 # 27. 指标目录与 Agent 内存热加载设计
 
-- 日期：2026-11-11
-- 状态：V1 设计
+- 日期：2026-11-12
+- 状态：V1 设计（已按 2026-11-12 独立评审修订）
+- 评审记录：`docs/reviews/2026-11-12-indicator-catalog-architecture-review.md`
 - 关联：
   - `docs/tasks/T-058-indicator-producer-ownership.md`
+  - `docs/architecture/24-实时推送与Agent计算边界.md`
   - `quantlink-trading/docs/architecture/tbsrc-indicator-calculation.md`
+
+> 本文是 V1 指标体系的唯一设计基线。  
+> T-058 中 `PRIVATE / STRATEGY_GROUP` 的段落是历史方案，V1 不实现；doc 24 中“控制面计算全局指标”的描述在 cutover 后废弃。
+
+## 0. V1 范围与假设
+
+本版采用以下范围，未确认前不得按其他范围实现：
+
+```text
+1. 指标必须绑定 counterparty，不存在全局指标。
+2. 同柜台所有指标共享，不存在策略私有指标。
+3. pair 指标允许同柜台、同交易所的多合约输入，所有同柜台策略可选择。
+4. V1 包含 OPT 期权链指标，但只支持同柜台、同交易所的期权链。
+5. V1 不支持指标依赖指标；多输入由单个 operator 内部完成。
+6. V1 不支持跨柜台 pair，也不支持跨交易所 pair。
+7. V1 不支持任意表达式/代码热加载；新增 operator 代码仍需发布。
+8. V1 一个 counterparty 只有一个 active producer，standby 只加载、不计算。
+9. Agent 运行期不读指标数据库；DB 只在管理面和控制面目录构建中使用。
+```
+
+如果后续要突破其中任何一条，必须提升 key schema 版本并重新评审。
 
 ## 1. 结论
 
-V1 采用最简模型：
-
 ```text
-指标必须绑定柜台
-同柜台所有指标共享
-Agent 全量载入本柜台指标目录
-运行期不读指标数据库
-新增/删除指标热加载
-值放在 Agent 内存 KV
-策略只按 key 读值
+Agent   = 版本化指标目录 + 内存计算引擎 + KV
+控制面  = 指标配置 + 校验 + 版本 + 下发
+数据库  = 管理面存储 + 历史 + 审计
+策略    = 按不透明 indicatorId 读值
 ```
 
-不再引入：
+四个核心决策：
 
 ```text
-全局指标
-策略私有指标
-STRATEGY_GROUP
-definition/scope 双层
+指标身份用不透明 hash
+CatalogPlan 不可变，State 由 producer 单线程独占
+每柜台一个 active producer + lease + epoch/fencing
+warmup 由 catalog 携带 warmupRef，Agent 本地缓存
 ```
 
-指标的唯一归属是：
+## 2. 术语
+
+| 术语 | 定义 |
+|---|---|
+| `Operator` | 代码里的运算函数，例如 EMA、PAIR_SPREAD、OPT_ATM_IV |
+| `IndicatorSpec` | 一条指标配置，属于某个 counterparty |
+| `IndicatorState` | 某个 key 的可变计算状态，只由 producer 线程读写 |
+| `IndicatorValue` | 对外发布的不可变值快照 |
+| `Catalog` | 某个 counterparty 的全量指标目录 |
+| `CatalogPlan` | Agent 内由 Catalog 编译出的不可变路由计划 |
+| `ValueKV` | Agent 内 `indicatorId -> IndicatorValue` 的内存表 |
+| `Producer` | 某个 counterparty 的指标计算引擎实例 |
+| `ProducerEpoch` | producer 每次启动/接管的唯一 epoch |
+| `FencingToken` | 单调递增的租约令牌，用于拒绝旧 producer |
+| `Agent` | runtime-agent 进程；内部包含每个已分配柜台一个 indicator engine |
+| `Runtime Agent` | 部署单元，不是策略 Runner，也不是指标对象 |
+| `StrategyBinding` | 策略对某个 indicatorId 的引用 |
+
+## 3. 四层对象
 
 ```text
-counterparty_id
+Operator          代码，不可热加载
+IndicatorSpec     配置，可热加载
+IndicatorState    运行状态，producer 独占
+IndicatorValue    对外值，不可变
 ```
 
-pair 指标也属于柜台，所有同柜台策略都可以选择。
-
-## 2. 四层对象
-
-```text
-Operator          代码里的运算函数：EMA / PAIR_SPREAD / ...
-Indicator         一条指标配置：operator + inputs + params + timeframe + counterparty
-IndicatorState    运行期状态：窗口、上一期 EMA、bar 等
-IndicatorValue    对外值：value + status + asOf + version
-```
-
-### 2.1 Operator
-
-Operator 是代码，不热加载：
+### 3.1 Operator
 
 ```java
 public interface IndicatorOperator {
     String code();
     int version();
+
+    OperatorSchema schema();
+
+    void validate(IndicatorSpec spec);
+
     IndicatorState createState(IndicatorSpec spec);
+
+    void onTick(IndicatorState state, MarketEvent event, Emit emit);
+
+    void onTimer(IndicatorState state, TimerEvent event, Emit emit);
+
+    StateSnapshot snapshotState(IndicatorState state);
+
+    void restoreState(IndicatorState state, StateSnapshot snapshot);
+
+    FreshnessPolicy freshnessPolicy(IndicatorSpec spec);
+
+    long maxStateBytes(IndicatorSpec spec);
 }
 ```
 
-新增/修改 operator 代码仍然需要发布和重启 Agent。  
-热加载只负责新增/删除/修改 **指标配置**。
+新增或修改 operator 代码必须发布新版本。  
+V1 的 OperatorRegistry 至少保留当前版本和上一版本，直到旧 key 全部退役。
 
-### 2.2 Indicator
+### 3.2 IndicatorSpec
+
+不可变语义对象：
 
 ```json
 {
-  "key": "v1|SIMNOW|SHFE|au2612|EMA|1m|period=13|field=last",
+  "indicatorId": "ik1_7Q3K9V2M8R5T",
+  "keySchemaVersion": 1,
   "counterpartyId": "SIMNOW",
   "operator": "EMA",
   "operatorVersion": 1,
   "inputs": [
-    {"counterparty": "SIMNOW", "exchange": "SHFE", "instrument": "au2612"}
+    {
+      "type": "instrument",
+      "counterpartyId": "SIMNOW",
+      "exchange": "SHFE",
+      "instrument": "au2612",
+      "field": "last"
+    }
   ],
-  "params": {"period": 13, "field": "last"},
+  "params": {"period": 13},
   "timeframe": "1m",
   "displayName": "EMA(au2612, 13, 1m) @ SIMNOW",
-  "producerId": "agent-simnow-01",
+  "warmupRef": "warmup://SIMNOW/ik1_7Q3K9V2M8R5T/v1",
   "enabled": true
 }
 ```
 
-pair：
+约束：
 
-```json
-{
-  "key": "v1|SIMNOW|SHFE|au2612,ag2612|PAIR_SPREAD|1m|ratio=0.82",
-  "counterpartyId": "SIMNOW",
-  "operator": "PAIR_SPREAD",
-  "inputs": [
-    {"counterparty": "SIMNOW", "exchange": "SHFE", "instrument": "au2612"},
-    {"counterparty": "SIMNOW", "exchange": "SHFE", "instrument": "ag2612"}
-  ],
-  "params": {"ratio": 0.82},
-  "timeframe": "1m"
-}
-```
+- `counterpartyId` 必填。
+- V1 所有 `inputs` 必须属于同一个 counterparty。
+- pair 的所有 inputs 必须属于同一个 counterparty 和同一个 exchange。
+- `displayName` 不参与身份。
+- `params` 是结构化参数，不是字符串。
+- `timeframe` 使用枚举：`tick / 1s / 1m / 5m / 1d`。
 
-### 2.3 IndicatorState
-
-每个 key 在 Agent 中只有一份：
+### 3.3 IndicatorState
 
 ```text
 IndicatorState
-  ├─ 输入窗口 / EMA 状态 / bar 状态
-  ├─ lastInputAsOf
+  ├─ 输入 bar / 窗口 / EMA 状态
+  ├─ 当前 bar 聚合
   ├─ warmup 计数
-  └─ operator 私有字段
+  ├─ lastInputAsOf
+  ├─ lastEventAsOf
+  └─ operator 私有状态
 ```
 
-### 2.4 IndicatorValue
+规则：
+
+- 只允许 producer 线程访问。
+- 不进入 `CatalogPlan`。
+- 不通过 HTTP/WS 暴露。
+- 同 key 在热加载时 carry-over。
+- 语义变化生成新 key，旧 key 的 state 不迁移。
+- 删除/禁用时由 producer 线程执行 `closeState`。
+
+### 3.4 IndicatorValue
 
 ```java
 record IndicatorValue(
-    double value,
-    IndicatorStatus status,   // OK / WARMUP / STALE / NO_DATA / STOPPED
-    long asOf,
+    String indicatorId,
+    Double value,                 // NO_DATA 时为 null，禁止用 0 冒充
+    IndicatorStatus status,
+    StatusReason reason,
+    long eventAsOf,               // 数据/bar 的业务时间
+    long lastInputAsOf,           // 最后一次输入的 tick 时间
+    long publishedAt,             // 写入 KV 的本地时间
+    long heartbeatAt,             // 最后一次心跳，绝不改写 eventAsOf
+    long nextExpectedAt,          // 用于 stale sweep
     long seq,
+    String producerId,
+    String producerEpoch,
+    long fencingToken,
     long catalogVersion,
-    String producerId
+    int keySchemaVersion
 ) {}
 ```
 
-`value` 和 `state` 必须分开：
-
-- `state` 可变，只由 producer 线程写
-- `value` 对外是不可变快照
-- 策略只读 `value`，不能读 `state`
-
-## 3. 指标 key
-
-key 是唯一身份，不含策略：
+状态：
 
 ```text
-v1|<counterparty>|<exchange>|<inputs>|<operator>|<timeframe>|<params>
+OK
+WARMUP
+STALE
+NO_DATA
+STOPPED
+```
+
+状态优先级：
+
+```text
+STOPPED > NO_DATA > WARMUP > STALE > OK
+```
+
+`reason` 至少包含：
+
+```text
+NO_TICK
+NOT_SUBSCRIBED
+WARMUP_INSUFFICIENT
+INPUT_STALE
+PRODUCER_LOST
+DISABLED
+REMOVED
+```
+
+## 4. 指标身份 key
+
+### 4.1 不透明 ID
+
+`indicatorId` 是唯一身份，不使用可读串：
+
+```text
+ik1_<base32(sha256(canonicalSpec))>
 ```
 
 示例：
 
 ```text
-v1|SIMNOW|SHFE|au2612|EMA|1m|period=13|field=last
-v1|SIMNOW|SHFE|au2612,ag2612|PAIR_SPREAD|1m|ratio=0.82
+ik1_7Q3K9V2M8R5T
+```
+
+`ik1_` 后只包含 base32 字符，适合 URL、日志、DB 主键和跨系统交换。
+
+不直接使用：
+
+```text
+v1|SIMNOW|SHFE|au2612|EMA|1m|period=13
+```
+
+作为身份，因为它包含 `|`、`,`、`=`，需要转义，且容易与展示名混淆。
+
+### 4.2 canonicalSpec
+
+hash 输入是 canonical JSON：
+
+```json
+{
+  "schema": "indicator-spec/v1",
+  "counterpartyId": "SIMNOW",
+  "operator": "EMA",
+  "operatorVersion": 1,
+  "timeframe": "1m",
+  "inputs": [
+    {
+      "type": "instrument",
+      "counterpartyId": "SIMNOW",
+      "exchange": "SHFE",
+      "instrument": "au2612",
+      "field": "last"
+    }
+  ],
+  "params": {"period": 13}
+}
+```
+
+规范化规则：
+
+1. `operator`、`exchange`、`timeframe` 转小写后按枚举校验。
+2. 数字用 `BigDecimal.stripTrailingZeros().toPlainString()`，`13` 和 `13.0` 相同。
+3. 布尔值只允许 `true/false`。
+4. 字符串做 NFKC、trim、连续空白归一，但保留大小写语义；是否大小写敏感由参数 schema 决定。
+5. 参数顺序按 operator schema 固定，不依赖 JSON map 顺序。
+6. 默认值合并为 effective params，key 使用 effective params。
+7. input 顺序：
+   - `orderedInputs=true` 的 operator（如 PAIR_SPREAD）保留顺序。
+   - `orderedInputs=false` 的 operator 排序后参与 hash。
+   - 重复 input 拒绝。
+8. 字段 `field` 必须属于每个 input，而不是全局参数。
+9. 禁止把 `displayName`、颜色、阈值、策略 ID、producer ID 放入 key。
+
+### 4.3 显示名
+
+`displayName` 由后端生成，格式示例：
+
+```text
+EMA(au2612, 13, 1m) @ SIMNOW
+PAIR_SPREAD(au2612, ag2612, ratio=0.82) @ SIMNOW
+OPT_ATM_IV(au2612, 1m) @ SIMNOW
 ```
 
 规则：
 
-- `operatorVersion` 参与 key
-- 参数顺序固定
-- 数字规范化，`13` 和 `13.0` 相同
-- 相同 key 复用已有指标
-- 不同柜台生成不同 key
-- 显示名由后端生成，客户端不传名称
-- 名称生成细节见 `T-058` 第 3.12 节
+- `displayName` 唯一约束：`(counterparty_id, display_name)`。
+- V1 不允许用户任意改名；如需别名，新增 alias 表，不改变 canonical displayName。
+- 修改 displayName 不改变 indicatorId。
+- API 路径使用 `indicatorId`，不使用 displayName。
 
-## 4. 总体架构
+### 4.4 重名与复用
+
+```text
+canonicalSpec 相同 -> 同一个 indicatorId -> 复用
+canonicalSpec 不同但 displayName 相同 -> 409 Conflict
+```
+
+参数变化、operatorVersion 变化、timeframe 变化、input field 变化都生成新 key。
+
+## 5. 总体架构
 
 ```text
 ┌──────────────── Control Plane ────────────────┐
-│ 指标定义 DB / 校验 / 版本 / 管理 UI           │
+│ indicator DB                                  │
 │ Catalog Builder                               │
+│ Catalog Outbox                                │
+│ Warmup Service                                │
 └───────────────────┬───────────────────────────┘
                     │ Catalog Snapshot / Delta
-                    │ Aeron 或 HTTP+WS
+                    │ Catalog ACK
 ┌───────────────────▼───────────────────────────┐
-│ Agent（每个柜台一个 active producer）        │
+│ Runtime Agent                                 │
 │                                               │
-│  CatalogStore        版本化指标目录            │
-│  OperatorRegistry    指标算子代码              │
-│  RouteIndex          行情 -> 指标 key          │
-│  StateStore          key -> IndicatorState     │
-│  ValueKV             key -> IndicatorValue     │
-│  MarketDataSubscriber                         │
+│  CatalogStore（不可变）                       │
+│  CounterpartyIndicatorEngine（单 writer）     │
+│    ├─ StateStore                              │
+│    ├─ RouteIndex                              │
+│    ├─ SubscriptionManager                     │
+│    ├─ TimerService                            │
+│    └─ ValueKV                                 │
+│                                               │
+│  Local LKG catalog / warmup cache             │
 └───────────────────┬───────────────────────────┘
-                    │ Aeron / WS
-         策略 Runner / 管理页面
+                    │ Aeron value snapshot/delta
+          Strategy Runner / Web / Management
 ```
 
-职责边界：
+职责：
 
 ```text
-控制面：配置、校验、版本、下发，不计算指标
-Agent：载入目录、订阅行情、计算、写 KV、发布
-数据库：管理面存储、历史、审计
-策略：按 key 读值，不计算共享指标
+控制面：写配置、校验、构建 catalog、发 outbox
+Agent：加载 catalog、算指标、写 ValueKV、发布
+策略：按 indicatorId 读 ValueKV，不计算共享指标
+数据库：管理面事实源 + 历史 + 审计
 ```
 
-## 5. Agent 启动
+## 6. 部署单元与 producer
+
+### 6.1 部署单元
+
+每个 runtime-agent 进程内包含：
 
 ```text
-1. 读取本地 last-known-good catalog 文件
-2. 连接控制面，检查 catalogVersion
-3. 控制面版本更新 -> 拉取全量 snapshot
-4. 校验 operator/version/params/input/key
-5. 构建 RouteIndex
-6. 为每个 key 创建 IndicatorState
-7. 从本地 warmup 历史恢复状态
-8. 订阅本柜台行情
-9. 状态置 READY，上报 catalogVersion
+CounterpartyIndicatorEngine(simnow)
+CounterpartyIndicatorEngine(simshengli)
 ```
 
-Agent 启动不直接读指标数据库。
+每个 engine：
 
-本地文件：
+- 单线程计算；
+- 一个 counterparty；
+- 一个 active producer；
+- 不依赖任何策略 Runner 的生命周期；
+- 策略 Runner 只读 ValueKV 或只读 Aeron 副本。
 
-```text
-<agent-data>/indicator-catalog.json
-<agent-data>/indicator-warmup/
+V1 不允许策略 Runner 内嵌指标计算。
+
+### 6.2 Lease
+
+表：
+
+```sql
+indicator_lease (
+  counterparty_id   PRIMARY KEY,
+  lease_id,
+  agent_id,
+  producer_epoch,
+  fencing_token,
+  status,
+  expires_at,
+  last_renew_at
+)
 ```
-
-如果本地没有 catalog，且控制面不可用：
-
-```text
-fail closed
-不启动指标计算
-策略不能使用指标
-```
-
-不能用空目录假装 READY。
-
-## 6. Catalog
-
-### 6.1 全量快照
-
-```json
-{
-  "catalogVersion": 42,
-  "counterpartyId": "SIMNOW",
-  "generatedAt": "2026-11-11T15:00:00+08:00",
-  "checksum": "sha256:...",
-  "operators": {
-    "EMA": 1,
-    "PAIR_SPREAD": 1
-  },
-  "indicators": [
-    {
-      "key": "...",
-      "operator": "EMA",
-      "operatorVersion": 1,
-      "inputs": [...],
-      "params": {...},
-      "timeframe": "1m",
-      "displayName": "...",
-      "enabled": true
-    }
-  ]
-}
-```
-
-### 6.2 增量
-
-```json
-{
-  "baseVersion": 42,
-  "newVersion": 43,
-  "adds": [ ... ],
-  "updates": [ ... ],
-  "removes": ["v1|..."]
-}
-```
-
-规则：
-
-- 版本单调递增
-- 幂等：同一版本重复应用不产生副作用
-- 版本跳跃：请求全量 snapshot
-- checksum 不匹配：拒绝整批
-- 任一条校验失败：拒绝整批，保留旧版本
-
-## 7. 热加载
-
-### 7.1 新增
-
-```text
-UI -> DB -> Catalog v43 -> Agent ADD delta
-Agent:
-  1. 校验 operator 是否存在
-  2. 校验 inputs 是否属于本柜台
-  3. 校验 key 是否重复
-  4. 创建 IndicatorState
-  5. warmup
-  6. 加入 RouteIndex
-  7. ACK v43
-```
-
-状态先为 `WARMUP`，满足样本后变 `OK`。  
-不能预热期间发布 0 冒充有效值。
-
-### 7.2 删除
-
-```text
-1. 检查 strategy_indicator_binding
-2. 有策略引用 -> 409，不允许删除
-3. 无引用 -> REMOVE delta
-4. Agent 移除路由
-5. 状态 STOPPED
-6. 释放 State
-7. ACK
-```
-
-不能让策略在删除后静默读到旧值。
-
-### 7.3 修改
-
-语义字段变更必须生成新 key：
-
-```text
-inputs
-operator
-operatorVersion
-params
-timeframe
-```
-
-显示名、颜色、备注等非语义字段可以原地更新。
-
-参数变更示例：
-
-```text
-旧：v1|SIMNOW|SHFE|au2612|EMA|1m|period=13
-新：v1|SIMNOW|SHFE|au2612|EMA|1m|period=21
-```
-
-两个 key 并存，旧策略继续用旧 key，迁移后旧 key 再 retire。
-
-### 7.4 原子切换
-
-Agent 不能在收 tick 时半更新目录。使用 copy-on-write：
-
-```java
-AtomicReference<CatalogPlan> planRef;
-```
-
-```text
-1. 基于旧 plan 构建新 plan
-2. 新 plan 包含 specs + routeIndex + states
-3. 全量校验
-4. 一次性 swap
-5. 在途 tick 继续使用旧 plan
-6. 旧 plan 引用归零后释放
-```
-
-tick 路径不加锁。
-
-### 7.5 ACK
-
-```json
-{
-  "agentId": "agent-simnow-01",
-  "counterpartyId": "SIMNOW",
-  "catalogVersion": 43,
-  "status": "APPLIED",
-  "appliedAt": "...",
-  "indicatorCount": 128
-}
-```
-
-失败：
-
-```json
-{
-  "status": "REJECTED",
-  "reason": "OPERATOR_NOT_FOUND: EMA2"
-}
-```
-
-控制面管理页必须显示每个 Agent 的加载版本和错误。
-
-## 8. 计算路径
-
-```text
-SIMNOW tick
-  -> (SIMNOW, SHFE, au2612)
-  -> RouteIndex
-  -> 受影响的 key 列表
-  -> 每个 key 的 IndicatorState.onTick
-  -> 计算新值
-  -> ValueKV.put
-  -> 发布增量
-```
-
-“全部指标载入内存”不等于每个 tick 全量重算。
-
-正确语义：
-
-```text
-所有 enabled 指标都有 State
-tick 只驱动输入命中的指标
-```
-
-pair 指标注册到两条 leg：
-
-```text
-(SIMNOW, SHFE, au2612) -> PAIR_SPREAD key
-(SIMNOW, SHFE, ag2612) -> PAIR_SPREAD key
-```
-
-任一条 leg 更新都触发：
-- 更新对应 leg 状态
-- 检查两腿是否新鲜
-- 计算 spread
-- 任一腿缺失 -> `STALE` / `NO_DATA`
-
-## 9. Value KV
-
-```text
-ValueKV: Map<IndicatorKey, IndicatorValue>
-```
-
-要求：
-
-- 一个 key 一个 writer
-- 读者无锁
-- value 不可变
-- 每次写入带 `seq` 和 `asOf`
-- 定期发布 heartbeat，避免 UI 无法区分“未更新”和“没数据”
 
 状态机：
 
 ```text
-LOADED -> WARMUP -> OK
-                 -> STALE
-                 -> NO_DATA
-                 -> STOPPED
+STANDBY -> CANDIDATE -> ACTIVE -> FENCED / EXPIRED
 ```
 
-判定：
+规则：
+
+- `producer_epoch` 每次启动/接管单调递增，使用 ULID/UUID。
+- `fencing_token` 单调递增整数。
+- active 必须周期续约；过期后 standby 可接管。
+- 值、ACK、心跳都带 `producerEpoch + fencingToken`。
+- 消费端拒绝低于当前 epoch/token 的消息。
+- 旧 active 恢复后必须被 fence，不能继续写。
+
+### 6.3 Standby
+
+V1：
 
 ```text
-没有行情             -> NO_DATA
-样本不足             -> WARMUP
-行情超过阈值未更新   -> STALE
-指标被删除/禁用      -> STOPPED
+standby 只加载 catalog 和 warmupRef
+standby 不计算、不发布
 ```
 
-策略读取：
+接管流程：
 
-```java
-var v = kv.get(key);
-if (v == null || v.status() != OK || stale(v)) {
-    // 禁止新开仓；平仓仍允许
+```text
+1. 获取 lease
+2. 提升 epoch/token
+3. 拉取最新 catalog
+4. 加载 warmup
+5. 清空旧 ValueKV
+6. 发布新 epoch 快照
+7. 进入 ACTIVE
+```
+
+期间策略看到：
+
+```text
+STALE / NO_DATA
+禁止新开仓
+允许平仓
+```
+
+不采用 compute-shadow，避免 V1 双份计算和状态不一致。
+
+## 7. Catalog
+
+### 7.1 版本
+
+```text
+catalogEpoch    目录重建代次，DB 恢复/重建时变化
+catalogVersion  同一 epoch 内按 counterparty 单调递增
+```
+
+规则：
+
+- 版本按 counterparty 独立，不是全局。
+- 版本由 DB sequence/outbox 生成，不由应用内存计数器生成。
+- Agent 收到低版本或低 epoch 的 delta 直接拒绝。
+- epoch 变化时请求全量 snapshot，并清空旧 catalog/state。
+- API 必须带 `counterpartyId`。
+
+### 7.2 Snapshot
+
+```json
+{
+  "catalogSchemaVersion": 1,
+  "catalogEpoch": "01J...",
+  "catalogVersion": 42,
+  "counterpartyId": "SIMNOW",
+  "generatedAt": "2026-11-12T15:00:00+08:00",
+  "checksum": "sha256:...",
+  "signature": "hmac-sha256:...",
+  "operators": [
+    {"code": "EMA", "version": 1, "schemaHash": "..."},
+    {"code": "PAIR_SPREAD", "version": 1, "schemaHash": "..."}
+  ],
+  "indicators": [ ... ]
 }
 ```
 
-不能 fallback 到其他柜台，也不能用 0 代替。
+### 7.3 Delta
 
-## 10. 策略如何使用
+```json
+{
+  "deltaId": "delta-43",
+  "counterpartyId": "SIMNOW",
+  "catalogEpoch": "01J...",
+  "baseVersion": 42,
+  "newVersion": 43,
+  "baseChecksum": "sha256:...",
+  "checksum": "sha256:...",
+  "adds": [ ... ],
+  "updates": [ ... ],
+  "removes": ["ik1_..."],
+  "reason": "user-create",
+  "actor": "alice"
+}
+```
 
-策略配置只存 key：
+规则：
+
+- `deltaId` 幂等。
+- `baseVersion` 必须等于 Agent 当前版本。
+- `baseChecksum` 必须匹配当前 catalog。
+- 版本跳跃、checksum 不匹配、签名失败都请求全量 snapshot。
+- 任一条非法整批拒绝，保留旧 plan。
+
+### 7.4 ACK
+
+```json
+{
+  "requestId": "...",
+  "deltaId": "delta-43",
+  "agentId": "agent-simnow-01",
+  "counterpartyId": "SIMNOW",
+  "catalogEpoch": "01J...",
+  "catalogVersion": 43,
+  "status": "APPLIED",
+  "appliedChecksum": "sha256:...",
+  "operatorSetHash": "...",
+  "appliedAt": "...",
+  "errorCode": null,
+  "retryable": false
+}
+```
+
+状态：
 
 ```text
-strategy_indicator_binding:
-  strategy_id = PAIR-B
-  indicator_key = v1|SIMNOW|SHFE|au2612,ag2612|PAIR_SPREAD|1m|ratio=0.82
+APPLIED   plan 已生效，部分 key 可能仍 WARMUP
+READY     所有 enabled key 已有有效值
+REJECTED  整批拒绝，旧 plan 继续运行
+```
+
+管理面必须同时展示 `desiredVersion` 和 `appliedVersion`。
+
+### 7.5 Outbox
+
+控制面写配置必须走事务：
+
+```text
+BEGIN
+  INSERT/UPDATE indicator
+  INSERT catalog_outbox
+COMMIT
+```
+
+Publisher 只读 outbox 发送 catalog delta。  
+不能：
+
+```text
+先写 DB，再尽力发消息
+```
+
+否则会出现 DB 已改、Agent 未收到，或 Agent 收到旧版本。
+
+## 8. Agent 启动与本地恢复
+
+### 8.1 启动流程
+
+```text
+1. 读取本地 LKG catalog
+2. 校验 schemaVersion/epoch/version/checksum/signature
+3. 连接控制面，比较 epoch/version
+4. 需要则拉全量 snapshot
+5. 校验 operator/params/inputs/key
+6. 构建 CatalogPlan
+7. 创建 StateStore
+8. 加载 warmupRef
+9. 构建 RouteIndex/SubscriptionManager
+10. 订阅行情
+11. 发布 READY/APPLIED
+```
+
+### 8.2 LKG 文件
+
+路径：
+
+```text
+<agent-data>/indicator/catalog-<counterparty>.json
+<agent-data>/indicator/warmup/<indicatorId>.warmup
+```
+
+写入：
+
+```text
+临时文件 -> fsync -> 原子 rename
+保留 previous 备份
+文件内包含 schemaVersion/epoch/version/checksum
+```
+
+损坏时：
+
+- 不使用空目录。
+- 尝试 previous。
+- 都失败则 fail closed，告警。
+
+### 8.3 控制面不可用
+
+```text
+继续使用 LKG 运行
+不能热加载
+记录 catalogAge
+超过 catalogMaxAge 后禁止新开仓，允许平仓
+```
+
+### 8.4 策略 readiness
+
+策略部署前必须检查：
+
+```text
+目标 Agent 已 APPLIED 对应 catalogVersion
+所需 indicatorId 在 catalog 中存在
+所需 key 状态不是 STOPPED/NO_DATA
+```
+
+策略可以接受 `WARMUP`，但新开仓必须等 `OK`。  
+不允许策略运行后才发现 key 不存在。
+
+## 9. Warmup
+
+### 9.1 warmupRef
+
+`IndicatorSpec.warmupRef` 指向控制面生成的 warmup artifact：
+
+```json
+{
+  "type": "bars",
+  "uri": "warmup://SIMNOW/ik1_.../v1",
+  "operatorVersion": 1,
+  "timeframe": "1m",
+  "from": "2026-11-01T00:00:00+08:00",
+  "to": "2026-11-11T15:00:00+08:00",
+  "checksum": "sha256:...",
+  "bars": [...]
+}
+```
+
+类型：
+
+```text
+bars          按时间顺序的 bar 序列
+stateSnapshot 上一 producer 的确定性状态快照
+```
+
+规则：
+
+- Agent 通过控制面获取 warmup，不直接查指标 DB。
+- warmup 本地缓存，带 checksum。
+- `operatorVersion` 必须匹配，否则拒绝。
+- `stateSnapshot` 只允许同 operatorVersion 使用。
+- 无 warmup 时允许加载，但 key 状态为 `WARMUP`，原因 `WARMUP_INSUFFICIENT`。
+- 长周期指标（如 `1d`）必须提供 warmup，否则不允许热加载。
+- V1 明确支持的热加载 timeframe：`tick / 1s / 1m / 5m / 1d`；`1d` 依赖 warmupRef。
+
+### 9.2 预热顺序
+
+```text
+1. 创建 State
+2. 回放 bars / restore snapshot
+3. 加入 RouteIndex
+4. 状态 WARMUP
+5. 样本足够 -> OK
+```
+
+回放必须确定性：
+
+- 不使用当前墙钟参与计算。
+- 不访问外部 I/O。
+- bar 时间使用 eventAsOf。
+- 回放结束后的 state 与实时状态使用同一 operator 版本。
+
+## 10. 热加载
+
+### 10.1 新增
+
+```text
+校验 spec
+-> 创建 State
+-> 加载 warmup
+-> 加入新的 CatalogPlan
+-> 建立 RouteIndex/订阅
+-> producer 线程原子应用
+-> ACK APPLIED
+-> warmup 完成 -> READY
+```
+
+### 10.2 删除
+
+```text
+1. 检查 strategy_indicator_binding
+2. 有引用 -> 409，不允许删除
+3. 无引用 -> REMOVE delta
+4. producer 移除路由
+5. 状态 STOPPED
+6. 保留墓碑 TTL
+7. 释放 State
+8. ACK
+```
+
+墓碑：
+
+```text
+IndicatorValue(status=STOPPED, reason=REMOVED, removedAt)
+```
+
+墓碑保留到所有跨进程副本都收到通知，且至少一个 TTL。  
+不能让策略读到 null 后误判为“从未加载”。
+
+### 10.3 修改
+
+语义字段：
+
+```text
+inputs
+counterparty
+operator
+operatorVersion
+timeframe
+params
+```
+
+任一项变化 -> 新 indicatorId。
+
+显示名/颜色/备注变化 -> 只更新 metadata，不改 key。
+
+旧 key：
+
+- 继续服务旧策略。
+- 新策略绑定新 key。
+- 旧策略迁移后，旧 key 进入 retire。
+- 不能原地修改旧 key 的语义。
+
+### 10.4 禁用与启用
+
+```text
+disable -> 状态 STOPPED，保留 spec 和 state 一段时间
+enable  -> 重新加载 state/warmup，状态 WARMUP
+```
+
+禁用不是删除，策略仍能看到 `STOPPED`。
+
+### 10.5 原子应用
+
+```text
+CatalogPlan：
+  specs
+  routeIndex
+  localIdMap
+  catalogVersion/epoch
+
+StateStore：
+  只由 producer 线程拥有
+  按 indicatorId carry-over
+```
+
+流程：
+
+```text
+1. 旁路线程解析/校验 delta，构建候选 CatalogPlan
+2. 创建新 key 的 State
+3. 将 apply 命令放入 producer 有界队列
+4. producer 在两次 tick 之间消费命令
+5. 同 key 复用 State；新 key 加入；删除 key close
+6. 原子替换 plan 引用
+7. ACK
+```
+
+tick 路径不加锁。  
+不使用“引用归零释放”作为生命周期机制；State 的释放由 producer 线程显式执行。
+
+### 10.6 失败
+
+```text
+校验失败 -> 整批拒绝 -> 旧 plan 不变
+warmup 失败 -> APPLIED，但对应 key WARMUP/NO_DATA
+订阅失败 -> 整批拒绝，除非该 key 可选且明确标记 NOT_SUBSCRIBED
+```
+
+不能部分应用后返回成功。
+
+## 11. 计算路径
+
+```text
+tick
+  -> (counterparty, exchange, instrument)
+  -> RouteIndex
+  -> 受影响的 indicatorId 列表
+  -> IndicatorState.onTick
+  -> 计算值
+  -> ValueKV.put
+  -> 发布 value delta
+```
+
+规则：
+
+- 只更新受影响的 key，不遍历全部指标。
+- tick 路径不查 DB、不写日志、不分配临时对象。
+- pair 指标注册到两条 leg；任一 leg 更新都触发。
+- 一条 leg 缺失 -> `NO_DATA` 或 `STALE`，不能计算，也不能返回 0。
+- 期权链按 chain snapshot 批量更新，不逐合约全量重算。
+- V1 不支持 indicator-to-indicator 依赖；复合逻辑必须在 operator 内完成。
+- 若未来支持依赖，必须新增 `INDICATOR` input、DAG、拓扑排序、环检测和 as-of 传播，并升级 key schema。
+
+## 12. 路由与订阅
+
+### 12.1 路由
+
+```text
+RouteIndex:
+  MarketInputKey -> Set<indicatorId>
+```
+
+`MarketInputKey`：
+
+```text
+(counterpartyId, exchange, instrument, field)
+```
+
+期权链输入在 catalog 编译时展开为具体期权合约：
+
+```text
+OptionChainInput
+  counterpartyId
+  exchange
+  underlying
+  expirySelector
+  strikeSelector
+  callPut
+  field
+```
+
+### 12.2 订阅管理
+
+```text
+SubscriptionManager:
+  inputKey -> refCount
+```
+
+- 新增指标引用 input 时 refCount++。
+- 删除指标引用时 refCount--。
+- refCount 为 0 才退订。
+- CTP 订阅上限必须在 apply 前校验。
+- 超过上限：整批拒绝 catalog，保留旧 plan，返回明确错误。
+- 不能静默少订阅，否则会变成 NO_DATA。
+
+### 12.3 缺失输入
+
+```text
+从未订阅 -> NOT_SUBSCRIBED
+已订阅但无 tick -> NO_TICK
+曾有值但过期 -> INPUT_STALE
+```
+
+策略和 UI 必须能区分这三种原因。
+
+## 13. Timer 与时间
+
+指标不能只依赖 tick。
+
+新增 `IndicatorTimerService`：
+
+```text
+bar close
+session close
+stale sweep
+heartbeat
+```
+
+时间源：
+
+```text
+eventAsOf   交易所时间或 bar 收盘时间
+publishedAt Agent 本地写入时间
+heartbeatAt 心跳时间
+```
+
+`exchange` 时间不可用时，使用明确标记的本地时间，不能混用。
+
+规则：
+
+- heartbeat 只更新 `heartbeatAt`，**绝不更新 eventAsOf**。
+- bar close 由 timer 触发，不依赖下一笔 tick。
+- session close 触发最终 bar 和收盘状态。
+- stale sweep 周期检查 `nextExpectedAt`。
+- 无 tick 时也能进入 STALE。
+- V1 使用交易所交易日历，不自己猜夜盘/节假日。
+
+## 14. ValueKV 与状态机
+
+### 14.1 时间字段
+
+```text
+eventAsOf      数据时间
+lastInputAsOf  最后输入 tick 时间
+publishedAt    写入 KV 时间
+heartbeatAt    心跳时间
+nextExpectedAt 预期下一次更新时间
+```
+
+### 14.2 freshness
+
+由 operator 声明：
+
+```text
+tick 型：maxInputAge
+bar 型：maxInputAge + timeframe 容忍
+日线型：按交易日
+事件型：按事件窗口
+```
+
+`isFresh(value, now)` 统一由框架提供，不让策略自己判断。
+
+### 14.3 心跳
+
+```text
+1. 只更新 heartbeatAt
+2. 不改变 eventAsOf
+3. 不改变 value/status
+4. 频率由 catalog/agent 配置
+5. 心跳丢失超过 lease 阈值 -> PRODUCER_LOST
+```
+
+### 14.4 状态转换
+
+```text
+LOADED -> WARMUP -> OK
+                 -> STALE -> OK
+                 -> NO_DATA -> WARMUP
+                 -> STOPPED
+```
+
+规则：
+
+- 无数据：`NO_DATA`
+- 样本不足：`WARMUP`
+- 有值但过期：`STALE`
+- 删除/禁用：`STOPPED`
+- 恢复行情后可回到 `OK`
+- `value` 在 `NO_DATA` 时为 null，禁止 0
+- `STALE` 可保留最后值，但策略必须检查 eventAsOf/status
+
+## 15. 策略如何使用
+
+绑定表：
+
+```sql
+strategy_indicator_binding (
+  strategy_id,
+  indicator_id,
+  deployment_id,
+  generation,
+  created_at,
+  created_by,
+  PRIMARY KEY (strategy_id, indicator_id, deployment_id)
+)
+```
+
+策略部署时：
+
+```text
+1. 校验 indicatorId 在目标 Agent catalog 中存在
+2. 校验 counterparty 匹配
+3. 写入 binding
+4. 等 catalog APPLIED
 ```
 
 运行期：
 
 ```text
 同进程：直接读 Agent ValueKV
-跨进程：Agent 通过 Aeron 发布快照/增量，策略进程维护只读副本
+跨进程：Aeron snapshot + delta，策略维护只读副本
 ```
 
-策略不计算共享指标。
+策略读取：
 
-策略自己的入场/出场阈值、仓位状态、风控参数不是指标，保存在策略配置里。
+```java
+var v = valueReader.get(indicatorId);
+if (v == null || v.status() != OK || !isFresh(v, now)) {
+    // 禁止新开仓；平仓允许
+}
+```
 
-## 11. Pair 指标
+策略必须保存自己的 `lastSeq`/`lastValue` 游标；  
+共享 ValueKV 不提供 per-consumer diff。
 
-pair 指标是普通柜台共享指标：
+## 16. Pair 指标
 
 ```text
 PAIR_SPREAD(au2612, ag2612, ratio=0.82) @ SIMNOW
 ```
 
-特点：
+- 一个 indicatorId。
+- 两个 instrument inputs。
+- 同柜台、同交易所。
+- 所有同柜台策略可选。
+- 不同 ratio -> 不同 indicatorId。
+- 不允许依赖策略持仓、订单、阈值。
+- 缺一条 leg -> `NO_DATA/STALE`。
+- V1 不支持跨柜台/跨交易所 pair。
 
-- 一个 key
-- 多个 inputs
-- 一个 producer
-- 所有 SIMNOW 策略可选
-- 不同 ratio 生成不同 key
-- 不依赖策略持仓或订单
-
-V1 限制：
+pair operator 必须声明：
 
 ```text
-所有 inputs 必须属于同一 counterparty
+orderedInputs = true
 ```
 
-跨柜台 pair 暂不支持。  
-以后需要时扩展为每个 input 独立 counterparty，并引入显式跨柜台 producer，不能退回全局行情。
+leg 顺序参与 key；重复 leg 拒绝；ratio 必须有限、非零、非 NaN。
 
-## 12. 管理面板
+## 17. 期权链
+
+V1 支持同柜台、同交易所的期权链指标：
+
+```text
+OPT_ATM_IV(au2612, 1m) @ SIMNOW
+OPT_25D_RR(au2612, expiry=2612, 1m) @ SIMNOW
+OPT_IV_RANK(au2612, 20d, 1d) @ SIMNOW
+```
+
+输入模型：
+
+```json
+{
+  "type": "option_chain",
+  "counterpartyId": "SIMNOW",
+  "exchange": "SHFE",
+  "underlying": "au2612",
+  "expirySelector": {"type": "nearest", "minDays": 7},
+  "strikeSelector": {"type": "range", "sigma": 3},
+  "callPut": "both",
+  "field": "mid"
+}
+```
+
+规则：
+
+- Catalog Builder 或 Agent 加载时展开为具体期权合约。
+- SubscriptionManager 做 chain 级 refCount 和上限校验。
+- 期权报价缺失 -> 该 strike 不参与；全链无报价 -> NO_DATA。
+- ATM IV / 25Δ RR 不得用标的期货 tick 直接代替。
+- `OPT_IV_RANK` 需要 warmup/history；无历史 -> NO_DATA，不许用当前 IV 冒充。
+- 期权链接口必须按 counterpary/exchange 查询，不能全局。
+- 若 CTP 订阅上限不足，整批拒绝 catalog。
+
+## 18. 管理面
 
 指标中心只有一层：
 
@@ -499,37 +1033,39 @@ V1 限制：
 指标列表
 ```
 
-列表列：
+列表：
 
 ```text
-指标名称
-输入合约
-算子/参数
-value / asOf / status
-producer
-被哪些策略引用
+displayName
+inputs
+operator / params / timeframe
+status / reason / eventAsOf
+producerId / producerEpoch
 catalogVersion
-Agent 加载状态
+warmup 进度
+引用策略数
+订阅状态
 ```
 
 操作：
 
 ```text
 新增
-删除（有引用则 409）
-禁用（STOPPED）
+删除（有绑定则 409）
+禁用
+启用
 查看使用策略
-查看热加载状态
+查看 Agent 应用状态
 ```
 
 创建：
 
 ```text
 选择柜台
-选择输入合约
-选择算子/参数
-后端生成 key 和 displayName
-同 key 已存在 -> 返回已有指标
+选择输入（instrument / option_chain）
+选择 operator / params / timeframe
+后端生成 canonicalSpec、indicatorId、displayName
+同 indicatorId 复用
 ```
 
 不再有：
@@ -540,192 +1076,277 @@ Agent 加载状态
 发布为公共
 ```
 
-## 13. 失败与一致性
+管理面还要展示：
+
+```text
+desiredCatalogVersion
+appliedCatalogVersion
+catalogAge
+active producer / epoch / lease
+last reload latency
+```
+
+## 19. API
+
+管理面：
+
+```text
+POST   /api/v1/indicators
+GET    /api/v1/indicators/{indicatorId}
+DELETE /api/v1/indicators/{indicatorId}
+POST   /api/v1/indicators/{indicatorId}/disable
+POST   /api/v1/indicators/{indicatorId}/enable
+GET    /api/v1/counterparties/{counterpartyId}/indicator-catalog
+GET    /api/v1/counterparties/{counterpartyId}/indicator-catalog/version
+GET    /api/v1/agents/{agentId}/indicator-status
+```
+
+规则：
+
+- 路径只用不透明 `indicatorId`。
+- 创建请求只接收结构化 spec，不接收 `id/name`。
+- 支持 `Idempotency-Key`。
+- 更新使用 `If-Match`/ETag。
+- 删除返回 409 如果存在绑定。
+- 错误码结构化：`KEY_CONFLICT`、`BINDING_EXISTS`、`OPERATOR_NOT_FOUND`、`CATALOG_VERSION_GAP`、`SUBSCRIPTION_LIMIT`。
+
+Agent 内部：
+
+```text
+GET  /internal/indicator-catalog?counterpartyId=...
+POST /internal/indicator-catalog/delta
+POST /internal/indicator-catalog/ack
+```
+
+内部接口必须：
+
+```text
+token/HMAC 或 mTLS
+catalog 签名校验
+agentId/counterpartyId 绑定校验
+```
+
+## 20. 安全与治理
+
+最低要求：
+
+```text
+1. 内部认证：token/HMAC；跨主机时 mTLS
+2. catalog checksum + 控制面签名
+3. RBAC：创建/删除/禁用/查看分离
+4. 审计：actor、reason、diff、catalogVersion
+5. 配额：每柜台指标数/订阅数/内存
+6. 禁止客户端传 indicatorId/displayName/params 以外的身份字段
+```
+
+V1 不做任意表达式/代码热加载。
+
+## 21. 容量与性能
+
+初始预算（可配置，需基准测试后调整）：
+
+| 项 | 初始上限 |
+|---|---:|
+| 每 Agent 指标数 | 20,000 |
+| 每指标 inputs | 16 |
+| 每指标最大窗口 | 4,096 bars |
+| 每条期权链最大合约数 | 5,000 |
+| 每 Agent 订阅数 | 20,000 |
+| ValueKV 条目 | 20,000 |
+| State 内存 | 2 GiB |
+| 单 tick 路由 key 数 | 1,000 |
+
+估算：
+
+```text
+stateBytes ≈ Σ(window × fieldSize) + operator overhead
+valueBytes ≈ 200 B
+routeEntries ≈ Σ(inputs per indicator)
+```
+
+超限行为：
+
+```text
+apply 前拒绝 catalog
+ACK REJECTED
+旧 plan 继续运行
+告警
+```
+
+tick 路径：
+
+- 零分配。
+- 无锁。
+- 无 DB。
+- 无日志。
+- 值发布合并/批量。
+- 指标状态预分配。
+- `int localId` 只作为 plan 内索引，跨进程/跨版本使用 indicatorId。
+
+## 22. 失败与一致性
 
 ### 控制面不可用
 
 ```text
-Agent 使用 last-known-good catalog 继续运行
+LKG 继续运行
 不能热加载
-告警
+catalogAge 监控
+超过 catalogMaxAge -> 禁止新开仓
 ```
 
 ### Agent 重启
 
 ```text
-本地 catalog
-+ 本地 warmup 历史
--> 恢复 State
--> 重新订阅行情
+LKG + warmup
+重新构建 State
+重新订阅
+旧值清空或标记 STALE
 ```
 
 ### 热加载失败
 
 ```text
-保留旧 CatalogPlan
-新版本不生效
+旧 plan 不变
 ACK REJECTED
-管理页显示原因
+管理面显示错误
 ```
 
-### Agent 崩溃
+### active producer 失联
 
 ```text
-策略读到 STALE/NO_DATA
-禁止新开仓
-平仓允许
-告警
+lease 过期
+standby 接管
+epoch/fencing 递增
+旧 epoch 消息拒绝
+旧 ValueKV 清空
+策略看到 STALE/NO_DATA
 ```
 
-### 多 Agent 同柜台
+### 双写
 
 ```text
-一个 counterparty 只能有一个 active producer
-用 lease/fencing 保证唯一
-standby Agent 可以加载 catalog，但不发布值
+禁止控制面 IndicatorEngine 与 Agent 同时写同一个 key
+cutover 期间必须有 feature flag
 ```
 
-## 14. 内存与容量
+## 23. 旧链路迁移
 
-需要估算：
+当前旧链路：
 
 ```text
-IndicatorSpec 数量
-每个 State 的窗口长度
-bar 历史长度
-期权链指标数量
-ValueKV 条目数
+控制面 IndicatorEngine 计算
+策略 Runner 内 IndicatorPublisher 计算
+IndicatorStreamConsumer 按 indicator_id 入库
 ```
 
-建议：
-
-- key 内部用 `int indicatorId` 索引，避免热路径字符串 hash
-- State 用原始数组/环形缓冲
-- tick 路径不分配对象
-- value 只在变化或心跳时发布
-- 对期权链按 underlying/expiry 批量管理
-
-“全部载入”指当前 Agent 所属柜台的全部 enabled 指标，  
-不是所有柜台的全部指标。
-
-## 15. API / 协议
-
-管理面：
+迁移阶段：
 
 ```text
-GET  /api/v1/counterparties/{id}/indicator-catalog
-GET  /api/v1/indicator-catalog/version
-POST /api/v1/indicators
-DELETE /api/v1/indicators/{key}
-GET  /api/v1/indicators/{key}/value
-GET  /api/v1/agents/{agentId}/indicator-status
+Phase 0：Agent 计算，shadow 对照，不对外作为唯一值
+Phase 1：Agent 成为唯一 writer；控制面 IndicatorEngine 停算
+Phase 2：旧路径删除；旧 indicator_id 映射到新 indicatorId
+Phase 3：历史数据按新 key/epoch 归属
 ```
 
-Agent 内部：
+规则：
+
+- 任一时刻只能有一个 writer。
+- 不允许自动回退到控制面计算，除非同时关闭 Agent writer。
+- 旧策略配置迁移到 `strategy_indicator_binding`。
+- 旧历史保留，不能 cascade 删除。
+- 迁移脚本和回滚脚本必须一起评审。
+
+## 24. 测试
+
+| # | 类别 | 场景 | 期望 |
+|---|---|---|---|
+| T1 | Key | 参数顺序、13/13.0、1e-1/0.1、分隔符、大小写、默认值、operatorVersion、field | 语义相同 key 相同；语义不同 key 不同 |
+| T2 | Key | pair leg 顺序、重复 leg、不同 exchange、ratio=0/负/NaN | 按 schema 接受或拒绝；key 稳定 |
+| T3 | Catalog | 重复 delta、旧 delta 后到、版本跳跃、checksum 损坏、签名错误 | 幂等；旧不覆盖新；跳版本拉全量；整批拒绝 |
+| T4 | Catalog | snapshot 部分非法、operator 缺失、key/spec 不一致 | 保留旧 plan，ACK REJECTED |
+| T5 | 热加载 | tick 风暴中新增/删除/改参 | 无丢 tick、无半更新、无全量 WARMUP |
+| T6 | State | 同 key 热加载 | State carry-over，EMA 不清零 |
+| T7 | Warmup | 新增 1m/1d EMA、无历史、文件损坏、operatorVersion 不匹配 | APPLIED/READY 正确；长周期拒绝或预置 |
+| T8 | Producer | 两个 active、lease 过期、旧 producer 恢复、standby 提升 | 只有当前 epoch/token 被接受 |
+| T9 | 重启 | kill -9 在 catalog/warmup 写入中、seq 重置 | 状态可恢复；旧 epoch 不覆盖新值 |
+| T10 | 新鲜度 | 无 tick、迟到/乱序 tick、bar close、session close、heartbeat | 状态正确；heartbeat 不改 eventAsOf |
+| T11 | 路由 | 同合约多柜台、同柜台多交易所、pair 缺 leg、期权链、订阅超限 | 不跨柜台泄漏；缺 leg 明确状态 |
+| T12 | 跨进程 | 晚启动、丢增量、重复增量、重连、背压 | snapshot-on-join；缺口可恢复 |
+| T13 | 绑定 | 删除被引用指标、删除 vs 部署并发 | 409；无竞态 |
+| T14 | 安全 | 未认证 catalog push、伪造 producer、越权创建 | 拒绝并告警；审计完整 |
+| T15 | 容量 | 10k/20k 指标、期权链 5k、tick 突发 | 内存/延迟在预算内；超限拒绝 |
+| T16 | 迁移 | 旧 indicator_id、控制面引擎停用、策略配置迁移 | 旧策略可运行；无双写 |
+| T17 | 运维 | 控制面宕机、LKG 损坏、catalog 超龄 | fail closed/LKG 策略正确；告警 |
+| T18 | 数据质量 | 0/负价、NaN/Inf、crossed quote、停牌、夜盘换日 | 不产生伪值；状态明确 |
+
+## 25. 实施顺序
 
 ```text
-GET  /internal/indicator-catalog?counterpartyId=SIMNOW
-POST /internal/indicator-catalog/delta
-POST /internal/indicator-catalog/ack
+1. 定 V1 范围和 key schema
+2. OperatorRegistry + schema/state/freshness 接口
+3. IndicatorSpec + canonical key + displayName
+4. Catalog snapshot/delta/outbox/签名
+5. Agent LKG + CatalogPlan + StateStore
+6. RouteIndex + SubscriptionManager + TimerService
+7. ValueKV + status/asOf/epoch/seq
+8. Warmup Service + warmupRef
+9. producer lease + epoch/fencing
+10. 热加载 apply 命令队列
+11. strategy_indicator_binding + 管理面
+12. OPT OptionChainInput
+13. cutover 旧链路
+14. 性能/故障注入/验收
 ```
 
-如果使用 Aeron，则用对应的 control stream：
+## 26. 验收
+
+可执行验收：
+
+- Agent 进程启动后，运行期指标 DB 查询数为 0。
+- 新增 EMA/PAIR_SPREAD 指标，Agent PID 不变，catalogVersion 增加，ACK APPLIED。
+- 同 key 热加载后 EMA 状态连续，不清零。
+- 删除被引用指标返回 409。
+- 非法 delta 整批拒绝，旧 plan 继续运行。
+- catalogVersion 跳跃自动拉全量。
+- 两个 producer 同时启动，只有一个 epoch 被接受。
+- 旧 producer 恢复后无法覆盖新值。
+- 无行情时 1 分钟内进入 STALE，不返回 0。
+- heartbeat 不改变 eventAsOf。
+- pair 缺 leg 返回 NO_DATA/STALE。
+- 期权链无报价返回 NO_DATA，不用标的 tick 代替。
+- Agent kill -9 后重启，LKG + warmup 恢复，旧 epoch 失效。
+- 策略在指标未 READY 时不能新开仓，平仓不受影响。
+- 控制面不可用超过 catalogMaxAge 后禁止新开仓。
+- 旧控制面 IndicatorEngine 停用后没有双写。
+
+## 27. 不做的事
 
 ```text
-CATALOG_SNAPSHOT
-CATALOG_DELTA
-CATALOG_ACK
+全局指标
+策略私有指标
+STRATEGY_GROUP
+跨柜台 pair
+跨交易所 pair
+指标依赖指标
+任意表达式/代码热加载
+控制面计算指标
+运行期读指标 DB
+删除历史级联
 ```
 
-## 16. 与 tbsrc 的关系
-
-继承：
+## 28. 最终模型
 
 ```text
-配置驱动指标
-tick 增量计算
-按 instrument 路由
-多合约指标注册到多条 leg
-时间窗口指标
-Instrument 派生价格
-```
-
-替换：
-
-```text
-每策略 new 一套指标对象
-if/else 工厂
-字符串参数无校验
-只有 value/isValid
-Calculate() 改 last_value
-无历史/无 warmup
-配置顺序依赖
-```
-
-目标：
-
-```text
-tbsrc 的增量计算
-+ 柜台级共享
-+ 版本化 Catalog
-+ 内存热加载
-+ 统一 KV
-```
-
-## 17. 实施顺序
-
-```text
-1. OperatorRegistry + 参数 schema
-2. Indicator key + Catalog schema
-3. Agent 本地 catalog 快照
-4. RouteIndex + StateStore + ValueKV
-5. 全量加载 + warmup
-6. Catalog Delta 热加载 + 原子切换 + ACK
-7. 策略按 key 读值
-8. 管理面板指标中心
-9. 删除保护、版本迁移、故障回滚
-```
-
-## 18. 验收
-
-- Agent 启动后不查指标数据库
-- 本柜台所有 enabled 指标在内存中
-- 新增 EMA/PAIR_SPREAD 指标不重启 Agent
-- 删除被引用指标返回 409
-- 热加载失败保留旧版本
-- catalog 版本跳跃自动拉全量
-- tick 只更新受影响指标
-- pair 指标被同柜台所有策略共享
-- 一条 leg 缺失返回 STALE，不返回 0
-- Agent 重启后从本地 catalog + warmup 恢复
-- 策略停止不影响公共指标
-- 同柜台只有一个 active producer
-
-## 19. 不做的事
-
-```text
-不做全局指标
-不做策略私有指标
-不做跨柜台 pair（V1）
-不做管理面计算指标
-不做运行期读指标 DB
-不做任意代码热加载
-```
-
-Operator 代码新增/修改仍需发布和重启；  
-热加载只针对指标配置。
-
-## 20. 最终模型
-
-```text
-Agent   = 版本化指标目录 + 内存计算引擎 + KV
-控制面  = 指标配置 + 校验 + 版本 + 下发
-数据库  = 管理面存储 + 历史 + 审计
-策略    = 按 key 读值
+指标属于柜台
+目录在 Agent 内存
+值在 ValueKV
+热加载只换配置，不换进程
+producer 单 writer + epoch/fencing
+warmup 由 catalog ref 提供
 ```
 
 一句话：
 
 ```text
-指标属于柜台，目录在 Agent 内存，值在 KV，热加载只换配置不换进程。
+Agent 持有不可变 CatalogPlan 和可变 StateStore，producer 单线程计算，策略按 indicatorId 读取带时间/状态/epoch 的不可变值。
 ```
