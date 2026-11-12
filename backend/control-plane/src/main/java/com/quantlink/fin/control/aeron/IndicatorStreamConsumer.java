@@ -10,6 +10,8 @@ import io.aeron.Aeron;
 import io.aeron.Subscription;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -22,7 +24,9 @@ import java.util.Map;
  */
 @Component
 public class IndicatorStreamConsumer {
+    private static final Logger log = LoggerFactory.getLogger(IndicatorStreamConsumer.class);
     private static final ObjectMapper JSON = new ObjectMapper();
+    private final ThrottledLog pollError = new ThrottledLog(5000);
 
     private final IndicatorMapper indicators;
     private final MarketDataBroadcaster broadcaster;
@@ -61,8 +65,21 @@ public class IndicatorStreamConsumer {
     }
 
     private void run() {
-        while (running) {
-            subscription.poll(this::onValue, 20);
+        while (running && !Thread.currentThread().isInterrupted()) {
+            try {
+                Subscription current = subscription;
+                if (current == null || current.isClosed()) return;
+                current.poll(this::onValue, 20);
+            } catch (io.aeron.exceptions.AeronException ex) {
+                // The media driver is gone. Stop polling instead of touching an
+                // image whose native buffers are being torn down.
+                log.warn("[indicator] Aeron stream stopped: {}", ex.getMessage());
+                return;
+            } catch (RuntimeException ex) {
+                if (pollError.allow()) {
+                    log.warn("[indicator] poll failed (throttled)", ex);
+                }
+            }
             try {
                 Thread.sleep(2);
             } catch (InterruptedException ex) {
@@ -103,7 +120,10 @@ public class IndicatorStreamConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) worker.interrupt();
+        if (!AeronWorker.stop(worker, 5000)) {
+            log.warn("[indicator] worker did not stop in 5s; keeping resources open");
+            return;
+        }
         if (subscription != null) subscription.close();
         if (aeron != null) aeron.close();
     }

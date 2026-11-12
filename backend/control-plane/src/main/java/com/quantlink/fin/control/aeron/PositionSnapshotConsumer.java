@@ -39,6 +39,7 @@ public class PositionSnapshotConsumer {
     private Aeron aeron;
     private Subscription subscription;
     private Thread worker;
+    private final ThrottledLog fragmentError = new ThrottledLog(5000);
     private volatile boolean running;
 
     public PositionSnapshotConsumer(PositionSnapshotService positionSnapshots,
@@ -103,7 +104,9 @@ public class PositionSnapshotConsumer {
                             "source", "COUNTER")));
                     }
                 } catch (RuntimeException ex) {
-                    log.error("[position-snapshot] failed", ex);
+                    if (fragmentError.allow()) {
+                        log.error("[position-snapshot] fragment failed (throttled)", ex);
+                    }
                 }
             }, 10);
             try {
@@ -138,7 +141,7 @@ public class PositionSnapshotConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) worker.interrupt();
+        if (worker != null) AeronWorker.stop(worker, 5000);
         if (subscription != null) subscription.close();
         if (aeron != null) aeron.close();
     }

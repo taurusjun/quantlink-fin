@@ -164,7 +164,7 @@ public class StrategyRuntimeConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) worker.interrupt();
+        if (worker != null) AeronWorker.stop(worker, 5000);
         if (pnlSubscription != null) pnlSubscription.close();
         if (positionSubscription != null) positionSubscription.close();
         if (aeron != null) aeron.close();

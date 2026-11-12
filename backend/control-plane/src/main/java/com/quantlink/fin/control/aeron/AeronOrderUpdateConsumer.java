@@ -553,7 +553,7 @@ public class AeronOrderUpdateConsumer {
     public void stop() {
         running = false;
         if (worker != null) {
-            worker.interrupt();
+            AeronWorker.stop(worker, 5000);
         }
         orderSubscriptions.forEach(Subscription::close);
         updateSubscriptions.forEach(Subscription::close);

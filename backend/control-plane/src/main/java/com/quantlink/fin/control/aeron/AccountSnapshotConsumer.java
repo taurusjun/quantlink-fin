@@ -100,7 +100,7 @@ public class AccountSnapshotConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) worker.interrupt();
+        if (worker != null) AeronWorker.stop(worker, 5000);
         if (subscription != null) subscription.close();
         if (aeron != null) aeron.close();
     }

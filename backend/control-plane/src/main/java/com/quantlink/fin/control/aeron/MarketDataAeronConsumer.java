@@ -144,6 +144,10 @@ public class MarketDataAeronConsumer {
     @PreDestroy
     public void stop() {
         running = false;
+        if (!AeronWorker.stop(worker, 5000)) {
+            subscribers.forEach(route -> route.subscriber().close());
+            return;
+        }
         subscribers.forEach(route -> route.subscriber().close());
         if (aeron != null) aeron.close();
     }

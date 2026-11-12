@@ -131,7 +131,7 @@ public class CtpSnapshotConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) worker.interrupt();
+        if (worker != null) AeronWorker.stop(worker, 5000);
         if (orderSubscription != null) orderSubscription.close();
         if (tradeSubscription != null) tradeSubscription.close();
         if (aeron != null) aeron.close();
