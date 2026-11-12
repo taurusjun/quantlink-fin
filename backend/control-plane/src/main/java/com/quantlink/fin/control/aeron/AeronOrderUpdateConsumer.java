@@ -57,7 +57,8 @@ public class AeronOrderUpdateConsumer {
     private volatile long lastCheckpointMs;
 
     private record PendingUpdate(String status, int filledQty, String reason,
-                                 String requestId, long eventTimestamp, long sequence) {
+                                 String requestId, long eventTimestamp, long sequence,
+                                 String exchangeOrderId) {
     }
 
     private record PendingTrade(String tradeId, long clientOrderId, String instrumentId,
@@ -163,13 +164,15 @@ public class AeronOrderUpdateConsumer {
                         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-fenced\"}");
                         return;
                     }
+                    String exchangeOrderId = decoder.exchangeOrderId();
                     int updated = orders.applyOrderUpdate(status, decoder.filledQty(), reason,
                         decoder.clientOrderId(), decoder.requestId(), decoder.timestamp(),
-                        decoder.sequence());
+                        decoder.sequence(), exchangeOrderId);
                     if (updated == 0) {
                         pendingUpdates.put(decoder.clientOrderId(),
                             new PendingUpdate(status, decoder.filledQty(), reason,
-                                decoder.requestId(), decoder.timestamp(), decoder.sequence()));
+                                decoder.requestId(), decoder.timestamp(), decoder.sequence(),
+                                exchangeOrderId));
                     }
                     emitOrder(decoder.clientOrderId(), status, reason);
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
@@ -184,7 +187,7 @@ public class AeronOrderUpdateConsumer {
                             pendingUpdates.put(decoder.clientOrderId(),
                                 new PendingUpdate(decoder.status().name(), decoder.filledQty(),
                                     decoder.reason(), decoder.requestId(), decoder.timestamp(),
-                                    decoder.sequence()));
+                                    decoder.sequence(), decoder.exchangeOrderId()));
                             recordFailure("ORDER_UPDATE", Long.toString(decoder.clientOrderId()),
                                 copy(buffer, offset, length), ex);
                         } catch (RuntimeException ignored) { }
@@ -252,7 +255,7 @@ public class AeronOrderUpdateConsumer {
             try {
                 if (orders.applyOrderUpdate(update.status(), update.filledQty(), update.reason(),
                     entry.getKey(), update.requestId(), update.eventTimestamp(),
-                    update.sequence()) > 0) {
+                    update.sequence(), update.exchangeOrderId()) > 0) {
                     pendingUpdates.remove(entry.getKey());
                     orders.resolveConsumerFailure("ORDER_UPDATE", Long.toString(entry.getKey()));
                 }
@@ -490,7 +493,8 @@ public class AeronOrderUpdateConsumer {
         PendingUpdate update = pendingUpdates.remove(clientOrderId);
         if (update != null) {
             orders.applyOrderUpdate(update.status(), update.filledQty(), update.reason(),
-                clientOrderId, update.requestId(), update.eventTimestamp(), update.sequence());
+                clientOrderId, update.requestId(), update.eventTimestamp(), update.sequence(),
+                update.exchangeOrderId());
         }
         ConcurrentLinkedQueue<PendingTrade> trades = pendingTrades.remove(clientOrderId);
         if (trades != null) {

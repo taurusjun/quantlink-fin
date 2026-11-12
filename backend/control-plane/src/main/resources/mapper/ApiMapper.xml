@@ -88,7 +88,7 @@
     <select id="pageOrders" resultType="java.util.Map">
         SELECT id, client_order_id, account_id, strategy_id, instrument_id, side, offset_flag, price, qty,
                filled_qty, status, source, venue, book_id, environment,
-               error_msg, cancel_attempts,
+               exchange_order_id, error_msg, cancel_attempts,
                to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
         FROM orders
         <where>

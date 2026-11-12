@@ -65,6 +65,7 @@ struct OrderReport {
     std::string requestId;
     std::string strategyKey;
     std::string instrumentId;
+    std::string orderSysId;
     std::string status;
     int filledQty{};
     int remainingQty{};

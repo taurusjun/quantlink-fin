@@ -202,7 +202,7 @@
         SELECT o.client_order_id, o.book_id, o.strategy_id, o.account_id, o.counterparty_id,
                o.exchange, o.instrument_id, o.side, o.offset_flag, o.price, o.qty,
                o.filled_qty, o.status, o.source, o.venue, o.ors_id, o.route_id,
-               o.order_epoch, o.environment,
+               o.order_epoch, o.environment, o.exchange_order_id,
                to_char(o.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
         FROM orders o
         WHERE o.strategy_id = #{strategyId}

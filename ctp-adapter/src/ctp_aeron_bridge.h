@@ -419,7 +419,7 @@ private:
         quantlink_fin_sbe::OrderUpdateV2 message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .clientOrderId(report.clientOrderId)
-            .putExchangeOrderId(report.instrumentId)
+            .putExchangeOrderId(report.orderSysId)
             .status(status(report.status))
             .filledQty(report.filledQty)
             .remainingQty(report.remainingQty)

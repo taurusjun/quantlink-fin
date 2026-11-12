@@ -30,6 +30,7 @@ type Order = {
   venue: string
   book_id?: string
   environment?: string
+  exchange_order_id?: string
   created_at: string
   error_msg?: string
   cancel_attempts?: number
@@ -508,6 +509,7 @@ export default function OrdersV2() {
                 <Detail label="数量" value={`${detailOrder.filled_qty}/${detailOrder.qty}`} />
                 <Detail label="来源/柜台" value={`${detailOrder.source} · ${detailOrder.venue}`} />
                 <Detail label="环境" value={detailOrder.environment ?? '—'} />
+                <Detail label="柜台订单号" value={detailOrder.exchange_order_id || '—'} />
                 <Detail label="撤单次数" value={`${detailOrder.cancel_attempts ?? 0}`} />
                 <Detail label="创建时间" value={formatDateTime(detailOrder.created_at)} />
               </Box>

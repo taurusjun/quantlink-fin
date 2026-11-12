@@ -641,6 +641,29 @@ private:
             }
         }
 
+        /**
+         * Exchange-side asynchronous reject. OnRspOrderInsert only covers
+         * immediate local rejects; without this callback an exchange reject
+         * leaves the order stuck in NEW/OPEN until reconciliation.
+         */
+        void OnErrRtnOrderInsert(CThostFtdcInputOrderField* input,
+                                 CThostFtdcRspInfoField* info) override {
+            if (input == nullptr) return;
+            std::cerr << "[ctp] order insert rejected asynchronously: "
+                      << (info == nullptr ? -1 : info->ErrorID) << " "
+                      << (info == nullptr ? "" : info->ErrorMsg) << "\n";
+            if (!owner_.orderHandler_) return;
+            OrderReport report;
+            report.clientOrderId = std::strtoull(input->OrderRef, nullptr, 10);
+            if (report.clientOrderId == 0) return;
+            report.instrumentId = input->InstrumentID;
+            report.status = "REJECTED";
+            report.reason = info == nullptr ? "exchange rejected"
+                : std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
+            fillMeta(report);
+            owner_.orderHandler_(report);
+        }
+
         void OnRspOrderAction(CThostFtdcInputOrderActionField* input, CThostFtdcRspInfoField* info,
                               int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
@@ -670,6 +693,7 @@ private:
                 OrderReport report;
                 report.clientOrderId = std::strtoull(order->OrderRef, nullptr, 10);
                 report.instrumentId = order->InstrumentID;
+                report.orderSysId = order->OrderSysID;
                 report.filledQty = order->VolumeTraded;
                 report.remainingQty = std::max(0, order->VolumeTotal - order->VolumeTraded);
                 report.avgPrice = order->LimitPrice;

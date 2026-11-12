@@ -24,7 +24,8 @@ public interface AeronOrderMapper {
                          @Param("clientOrderId") long clientOrderId,
                          @Param("requestId") String requestId,
                          @Param("eventTimestamp") long eventTimestamp,
-                         @Param("sequence") long sequence);
+                         @Param("sequence") long sequence,
+                         @Param("exchangeOrderId") String exchangeOrderId);
 
     Map<String, Object> findOrder(@Param("clientOrderId") long clientOrderId);
 

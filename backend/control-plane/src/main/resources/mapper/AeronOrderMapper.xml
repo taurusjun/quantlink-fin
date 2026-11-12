@@ -58,6 +58,9 @@
 
     <update id="applyOrderUpdate">
         UPDATE orders SET status = #{status},
+            exchange_order_id = CASE
+                WHEN #{exchangeOrderId} IS NULL OR #{exchangeOrderId} = ''
+                THEN exchange_order_id ELSE #{exchangeOrderId} END,
             filled_qty = GREATEST(filled_qty, #{filledQty}),
             request_id = CASE WHEN request_id IS NULL OR request_id = '' THEN #{requestId} ELSE request_id END,
             error_msg = CASE WHEN #{reason} = '' OR #{reason} = 'ACCEPTED' THEN error_msg ELSE #{reason} END,
