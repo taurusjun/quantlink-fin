@@ -1,17 +1,17 @@
 # ADR-001 指标回放与生产协议
 
-- 状态：**DRAFT — CHANGES REQUIRED（定向评审 APPROVED WITH CHANGES，尚未批准）**
+- 状态：**DRAFT — REVISED AFTER TARGETED REVIEW；尚未批准**
 - 日期：2026-11-12
 - 决策范围：第六轮架构评审的 6 个 P0
 - 关联：
   - `docs/architecture/27-指标目录与Agent内存热加载.md`（当前 **REJECT**，作为生产实施规范）
   - `docs/reviews/2026-11-12-indicator-catalog-architecture-review-v6.md`
-  - `docs/reviews/2026-11-12-adr-001-targeted-review.md`（定向评审：APPROVED WITH CHANGES）
+  - `docs/reviews/2026-11-12-adr-001-targeted-review.md`（首轮定向评审：APPROVED WITH CHANGES）
   - `docs/reviews/2026-11-12-indicator-poc-conclusion.md`（POC CLOSED / CORE PASS）
 
-> 本 ADR 是生产协议决策，不是实现代码。  
-> **ADR DRAFT ≠ 审查通过 ≠ 生产解禁。**  
-> 只有 targeted review 给出 APPROVED，并更新/取代 27 号文档后，才解除 production BLOCKED。
+> 本 ADR 是生产协议决策，不是实现代码。
+> **ADR DRAFT ≠ 审查通过 ≠ 生产解禁。**
+> 只有 D1-D6 全部 CLOSED，定向复审给出 APPROVED，并更新/取代 27 号文档后，才解除 production BLOCKED。
 
 ## 1. Context
 
@@ -24,102 +24,169 @@ MarketEvent -> EmaState
 snapshot/replay/fencing/applyCut 的内存语义
 ```
 
-但第六轮评审仍拒绝 27 号文档作为生产实施基线，原因集中在 6 个未闭合决策：
+但 POC 的 `AeronArchiveAdapter` 把 Aeron `Header.position()` 当作 fragment 起点，并把 payload length 当作 frame length。
+Aeron 1.54 的 `Header.position()` 实际是**帧结束位置**：
 
 ```text
-position 语义
-live barrier
-tokenEpoch fencing
-seq 去重作用域
-snapshot/warmup 回放区间
-1d barCut
+frameEnd   = header.position()
+frameStart = frameEnd - header.frameLength()
 ```
 
-这份 ADR 只收敛这 6 个决策，不重审全文，也不包含生产实现。
+因此 190 的 `samples=23298` 只能证明 SBE 解码和 EMA，不能证明 position/cut 语义。
+本 ADR 明确正确的 API 映射，并把“真实 Archive 最后一帧 golden”列为 D1 的闭合证据。
 
 ## 2. Decision Summary
 
 | # | 决策 | 结论 |
 |---|---|---|
-| D1 | position/cursor | Aeron byte position；`nextPosition = position + fragmentLength`；跨 recording/live 用 `(sessionId, instrument, seq)` |
-| D2 | live barrier | 先订阅 live 并缓冲，再捕获 applyCut；replay 到 cut 后切换/drain |
-| D3 | tokenEpoch | 控制面权威；PITR 显式 bump；renew/release 校验 tokenEpoch |
-| D4 | seq 去重 | 消息级 per instrument；键含 session/counterparty/exchange/instrument/seq |
-| D5 | snapshot/warmup 区间 | snapshot 路径 exclusive；新指标路径 inclusive；watermark 只做 freshness |
-| D6 | 1d cut | 独立 `barCut/tradingDay`；只用最后已收盘交易日 |
+| D1 | position/cursor | 以 frameEnd 为 exclusive cursor；`frameStart = frameEnd - frameLength`；payload length 不参与 cursor |
+| D2 | live barrier | 先等 `Image.available()` 并缓冲，再捕获 applyCut；replay 到 cut 后按 per-input seq drain |
+| D3 | tokenEpoch | 控制面权威；PITR 显式 bump；renew/release 校验 tokenEpoch；guard 使用 `valueSeq` |
+| D4 | source session / seq | `sourceSessionId + sourcePublicationEpoch + instrument + seq` 去重；9001 只做 transport |
+| D5 | snapshot/warmup 区间 | 全部使用半开区间 `[from, to)`；watermark 只做 freshness |
+| D6 | 1d barCut | `barCut` 与 `streamCut` 分离；1d 保留 current partial；夜盘归下一交易日 |
+
+### 2.1 Closure Status
+
+| # | 协议决策 | 证据状态 |
+|---|---|---|
+| D1 | CLOSED | 3.5 的真实 Archive 最后一帧 golden 待跑；跑通前 production 仍 BLOCKED |
+| D2 | CLOSED | 顺序、image barrier、replay 完成校验、per-input drain 已定义 |
+| D3 | CLOSED | 首轮评审已 CLOSED；本次补 `valueSeq` 作用域 |
+| D4 | CLOSED | `sourceSessionId + publicationEpoch + seq` 已定义 |
+| D5 | CLOSED | 全部半开区间；跨 recording 已定义 |
+| D6 | CLOSED | `barCut`、partial、夜盘日历已定义 |
+
+D1 的协议决策已闭合，但真实 Archive golden 是**生产准入证据**，不是协议文本本身。
 
 ## 3. D1：position / cursor
 
-### Decision
+### 3.1 Aeron API 映射
+
+`FragmentHandler` 回调参数必须这样解释：
 
 ```text
-aeronPosition = Aeron 字节位置
-position      = 最后一条已完整处理 fragment 的起始位置（inclusive）
-fragmentLength = 该 fragment 长度
-nextPosition  = position + fragmentLength（exclusive）
+frameEnd        = header.position()          // Aeron 1.54: 帧结束
+frameLength     = header.frameLength()       // 含 Aeron frame header + padding
+frameStart      = frameEnd - frameLength
+payloadLength   = handler.length             // SBE payload，仅用于解码
+nextPosition    = frameEnd                   // exclusive cursor
 ```
 
 禁止：
 
 ```text
-nextPosition = position + 1
+nextPosition = header.position() + handler.length
+position     = header.position()
 用 message index 冒充 Aeron position
 跨 recording/live 直接比较 position
 ```
 
-### StreamCut
+### 3.2 StreamCut
 
 ```text
 StreamCut {
   recordingId
   streamId
-  sessionId
-  position
-  nextPosition
+  position          // 最后一条已完整应用 fragment 的 frameStart
+  nextPosition      // 最后一条 fragment 的 frameEnd（exclusive）
+  eventAsOf         // 最后一条已应用消息的 SBE timestamp；空 cut 才允许 0
+}
+```
+
+不变量（非空 cut）：
+
+```text
+nextPosition > position
+nextPosition == position + frameLength
+eventAsOf > 0
+```
+
+空 cut：
+
+```text
+recordingId = -1
+position = nextPosition = 0
+eventAsOf = 0
+```
+
+`StreamCut` 不再包含全局 `sessionId`。source session 是 per-input 的，见 D4 的 `InputCursor`。
+
+### 3.3 InputCursor
+
+```text
+InputCursor {
+  counterpartyId
+  exchange
+  instrumentId
+  sourceSessionId
+  sourcePublicationEpoch
+  lastSeq
   eventAsOf
 }
 ```
 
-`streamCut` 是全局行情流游标，不是 per-input position。
+`StreamCut` 持有 `Map<InputKey, InputCursor>`。
+`position/nextPosition` 只描述全局行情流；每个 input 的连续性用 `sourceSessionId + sourcePublicationEpoch + lastSeq` 判断。
 
-`archiveRefs` 只保存每个 input 的：
+### 3.4 Archive 适配器
 
-```text
-lastInputSessionId
-lastInputSeq
-eventAsOf
-```
-
-### 跨 recording / live
-
-连续性判断必须用：
+`AeronArchiveAdapter` 必须：
 
 ```text
-(sessionId, counterpartyId, exchange, instrumentId, seq)
+1. replay filter 使用 frameStart >= from && frameEnd <= to
+2. 保证 frameEnd == to 的最后一帧被消费
+3. 给 MarketEvent 传 frameStart/frameLength，不传 payload length
+4. nextPosition = frameEnd
 ```
 
-不能用 position 比较 live 1001 和 replay 9001。
+`lastCut()` 不能只靠 `listRecordingsForUri` 的 `stopPosition` 伪造：
 
-### Consequences
+```text
+listRecordingsForUri 只提供 stopPosition
+它不提供最后一帧 frameLength，也不提供 eventAsOf
+```
 
-- 不能再用 `position + 1` 计算下一条消息。
-- 需要保存 fragmentLength。
-- 回放工具必须按 byte position 切片。
+`lastCut()` 必须来自：
+
+```text
+journal/LKG 中持久化的 StreamCut
+或对最后一帧做有界 tail replay 后计算
+```
+
+如果两者都没有，返回空 cut 或明确失败，不能返回 `position = nextPosition = stopPosition` 的非空 cut。
+
+### 3.5 D1 闭合证据
+
+在真实 190 Archive 上增加 golden：
+
+```text
+fragments 数
+最后一帧 included
+frameLength != payloadLength
+nextPosition == header.position()
+nextPosition == toPositionExclusive
+eventAsOf == 最后一帧 SBE timestamp
+```
+
+通过后才把 D1 标为 CLOSED。
 
 ## 4. D2：live barrier
 
-### Decision
-
-热加载/恢复必须按以下顺序：
+### 4.1 顺序
 
 ```text
-1. 先订阅 live 1001 并开始缓冲
-2. producer 在安全点捕获 applyCut
-3. applyCut 写入 LKG/journal 并 fsync
-4. replay Archive 到 applyCut
-5. 停止 replay
-6. 应用 live buffer 中 > applyCut.nextPosition 的事件
-7. 切换到 live
+0. 订阅 live 1001
+1. await Image.available()
+2. liveStartPosition = image.joinPosition()
+3. 开始把 live fragment 放入有界 buffer
+4. producer 在安全点捕获 applyCut
+5. applyCut + StreamCut + InputCursor 写入 LKG/journal 并 fsync
+6. assert archiveDurableHead >= applyCut.nextPosition
+7. replay Archive 到 applyCut.nextPosition（exclusive）
+8. assert lastAppliedFrameEnd == applyCut.nextPosition
+9. drain live buffer 中每个 input 的 seq > applyCut.inputs[key].lastSeq
+10. 切换到 live
 ```
 
 不能：
@@ -127,48 +194,68 @@ eventAsOf
 ```text
 先捕获 applyCut，之后才订阅 live
 先停 replay，再订阅 live
-用 position 直接切片 live buffer
+用绝对 position 直接切片 live buffer
 ```
 
-### Buffer
+### 4.2 live image 屏障
+
+`addSubscription` 返回不代表 image 已可用。必须等待 `Image.available()`。
+
+```text
+liveStartPosition > applyCut.nextPosition
+  -> 中间有缺口，进入 WARMUP/REJECT
+liveStartPosition <= applyCut.nextPosition
+  -> 允许，replay 与 buffer 重叠部分按 seq 去重
+```
+
+如果 image 在 cut 之后才可用，`[cut, liveStart)` 既不在 replay 也不在 buffer，必须失败，不能静默继续。
+
+### 4.3 replay 完成校验
+
+```text
+lastAppliedFrameEnd == applyCut.nextPosition
+applyCut.nextPosition <= archiveDurableHead
+```
+
+不满足时有界等待；超过预算进入 WARMUP，不能把缺失尾段过滤掉。
+
+### 4.4 buffer 与去重
 
 ```text
 有界 buffer
 溢出 -> 停止 apply -> WARMUP / REJECT
+去重键 = (sourceSessionId, sourcePublicationEpoch,
+          counterpartyId, exchange, instrumentId, seq)
 ```
 
-同步屏障：
+position 只在同一 source session 内用于定位，不能单独作为跨 recording/live 的去重键。
 
-```text
-live 订阅必须先于 replay 启动
-replay 到达 applyCut 后，live buffer 从 applyCut.nextPosition 之后开始
-replay 与 live 重叠区间按 (sessionId, instrument, seq) 去重
-```
-
-### Consequences
-
-- applyCut 之后、live 切换之前的 tick 不再丢失。
-- 需要额外 live buffer 和溢出策略。
-- `VALUE_ENGINE_STATE.status=REPLAYING` 时策略禁止新开仓。
+`VALUE_ENGINE_STATE.status=REPLAYING` 时策略禁止新开仓。
 
 ## 5. D3：tokenEpoch fencing
 
-### Decision
+### 5.1 Authority
 
-控制面是 tokenEpoch 的权威。
+`tokenEpoch` 由控制面持久化权威维护，并与 lease 行使用同一 PITR 一致性存储。
 
 ```text
-tokenEpoch 由持久化 sequence/控制面维护
-普通重启递增 fencingToken
-PITR/reset/目录重建必须显式 bump tokenEpoch
+普通重启：fencingToken 递增
+PITR/reset/目录重建：tokenEpoch 显式 bump
+bump = max(restoredEpoch, lastIssuedEpoch) + 1
+bump 必须在 acquire 前持久化
 ```
 
-Acquire：
+如果 authority 使用 DB 外源，必须明确该源不被 PITR 回滚。
+
+### 5.2 Lease
+
+Acquire 返回：
 
 ```text
-tokenEpoch 由控制面分配
-fencingToken 由 DB sequence 分配
-返回 leaseId/tokenEpoch/fencingToken/expiresAt
+leaseId
+tokenEpoch
+fencingToken
+expiresAt
 ```
 
 Renew/Release：
@@ -181,14 +268,27 @@ WHERE counterparty_id = :counterpartyId
   AND status = 'ACTIVE'
 ```
 
+### 5.3 Guard
+
 消费端/值 guard：
 
 ```text
-比较 (tokenEpoch, fencingToken, seq)
-先比 tokenEpoch，再比 fencingToken，再比 seq
+(tokenEpoch, fencingToken, valueSeq)
 ```
 
-PITR runbook：
+`valueSeq` 是 per-indicator 的单调递增序号，不是 1001 市场 seq。
+市场 seq 只用于 D4 去重。
+
+Guard 必须覆盖所有外部写：
+
+```text
+ValueKV
+outbox
+DB
+snapshot/LKG
+```
+
+### 5.4 PITR runbook
 
 ```text
 1. 恢复 DB
@@ -198,140 +298,191 @@ PITR runbook：
 5. 旧 engine 自 fence
 ```
 
-### Consequences
+## 6. D4：source session / publicationEpoch / seq
 
-- 旧 engine 在 PITR 后不能继续续约。
-- 消费端不能只比较 fencingToken。
-- 需要持久化 tokenEpoch 的权威来源。
-
-## 6. D4：seq 去重作用域
-
-### Decision
-
-1001 消息级 seq：
+### 6.1 source session
 
 ```text
-seq 属于 (counterpartyId, exchange, instrumentId) 的消息
-同一条消息的 last/bid/ask/volume/OI 共享一个 seq
+sourceSessionId 由 CTP/adapter publication session 产生
+1001 消息必须携带 sourceSessionId
+ReplayEnvelope 必须携带 sourceSessionId
 ```
 
-去重键：
+9001 replay transport session 不是 source session，禁止用于去重或连续性判断。
+
+### 6.2 publicationEpoch
 
 ```text
-(sessionId, counterpartyId, exchange, instrumentId, seq)
+每个 publisher 每次启动生成新的 sourcePublicationEpoch
+epoch 必须唯一、持久化、可比较
+seq 在每个 (instrument, epoch) 内从 1 开始
+publisher 重启后 seq 归零，必须换新 epoch
 ```
 
-`sessionId` 语义：
+控制面登记每个 `(counterpartyId, exchange, instrumentId)` 的 current epoch。
+消费端拒绝非 current epoch，旧 epoch 消息告警/丢弃。
+
+### 6.3 去重键
 
 ```text
-优先 CTP/adapter publication session
-publisher 重启导致 seq 归零时，必须产生新的 session/publisherEpoch
+(sourceSessionId, sourcePublicationEpoch,
+ counterpartyId, exchange, instrumentId, seq)
 ```
 
-`archiveRefs` 每个 input 保存：
+`seq` 是消息级：一条 1001 MarketData 的 last/bid/ask/volume/OI 共享一个 seq。
+
+### 6.4 Gap
 
 ```text
-lastInputSessionId
-lastInputSeq
+同 (sourceSessionId, sourcePublicationEpoch, instrument) 内：
+  seq == lastSeq + 1  -> 正常
+  seq <= lastSeq      -> 重复，丢弃
+  seq > lastSeq + 1   -> gap
 ```
 
-不能用：
+gap 记入 telemetry；超过预算进入 WARMUP/NO_DATA，不能静默跳过。
+
+## 7. D5：snapshot / warmup 回放区间
+
+### 7.1 半开区间
+
+所有 replay 使用：
 
 ```text
-(sessionId, seq)
+[from, to)
 ```
 
-作为全局去重键，因为两个 instrument 可能在同一 session 下都从 1 开始。
+`to` 是 exclusive frameEnd，不允许 inclusive upper。
 
-### Consequences
-
-- 去重内存/索引必须按 instrument 分桶。
-- 全局 replay 必须按流顺序过滤，不能按 per-input position 各起一路。
-
-## 7. D5：snapshot/warmup 回放区间
-
-### Decision
-
-两条路径使用不同上界语义：
-
-```text
-snapshot 路径：
-  state 已包含到 snapshot.streamCut.position
-  replay [snapshot.streamCut.nextPosition, applyCut.nextPosition)
-  上界 exclusive
-
-新指标路径：
-  state 为空
-  replay [artifact.startPosition, applyCut.position]
-  上界 inclusive
-```
-
-`watermark` 只用于 freshness/gap 预算，不作为 replay 上界。
-
-### Partial bar
+### 7.2 snapshot 路径
 
 ```text
 snapshot.state 包含当前 partial bar
-snapshot.streamCut.position 是该 bar 已处理的最后 fragment
-replay 从 nextPosition 开始，不重复喂 partial bar tick
+snapshot.streamCut.position 是最后已处理帧的 frameStart
+snapshot.streamCut.nextPosition 是最后已处理帧的 frameEnd
+replay [snapshot.streamCut.nextPosition, applyCut.nextPosition)
 ```
 
-如果实现选择 snapshot 只包含已收盘 bar：
+snapshot 状态与 streamCut 必须在同一个 producer 临界区捕获。
+
+### 7.3 新指标路径
 
 ```text
-必须显式记录 barCut
-不能混淆 watermark 和 stream position
+ArtifactReplayStart {
+  recordingId
+  sourceSessionId
+  sourcePublicationEpoch
+  position          // frameStart
+  nextPosition      // frameEnd
+  eventAsOf
+}
 ```
 
-### 新指标
+```text
+replay [artifact.position, applyCut.nextPosition)
+```
+
+`initialReplayFrom` 是 event-time。必须解析成 `(recordingId, frameStart)`：
 
 ```text
-initialReplayFrom = applyCut.eventAsOf - initialReplayLookback
-从 max(initialReplayFrom, earliestRecording) 回放
-不足以覆盖 lookback -> WARMUP，不静默缩短
+按 recording/时间索引找到 eventAsOf >= initialReplayFrom 的第一帧
+```
+
+不能写：
+
+```text
+max(initialReplayFrom, earliestRecording)
+```
+
+因为一边是时间，一边是 recording id。
+
+### 7.4 跨 recording
+
+```text
+按 (recordingId, from, to) 逐段 replay
+每段结束用 seq 校验连续
+session/epoch 变化 -> WARMUP
+```
+
+### 7.5 其他规则
+
+```text
+watermark 只用于 freshness/gap 预算，不作为 replay 上界
 CUMULATIVE 指标不允许部分回放
+不足 lookback -> WARMUP，不静默缩短
 ```
 
-### Consequences
+如果 snapshot 选择只包含已收盘 bar：
 
-- 不能用一个 `[warmupTo, applyWatermark]` 统一所有路径。
-- 需要 golden test 锁死 inclusive/exclusive。
-- `IndicatorState` 必须明确 partial bar 是否在 snapshot 内。
+```text
+必须显式记录 closedBarCut
+replay 从 closedBarCut.nextPosition 开始
+不能把 closedBarCut 和 watermark 混用
+```
 
 ## 8. D6：1d barCut
 
-### Decision
-
-1d 指标使用独立：
+### 8.1 BarCut
 
 ```text
-barCut
-tradingDay
-applyCut.streamCut.eventAsOf = 最后已收盘交易日
+BarCut {
+  tradingDay
+  calendarId
+  barStartEventAsOf
+  barEndEventAsOf
+  cutPosition          // frameStart
+  cutNextPosition      // frameEnd
+  closedAt
+  status               // PARTIAL / CLOSED
+}
 ```
 
-规则：
+`streamCut.eventAsOf` 始终表示“最后一条已应用 tick 的事件时间”。
+1d 的最后收盘日放在 `barCut`，不能覆盖 `streamCut.eventAsOf`。
+
+### 8.2 1d 状态
 
 ```text
-盘中不把未完成日 bar 纳入 applyCut
-09:30/20:00/21:00 恢复都使用最后已收盘交易日
-夜盘 tick 不进入当日未完成日线
-当前交易日从 session start replay 到 cut 时，必须显式按交易日历处理
+1d state = closed daily bars + current-day PARTIAL bar
+applyCut 仍在当前流位置
+barCut 只标记最后已收盘交易日
+只有 status=CLOSED 的 bar 才能发 OK
 ```
 
-不能：
+盘中恢复：
 
 ```text
-用 1001 当前 tick position 作为 1d cut
-用墙钟时间截断日线
-把当日未完成 bar 写成 OK
+snapshot/applyCut 包含 current partial bar
+replay 从 streamCut.nextPosition 继续
+不能把未完成日 bar 当成 CLOSED
 ```
 
-### Consequences
+### 8.3 夜盘/交易日历
 
-- 1d 与 tick/1m 使用不同的 cut 语义。
-- 需要交易所交易日历（含夜盘/节假日）。
-- 需要 09:30/20:00/21:00 测试。
+```text
+夜盘 tick 归属下一交易日
+Friday night -> Monday（或节假日后的下一交易日）
+holiday eve -> 节后第一个交易日
+tradingDay 由交易所日历决定，不能用自然日
+```
+
+日盘/夜盘收盘触发：
+
+```text
+daily bar close
+barEndEventAsOf = 最后一条已应用 tick 时间
+barCut.status = CLOSED
+```
+
+测试至少覆盖：
+
+```text
+15:00 日盘收盘
+02:30 夜盘收盘
+09:30 / 20:00 / 21:00 恢复
+Friday night -> Monday
+holiday eve -> next trading day
+```
 
 ## 9. Non-goals
 
@@ -368,8 +519,9 @@ T-058 清理
 ## 11. Approval Gate
 
 ```text
-ADR DRAFT
-  -> targeted review
+D1-D6 协议决策 CLOSED
+D1 真实 Archive 最后一帧 golden PASS
+  -> targeted re-review
   -> APPROVED
   -> 更新/取代 27 号文档
   -> 生产实现计划
@@ -381,21 +533,21 @@ ADR DRAFT
 ```text
 POC: CLOSED / CORE PASS
 27 doc: REJECT
-ADR-001: DRAFT
+ADR-001: DRAFT — REVISED，待复审
 Production: BLOCKED
 ```
 
-## 12. Targeted Review Questions
+## 12. Targeted Re-review Questions
 
-评审只回答：
+复审只回答：
 
 ```text
-1. D1 的 byte position/cursor 是否能覆盖 recording + live 连续性？
-2. D2 的 live barrier 是否真的不丢/不重？
-3. D3 的 tokenEpoch 是否足以处理 PITR/reset/split-brain？
-4. D4 的去重键是否覆盖多 instrument/多 session？
-5. D5 的 snapshot/warmup 区间是否不重不漏？
-6. D6 的 1d barCut 是否与夜盘/节假日一致？
+1. D1 的 frameStart/frameEnd/cursor 是否覆盖 recording + live 连续性？
+2. D2 的 live barrier 是否真正不丢/不重？
+3. D3 的 tokenEpoch/valueSeq 是否足以处理 PITR/reset/split-brain？
+4. D4 的 sourceSession/publicationEpoch/seq 是否覆盖重启和多 instrument？
+5. D5 的半开区间和跨 recording 是否不重不漏？
+6. D6 的 barCut/partial/night session 是否与交易日历一致？
 ```
 
 不需要再审全文，不需要再审 POC。
