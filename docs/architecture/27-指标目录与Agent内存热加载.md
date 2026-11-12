@@ -6,7 +6,7 @@
 - 关联：
   - `docs/tasks/T-058-indicator-producer-ownership.md`
   - `docs/architecture/24-实时推送与Agent计算边界.md`
-  - `quantlink-trading/docs/architecture/tbsrc-indicator-calculation.md`
+  - `quantlink-trading/docs/architecture/tbsrc-indicator-calculation.md`（旧 C++ 仓库参考，不是 V2 组件）
 
 > 本文是 V1 指标体系的唯一设计基线。  
 > T-058 中 `PRIVATE / STRATEGY_GROUP` 的段落是历史方案，V1 不实现；doc 24 中“控制面计算全局指标”的描述在 cutover 后废弃。
@@ -25,6 +25,9 @@
 7. V1 不支持任意表达式/代码热加载；新增 operator 代码仍需发布。
 8. V1 一个 counterparty 只有一个 active producer，standby 只加载、不计算。
 9. Agent 运行期不读指标数据库；DB 只在管理面和控制面目录构建中使用。
+10. V2 只有 Java control-plane / runtime-agent / strategy-runner；不包含 C++ tbsrc。
+    tbsrc 只存在于旧仓库 `quantlink-trading`，是设计参考，不是 V2 运行时组件。
+    不建设 C++ 指标 bridge，也不存在第二套 writer。
 ```
 
 如果后续要突破其中任何一条，必须提升 key schema 版本并重新评审。
@@ -1256,6 +1259,16 @@ Phase 3：历史数据按新 key/epoch 归属
 - 旧历史保留，不能 cascade 删除。
 - 迁移脚本和回滚脚本必须一起评审。
 
+C++ tbsrc 不在 V2 范围内：
+
+```text
+tbsrc 是旧仓库 quantlink-trading 的参考实现
+不是 V2 runtime
+不接入 V2 catalog
+不建设 C++ bridge
+不构成第二套 writer
+```
+
 ## 24. 测试
 
 | # | 类别 | 场景 | 期望 |
@@ -1332,6 +1345,7 @@ STRATEGY_GROUP
 控制面计算指标
 运行期读指标 DB
 删除历史级联
+C++ tbsrc runtime / C++ 指标 bridge
 ```
 
 ## 28. 最终模型
