@@ -21,7 +21,7 @@ public final class AeronArchiveAdapter implements Archive, AutoCloseable {
     @FunctionalInterface
     public interface EventDecoder {
         MarketEvent decode(DirectBuffer buffer, int offset, int length,
-                           long position, int sessionId);
+                           long frameStart, int frameLength, int sessionId);
     }
 
     private final Aeron aeron;
@@ -32,6 +32,12 @@ public final class AeronArchiveAdapter implements Archive, AutoCloseable {
     private final EventDecoder decoder;
     private Subscription replaySubscription;
     private long firstPosition;
+    private long frames;
+    private long lastFrameStart = -1;
+    private long lastFrameEnd = -1;
+    private int lastFrameLength;
+    private int lastPayloadLength;
+    private long lastEventTimeMillis;
 
     public AeronArchiveAdapter(Aeron aeron, AeronArchive archive,
                                String replayChannel, int replayStream,
@@ -54,17 +60,35 @@ public final class AeronArchiveAdapter implements Archive, AutoCloseable {
         if (replaySubscription == null) {
             replaySubscription = aeron.addSubscription(replayChannel, replayStream);
         }
+        frames = 0;
+        lastFrameStart = -1;
+        lastFrameEnd = -1;
+        lastFrameLength = 0;
+        lastPayloadLength = 0;
+        lastEventTimeMillis = 0;
         long length = toPositionExclusive - fromPosition;
         long replaySession = archive.startReplay(recordingId, fromPosition, length,
             replayChannel, replayStream);
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
         try {
             FragmentHandler handler = (buffer, offset, len, header) -> {
-                long position = header.position();
-                if (position >= fromPosition && position < toPositionExclusive) {
-                    MarketEvent event = decoder.decode(buffer, offset, len, position,
-                        header.sessionId());
-                    if (event != null) consumer.accept(event);
+                // Aeron 1.54: Header.position() is the end of the frame, not
+                // the start. FragmentHandler.length is the SBE payload length.
+                long frameEnd = header.position();
+                int frameLength = header.frameLength();
+                long frameStart = frameEnd - frameLength;
+                if (frameStart >= fromPosition && frameEnd <= toPositionExclusive) {
+                    frames++;
+                    lastFrameStart = frameStart;
+                    lastFrameEnd = frameEnd;
+                    lastFrameLength = frameLength;
+                    lastPayloadLength = len;
+                    MarketEvent event = decoder.decode(buffer, offset, len, frameStart,
+                        frameLength, header.sessionId());
+                    if (event != null) {
+                        lastEventTimeMillis = event.eventTimeMillis();
+                        consumer.accept(event);
+                    }
                 }
             };
             while (true) {
@@ -82,6 +106,30 @@ public final class AeronArchiveAdapter implements Archive, AutoCloseable {
         } finally {
             archive.stopReplay(replaySession);
         }
+    }
+
+    public long frames() {
+        return frames;
+    }
+
+    public long lastFrameStart() {
+        return lastFrameStart;
+    }
+
+    public long lastFrameEnd() {
+        return lastFrameEnd;
+    }
+
+    public int lastFrameLength() {
+        return lastFrameLength;
+    }
+
+    public int lastPayloadLength() {
+        return lastPayloadLength;
+    }
+
+    public long lastEventTimeMillis() {
+        return lastEventTimeMillis;
     }
 
     @Override

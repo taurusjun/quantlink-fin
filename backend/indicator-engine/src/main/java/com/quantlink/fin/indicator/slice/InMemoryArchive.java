@@ -6,7 +6,7 @@ import java.util.Objects;
 
 /**
  * In-memory Archive used by the vertical slice. Positions are logical byte
- * positions: nextPosition = position + fragmentLength, never position + 1.
+ * positions: nextPosition = position + frameLength, never position + 1.
  */
 public final class InMemoryArchive implements Archive {
     private final long recordingId;

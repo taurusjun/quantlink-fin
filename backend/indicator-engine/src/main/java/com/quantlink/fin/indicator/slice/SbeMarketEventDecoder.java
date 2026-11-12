@@ -20,7 +20,7 @@ public final class SbeMarketEventDecoder implements AeronArchiveAdapter.EventDec
 
     @Override
     public MarketEvent decode(DirectBuffer buffer, int offset, int length,
-                              long position, int sessionId) {
+                              long frameStart, int frameLength, int sessionId) {
         try {
             MarketDataDecoder d = new MarketDataDecoder()
                 .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
@@ -41,7 +41,7 @@ public final class SbeMarketEventDecoder implements AeronArchiveAdapter.EventDec
 
             return new MarketEvent(
                 counterparty, exchange, instrument, sessionId,
-                Math.max(1L, position), position, Math.max(1, length),
+                Math.max(1L, frameStart), frameStart, Math.max(1, frameLength),
                 eventMillis, price);
         } catch (RuntimeException ex) {
             return null;

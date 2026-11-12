@@ -78,12 +78,33 @@ public final class ArchiveToEngineSpike {
             engine.seedLiveCut(cut);
             engine.addIndicator(spec);
             EmaState state = engine.state(spec.indicatorId());
+            long first = adapter.firstPosition(cut.recordingId());
+            if (adapter.frames() == 0) {
+                throw new IllegalStateException("replay produced no frames");
+            }
+            if (adapter.lastFrameEnd() != cut.nextPosition()) {
+                throw new IllegalStateException("last frame end " + adapter.lastFrameEnd()
+                    + " != replay stop " + cut.nextPosition());
+            }
+            if (adapter.lastFrameStart() + adapter.lastFrameLength()
+                != adapter.lastFrameEnd()) {
+                throw new IllegalStateException("frameStart + frameLength != frameEnd");
+            }
+            if (adapter.lastFrameLength() <= adapter.lastPayloadLength()) {
+                throw new IllegalStateException("frameLength " + adapter.lastFrameLength()
+                    + " <= payloadLength " + adapter.lastPayloadLength());
+            }
             System.out.printf(
                 "{\"recordingId\":%d,\"sessionId\":%d,\"from\":%d,\"to\":%d,"
-                    + "\"instrument\":\"%s\",\"samples\":%d,\"ema\":%.10f}%n",
-                cut.recordingId(), cut.sessionId(),
-                adapter.firstPosition(cut.recordingId()), cut.nextPosition(),
-                instrument, state.samples(), state.value());
+                    + "\"instrument\":\"%s\",\"fragments\":%d,"
+                    + "\"lastFrameStart\":%d,\"lastFrameEnd\":%d,"
+                    + "\"lastFrameLength\":%d,\"lastPayloadLength\":%d,"
+                    + "\"lastEventTimeMillis\":%d,\"samples\":%d,\"ema\":%.10f}%n",
+                cut.recordingId(), cut.sessionId(), first, cut.nextPosition(),
+                instrument, adapter.frames(), adapter.lastFrameStart(),
+                adapter.lastFrameEnd(), adapter.lastFrameLength(),
+                adapter.lastPayloadLength(), adapter.lastEventTimeMillis(),
+                state.samples(), state.value());
         } finally {
             adapter.close();
         }
