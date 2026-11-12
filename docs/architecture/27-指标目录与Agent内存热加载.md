@@ -4,6 +4,7 @@
 - 状态：**SUPERSEDED（P0 协议）— 保留为设计背景**
 - 评审记录：`docs/reviews/2026-11-12-indicator-catalog-architecture-review.md`
 - 替代文档：`docs/architecture/adr/ADR-001-indicator-replay-contract.md`（APPROVED，D1 golden PASS）
+- P1 协议：`docs/architecture/adr/ADR-002-indicator-p1-closure.md`（APPROVED）
 - 关联：
   - `docs/tasks/T-058-indicator-producer-ownership.md`
   - `docs/architecture/24-实时推送与Agent计算边界.md`
