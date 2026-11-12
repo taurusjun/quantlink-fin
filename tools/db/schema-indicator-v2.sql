@@ -164,6 +164,8 @@ CREATE TABLE indicator_catalog_state (
     catalog_epoch    TEXT NOT NULL,
     catalog_version  BIGINT NOT NULL DEFAULT 0 CHECK (catalog_version >= 0),
     checksum         TEXT NOT NULL DEFAULT '',
+    token_epoch_bumped_for TEXT NOT NULL DEFAULT '',
+    restore_generation BIGINT NOT NULL DEFAULT 0,
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -212,6 +214,16 @@ CREATE TABLE indicator_engine (
     counterparty_id         TEXT NOT NULL UNIQUE,
     agent_id                TEXT NOT NULL,
     hostname                TEXT NOT NULL DEFAULT '',
+    replay_stream_id        INTEGER NOT NULL
+                            CHECK (replay_stream_id BETWEEN 9001 AND 9999),
+    replay_channel          TEXT NOT NULL DEFAULT 'aeron:ipc',
+    replay_epoch            BIGINT NOT NULL CHECK (replay_epoch > 0),
+    replay_session_id       TEXT NOT NULL DEFAULT '',
+    replay_state            TEXT NOT NULL DEFAULT 'ALLOCATED'
+                            CHECK (replay_state IN ('ALLOCATED', 'ACTIVE',
+                                                    'DRAINING', 'RECLAIMABLE')),
+    replay_allocated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    replay_released_at      TIMESTAMPTZ,
     status                  TEXT NOT NULL DEFAULT 'STOPPED'
                             CHECK (status IN ('STARTING', 'ACTIVE', 'STOPPED', 'FAILED')),
     applied_catalog_epoch   TEXT,
@@ -219,8 +231,18 @@ CREATE TABLE indicator_engine (
     applied_checksum        TEXT NOT NULL DEFAULT '',
     last_heartbeat          TIMESTAMPTZ,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_indicator_engine_replay_epoch
+        UNIQUE (replay_stream_id, replay_epoch)
 );
+
+CREATE UNIQUE INDEX uq_indicator_engine_replay_stream_active
+    ON indicator_engine (replay_stream_id)
+    WHERE replay_state <> 'RECLAIMABLE';
+
+CREATE UNIQUE INDEX uq_indicator_engine_replay_session
+    ON indicator_engine (replay_session_id)
+    WHERE replay_session_id <> '';
 
 CREATE TABLE indicator_catalog_ack (
     id               BIGSERIAL PRIMARY KEY,
