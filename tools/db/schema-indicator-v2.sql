@@ -48,10 +48,14 @@ DROP TABLE IF EXISTS indicator_defs CASCADE;
 -- Also drop new tables if this debug reset is rerun.
 DROP TABLE IF EXISTS indicator_catalog_ack CASCADE;
 DROP TABLE IF EXISTS indicator_engine CASCADE;
+DROP TABLE IF EXISTS indicator_archive_ref CASCADE;
+DROP TABLE IF EXISTS indicator_archive_gap CASCADE;
 DROP TABLE IF EXISTS indicator_archive_segment CASCADE;
 DROP TABLE IF EXISTS indicator_chain_binding CASCADE;
 DROP TABLE IF EXISTS indicator_chain_snapshot CASCADE;
 DROP TABLE IF EXISTS indicator_warmup_artifact CASCADE;
+DROP TABLE IF EXISTS indicator_value_history_seq CASCADE;
+DROP TABLE IF EXISTS indicator_history_partition_audit CASCADE;
 DROP TABLE IF EXISTS indicator_value_history CASCADE;
 DROP TABLE IF EXISTS indicator_latest CASCADE;
 DROP TABLE IF EXISTS strategy_indicator_binding CASCADE;
@@ -90,13 +94,17 @@ CREATE TABLE indicator_operator (
     code            TEXT NOT NULL,
     version         INTEGER NOT NULL CHECK (version > 0),
     schema_json     JSONB NOT NULL DEFAULT '{}'::jsonb,
-    schema_hash     TEXT NOT NULL DEFAULT '',
-    code_hash       TEXT NOT NULL DEFAULT '',
+    schema_hash     TEXT NOT NULL,
+    code_hash       TEXT NOT NULL,
     status          TEXT NOT NULL DEFAULT 'ACTIVE'
                     CHECK (status IN ('ACTIVE', 'DISABLED')),
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (code, version)
+    PRIMARY KEY (code, version),
+    CONSTRAINT ck_indicator_operator_schema_hash
+        CHECK (schema_hash ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT ck_indicator_operator_code_hash
+        CHECK (code_hash ~ '^[0-9a-f]{64}$')
 );
 
 -- ------------------------------------------------------------
@@ -135,7 +143,10 @@ CREATE TABLE indicator (
     CONSTRAINT uq_indicator_counterparty_display_key
         UNIQUE (counterparty_id, display_key),
     CONSTRAINT ck_indicator_id_format
-        CHECK (indicator_id ~ '^ik1_[0-9a-hjkmnp-tv-z]{26}$')
+        CHECK (indicator_id ~ '^ik1_[0-9a-hjkmnp-tv-z]{26}$'),
+    CONSTRAINT fk_indicator_operator
+        FOREIGN KEY (operator_code, operator_version)
+        REFERENCES indicator_operator (code, version) ON DELETE RESTRICT
 );
 
 CREATE INDEX idx_indicator_counterparty_enabled
@@ -159,18 +170,30 @@ CREATE TABLE indicator_catalog_state (
 CREATE TABLE indicator_catalog_outbox (
     id               BIGSERIAL PRIMARY KEY,
     counterparty_id  TEXT NOT NULL,
+    catalog_epoch    TEXT NOT NULL,
+    catalog_version  BIGINT NOT NULL CHECK (catalog_version > 0),
     event_type       TEXT NOT NULL
-                     CHECK (event_type IN ('CREATE', 'UPDATE', 'DELETE', 'DISABLE', 'ENABLE')),
-    indicator_id     TEXT,
-    catalog_version  BIGINT NOT NULL DEFAULT 0,
+                     CHECK (event_type IN ('SNAPSHOT', 'DELTA')),
+    event_count      INTEGER NOT NULL DEFAULT 0 CHECK (event_count >= 0),
+    checksum         TEXT NOT NULL
+                     CHECK (checksum ~ '^[0-9a-f]{64}$'),
+    operator_set_hash TEXT NOT NULL
+                     CHECK (operator_set_hash ~ '^[0-9a-f]{64}$'),
     payload_json     JSONB NOT NULL,
+    payload_jcs      BYTEA NOT NULL,
+    payload_sha256   TEXT NOT NULL
+                     CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
     status           TEXT NOT NULL DEFAULT 'PENDING'
                      CHECK (status IN ('PENDING', 'PUBLISHED', 'APPLIED', 'FAILED')),
-    attempts         INTEGER NOT NULL DEFAULT 0,
+    attempts         INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     next_retry_at    TIMESTAMPTZ,
+    publish_lease_until TIMESTAMPTZ,
+    last_error       TEXT NOT NULL DEFAULT '',
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     published_at     TIMESTAMPTZ,
-    applied_at       TIMESTAMPTZ
+    applied_at       TIMESTAMPTZ,
+    CONSTRAINT ck_indicator_outbox_published_lease
+        CHECK (status <> 'PUBLISHED' OR publish_lease_until IS NOT NULL)
 );
 
 CREATE INDEX idx_indicator_outbox_pending
@@ -204,27 +227,85 @@ CREATE TABLE indicator_catalog_ack (
     engine_id        TEXT NOT NULL,
     counterparty_id  TEXT NOT NULL,
     request_id       TEXT NOT NULL,
-    delta_id         TEXT,
+    target_type      TEXT NOT NULL
+                     CHECK (target_type IN ('DELTA', 'SNAPSHOT')),
+    delta_id         BIGINT REFERENCES indicator_catalog_outbox(id) ON DELETE RESTRICT,
     snapshot_id      TEXT,
     catalog_epoch    TEXT NOT NULL,
     catalog_version  BIGINT NOT NULL,
     status           TEXT NOT NULL
-                     CHECK (status IN ('APPLIED', 'READY', 'REJECTED')),
-    applied_checksum TEXT NOT NULL DEFAULT '',
-    operator_set_hash TEXT NOT NULL DEFAULT '',
+                     CHECK (status IN ('APPLIED', 'READY',
+                                       'REJECTED_RETRYABLE', 'REJECTED_FINAL')),
+    status_rank      SMALLINT GENERATED ALWAYS AS (
+                       CASE status
+                         WHEN 'REJECTED_RETRYABLE' THEN 1
+                         WHEN 'APPLIED' THEN 2
+                         WHEN 'READY' THEN 3
+                         WHEN 'REJECTED_FINAL' THEN 4
+                       END) STORED,
+    applied_checksum TEXT NOT NULL DEFAULT ''
+                     CHECK (applied_checksum = '' OR applied_checksum ~ '^[0-9a-f]{64}$'),
+    operator_set_hash TEXT NOT NULL DEFAULT ''
+                     CHECK (status LIKE 'REJECTED%' OR operator_set_hash ~ '^[0-9a-f]{64}$'),
     error_code       TEXT NOT NULL DEFAULT '',
-    retryable        BOOLEAN NOT NULL DEFAULT FALSE,
+    error_detail     TEXT NOT NULL DEFAULT '',
     applied_at       TIMESTAMPTZ,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT uq_indicator_catalog_ack
         UNIQUE (engine_id, request_id),
     CONSTRAINT ck_indicator_catalog_ack_target
-        CHECK (delta_id IS NOT NULL OR snapshot_id IS NOT NULL)
+        CHECK (
+            (target_type = 'DELTA' AND delta_id IS NOT NULL AND snapshot_id IS NULL)
+            OR
+            (target_type = 'SNAPSHOT' AND snapshot_id IS NOT NULL AND delta_id IS NULL)
+        ),
+    CONSTRAINT ck_indicator_catalog_ack_rejected_error
+        CHECK (status NOT LIKE 'REJECTED%' OR error_code <> '')
 );
 
 CREATE INDEX idx_indicator_catalog_ack_counterparty
     ON indicator_catalog_ack (counterparty_id, catalog_version DESC);
+
+-- Same requestId may be retried; status must never move backwards and
+-- REJECTED_FINAL is terminal. The target is immutable.
+CREATE OR REPLACE FUNCTION indicator_catalog_ack_guard()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_new_rank SMALLINT;
+BEGIN
+    v_new_rank := CASE NEW.status
+        WHEN 'REJECTED_RETRYABLE' THEN 1
+        WHEN 'APPLIED' THEN 2
+        WHEN 'READY' THEN 3
+        WHEN 'REJECTED_FINAL' THEN 4
+    END;
+
+    IF OLD.status = 'REJECTED_FINAL' AND NEW.status <> 'REJECTED_FINAL' THEN
+        RAISE EXCEPTION 'REJECTED_FINAL is terminal for request %', OLD.request_id;
+    END IF;
+    IF v_new_rank < OLD.status_rank THEN
+        RAISE EXCEPTION 'ACK status cannot move backwards: % -> %',
+            OLD.status, NEW.status;
+    END IF;
+    IF NEW.engine_id <> OLD.engine_id
+       OR NEW.request_id <> OLD.request_id
+       OR NEW.target_type <> OLD.target_type
+       OR NEW.delta_id IS DISTINCT FROM OLD.delta_id
+       OR NEW.snapshot_id IS DISTINCT FROM OLD.snapshot_id
+       OR NEW.catalog_epoch <> OLD.catalog_epoch
+       OR NEW.catalog_version <> OLD.catalog_version THEN
+        RAISE EXCEPTION 'ACK target is immutable for request %', OLD.request_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_indicator_catalog_ack_guard
+    BEFORE UPDATE ON indicator_catalog_ack
+    FOR EACH ROW EXECUTE FUNCTION indicator_catalog_ack_guard();
 
 -- ------------------------------------------------------------
 -- 6. Lease / fencing
@@ -292,8 +373,20 @@ CREATE TABLE indicator_latest (
     indicator_id      TEXT PRIMARY KEY REFERENCES indicator(indicator_id) ON DELETE RESTRICT,
     value             NUMERIC(20, 8),
     status            TEXT NOT NULL
-                      CHECK (status IN ('OK', 'WARMUP', 'STALE', 'NO_DATA', 'STOPPED')),
+                      CHECK (status IN ('OK', 'WARMUP', 'STALE', 'NO_DATA',
+                                        'PRODUCER_LOST', 'STOPPED')),
     reason            TEXT NOT NULL DEFAULT '',
+    source            TEXT NOT NULL DEFAULT 'PRODUCER'
+                      CHECK (source IN ('PRODUCER', 'CONTROL')),
+    status_rank       SMALLINT GENERATED ALWAYS AS (
+                        CASE status
+                          WHEN 'OK' THEN 1
+                          WHEN 'WARMUP' THEN 2
+                          WHEN 'STALE' THEN 3
+                          WHEN 'NO_DATA' THEN 4
+                          WHEN 'PRODUCER_LOST' THEN 5
+                          WHEN 'STOPPED' THEN 6
+                        END) STORED,
     event_as_of       TIMESTAMPTZ,
     last_input_as_of  TIMESTAMPTZ,
     published_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -310,7 +403,9 @@ CREATE TABLE indicator_latest (
     catalog_epoch     TEXT NOT NULL DEFAULT '',
     catalog_version   BIGINT NOT NULL DEFAULT 0 CHECK (catalog_version >= 0),
     key_schema_version INTEGER NOT NULL DEFAULT 1,
-    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_indicator_latest_source_status
+        CHECK ((source = 'CONTROL') = (status IN ('PRODUCER_LOST', 'STOPPED')))
 );
 
 CREATE INDEX idx_indicator_latest_status
@@ -323,8 +418,20 @@ CREATE TABLE indicator_value_history (
     published_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     value            NUMERIC(20, 8),
     status           TEXT NOT NULL
-                     CHECK (status IN ('OK', 'WARMUP', 'STALE', 'NO_DATA', 'STOPPED')),
+                     CHECK (status IN ('OK', 'WARMUP', 'STALE', 'NO_DATA',
+                                       'PRODUCER_LOST', 'STOPPED')),
     reason           TEXT NOT NULL DEFAULT '',
+    source           TEXT NOT NULL DEFAULT 'PRODUCER'
+                     CHECK (source IN ('PRODUCER', 'CONTROL')),
+    status_rank      SMALLINT GENERATED ALWAYS AS (
+                       CASE status
+                         WHEN 'OK' THEN 1
+                         WHEN 'WARMUP' THEN 2
+                         WHEN 'STALE' THEN 3
+                         WHEN 'NO_DATA' THEN 4
+                         WHEN 'PRODUCER_LOST' THEN 5
+                         WHEN 'STOPPED' THEN 6
+                       END) STORED,
     time_source      TEXT NOT NULL DEFAULT 'LOCAL'
                      CHECK (time_source IN ('EXCHANGE', 'LOCAL', 'BAR_CLOSE')),
     seq              BIGINT NOT NULL DEFAULT 0,
@@ -336,7 +443,9 @@ CREATE TABLE indicator_value_history (
     catalog_version  BIGINT NOT NULL DEFAULT 0,
     key_schema_version INTEGER NOT NULL DEFAULT 1,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (id, event_as_of)
+    PRIMARY KEY (id, event_as_of),
+    CONSTRAINT ck_indicator_value_history_source_status
+        CHECK ((source = 'CONTROL') = (status IN ('PRODUCER_LOST', 'STOPPED')))
 ) PARTITION BY RANGE (event_as_of);
 
 -- Debug baseline: default partition. Production can add monthly partitions
@@ -350,6 +459,30 @@ CREATE INDEX idx_indicator_value_history_lookup
 CREATE UNIQUE INDEX uq_indicator_value_history_seq
     ON indicator_value_history (indicator_id, producer_epoch, token_epoch, seq, event_as_of)
     WHERE seq > 0;
+
+-- A partitioned unique index must include event_as_of, so it cannot enforce
+-- global (indicator, producer_epoch, token_epoch, seq) uniqueness. Producers
+-- insert this non-partitioned row in the same transaction as history.
+CREATE TABLE indicator_value_history_seq (
+    indicator_id     TEXT NOT NULL,
+    producer_epoch   TEXT NOT NULL,
+    token_epoch      BIGINT NOT NULL,
+    seq              BIGINT NOT NULL CHECK (seq > 0),
+    event_as_of      TIMESTAMPTZ NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (indicator_id, producer_epoch, token_epoch, seq)
+);
+
+CREATE TABLE indicator_history_partition_audit (
+    id               BIGSERIAL PRIMARY KEY,
+    partition_name   TEXT NOT NULL,
+    row_count        BIGINT NOT NULL,
+    min_event_as_of  TIMESTAMPTZ,
+    max_event_as_of  TIMESTAMPTZ,
+    cutoff           DATE NOT NULL,
+    dropped_by       TEXT NOT NULL DEFAULT current_user,
+    dropped_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- ------------------------------------------------------------
 -- 9. Warmup artifact metadata
@@ -416,31 +549,66 @@ CREATE TABLE indicator_archive_segment (
     start_ts               TIMESTAMPTZ NOT NULL,
     stop_ts                TIMESTAMPTZ,
     status                 TEXT NOT NULL DEFAULT 'ACTIVE'
-                           CHECK (status IN ('ACTIVE', 'STOPPED', 'GAP')),
+                           CHECK (status IN ('ACTIVE', 'STOPPED')),
     previous_recording_id  BIGINT,
     created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (stream_id, recording_id)
+    PRIMARY KEY (stream_id, recording_id),
+    CONSTRAINT ck_indicator_archive_segment_stop
+        CHECK ((status = 'STOPPED') = (stop_position IS NOT NULL AND stop_ts IS NOT NULL))
 );
 
 CREATE INDEX idx_indicator_archive_segment_active
     ON indicator_archive_segment (stream_id, status, start_ts);
 
+CREATE UNIQUE INDEX uq_indicator_archive_segment_one_active
+    ON indicator_archive_segment (stream_id)
+    WHERE status = 'ACTIVE';
+
+-- A gap may not have a recording at all, so it cannot use recording_id as
+-- its identity. Segment rows describe actual recordings; this table describes
+-- the holes between them.
+CREATE TABLE indicator_archive_gap (
+    gap_id               BIGSERIAL PRIMARY KEY,
+    stream_id            INTEGER NOT NULL,
+    session_id           INTEGER NOT NULL,
+    previous_recording_id BIGINT,
+    next_recording_id    BIGINT,
+    gap_start_position   BIGINT NOT NULL,
+    gap_end_position     BIGINT NOT NULL,
+    detected_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    status               TEXT NOT NULL DEFAULT 'OPEN'
+                         CHECK (status IN ('OPEN', 'CLOSED')),
+    reason               TEXT NOT NULL DEFAULT '',
+    closed_at            TIMESTAMPTZ,
+    CONSTRAINT ck_indicator_archive_gap_range
+        CHECK (gap_end_position > gap_start_position),
+    CONSTRAINT ck_indicator_archive_gap_closed
+        CHECK ((status = 'CLOSED') = (closed_at IS NOT NULL)),
+    CONSTRAINT uq_indicator_archive_gap
+        UNIQUE (stream_id, session_id, gap_start_position, gap_end_position)
+);
+
+CREATE INDEX idx_indicator_archive_gap_open
+    ON indicator_archive_gap (stream_id, status, detected_at);
+
+-- Recording references that retention must protect.
+CREATE TABLE indicator_archive_ref (
+    recording_id     BIGINT NOT NULL,
+    ref_type         TEXT NOT NULL
+                     CHECK (ref_type IN ('WARMUP', 'SNAPSHOT', 'APPLY_CUT', 'MANUAL')),
+    ref_id           TEXT NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (recording_id, ref_type, ref_id)
+);
+
 -- ------------------------------------------------------------
--- 10. Seed operator projection and catalog/lease rows
+-- 10. Seed catalog/lease rows
 -- ------------------------------------------------------------
--- Java OperatorRegistry remains authoritative. Control plane upserts the
--- full schema/code hash at startup; these rows only prevent a fresh debug DB
--- from rejecting every CREATE with OPERATOR_NOT_FOUND.
-INSERT INTO indicator_operator (code, version, schema_json, schema_hash, code_hash, status)
-VALUES
-    ('EMA', 1, '{}'::jsonb, '', '', 'ACTIVE'),
-    ('SPREAD', 1, '{}'::jsonb, '', '', 'ACTIVE'),
-    ('PAIR_SPREAD', 1, '{}'::jsonb, '', '', 'ACTIVE'),
-    ('PAIR_ZSCORE', 1, '{}'::jsonb, '', '', 'ACTIVE'),
-    ('OPT_ATM_IV', 1, '{}'::jsonb, '', '', 'ACTIVE'),
-    ('OPT_25D_RR', 1, '{}'::jsonb, '', '', 'ACTIVE'),
-    ('OPT_IV_RANK', 1, '{}'::jsonb, '', '', 'ACTIVE')
-ON CONFLICT (code, version) DO NOTHING;
+-- No operator seed is inserted here. indicator_operator requires real
+-- SHA-256 schema_hash/code_hash; the control plane upserts them from
+-- OperatorRegistry before accepting catalog CREATE. An empty debug DB
+-- therefore rejects catalog writes until operator registration runs.
+-- This is intentional: empty hashes must never become ACTIVE.
 
 INSERT INTO indicator_catalog_state (
     counterparty_id,

@@ -533,22 +533,22 @@ ACK/outbox 细节
 
 这些进入生产实现计划，仍需单独评审。
 
-## 10. Still-open P1s
+## 10. P1 Closure
 
-第六轮的 P1 不因本 ADR 自动关闭，至少包括：
+第六轮的 P1 已由 `ADR-002` 收口：
 
-```text
-READY/RouteIndex 生命周期
-ACK REJECTED_RETRYABLE/FINAL
-控制面 PRODUCER_LOST 写 latest 的 status rank
-outbox per-event vs per-delta
-Archive roll/gap/active retention
-history 分区
-operator codeHash
-T-058 清理
-```
+| P1 | 决策 |
+|---|---|
+| READY/RouteIndex 生命周期 | ADR-002 §2 |
+| ACK REJECTED_RETRYABLE/FINAL | ADR-002 §3 |
+| 控制面 PRODUCER_LOST status rank | ADR-002 §4 |
+| outbox per-event vs per-delta | ADR-002 §5 |
+| Archive roll/gap/active retention | ADR-002 §6 |
+| history 分区 | ADR-002 §7 |
+| operator codeHash | ADR-002 §8 |
+| T-058 清理 | ADR-002 §9 |
 
-生产实施前必须处理或明确排除。
+ADR-002 的 schema 变更已在 debug `_shadow` 基线验证；生产 Java 实现仍需单独计划。
 
 ## 11. Approval Gate
 
@@ -565,10 +565,11 @@ D1-D6 协议决策 CLOSED
 
 ```text
 POC: CLOSED / CORE PASS
-27 doc: REJECT
+27 doc: SUPERSEDED（P0 协议）
 ADR-001: APPROVED（协议决策）
 D1 golden: PASS（recording 1021）
-Production: BLOCKED，等待 27 更新/取代
+ADR-002: P1 closure（见独立文档）
+Production: BLOCKED，等待 P1 实施/生产计划
 ```
 
 ## 12. Targeted Re-review Questions

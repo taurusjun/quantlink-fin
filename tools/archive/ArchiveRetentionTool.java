@@ -1,8 +1,13 @@
 import io.aeron.Aeron;
 import io.aeron.archive.client.AeronArchive;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Purges stopped Archive recordings older than a retention window. Active
@@ -15,6 +20,17 @@ public final class ArchiveRetentionTool {
     private ArchiveRetentionTool() {
     }
 
+    private static Set<Long> readProtectedIds(String path) throws IOException {
+        Set<Long> ids = new HashSet<>();
+        if (path == null || path.isBlank()) return ids;
+        for (String line : Files.readAllLines(Path.of(path))) {
+            String value = line.strip();
+            if (value.isEmpty() || value.startsWith("#")) continue;
+            ids.add(Long.parseLong(value));
+        }
+        return ids;
+    }
+
     public static void main(String[] args) throws Exception {
         String control = "aeron:udp?endpoint=127.0.0.1:8010";
         int controlStream = 8010;
@@ -23,6 +39,9 @@ public final class ArchiveRetentionTool {
         String events = "aeron:udp?endpoint=127.0.0.1:8011";
         int eventsStream = 8011;
         int retainDays = 30;
+        int onlyStream = -1;
+        int maxActiveHours = 24;
+        String protectedFile = "";
         boolean apply = false;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -33,11 +52,20 @@ public final class ArchiveRetentionTool {
                 case "--events-channel" -> events = args[++i];
                 case "--events-stream" -> eventsStream = Integer.parseInt(args[++i]);
                 case "--retain-days" -> retainDays = Integer.parseInt(args[++i]);
+                case "--stream" -> onlyStream = Integer.parseInt(args[++i]);
+                case "--max-active-hours" -> maxActiveHours = Integer.parseInt(args[++i]);
+                case "--protected-file" -> protectedFile = args[++i];
                 case "--apply" -> apply = true;
                 default -> throw new IllegalArgumentException("unknown arg: " + args[i]);
             }
         }
         if (retainDays < 1) throw new IllegalArgumentException("retain-days must be >= 1");
+        if (maxActiveHours < 1) throw new IllegalArgumentException("max-active-hours must be >= 1");
+        if (apply && protectedFile.isBlank()) {
+            throw new IllegalArgumentException(
+                "--apply requires --protected-file exported from indicator_archive_ref");
+        }
+        Set<Long> protectedIds = readProtectedIds(protectedFile);
 
         List<Recording> recordings = new ArrayList<>();
         try (Aeron aeron = Aeron.connect(new Aeron.Context());
@@ -57,10 +85,28 @@ public final class ArchiveRetentionTool {
                     recordings.add(new Recording(id, startTimestamp, stopTimestamp, streamId)));
 
             long cutoff = System.currentTimeMillis() - retainDays * 86_400_000L;
+            long now = System.currentTimeMillis();
             int purged = 0;
+            int activeWarnings = 0;
             for (Recording recording : recordings) {
-                if (recording.stopTimestamp <= 0) continue;
+                if (onlyStream > 0 && recording.streamId != onlyStream) continue;
+                if (recording.stopTimestamp <= 0) {
+                    long activeHours = Math.max(0,
+                        (now - recording.startTimestamp) / 3_600_000L);
+                    if (activeHours >= maxActiveHours) {
+                        activeWarnings++;
+                        System.err.println("[retention] active recording too old id="
+                            + recording.id + " stream=" + recording.streamId
+                            + " ageHours=" + activeHours);
+                    }
+                    continue;
+                }
                 if (recording.stopTimestamp > cutoff) continue;
+                if (protectedIds.contains(recording.id)) {
+                    System.err.println("[retention] protected recording id=" + recording.id
+                        + " stream=" + recording.streamId + "; skipping");
+                    continue;
+                }
                 if (apply) {
                     try {
                         archive.purgeRecording(recording.id);
@@ -77,7 +123,9 @@ public final class ArchiveRetentionTool {
                     + " stopped=" + recording.stopTimestamp);
             }
             System.out.println("[retention] mode=" + (apply ? "apply" : "dry-run")
-                + " retainDays=" + retainDays + " candidates=" + purged
+                + " retainDays=" + retainDays + " stream=" + onlyStream
+                + " protected=" + protectedIds.size()
+                + " candidates=" + purged + " activeWarnings=" + activeWarnings
                 + " total=" + recordings.size());
         }
     }
