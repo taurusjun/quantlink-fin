@@ -9,7 +9,7 @@
   - `quantlink-trading/docs/architecture/tbsrc-indicator-calculation.md`（旧 C++ 仓库参考，不是 V2 组件）
 
 > 本文是 V1 指标体系的唯一设计基线。  
-> T-058 中 `PRIVATE / STRATEGY_GROUP` 的段落是历史方案，V1 不实现；doc 24 中“控制面计算全局指标”的描述在 cutover 后废弃。
+> T-058 中 `PRIVATE / STRATEGY_GROUP` 的段落是历史方案，V1 不实现；doc 24 中“控制面计算全局指标”的描述在调试重置后废弃。
 
 ## 0. V1 范围与假设
 
@@ -29,6 +29,8 @@
 10. V2 只有 Java control-plane / runtime-agent / strategy-runner；不包含 C++ tbsrc。
     tbsrc 只存在于旧仓库 `quantlink-trading`，是设计参考，不是 V2 运行时组件。
     不建设 C++ 指标 bridge，也不存在第二套 writer。
+11. 当前为调试阶段：允许直接删除旧 indicator 表，不做兼容、不做 ID/历史迁移。
+    重置脚本：`tools/db/schema-indicator-v2.sql`。
 ```
 
 如果后续要突破其中任何一条，必须提升 key schema 版本并重新评审。
@@ -1211,7 +1213,7 @@ params
 
 - 继续服务旧策略。
 - 新策略绑定新 key。
-- 旧策略迁移后，旧 key 进入 retire。
+- 旧策略改绑新 key 后，旧 key 进入 retire。
 - 不能原地修改旧 key 的语义。
 
 ### 10.4 禁用与启用
@@ -1751,35 +1753,67 @@ ValueKV 标记 PRODUCER_LOST/STALE
 
 ```text
 禁止控制面 IndicatorEngine 与独立 IndicatorEngine 进程同时写同一个 key
-cutover 期间必须有 feature flag
+调试重置前必须先停旧 writer，不能边跑边 drop
 ```
 
-## 23. 旧链路迁移
+## 23. 调试阶段重置（无兼容、无迁移）
 
-当前旧链路：
+当前是调试阶段，不做 cutover、不保留旧指标数据、不做 ID 映射。
+
+重置脚本：
 
 ```text
-控制面 IndicatorEngine 计算
-策略 Runner 内 IndicatorPublisher 计算
-IndicatorStreamConsumer 按 indicator_id 入库
+tools/db/schema-indicator-v2.sql
 ```
 
-迁移阶段：
+脚本行为：
 
 ```text
-Phase 0：IndicatorEngine 计算，shadow 对照，不对外作为唯一值
-Phase 1：IndicatorEngine 成为唯一 writer；控制面 IndicatorEngine 停算
-Phase 2：旧路径删除；旧 indicator_id 映射到新 indicatorId
-Phase 3：历史数据按新 key/epoch 归属
+1. 拒绝在非 *_shadow 数据库执行
+2. DROP 旧 indicator_defs
+3. DROP 旧 indicator_values
+4. DROP 旧 indicator_daily_history
+5. DROP 旧 indicator_versions
+6. 清除 strategies.config_json.indicators 旧引用
+7. 创建新 indicator 表族
+8. 为每个 venue/counterparty 初始化 catalog_state 和 lease
 ```
 
-规则：
+执行前提：
 
-- 任一时刻只能有一个 writer。
-- 不允许自动回退到控制面计算，除非同时关闭独立 IndicatorEngine writer。
-- 旧策略配置迁移到 `strategy_indicator_binding`。
-- 旧历史保留，不能 cascade 删除。
-- 迁移脚本和回滚脚本必须一起评审。
+```text
+1. 停止控制面 IndicatorEngine
+2. 停止所有策略 Runner 内 IndicatorPublisher
+3. 确认数据库名以 _shadow 结尾
+4. 确认不需要旧指标历史
+```
+
+执行：
+
+```bash
+psql -v ON_ERROR_STOP=1 -d quantlink_fin_shadow \
+  -f tools/db/schema-indicator-v2.sql
+```
+
+重置后：
+
+```text
+旧 indicator_id 全部失效
+旧 indicator_values/history 全部删除
+旧策略 config_json.indicators 清空
+新指标通过 API 创建
+策略通过 strategy_indicator_binding 绑定新 indicatorId
+```
+
+不做：
+
+```text
+indicator_id_map
+shadow 对比
+旧历史迁移
+回滚旧指标
+双写过渡
+```
 
 C++ tbsrc 不在 V2 范围内：
 
@@ -1811,7 +1845,7 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 | T13 | 绑定 | 删除被引用指标、删除 vs 部署并发 | 409；无竞态 |
 | T14 | 安全 | 未认证 catalog push、伪造 producer、越权创建 | 拒绝并告警；审计完整 |
 | T15 | 容量 | 10k/20k 指标、期权链 5k、tick 突发 | 内存/延迟在预算内；超限拒绝 |
-| T16 | 迁移 | 旧 indicator_id、控制面引擎停用、策略配置迁移 | 旧策略可运行；无双写 |
+| T16 | 调试重置 | 停旧 writer、执行 `schema-indicator-v2.sql`、启动新 Engine | 旧表删除；新表创建；旧 config 引用清空；无双写 |
 | T17 | 运维 | 控制面宕机、LKG 损坏、catalog 超龄 | fail closed/LKG 策略正确；告警 |
 | T18 | 数据质量 | 0/负价、NaN/Inf、crossed quote、停牌、夜盘换日 | 不产生伪值；状态明确 |
 | T19 | Lease | 两个 engine 并发 acquire、CAS 冲突、续约丢失、控制面宕机、TTL 过期、旧 token 恢复 | 只有一个 active；旧 engine 自 fence；`fencingToken` 单调；无 standby 接管 |
@@ -1831,7 +1865,7 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 10. 热加载 apply 命令队列
 11. strategy_indicator_binding + 管理面
 12. OPT OptionChainInput
-13. cutover 旧链路
+13. 调试阶段重置旧 indicator 表并启动新链路
 14. 性能/故障注入/验收
 ```
 
