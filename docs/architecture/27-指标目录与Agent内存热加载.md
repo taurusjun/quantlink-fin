@@ -31,6 +31,8 @@
     不建设 C++ 指标 bridge，也不存在第二套 writer。
 11. 当前为调试阶段：允许直接删除旧 indicator 表，不做兼容、不做 ID/历史迁移。
     重置脚本：`tools/db/schema-indicator-v2.sql`。
+12. Aeron Archive 已录制行情 stream 1001；tick/1s 状态恢复使用 Archive replay 到专用 stream。
+    Archive 不足或 recording 有缺口时保持 WARMUP。
 ```
 
 如果后续要突破其中任何一条，必须提升 key schema 版本并重新评审。
@@ -117,11 +119,25 @@ params/defaults/ranges
 allowedFields
 orderedInputs
 legFieldsMayDiffer
-warmupRequired
+stateDependency
+warmupRequired(spec)
+archiveReplayRequired(spec)
+maxRecoveryGap(spec)
 freshness
 maxStateBytes
 schemaHash
 ```
+
+`stateDependency`：
+
+```text
+LATEST_ONLY   只需要最新值
+WINDOWED      需要窗口内事件
+CUMULATIVE    需要从起点累计
+BAR           需要完整 bar
+```
+
+恢复策略由 `stateDependency` 决定，不能用一个全局“tick 是否 replay”开关。
 
 `StateSnapshot`、`TimerEvent`、`Emit`、`FreshnessPolicy` 是框架类型，不由业务代码自定义序列化格式。
 
@@ -287,6 +303,23 @@ hash 输入是 canonical JSON：
   "params": {"period": 13}
 }
 ```
+
+期权链 input 的 key 只包含 selector tuple：
+
+```json
+{
+  "type": "option_chain",
+  "counterpartyId": "SIMNOW",
+  "exchange": "SHFE",
+  "underlying": "au2612",
+  "expirySelector": {"type": "nearest", "minDays": 7},
+  "strikeSelector": {"type": "delta_range", "minDelta": 0.05, "maxDelta": 0.95},
+  "callPut": "both",
+  "field": "mid"
+}
+```
+
+`chainSnapshotId` 和 `resolvedContracts` 是 catalog 派生元数据，不进 key。
 
 规范化规则：
 
@@ -458,10 +491,16 @@ indicator_lease_token_seq
 
 ```text
 ACTIVE -> FENCED / EXPIRED
-EXPIRED -> RESTARTING -> ACTIVE
+EXPIRED -> ACTIVE
 ```
 
-没有 `STANDBY` 和 `CANDIDATE`，因为 V1 没有备用 ORS/engine。
+没有 `STANDBY`、`CANDIDATE`、`RESTARTING`：
+V1 没有备用 ORS/engine，重启通过 acquire 新 lease 完成。
+
+`fencingToken` 比较使用 `(tokenEpoch, fencingToken)`：
+- `tokenEpoch` 在 DB reset/PITR/重建时递增。
+- 普通重启只递增 `fencingToken`。
+- 消费端先比较 tokenEpoch，再比较 fencingToken。
 
 规则：
 
@@ -1071,10 +1110,23 @@ GET /internal/indicators/{indicatorId}/warmup
   "catalogEpoch": "01J...",
   "catalogVersion": 44,
   "watermark": "2026-11-12T10:00:00+08:00",
+  "warmupTo": "2026-11-12T10:00:00+08:00",
   "lastInputAsOf": "...",
   "stateSeq": 12345,
   "checksum": "sha256:...",
-  "state": { ... }
+  "state": { ... },
+  "archiveRefs": [
+    {
+      "input": "SIMNOW/SHFE/au2612/last",
+      "recordingId": 123456,
+      "streamId": 1001,
+      "position": 987654321,
+      "sessionId": 123,
+      "sourceIdentity": "...",
+      "lastInputSeq": 456789,
+      "eventAsOf": "2026-11-12T10:00:00+08:00"
+    }
+  ]
 }
 ```
 
@@ -1083,6 +1135,20 @@ GET /internal/indicators/{indicatorId}/warmup
 ```text
 这个 snapshot 已经计算到哪个 eventAsOf
 ```
+
+`archiveRefs` 表示：
+
+```text
+每个输入在 snapshot 时刻对应的 Archive recording/position
+```
+
+要求：
+
+- 每个 input 一条 `archiveRef`。
+- `recordingId + position` 必须可重放。
+- `lastInputSeq` 必须与行情消息的 per-input seq 对齐。
+- 没有 Archive 的输入使用 `warmupRef`/bar replay，不能伪造 archiveRef。
+- `warmupTo` 是 snapshot 的预热截止时间，不一定等于 watermark。
 
 要求：
 
@@ -1184,11 +1250,13 @@ tick/1s/1m：分钟级
 
 Engine 重启：
   优先 snapshot + 补算
+  -> tick/1s 用 Archive replay 补缺口
   -> 不重放全部历史
 
 ORS/主机故障：
   本地 snapshot 可能丢失
-  -> warmupRef 回放
+  -> tick/1s 优先 Archive replay
+  -> bar 指标用 warmupRef/bar replay
   -> 补不齐保持 WARMUP
 ```
 
@@ -1199,6 +1267,86 @@ ORS/主机故障：
 - bar 时间使用 `eventAsOf`。
 - 回放结束后的 state 与实时状态使用同一 operator 版本。
 - 回放必须可重复；同输入产生同 checksum。
+
+### 9.7 Aeron Archive replay
+
+Aeron Archive 已录制行情 stream `1001`，可作为 tick/1s 指标的可重放输入源。
+
+当前事实：
+
+```text
+ArchiveRecorder 默认录制 1001 行情
+ArchiveReplayTool 支持 --recording-id/--position 重放
+当前 archive-replay.service 只重放执行流 2102/2103/2122/2123/3122/3123
+```
+
+因此指标恢复需要新增 Engine 侧 replay 接入，不能假设现有 replay service 已经覆盖 1001。
+
+#### ArchiveRef
+
+```text
+recordingId
+streamId
+position
+sessionId
+sourceIdentity
+lastInputSeq
+eventAsOf
+```
+
+`stateSnapshot.archiveRefs` 每个 input 一条。
+
+#### 恢复策略
+
+```text
+LATEST_ONLY:
+  最新值/最新 tick 恢复，不需要 replay
+
+WINDOWED / CUMULATIVE:
+  stateSnapshot + archiveRef
+  -> 从 archive position 重放到 live head
+  -> 追平后切换 live
+  -> 补不齐 -> WARMUP
+
+BAR:
+  stateSnapshot + warmupRef/bar replay
+  有 Archive 时可作为补充
+```
+
+#### Replay 不能写回 live 1001
+
+必须使用专用 replay stream：
+
+```text
+Archive replay -> aeron:ipc, stream 9001（可配置）
+IndicatorEngine -> 只订阅 9001 做追赶
+追平 live head 后 -> 切回 1001
+```
+
+不能用 Archive 直接重放到 `1001`，否则会和实时行情混流、重复、乱序。
+
+#### 追平与切换
+
+```text
+1. restore snapshot
+2. 从 archiveRef.position 开始 replay
+3. 按 counterparty/exchange/instrument 过滤
+4. 用 lastInputSeq 去重
+5. 到达 live head
+6. 切换到 live 1001
+7. 首笔 live seq 必须连续
+8. 连续 -> OK；不连续 -> 留在 WARMUP
+```
+
+#### 限制
+
+- Archive retention 当前 30 天；`1d` 200 天指标仍需要 `warmupRef` 或日线 series。
+- `1001` 是全市场行情流，replay 必须过滤，不能全量喂给单指标。
+- ArchiveRecorder 在 publisher session 变化时会重新录制；recordingId 变化/间隙必须检测。
+- Archive 写入失败/`ARCHIVE_NOT_WRITING` 时，不能把 replay 当成完整历史。
+- 新指标如果没有覆盖 lookback 的 recording，保持 WARMUP。
+- replay 期间策略禁止新开仓；追平并通过 continuity check 后才 OK。
+- `OPT_IV_RANK` 的日线历史不能只依赖 30 天 Archive，需要 `series` warmup。
 
 ## 10. 热加载
 
@@ -1220,18 +1368,32 @@ ORS/主机故障：
 
 接收线程不能创建可变 State。
 
-### 10.2 删除
+### 10.2 删除与禁用
+
+V1 的 DELETE 是软删除：
 
 ```text
 1. 检查 strategy_indicator_binding
 2. 有引用 -> 409，不允许删除
-3. 无引用 -> REMOVE delta
-4. producer 移除路由
-5. 状态 STOPPED
-6. 保留墓碑 TTL
-7. 释放 State
-8. ACK
+3. 无引用 -> enabled=false, retired_at=now()
+4. REMOVE delta
+5. producer 移除路由
+6. 状态 STOPPED
+7. 保留墓碑 TTL
+8. 释放 State
+9. ACK
 ```
+
+物理删除只由 retention job 执行，并且必须先清：
+
+```text
+indicator_latest
+indicator_value_history
+indicator_warmup_artifact
+strategy_indicator_binding
+```
+
+不能依赖 `ON DELETE CASCADE` 删除历史。
 
 墓碑：
 
@@ -1391,13 +1553,17 @@ OptionChainInput
 
 ```text
 SubscriptionManager:
-  inputKey -> refCount
+  subscriptionRef[(counterparty, exchange, instrument)] -> refCount
+  routeRef[(counterparty, exchange, instrument, field)] -> refCount
 ```
 
-- 新增指标引用 input 时 refCount++。
-- 删除指标引用时 refCount--。
-- refCount 为 0 才退订。
-- CTP 订阅上限必须在 apply 前校验。
+规则：
+
+- 同一合约多个 field 只占一个 CTP 订阅。
+- 新增指标引用 input 时 `subscriptionRef++` 和 `routeRef++`。
+- 删除指标引用时对应 refCount--。
+- `subscriptionRef` 为 0 才退订。
+- CTP 订阅上限只按 instrument 计数，不按 field。
 - 超过上限：整批拒绝 catalog，保留旧 plan，返回明确错误。
 - 不能静默少订阅，否则会变成 NO_DATA。
 
@@ -1436,6 +1602,8 @@ timeSource  EXCHANGE / LOCAL / BAR_CLOSE
 
 规则：
 
+- `IndicatorTimerService` 只负责入队 `TimerEvent`。
+- `onTick/onTimer/apply/close` 全部由 producer 线程执行，不能并发访问 State。
 - engine heartbeat 只更新 `indicator_engine.last_heartbeat` / `indicator_lease.last_renew_at`，**绝不更新 eventAsOf**。
 - bar close 由 timer 触发，不依赖下一笔 tick。
 - session close 触发最终 bar 和收盘状态。
@@ -1443,6 +1611,7 @@ timeSource  EXCHANGE / LOCAL / BAR_CLOSE
 - 无 tick 时也能进入 STALE。
 - V1 使用交易所交易日历，不自己猜夜盘/节假日。
 - `nextExpectedAt` 按 operator 计算：tick=`lastInput+maxAge`，bar=`barClose+tolerance`，daily=下一交易日收盘，event=事件窗口结束。
+- 同一时间戳的 tick 与 bar close：先应用 tick，再关闭 bar；跨 session 的迟到 tick 丢弃或进入 allowed-lateness 队列。
 
 ## 14. ValueKV 与状态机
 
@@ -1595,6 +1764,9 @@ strategy_indicator_binding (
 
 ```text
 目标 engine APPLIED 对应 catalogVersion
+engineLease.active
+value.producerEpoch == engineLease.producerEpoch
+now - engineLease.heartbeatAt < threshold
 所有 binding 的 indicator 存在
 status 不是 STOPPED/NO_DATA
 新开仓要求 OK && isFresh
@@ -1602,12 +1774,35 @@ status 不是 STOPPED/NO_DATA
 
 不能只依赖策略代码自觉检查；order gateway/risk 必须统一拦截。
 
+`VALUE_ENGINE_STATE` 消息：
+
+```text
+engineId
+counterpartyId
+producerEpoch
+fencingToken
+leaseExpiresAt
+heartbeatAt
+status
+```
+
+频率：
+
+```text
+1s 一条，engine 级，不进入每个 IndicatorValue
+```
+
+策略 Runner 维护 `engineLease`。  
+控制面 lease sweeper 在 lease 过期时主动发布 `PRODUCER_LOST`，不能依赖已死进程自 fence。
+
 运行期：
 
 ```text
-同进程：直接读 IndicatorEngine ValueKV
-跨进程：Aeron snapshot + delta，策略维护只读副本
+策略与 IndicatorEngine 同机：通过 Aeron IPC 读取副本
+策略跨主机：Aeron UDP snapshot + delta，策略维护只读副本
 ```
+
+不存在“同进程直接共享 Java Map”的路径。
 
 策略读取：
 
@@ -1652,6 +1847,15 @@ VALUE_INVALIDATE
   producerEpoch
   fencingToken
   reason
+
+VALUE_ENGINE_STATE
+  engineId
+  counterpartyId
+  producerEpoch
+  fencingToken
+  leaseExpiresAt
+  heartbeatAt
+  status
 ```
 
 entry：
@@ -1801,6 +2005,38 @@ OPT_IV_RANK(au2612, 20d, 1d) @ SIMNOW
 - `OPT_IV_RANK` 必须声明 `lookbackDays/minSamples/sampling=1d`；历史不足 -> `NO_DATA`。
 - 期权链接口必须按 counterparty/exchange 查询，不能全局。
 - CTP 订阅上限不足 -> 整批拒绝 catalog，返回具体超限合约。
+
+#### Chain snapshot 与 roll
+
+`resolvedContracts` 不进 key。  
+Catalog 派生元数据存表：
+
+```text
+indicator_chain_snapshot (
+  chain_snapshot_id,
+  counterparty_id,
+  exchange,
+  underlying,
+  as_of,
+  contracts_json,
+  checksum,
+  created_at
+)
+```
+
+chain roll 语义：
+
+```text
+indicatorId 不变
+catalogVersion + 1
+新 chainSnapshotId
+未变合约的 State carry-over
+新增合约 WARMUP
+移除合约 closeState
+重新校验 warmup/refCount
+```
+
+这样每天/每周换月不会导致所有策略重新绑定。
 
 ## 18. 管理面
 
@@ -1983,8 +2219,20 @@ tick 路径目标：
 - RouteIndex 使用预分配 `int[] localId`，不用 `Set<String>`。
 - State 使用 primitive/预分配环形缓冲，不用 `Double` boxing。
 - 值发布合并/批量。
-- `localId` 只在同一个 CatalogPlan 内稳定；tick 工作项携带 `planVersion`，apply 时 drain/reject 旧 plan 工作项。
+- `localId` 只在同一个 CatalogPlan 内稳定；tick 工作项携带 `planVersion`，apply 时按 indicatorId 重路由，不能直接丢弃 tick。
 - 用 JFR/分配 profiler 验收，而不是只写“零分配”。
+
+Snapshot / history I/O 预算：
+
+```text
+stateSnapshot：只写 dirty state，目标 100 次/秒以内
+批量 fsync，不按 key 单独 fsync
+历史默认 1m 采样 + 状态变化
+tick/1s 指标不全量写 DB
+按天/月分区，retention job 按分区 drop
+```
+
+20k 指标不能每 30s 全量 fsync；否则 I/O 会成为瓶颈。
 
 ## 22. 失败与一致性
 
@@ -2074,8 +2322,10 @@ tools/db/schema-indicator-v2.sql
 ```text
 1. 停止控制面 IndicatorEngine
 2. 停止所有策略 Runner 内 IndicatorPublisher
-3. 确认数据库名以 _shadow 结尾
-4. 确认不需要旧指标历史
+3. 停止所有 IndicatorEngine
+4. 确认数据库名以 _shadow 结尾
+5. 确认不需要旧指标历史
+6. 确认 V2 Java 代码已经可部署
 ```
 
 执行：
@@ -2084,6 +2334,22 @@ tools/db/schema-indicator-v2.sql
 psql -v ON_ERROR_STOP=1 -d quantlink_fin_shadow \
   -f tools/db/schema-indicator-v2.sql
 ```
+
+维护窗口顺序：
+
+```text
+1. 停旧 writer：控制面 IndicatorEngine / Runner Publisher / IndicatorEngine
+2. 执行 schema-indicator-v2.sql
+3. 部署 V2 Java 代码（Mapper/Controller/Consumer 已切新表）
+4. 从 OperatorRegistry seed indicator_operator
+5. 启动 IndicatorEngine，确认 catalog_state/lease 就绪
+6. 通过 API 创建新指标
+7. 通过 strategy_indicator_binding 绑定策略
+8. 启动策略 Runner
+```
+
+当前 Java 代码仍写 `indicator_defs`/`indicator_values`。  
+在第 3 步完成前执行 SQL，指标管理 API 和 Agent 会失效。
 
 重置后：
 
@@ -2139,6 +2405,11 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 | T17 | 运维 | 控制面宕机、LKG 损坏、catalog 超龄 | fail closed/LKG 策略正确；告警 |
 | T18 | 数据质量 | 0/负价、NaN/Inf、crossed quote、停牌、夜盘换日 | 不产生伪值；状态明确 |
 | T19 | Lease | 两个 engine 并发 acquire、CAS 冲突、续约丢失、控制面宕机、TTL 过期、旧 token 恢复 | 只有一个 active；旧 engine 自 fence；`fencingToken` 单调；无 standby 接管 |
+| T21 | Archive replay | 1001 recording 从 snapshot position 重放、replay/live 切换、recording gap、30 天保留、全市场过滤 | 缺口补算后 OK；recording 不足/间隙保持 WARMUP；不重放到 live 1001 |
+| T22 | Producer liveness | 1d 指标 OK 后 kill engine、lease 过期、策略读副本、控制面 sweeper | 新开仓立即禁止；不能等 nextExpectedAt；平仓允许 |
+| T23 | Option chain roll | 新 expiry/strike、同 indicatorId、binding 不变、旧合约移除 | indicatorId 不变；catalogVersion+1；新合约 WARMUP；旧合约 close |
+| T24 | Canonical bytes | JSONB round-trip、JCS 数字语法、Unicode、option_chain selector | Builder/Engine 生成同一 indicatorId；链合约变化不改 ID |
+| T25 | 软删除 | DELETE 有 binding、无 binding、retention purge | 有 binding 409；软删除 STOPPED；硬删除只由 retention |
 
 ## 25. 实施顺序
 
@@ -2171,11 +2442,15 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 - catalogVersion 跳跃自动拉全量。
 - 两个 producer 同时启动，只有一个 epoch 被接受。
 - 旧 producer 恢复后无法覆盖新值。
-- 无行情时 1 分钟内进入 STALE，不返回 0。
-- heartbeat 不改变 eventAsOf。
+- 无行情时按 operator 的 freshness 进入 STALE，不返回 0。
+- engine heartbeat 不改变 eventAsOf。
 - pair 缺 leg：从未有值返回 NO_DATA，曾有值后过期返回 STALE，未订阅返回 NO_DATA/NOT_SUBSCRIBED。
 - 期权链无报价返回 NO_DATA，不用标的 tick 代替。
-- IndicatorEngine kill -9 后重启，LKG + warmup 恢复，旧 epoch 失效；ORS/策略不重启。
+- IndicatorEngine kill -9 后重启，LKG + snapshot + Archive/warmup 恢复，旧 epoch 失效；ORS/策略不重启。
+- tick/1s 指标从 Archive replay 追平后才 OK，且 replay 不写入 live 1001。
+- Archive 记录缺口/30 天保留不足时保持 WARMUP。
+- engine 失联后，策略在 lease 阈值内禁止新开仓，不能等 nextExpectedAt。
+- 期权链 roll 保持 indicatorId，binding 不变，catalogVersion 增加。
 - 策略在指标未 READY 时不能新开仓，平仓不受影响。
 - 控制面不可用超过 catalogMaxAge 后禁止新开仓。
 - 旧控制面 IndicatorEngine 停用后没有双写。
@@ -2204,11 +2479,11 @@ C++ tbsrc runtime / C++ 指标 bridge
 值在 ValueKV
 热加载只换配置，不换进程
 producer 单 writer + epoch/fencing
-warmup 由 catalog ref 提供
+warmup 由 catalog ref + Archive replay 提供
 ```
 
 一句话：
 
 ```text
-IndicatorEngine 持有不可变 CatalogPlan 和可变 StateStore，producer 单线程计算，策略按 indicatorId 读取带时间/状态/epoch 的不可变值。
+IndicatorEngine 持有不可变 CatalogPlan 和可变 StateStore，producer 单线程计算，策略按 indicatorId 读取带时间/状态/epoch 的不可变值；tick/1s 指标用 Archive 从 checkpoint 追平，bar 指标用 warmupRef 回放。
 ```

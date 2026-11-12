@@ -29,7 +29,7 @@ BEGIN;
 
 DO $$
 BEGIN
-    IF current_database() NOT LIKE '%_shadow' THEN
+    IF right(current_database(), 7) <> '_shadow' THEN
         RAISE EXCEPTION
             'refusing destructive indicator reset outside *_shadow: %',
             current_database();
@@ -48,6 +48,7 @@ DROP TABLE IF EXISTS indicator_defs CASCADE;
 -- Also drop new tables if this debug reset is rerun.
 DROP TABLE IF EXISTS indicator_catalog_ack CASCADE;
 DROP TABLE IF EXISTS indicator_engine CASCADE;
+DROP TABLE IF EXISTS indicator_chain_snapshot CASCADE;
 DROP TABLE IF EXISTS indicator_warmup_artifact CASCADE;
 DROP TABLE IF EXISTS indicator_value_history CASCADE;
 DROP TABLE IF EXISTS indicator_latest CASCADE;
@@ -86,6 +87,7 @@ CREATE TABLE indicator_operator (
     code            TEXT NOT NULL,
     version         INTEGER NOT NULL CHECK (version > 0),
     schema_json     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    schema_hash     TEXT NOT NULL DEFAULT '',
     code_hash       TEXT NOT NULL DEFAULT '',
     status          TEXT NOT NULL DEFAULT 'ACTIVE'
                     CHECK (status IN ('ACTIVE', 'DISABLED')),
@@ -113,8 +115,12 @@ CREATE TABLE indicator (
     display_key         TEXT NOT NULL,
     warmup_ref          TEXT,
     enabled             BOOLEAN NOT NULL DEFAULT TRUE,
+    retired_at          TIMESTAMPTZ,
 
-    -- Full canonical spec used to compute indicator_id/spec_hash.
+    -- JCS canonical bytes are authoritative for key/hash.
+    spec_canonical      TEXT NOT NULL,
+
+    -- Full canonical spec used for query/display projection only.
     spec_json           JSONB NOT NULL,
     spec_hash           TEXT NOT NULL,
 
@@ -125,8 +131,8 @@ CREATE TABLE indicator (
     CONSTRAINT uq_indicator_spec_hash UNIQUE (spec_hash),
     CONSTRAINT uq_indicator_counterparty_display_key
         UNIQUE (counterparty_id, display_key),
-    CONSTRAINT ck_indicator_id_prefix
-        CHECK (indicator_id LIKE 'ik1_%')
+    CONSTRAINT ck_indicator_id_format
+        CHECK (indicator_id ~ '^ik1_[0-9a-z]{26}$')
 );
 
 CREATE INDEX idx_indicator_counterparty_enabled
@@ -153,6 +159,7 @@ CREATE TABLE indicator_catalog_outbox (
     event_type       TEXT NOT NULL
                      CHECK (event_type IN ('CREATE', 'UPDATE', 'DELETE', 'DISABLE', 'ENABLE')),
     indicator_id     TEXT,
+    catalog_version  BIGINT NOT NULL DEFAULT 0,
     payload_json     JSONB NOT NULL,
     status           TEXT NOT NULL DEFAULT 'PENDING'
                      CHECK (status IN ('PENDING', 'PUBLISHED', 'APPLIED', 'FAILED')),
@@ -190,7 +197,8 @@ CREATE TABLE indicator_catalog_ack (
     id               BIGSERIAL PRIMARY KEY,
     engine_id        TEXT NOT NULL,
     counterparty_id  TEXT NOT NULL,
-    delta_id         TEXT NOT NULL,
+    request_id       TEXT NOT NULL,
+    delta_id         TEXT,
     snapshot_id      TEXT,
     catalog_epoch    TEXT NOT NULL,
     catalog_version  BIGINT NOT NULL,
@@ -199,10 +207,12 @@ CREATE TABLE indicator_catalog_ack (
     applied_checksum TEXT NOT NULL DEFAULT '',
     operator_set_hash TEXT NOT NULL DEFAULT '',
     error_code       TEXT NOT NULL DEFAULT '',
+    retryable        BOOLEAN NOT NULL DEFAULT FALSE,
+    applied_at       TIMESTAMPTZ,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT uq_indicator_catalog_ack
-        UNIQUE (engine_id, delta_id, status)
+        UNIQUE (engine_id, request_id)
 );
 
 CREATE INDEX idx_indicator_catalog_ack_counterparty
@@ -224,9 +234,10 @@ CREATE TABLE indicator_lease (
     owner_agent_id   TEXT,
     owner_engine_id  TEXT,
     producer_epoch   TEXT,
+    token_epoch      BIGINT NOT NULL DEFAULT 0 CHECK (token_epoch >= 0),
     fencing_token    BIGINT NOT NULL DEFAULT 0 CHECK (fencing_token >= 0),
     status           TEXT NOT NULL DEFAULT 'EXPIRED'
-                     CHECK (status IN ('ACTIVE', 'FENCED', 'EXPIRED', 'RESTARTING')),
+                     CHECK (status IN ('ACTIVE', 'FENCED', 'EXPIRED')),
     expires_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_renew_at    TIMESTAMPTZ,
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -281,6 +292,7 @@ CREATE TABLE indicator_latest (
     producer_id       TEXT NOT NULL DEFAULT '',
     producer_epoch    TEXT NOT NULL DEFAULT '',
     fencing_token     BIGINT NOT NULL DEFAULT 0 CHECK (fencing_token >= 0),
+    catalog_epoch     TEXT NOT NULL DEFAULT '',
     catalog_version   BIGINT NOT NULL DEFAULT 0 CHECK (catalog_version >= 0),
     key_schema_version INTEGER NOT NULL DEFAULT 1,
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -300,8 +312,10 @@ CREATE TABLE indicator_value_history (
     time_source      TEXT NOT NULL DEFAULT 'LOCAL'
                      CHECK (time_source IN ('EXCHANGE', 'LOCAL', 'BAR_CLOSE')),
     seq              BIGINT NOT NULL DEFAULT 0,
+    producer_id      TEXT NOT NULL DEFAULT '',
     producer_epoch   TEXT NOT NULL DEFAULT '',
     fencing_token    BIGINT NOT NULL DEFAULT 0,
+    catalog_epoch    TEXT NOT NULL DEFAULT '',
     catalog_version  BIGINT NOT NULL DEFAULT 0,
     key_schema_version INTEGER NOT NULL DEFAULT 1,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -309,6 +323,10 @@ CREATE TABLE indicator_value_history (
 
 CREATE INDEX idx_indicator_value_history_lookup
     ON indicator_value_history (indicator_id, event_as_of DESC);
+
+CREATE UNIQUE INDEX uq_indicator_value_history_seq
+    ON indicator_value_history (indicator_id, producer_epoch, seq, event_as_of)
+    WHERE seq > 0;
 
 -- ------------------------------------------------------------
 -- 9. Warmup artifact metadata
@@ -318,17 +336,50 @@ CREATE TABLE indicator_warmup_artifact (
     indicator_id      TEXT NOT NULL REFERENCES indicator(indicator_id) ON DELETE RESTRICT,
     operator_version  INTEGER NOT NULL,
     artifact_version  TEXT NOT NULL,
+    artifact_type     TEXT NOT NULL
+                      CHECK (artifact_type IN ('bars', 'state', 'series')),
+    key_schema_version INTEGER NOT NULL DEFAULT 1,
     uri               TEXT NOT NULL,
     checksum          TEXT NOT NULL,
+    signature         TEXT NOT NULL DEFAULT '',
     from_ts           TIMESTAMPTZ,
     to_ts             TIMESTAMPTZ,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (indicator_id, operator_version, artifact_version)
 );
 
+-- Option-chain selector is in indicator.inputs_json; the resolved contract
+-- set is catalog metadata and intentionally not part of indicatorId.
+CREATE TABLE indicator_chain_snapshot (
+    chain_snapshot_id TEXT PRIMARY KEY,
+    counterparty_id   TEXT NOT NULL,
+    exchange          TEXT NOT NULL,
+    underlying        TEXT NOT NULL,
+    as_of             TIMESTAMPTZ NOT NULL,
+    contracts_json    JSONB NOT NULL,
+    checksum          TEXT NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_indicator_chain_snapshot_lookup
+    ON indicator_chain_snapshot (counterparty_id, exchange, underlying, as_of DESC);
+
 -- ------------------------------------------------------------
--- 10. Seed catalog/lease rows for existing counterparties
+-- 10. Seed operator projection and catalog/lease rows
 -- ------------------------------------------------------------
+-- Java OperatorRegistry remains authoritative. Control plane upserts the
+-- full schema/code hash at startup; these rows only prevent a fresh debug DB
+-- from rejecting every CREATE with OPERATOR_NOT_FOUND.
+INSERT INTO indicator_operator (code, version, schema_json, schema_hash, code_hash, status)
+VALUES
+    ('EMA', 1, '{}'::jsonb, '', '', 'ACTIVE'),
+    ('SPREAD', 1, '{}'::jsonb, '', '', 'ACTIVE'),
+    ('PAIR_SPREAD', 1, '{}'::jsonb, '', '', 'ACTIVE'),
+    ('PAIR_ZSCORE', 1, '{}'::jsonb, '', '', 'ACTIVE'),
+    ('OPT_ATM_IV', 1, '{}'::jsonb, '', '', 'ACTIVE'),
+    ('OPT_25D_RR', 1, '{}'::jsonb, '', '', 'ACTIVE'),
+    ('OPT_IV_RANK', 1, '{}'::jsonb, '', '', 'ACTIVE')
+ON CONFLICT (code, version) DO NOTHING;
 
 INSERT INTO indicator_catalog_state (
     counterparty_id,
