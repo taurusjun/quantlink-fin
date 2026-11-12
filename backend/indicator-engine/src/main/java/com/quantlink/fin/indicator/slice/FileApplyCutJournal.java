@@ -46,6 +46,22 @@ public final class FileApplyCutJournal implements AutoCloseable {
         }
     }
 
+    public Optional<ApplyCut> latest() throws IOException {
+        Path latest = null;
+        try (var files = Files.list(directory)) {
+            for (Path file : files.toList()) {
+                if (!file.getFileName().toString().endsWith(".applycut")) continue;
+                if (latest == null || Files.getLastModifiedTime(file)
+                    .compareTo(Files.getLastModifiedTime(latest)) > 0) {
+                    latest = file;
+                }
+            }
+        }
+        if (latest == null) return Optional.empty();
+        String name = latest.getFileName().toString();
+        return read(name.substring(0, name.length() - ".applycut".length()));
+    }
+
     public Optional<ApplyCut> read(String applyId) throws IOException {
         Path file = directory.resolve(applyId + ".applycut");
         if (!Files.isRegularFile(file)) return Optional.empty();

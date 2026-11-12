@@ -9,6 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class IndicatorEngineSliceTest {
@@ -132,6 +133,50 @@ class IndicatorEngineSliceTest {
             live.publish(event(4, 1_300, 1_700_000_180_000L, 104));
             assertEquals(4, engine.state(spec().indicatorId()).samples());
         }
+    }
+
+    @Test
+    void resumesAddFromJournalAfterReplayCrash(@TempDir Path tempDir) throws Exception {
+        InMemoryArchive archive = archiveWith(3);
+        FakeLeaseAuthority authority = new FakeLeaseAuthority(1, 3_600_000);
+        Lease lease = authority.acquire("engine-1");
+        ValueStore values = new ValueStore(authority);
+        FileApplyCutJournal journal = new FileApplyCutJournal(tempDir);
+        Archive crashing = new Archive() {
+            @Override
+            public void replay(long recordingId, long fromPosition, long toPositionExclusive,
+                               java.util.function.Consumer<MarketEvent> consumer) {
+                archive.replay(recordingId, fromPosition, toPositionExclusive, event -> {
+                    throw new IllegalStateException("simulated producer crash");
+                });
+            }
+
+            @Override
+            public StreamCut lastCut() {
+                return archive.lastCut();
+            }
+        };
+
+        IndicatorEngine engine = new IndicatorEngine(crashing, authority, values);
+        engine.start(lease);
+        engine.loadCatalog(List.of(spec()));
+        engine.onEvent(event(1, 1_000, 1_700_000_000_000L, 101));
+        engine.onEvent(event(2, 1_100, 1_700_000_060_000L, 102));
+
+        assertThrows(IllegalStateException.class,
+            () -> engine.addIndicator(spec(), null, journal));
+        ApplyCut persisted = journal.latest().orElseThrow();
+        assertTrue(journal.read(persisted.applyId()).isPresent());
+
+        IndicatorEngine recovered = new IndicatorEngine(archive, authority, values);
+        recovered.start(lease);
+        recovered.loadCatalog(List.of(spec()));
+        recovered.resumeAdd(spec(), persisted, null);
+
+        assertEquals(2, recovered.state(spec().indicatorId()).samples());
+        recovered.onEvent(event(3, 1_200, 1_700_000_120_000L, 103));
+        assertEquals(3, recovered.state(spec().indicatorId()).samples());
+        journal.close();
     }
 
     @Test

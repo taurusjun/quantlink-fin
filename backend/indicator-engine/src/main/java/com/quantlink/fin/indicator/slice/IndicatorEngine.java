@@ -89,6 +89,34 @@ public final class IndicatorEngine {
         return applyCut;
     }
 
+    /**
+     * Resume a hot add after producer/replay crash. The applyCut and journal
+     * entry are already durable; recreate state from the archive and only
+     * then publish/route the indicator.
+     */
+    public synchronized ApplyCut resumeAdd(IndicatorSpec spec, ApplyCut applyCut, LiveFeed live) {
+        if (!spec.indicatorId().equals(applyCut.indicatorId())) {
+            throw new IllegalArgumentException("applyCut belongs to another indicator");
+        }
+        if (live != null) live.beginBuffer();
+        liveCut = applyCut.cut();
+        EmaState state = operator.create(spec);
+        archive.replay(applyCut.cut().recordingId(), 0, applyCut.cut().nextPosition(), event -> {
+            if (event.inputKey().equals(spec.inputKey())) state.onEvent(event);
+        });
+        specs.put(spec.indicatorId(), spec);
+        states.put(spec.indicatorId(), state);
+        publish(spec, state);
+        if (live != null) {
+            live.subscribe(this::onEvent);
+            live.endBuffer();
+            for (MarketEvent event : live.drainAfter(applyCut.cut().nextPosition())) {
+                if (event.inputKey().equals(spec.inputKey())) onEvent(event);
+            }
+        }
+        return applyCut;
+    }
+
     /** Live path: one scoped event at a time. */
     public synchronized void onEvent(MarketEvent event) {
         liveCut = new StreamCut(liveCut.recordingId(), liveCut.streamId(),
