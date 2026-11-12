@@ -137,7 +137,7 @@ MarketEvent 可驱动 EmaState
 
 ### A2 原始证据边界与 D1 golden（2026-11-12 补充）
 
-A2 最初只证明 SBE 解码与 EMA 计算，不证明 position/cut 语义。  
+A2 最初只证明 SBE 解码与 EMA 计算，不证明 position/cut 语义。
 最初的 `AeronArchiveAdapter` 把 Aeron `Header.position()` 当作 fragment 起点，并把 `FragmentHandler.length`（payload 长度）当作 `fragmentLength`：
 
 ```text
@@ -172,7 +172,7 @@ lastFrameEnd == toPositionExclusive                PASS
 lastFrameLength != lastPayloadLength                PASS (273 vs 241)
 ```
 
-这证明 Archive replay 的最后一帧被消费，frameStart/frameEnd 与 payload length 已分离。  
+这证明 Archive replay 的最后一帧被消费，frameStart/frameEnd 与 payload length 已分离。
 `lastCut()` 仍使用 descriptor stopPosition 作为范围终点，production 必须按 ADR-001 改为 journal/tail replay。
 
 仍未验证：

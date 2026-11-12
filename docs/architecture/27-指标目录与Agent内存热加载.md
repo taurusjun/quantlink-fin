@@ -1,15 +1,23 @@
 # 27. 指标目录与 Agent 内存热加载设计
 
 - 日期：2026-11-12
-- 状态：V1 设计（已按 2026-11-12 独立评审修订）
+- 状态：**SUPERSEDED（P0 协议）— 保留为设计背景**
 - 评审记录：`docs/reviews/2026-11-12-indicator-catalog-architecture-review.md`
+- 替代文档：`docs/architecture/adr/ADR-001-indicator-replay-contract.md`（APPROVED，D1 golden PASS）
 - 关联：
   - `docs/tasks/T-058-indicator-producer-ownership.md`
   - `docs/architecture/24-实时推送与Agent计算边界.md`
   - `quantlink-trading/docs/architecture/tbsrc-indicator-calculation.md`（旧 C++ 仓库参考，不是 V2 组件）
 
-> 本文是 V1 指标体系的唯一设计基线。  
-> T-058 中 `PRIVATE / STRATEGY_GROUP` 的段落是历史方案，V1 不实现；doc 24 中“控制面计算全局指标”的描述在调试重置后废弃。
+> **状态更新（2026-11-12）**：本文的 6 个 P0 协议决策
+> （position、live barrier、tokenEpoch、seq、snapshot/warmup、1d barCut）
+> 已由 `ADR-001` 取代并通过定向复审；D1 真实 Archive 最后一帧 golden 已 PASS。
+>
+> 本文不再作为生产实施基线。生产实现以 ADR-001 为准；
+> ADR-001 §10 列出的 P1 仍需在生产计划中处理或明确排除。
+>
+> 历史说明：T-058 中 `PRIVATE / STRATEGY_GROUP` 的段落是历史方案，V1 不实现；
+> doc 24 中“控制面计算全局指标”的描述在调试重置后废弃。
 
 ## 0. V1 范围与假设
 
@@ -149,7 +157,7 @@ warmupRequired(spec)         是否必须有历史
 
 `StateSnapshot`、`TimerEvent`、`Emit`、`FreshnessPolicy` 是框架类型，不由业务代码自定义序列化格式。
 
-新增或修改 operator 代码必须发布新版本。  
+新增或修改 operator 代码必须发布新版本。
 OperatorRegistry 必须保留所有仍被 `strategy_indicator_binding` 引用的版本，不能只保留 N/N-1 后直接删除旧 key。
 
 权威关系：
@@ -489,7 +497,7 @@ MarketDataMessage 必须携带 counterpartyId/exchange
 
 不能靠“全局 instrumentId”猜柜台。
 
-V1 没有备用 ORS，也没有 standby engine。  
+V1 没有备用 ORS，也没有 standby engine。
 ORS/主机故障时策略 fail-closed；恢复时在同一 ORS/主机上重启。
 
 V1 不允许策略 Runner 内嵌指标计算。
@@ -636,7 +644,7 @@ WHERE counterparty_id = :counterpartyId
 新 engine 启动 -> 无法 acquire -> fail-closed
 ```
 
-不能因为没有控制面就无限续命。  
+不能因为没有控制面就无限续命。
 `fencingToken` 是唯一写入排序依据，`producerEpoch` 只做启动身份和审计。
 
 ### 6.3 故障恢复
@@ -671,7 +679,7 @@ ORS、账户、策略不重启。
 7. 恢复期间禁止新开仓
 ```
 
-没有“从备用 ORS 接管”这个动作。  
+没有“从备用 ORS 接管”这个动作。
 如果同一主机/ORS 无法恢复，交易保持停止并告警，不自动切到其他柜台或 ORS。
 
 ## 7. Catalog
@@ -793,7 +801,7 @@ BEGIN
 COMMIT
 ```
 
-Publisher 只读 outbox 发送 catalog delta。  
+Publisher 只读 outbox 发送 catalog delta。
 不能：
 
 ```text
@@ -884,7 +892,7 @@ indicator_value_history      采样历史
 indicator_warmup_artifact    bars/state/series warmup 元数据
 ```
 
-事务必须同时写指标和 outbox。  
+事务必须同时写指标和 outbox。
 只写 `indicator` 不写 outbox，Engine 不会知道。
 
 #### 2. Catalog Builder
@@ -1013,7 +1021,7 @@ Engine 重连后比较 catalogVersion
 或者触发一次 catalog rebuild
 ```
 
-否则 Engine 不会加载。  
+否则 Engine 不会加载。
 推荐禁止生产环境裸 SQL 写指标表，统一走 API。
 
 #### 8. 新增的可见性
@@ -1090,7 +1098,7 @@ Engine 重连后比较 catalogVersion
 所需 key 状态不是 STOPPED/NO_DATA
 ```
 
-策略可以接受 `WARMUP`，但新开仓必须等 `OK`。  
+策略可以接受 `WARMUP`，但新开仓必须等 `OK`。
 不允许策略运行后才发现 key 不存在。
 
 ## 9. Warmup 与状态交接
@@ -1404,7 +1412,7 @@ seq             per (counterparty, exchange, instrument) 消息级单调
 timestamp
 ```
 
-`seq` 是消息级，不是 per-field：同一条消息里的 last/bid/ask/volume/OI 共享一个 seq。  
+`seq` 是消息级，不是 per-field：同一条消息里的 last/bid/ask/volume/OI 共享一个 seq。
 每个 field 的消费位点用 `(sessionId, seq)` 表示。
 
 当前 Java `MarketDataMessage`/`MarketDataCodec` 还没有暴露 `counterpartyId/exchange/seq/sessionId`；SBE encoder 已有 counterparty/exchange 字段，但 codec 未写入，`seq/sessionId` 仍需补。实现前必须先完成 SBE/Java 契约迁移。
@@ -1430,7 +1438,7 @@ nextPosition   下一条待处理消息（exclusive）
 eventAsOf
 ```
 
-`stateSnapshot.streamCut` 是全局游标。  
+`stateSnapshot.streamCut` 是全局游标。
 `archiveRefs` 只保存每个 input 的 `lastInputSeq`，不能各自作为 replay 起点。
 
 #### ReplayEnvelope
@@ -1601,8 +1609,8 @@ indicator_chain_binding
 indicator
 ```
 
-retention **永远不删除 binding**。  
-有 binding 的指标跳过并告警 `RETENTION_BLOCKED_BY_BINDING`。  
+retention **永远不删除 binding**。
+有 binding 的指标跳过并告警 `RETENTION_BLOCKED_BY_BINDING`。
 不能依赖 `ON DELETE CASCADE` 删除历史，也不能静默解绑策略。
 
 墓碑：
@@ -1611,7 +1619,7 @@ retention **永远不删除 binding**。
 IndicatorValue(status=STOPPED, reason=REMOVED, removedAt)
 ```
 
-墓碑保留到所有跨进程副本都收到通知，且至少一个 TTL。  
+墓碑保留到所有跨进程副本都收到通知，且至少一个 TTL。
 不能让策略读到 null 后误判为“从未加载”。
 
 ### 10.3 修改
@@ -1740,7 +1748,7 @@ RouteIndex:
   MarketInputKey -> int[] localIds
 ```
 
-`localId` 只在同一个 CatalogPlan 内有效。  
+`localId` 只在同一个 CatalogPlan 内有效。
 跨进程、API、历史、日志仍使用 `indicatorId`。
 
 `MarketInputKey`：
@@ -1920,7 +1928,7 @@ STOPPED > NO_DATA > WARMUP > STALE > OK
 
 ### 14.5 ValueKV 失效与墓碑
 
-不能把 ValueKV 清空后让策略读到 `null`。  
+不能把 ValueKV 清空后让策略读到 `null`。
 Engine 重启/切换时使用原子替换：
 
 ```text
@@ -2010,7 +2018,7 @@ status
 1s 一条，engine 级，不进入每个 IndicatorValue
 ```
 
-策略 Runner 维护 `engineLease`。  
+策略 Runner 维护 `engineLease`。
 控制面 lease sweeper 在 lease 过期时主动发布 `PRODUCER_LOST`，不能依赖已死进程自 fence。
 
 运行期：
@@ -2031,7 +2039,7 @@ if (v == null || v.status() != OK || !isFresh(v, now)) {
 }
 ```
 
-策略必须保存自己的 `lastSeq`/`lastValue` 游标；  
+策略必须保存自己的 `lastSeq`/`lastValue` 游标；
 共享 ValueKV 不提供 per-consumer diff。
 
 ### 15.1 跨进程 ValueKV 协议
@@ -2180,8 +2188,8 @@ indicator_value_history FK ON DELETE RESTRICT
 indicator_latest FK ON DELETE RESTRICT
 ```
 
-不能 cascade 删除历史。  
-默认历史采样 1m + 状态变化；tick/1s 不全量落库。  
+不能 cascade 删除历史。
+默认历史采样 1m + 状态变化；tick/1s 不全量落库。
 按天/月分区；保留期、分区、压缩由控制面 retention job 管理。
 
 ## 16. Pair 指标
@@ -2275,7 +2283,7 @@ OPT_IV_RANK(au2612, 20d, 1d) @ SIMNOW
 
 #### Chain snapshot 与 roll
 
-`resolvedContracts` 不进 key。  
+`resolvedContracts` 不进 key。
 Catalog 派生元数据存表：
 
 ```text
@@ -2483,7 +2491,7 @@ subscriptions = distinct(counterparty, exchange, instrument, field)
 subscriptions 和 routeEntries
 ```
 
-不能把一条链只算 1 个 input。  
+不能把一条链只算 1 个 input。
 20k 指标 × 16 inputs 会超过 20k 订阅上限；apply 前按组合约束校验，超限整批拒绝并告警。
 
 超限行为：
@@ -2644,7 +2652,7 @@ psql -v ON_ERROR_STOP=1 -d quantlink_fin_shadow \
 8. 启动策略 Runner
 ```
 
-当前 Java 代码仍写 `indicator_defs`/`indicator_values`。  
+当前 Java 代码仍写 `indicator_defs`/`indicator_values`。
 在第 3 步完成前执行 SQL，指标管理 API 和 Agent 会失效。
 
 重置后：
