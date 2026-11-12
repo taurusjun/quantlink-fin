@@ -20,7 +20,8 @@ import java.util.function.Consumer;
 public final class AeronArchiveAdapter implements Archive, AutoCloseable {
     @FunctionalInterface
     public interface EventDecoder {
-        MarketEvent decode(DirectBuffer buffer, int offset, int length, long position);
+        MarketEvent decode(DirectBuffer buffer, int offset, int length,
+                           long position, int sessionId);
     }
 
     private final Aeron aeron;
@@ -30,6 +31,7 @@ public final class AeronArchiveAdapter implements Archive, AutoCloseable {
     private final int sourceStream;
     private final EventDecoder decoder;
     private Subscription replaySubscription;
+    private long firstPosition;
 
     public AeronArchiveAdapter(Aeron aeron, AeronArchive archive,
                                String replayChannel, int replayStream,
@@ -60,7 +62,9 @@ public final class AeronArchiveAdapter implements Archive, AutoCloseable {
             FragmentHandler handler = (buffer, offset, len, header) -> {
                 long position = header.position();
                 if (position >= fromPosition && position < toPositionExclusive) {
-                    consumer.accept(decoder.decode(buffer, offset, len, position));
+                    MarketEvent event = decoder.decode(buffer, offset, len, position,
+                        header.sessionId());
+                    if (event != null) consumer.accept(event);
                 }
             };
             while (true) {
@@ -83,20 +87,27 @@ public final class AeronArchiveAdapter implements Archive, AutoCloseable {
     @Override
     public StreamCut lastCut() {
         AtomicReference<StreamCut> result = new AtomicReference<>(
-            new StreamCut(0, sourceStream, 0, 0, 0, 0));
+            new StreamCut(-1, sourceStream, 0, 0, 0, 0));
         archive.listRecordingsForUri(0, 100, "aeron:ipc", sourceStream,
             (controlSessionId, correlationId, id, startTimestamp, stopTimestamp,
              startPosition, stopPosition, initialTermId, segmentFileLength,
              termBufferLength, mtuLength, sessionId, streamId, strippedChannel,
              originalChannel, sourceIdentity) -> {
+                if (stopPosition == AeronArchive.NULL_POSITION
+                    || stopPosition <= startPosition) return;
                 if (id > result.get().recordingId()) {
-                    long cutPosition = stopPosition == AeronArchive.NULL_POSITION
-                        ? startPosition : stopPosition;
+                    firstPosition = startPosition;
                     result.set(new StreamCut(id, streamId, sessionId,
-                        cutPosition, cutPosition, 0));
+                        stopPosition, stopPosition, 0));
                 }
             });
         return result.get();
+    }
+
+    @Override
+    public long firstPosition(long recordingId) {
+        if (recordingId != lastCut().recordingId()) lastCut();
+        return firstPosition;
     }
 
     private long subscriptionPosition() {

@@ -54,7 +54,21 @@ java -Daeron.dir=/var/lib/quantlink-fin/aeron \
   --source-stream 1001 --replay-stream 9001 --duration-seconds 10
 ```
 
-当前没有可连接的 Archive 服务，所以还没有真实回放证据。
+A2 真实链路（需 Archive 所在服务器）：
+
+```bash
+java -Daeron.dir=/var/lib/quantlink-fin/aeron \
+  -cp "/tmp/indicator-engine-poc.jar:/opt/quantlink-fin/archive/aeron-archive-1.54.0.jar:/opt/quantlink-fin/runtime-runner/lib/*" \
+  com.quantlink.fin.indicator.slice.ArchiveToEngineSpike \
+  --source-stream 1001 --replay-stream 9001 \
+  --counterparty SIMNOW --exchange SHFE --instrument au2612 --period 13
+```
+
+190 实测结果：
+
+```text
+recordingId=1021, samples=23298, ema=873.4737274374
+```
 
 当前测试结果：
 

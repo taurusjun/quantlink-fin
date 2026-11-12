@@ -84,13 +84,37 @@ replay 到专用 9001，未写回 live 1001
 maxPosition 精确到达 recording stop
 ```
 
-这证明 Archive transport/replay 路径成立，但仍未验证：
+这证明 Archive transport/replay 路径成立。
+
+### A2：真实 Archive -> SBE -> Engine
+
+在 190 上执行 `ArchiveToEngineSpike`：
 
 ```text
-SBE MarketData -> MarketEvent 解码
-真实 tick 驱动 IndicatorEngine
+recordingId = 1021
+sourceStream = 1001
+sessionId = -306253239
+from = 0
+to = 33554592
+instrument = au2612
+samples = 23298
+ema = 873.4737274374
+```
+
+结论：
+
+```text
+1001 fragment 可被 SBE MarketData 解码
+MarketEvent 可驱动 EmaState
+真实 tick 样本数 23298
+```
+
+仍未验证：
+
+```text
 真实 streamCut/applyCut 连续性
-真实 kill -9 续跑
+真实 live 切换/kill -9 续跑
+DB/catalog/outbox/ACK
 ```
 
 这些属于生产实现，不是 POC 退出条件。
@@ -128,7 +152,7 @@ POC 的交付物是：
 ```text
 核心架构假设：PASS
 真实 Archive transport/replay：PASS
-真实 Archive -> 指标 Engine 解码链路：PENDING
+真实 Archive -> SBE -> 指标 Engine：PASS
 生产实现：未开始
 ```
 

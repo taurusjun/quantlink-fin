@@ -36,6 +36,12 @@ public final class InMemoryArchive implements Archive {
     }
 
     @Override
+    public long firstPosition(long recordingId) {
+        if (recordingId != this.recordingId || events.isEmpty()) return 0;
+        return events.get(0).position();
+    }
+
+    @Override
     public void replay(long recordingId, long fromPosition, long toPositionExclusive,
                        java.util.function.Consumer<MarketEvent> consumer) {
         if (recordingId != this.recordingId) {

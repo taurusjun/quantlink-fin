@@ -33,6 +33,10 @@ public final class IndicatorEngine {
         this.lease = lease;
     }
 
+    public synchronized void seedLiveCut(StreamCut cut) {
+        this.liveCut = cut;
+    }
+
     public synchronized void loadCatalog(Collection<IndicatorSpec> catalog) {
         for (IndicatorSpec spec : catalog) {
             specs.put(spec.indicatorId(), spec);
@@ -72,9 +76,10 @@ public final class IndicatorEngine {
         }
 
         EmaState state = operator.create(spec);
-        archive.replay(cut.recordingId(), 0, cut.nextPosition(), event -> {
-            if (event.inputKey().equals(spec.inputKey())) state.onEvent(event);
-        });
+        archive.replay(cut.recordingId(), archive.firstPosition(cut.recordingId()),
+            cut.nextPosition(), event -> {
+                if (event.inputKey().equals(spec.inputKey())) state.onEvent(event);
+            });
         specs.put(spec.indicatorId(), spec);
         states.put(spec.indicatorId(), state);
         publish(spec, state);
@@ -101,9 +106,11 @@ public final class IndicatorEngine {
         if (live != null) live.beginBuffer();
         liveCut = applyCut.cut();
         EmaState state = operator.create(spec);
-        archive.replay(applyCut.cut().recordingId(), 0, applyCut.cut().nextPosition(), event -> {
-            if (event.inputKey().equals(spec.inputKey())) state.onEvent(event);
-        });
+        archive.replay(applyCut.cut().recordingId(),
+            archive.firstPosition(applyCut.cut().recordingId()),
+            applyCut.cut().nextPosition(), event -> {
+                if (event.inputKey().equals(spec.inputKey())) state.onEvent(event);
+            });
         specs.put(spec.indicatorId(), spec);
         states.put(spec.indicatorId(), state);
         publish(spec, state);
