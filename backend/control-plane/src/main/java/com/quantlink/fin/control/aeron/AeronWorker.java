@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import org.slf4j.Logger;
+
 /** Shutdown ordering shared by the Aeron consumers. */
 final class AeronWorker {
     private AeronWorker() {
@@ -19,5 +21,18 @@ final class AeronWorker {
             Thread.currentThread().interrupt();
         }
         return !worker.isAlive();
+    }
+
+    /**
+     * Stop a consumer worker and only allow the caller to close native
+     * resources when the worker has actually exited. A join timeout means the
+     * worker may still be inside a native poll; closing its subscription at
+     * that point can reproduce the SIGSEGV this helper exists to prevent.
+     */
+    static boolean stop(Thread worker, long timeoutMs, Logger log, String component) {
+        if (stop(worker, timeoutMs)) return true;
+        log.warn("[{}] worker did not stop in {}ms; keeping Aeron resources open",
+            component, timeoutMs);
+        return false;
     }
 }

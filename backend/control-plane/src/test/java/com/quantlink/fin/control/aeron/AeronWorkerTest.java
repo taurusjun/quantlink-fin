@@ -31,4 +31,17 @@ class AeronWorkerTest {
         assertFalse(AeronWorker.stop(stubborn, 20));
         stubborn.join(1_000);
     }
+
+    @Test
+    void timeoutWithLoggerStillReturnsFalse() throws Exception {
+        Thread stubborn = new Thread(() -> {
+            long end = System.currentTimeMillis() + 300;
+            while (System.currentTimeMillis() < end) Thread.onSpinWait();
+        }, "stubborn-logged-worker");
+        stubborn.setDaemon(true);
+        stubborn.start();
+        assertFalse(AeronWorker.stop(stubborn, 20,
+            org.slf4j.LoggerFactory.getLogger(AeronWorkerTest.class), "test-worker"));
+        stubborn.join(1_000);
+    }
 }

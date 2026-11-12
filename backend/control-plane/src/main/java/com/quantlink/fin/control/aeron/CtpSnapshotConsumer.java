@@ -9,6 +9,8 @@ import io.aeron.Aeron;
 import io.aeron.Subscription;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -23,6 +25,8 @@ import java.util.Map;
  */
 @Component
 public class CtpSnapshotConsumer {
+    private static final Logger log = LoggerFactory.getLogger(CtpSnapshotConsumer.class);
+
     private final CtpSnapshotService snapshots;
     private final boolean enabled;
     private final String aeronDir;
@@ -131,7 +135,7 @@ public class CtpSnapshotConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) AeronWorker.stop(worker, 5000);
+        if (!AeronWorker.stop(worker, 5000, log, "ctp-snapshot")) return;
         if (orderSubscription != null) orderSubscription.close();
         if (tradeSubscription != null) tradeSubscription.close();
         if (aeron != null) aeron.close();

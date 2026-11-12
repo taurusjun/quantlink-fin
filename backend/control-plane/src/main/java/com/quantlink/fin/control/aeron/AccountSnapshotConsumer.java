@@ -1,6 +1,8 @@
 package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.control.market.WsJson;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.market.AccountSnapshotService;
@@ -17,6 +19,8 @@ import org.springframework.stereotype.Component;
 /** Consumes CTP trading-account snapshots into a reconciliation table. */
 @Component
 public class AccountSnapshotConsumer {
+    private static final Logger log = LoggerFactory.getLogger(AccountSnapshotConsumer.class);
+
     private final AccountSnapshotService snapshots;
     private final MarketDataBroadcaster broadcaster;
     private final boolean enabled;
@@ -100,7 +104,7 @@ public class AccountSnapshotConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) AeronWorker.stop(worker, 5000);
+        if (!AeronWorker.stop(worker, 5000, log, "account-snapshot")) return;
         if (subscription != null) subscription.close();
         if (aeron != null) aeron.close();
     }

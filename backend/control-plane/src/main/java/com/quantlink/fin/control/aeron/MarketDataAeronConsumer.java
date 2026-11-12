@@ -8,6 +8,8 @@ import com.quantlink.fin.control.market.MarketDataService;
 import io.aeron.Aeron;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +22,7 @@ import java.util.Set;
 /** Consumes CTP adapter 5-level market data from Aeron into MarketDataService. */
 @Component
 public class MarketDataAeronConsumer {
+    private static final Logger log = LoggerFactory.getLogger(MarketDataAeronConsumer.class);
     private static final long MAX_SYNTHETIC_AGE_MS = 60_000;
     private final MarketDataService marketData;
     private final AeronOrderMapper mapper;
@@ -144,10 +147,7 @@ public class MarketDataAeronConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (!AeronWorker.stop(worker, 5000)) {
-            subscribers.forEach(route -> route.subscriber().close());
-            return;
-        }
+        if (!AeronWorker.stop(worker, 5000, log, "market-data")) return;
         subscribers.forEach(route -> route.subscriber().close());
         if (aeron != null) aeron.close();
     }

@@ -141,7 +141,7 @@ public class PositionSnapshotConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) AeronWorker.stop(worker, 5000);
+        if (!AeronWorker.stop(worker, 5000, log, "position-snapshot")) return;
         if (subscription != null) subscription.close();
         if (aeron != null) aeron.close();
     }

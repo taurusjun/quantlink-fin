@@ -552,9 +552,7 @@ public class AeronOrderUpdateConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) {
-            AeronWorker.stop(worker, 5000);
-        }
+        if (!AeronWorker.stop(worker, 5000, log, "order-update")) return;
         orderSubscriptions.forEach(Subscription::close);
         updateSubscriptions.forEach(Subscription::close);
         tradeSubscriptions.forEach(Subscription::close);

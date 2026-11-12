@@ -1,6 +1,8 @@
 package com.quantlink.fin.control.aeron;
 
 import com.quantlink.fin.control.market.WsJson;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.aeron.AeronStreams;
@@ -28,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Component
 public class StrategyRuntimeConsumer {
+    private static final Logger log = LoggerFactory.getLogger(StrategyRuntimeConsumer.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final StrategyRuntimeCache cache;
@@ -164,7 +167,7 @@ public class StrategyRuntimeConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) AeronWorker.stop(worker, 5000);
+        if (!AeronWorker.stop(worker, 5000, log, "strategy-runtime")) return;
         if (pnlSubscription != null) pnlSubscription.close();
         if (positionSubscription != null) positionSubscription.close();
         if (aeron != null) aeron.close();

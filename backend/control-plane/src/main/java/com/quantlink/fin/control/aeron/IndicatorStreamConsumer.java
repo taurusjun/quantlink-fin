@@ -120,10 +120,7 @@ public class IndicatorStreamConsumer {
     @PreDestroy
     public void stop() {
         running = false;
-        if (!AeronWorker.stop(worker, 5000)) {
-            log.warn("[indicator] worker did not stop in 5s; keeping resources open");
-            return;
-        }
+        if (!AeronWorker.stop(worker, 5000, log, "indicator-stream")) return;
         if (subscription != null) subscription.close();
         if (aeron != null) aeron.close();
     }
