@@ -406,13 +406,18 @@ V1 不允许策略 Runner 内嵌指标计算。
 indicator_lease (
   counterparty_id   PRIMARY KEY,
   lease_id,
-  agent_id,
+  owner_agent_id,
+  owner_engine_id,
   producer_epoch,
   fencing_token,
   status,
   expires_at,
-  last_renew_at
+  last_renew_at,
+  updated_at
 )
+
+indicator_lease_token_seq
+  -- 独立 DB sequence，分配单调 fencing_token
 ```
 
 状态机：
@@ -427,13 +432,108 @@ EXPIRED -> RESTARTING -> ACTIVE
 规则：
 
 - `producer_epoch` 每次启动/重启唯一，不要求可排序。
-- `fencing_token` 单调递增整数，由 lease authority 分配。
+- `fencing_token` 由 DB sequence 分配，单调递增。
 - active 必须周期续约。
 - active 续约失败超过阈值 -> 本地自 fence，停止计算，ValueKV 标记 `PRODUCER_LOST`。
 - 不自动把指标切到另一个 ORS；恢复必须在同一主机/ORS 上重启。
 - 值、ACK、心跳都带 `producerEpoch + fencingToken`。
 - 消费端按 `fencingToken` 拒绝旧消息。
 - 旧进程恢复后必须被 fence，不能继续写；本地 ValueKV 也必须失效。
+
+### 6.2.1 Lease authority
+
+采用：
+
+```text
+控制面 lease 接口 + DB CAS
+```
+
+IndicatorEngine 不直接访问数据库，只调用控制面内部接口。
+
+接口：
+
+```text
+POST /internal/indicator-leases/{counterpartyId}/acquire
+POST /internal/indicator-leases/{counterpartyId}/renew
+POST /internal/indicator-leases/{counterpartyId}/release
+GET  /internal/indicator-leases/{counterpartyId}
+```
+
+#### Acquire
+
+请求：
+
+```json
+{
+  "agentId": "agent-simnow-01",
+  "engineId": "indicator-simnow-01",
+  "producerEpoch": "01J...",
+  "ttlSeconds": 10
+}
+```
+
+控制面事务内 CAS：
+
+```sql
+UPDATE indicator_lease
+SET lease_id = :leaseId,
+    owner_agent_id = :agentId,
+    owner_engine_id = :engineId,
+    producer_epoch = :producerEpoch,
+    fencing_token = nextval('indicator_lease_token_seq'),
+    status = 'ACTIVE',
+    expires_at = now() + (:ttlSeconds * interval '1 second'),
+    last_renew_at = now(),
+    updated_at = now()
+WHERE counterparty_id = :counterpartyId
+  AND (status IN ('EXPIRED', 'FENCED') OR expires_at < now())
+RETURNING lease_id, producer_epoch, fencing_token, expires_at;
+```
+
+- 更新 1 行：获得 lease。
+- 更新 0 行：返回 `409 LEASE_HELD`，engine 不启动计算，保持 fail-closed。
+- 首次部署时必须先插入一行 `(counterparty_id, status='EXPIRED', fencing_token=0)`，否则 acquire 永远 0 行。
+
+#### Renew
+
+```sql
+UPDATE indicator_lease
+SET expires_at = now() + (:ttlSeconds * interval '1 second'),
+    last_renew_at = now(),
+    updated_at = now()
+WHERE counterparty_id = :counterpartyId
+  AND lease_id = :leaseId
+  AND fencing_token = :fencingToken
+  AND status = 'ACTIVE'
+  AND expires_at > now();
+```
+
+- 更新 0 行：lease 已丢失，engine 立即本地自 fence。
+- 续约周期建议为 TTL 的 1/3，例如 TTL 10s、每 3s 续约。
+
+#### Release / Fence
+
+```sql
+UPDATE indicator_lease
+SET status = 'FENCED',
+    updated_at = now()
+WHERE counterparty_id = :counterpartyId
+  AND lease_id = :leaseId
+  AND fencing_token = :fencingToken;
+```
+
+正常退出、重启、人工接管前都要显式 release 或等待过期。
+
+#### 控制面不可用
+
+```text
+已有 lease 未过期 -> engine 继续计算
+续约失败 -> 到 TTL 后本地自 fence
+新 engine 启动 -> 无法 acquire -> fail-closed
+```
+
+不能因为没有控制面就无限续命。  
+`fencingToken` 是唯一写入排序依据，`producerEpoch` 只做启动身份和审计。
 
 ### 6.3 故障恢复
 
@@ -446,7 +546,7 @@ V1 没有 standby，分两种故障：
 2. ValueKV 标记 PRODUCER_LOST / STALE
 3. 策略继续运行，但禁止新开仓
 4. supervisor 在本机重启 IndicatorEngine
-5. 获取新的 lease / epoch / fencingToken
+5. 通过控制面 lease API 获取新的 lease / epoch / fencingToken
 6. 加载 LKG catalog + warmup/stateSnapshot
 7. 重新订阅 ORS 的本地行情流
 8. 将 ValueKV 原子替换为 NO_DATA/PRODUCER_LOST 占位
@@ -462,7 +562,7 @@ ORS、账户、策略不重启。
 2. IndicatorEngine 停止
 3. 指标值标记 PRODUCER_LOST / STALE
 4. 同一主机/ORS 恢复后，按顺序重启 ORS、engine、strategy
-5. 重新获取 lease / epoch
+5. 通过控制面 lease API 重新获取 lease / epoch
 6. 加载 catalog + warmup
 7. 恢复期间禁止新开仓
 ```
@@ -1362,7 +1462,16 @@ GET    /api/v1/agents/{agentId}/indicator-status
 - 支持 `Idempotency-Key`。
 - 更新使用 `If-Match`/ETag。
 - 删除返回 409 如果存在绑定。
-- 错误码结构化：`KEY_CONFLICT`、`BINDING_EXISTS`、`OPERATOR_NOT_FOUND`、`CATALOG_VERSION_GAP`、`SUBSCRIPTION_LIMIT`。
+- 错误码结构化：`KEY_CONFLICT`、`BINDING_EXISTS`、`OPERATOR_NOT_FOUND`、`CATALOG_VERSION_GAP`、`SUBSCRIPTION_LIMIT`、`LEASE_HELD`、`LEASE_LOST`。
+
+控制面 lease 内部接口：
+
+```text
+POST /internal/indicator-leases/{counterpartyId}/acquire
+POST /internal/indicator-leases/{counterpartyId}/renew
+POST /internal/indicator-leases/{counterpartyId}/release
+GET  /internal/indicator-leases/{counterpartyId}
+```
 
 IndicatorEngine 内部：
 
@@ -1556,6 +1665,7 @@ tbsrc 是旧仓库 quantlink-trading 的参考实现
 | T16 | 迁移 | 旧 indicator_id、控制面引擎停用、策略配置迁移 | 旧策略可运行；无双写 |
 | T17 | 运维 | 控制面宕机、LKG 损坏、catalog 超龄 | fail closed/LKG 策略正确；告警 |
 | T18 | 数据质量 | 0/负价、NaN/Inf、crossed quote、停牌、夜盘换日 | 不产生伪值；状态明确 |
+| T19 | Lease | 两个 engine 并发 acquire、CAS 冲突、续约丢失、控制面宕机、TTL 过期、旧 token 恢复 | 只有一个 active；旧 engine 自 fence；`fencingToken` 单调；无 standby 接管 |
 
 ## 25. 实施顺序
 
