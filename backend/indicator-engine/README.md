@@ -1,0 +1,49 @@
+# Indicator Engine Vertical Slice
+
+这是 27 号指标架构文档的最小可运行验证，不是生产实现。
+
+## 范围
+
+```text
+counterparty: SIMNOW
+exchange:     SHFE
+instrument:   au2612
+indicator:    1m EMA(period=3)
+engine:       单 writer
+archive:      内存模拟 Archive，逻辑 position + fragmentLength
+lease:        内存 CAS lease，tokenEpoch + fencingToken
+snapshot:     内存 EngineSnapshot
+```
+
+## 验证内容
+
+- 热加载指标：只 replay 到 producer 捕获的 `applyCut`，不消费未来事件
+- snapshot 后重启：从 `snapshot.cut.nextPosition` 按 exclusive 区间 replay
+- Archive replay：`nextPosition = position + fragmentLength`，不使用 position+1
+- 旧 epoch：bump 后旧 lease 不能 renew，也不能写 ValueStore
+- 重复 seq：同 session 的重复消息被忽略
+
+## 明确未覆盖
+
+- 真实 Aeron Archive / Aeron IPC
+- 真实 CTP 行情
+- applyCut 落盘/journal
+- live 订阅先于 applyCut 的 barrier/缓冲
+- DB、catalog outbox、ACK、warmupRef
+- 多指标、pair、期权链、1d
+
+这些是下一阶段实现，不应把本切片误认为生产链路。
+
+## 运行
+
+```bash
+JAVA_HOME=/opt/homebrew/Cellar/openjdk@25/25.0.5.0.3 \
+  ./gradlew :backend:indicator-engine:test
+```
+
+当前测试结果：
+
+```text
+BUILD SUCCESSFUL
+4 tests passed
+```

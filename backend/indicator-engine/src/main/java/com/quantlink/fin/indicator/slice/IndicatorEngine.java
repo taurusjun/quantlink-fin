@@ -1,0 +1,127 @@
+package com.quantlink.fin.indicator.slice;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Minimal single-writer indicator engine for the vertical slice.
+ *
+ * <p>It intentionally models only 1m EMA, but keeps the production seams:
+ * catalog, Archive replay, state snapshot, applyCut, lease/fencing and KV.</p>
+ */
+public final class IndicatorEngine {
+    private final Archive archive;
+    private final LeaseAuthority leases;
+    private final ValueStore values;
+    private final EmaOperator operator = new EmaOperator();
+
+    private final Map<String, IndicatorSpec> specs = new LinkedHashMap<>();
+    private final Map<String, EmaState> states = new LinkedHashMap<>();
+
+    private Lease lease;
+    private StreamCut liveCut = new StreamCut(1, 1001, 0, 0, 0, 0);
+
+    public IndicatorEngine(Archive archive, LeaseAuthority leases, ValueStore values) {
+        this.archive = archive;
+        this.leases = leases;
+        this.values = values;
+    }
+
+    public synchronized void start(Lease lease) {
+        if (!leases.isCurrent(lease)) throw new IllegalStateException("lease is not current");
+        this.lease = lease;
+    }
+
+    public synchronized void loadCatalog(Collection<IndicatorSpec> catalog) {
+        for (IndicatorSpec spec : catalog) {
+            specs.put(spec.indicatorId(), spec);
+            states.putIfAbsent(spec.indicatorId(), operator.create(spec));
+        }
+    }
+
+    /**
+     * Hot add. The producer captures applyCut at this safe point, then replays
+     * Archive history only up to that cut. Events after the cut go through
+     * onEvent(), not replay.
+     */
+    public synchronized ApplyCut addIndicator(IndicatorSpec spec) {
+        StreamCut cut = liveCut;
+        EmaState state = operator.create(spec);
+        archive.replay(cut.recordingId(), 0, cut.nextPosition(), event -> {
+            if (event.inputKey().equals(spec.inputKey())) state.onEvent(event);
+        });
+        specs.put(spec.indicatorId(), spec);
+        states.put(spec.indicatorId(), state);
+        publish(spec, state);
+        return new ApplyCut(cut);
+    }
+
+    /** Live path: one scoped event at a time. */
+    public synchronized void onEvent(MarketEvent event) {
+        liveCut = new StreamCut(liveCut.recordingId(), liveCut.streamId(),
+            event.sessionId(), event.position(), event.nextPosition(), event.eventTimeMillis());
+        for (Map.Entry<String, IndicatorSpec> entry : specs.entrySet()) {
+            IndicatorSpec spec = entry.getValue();
+            if (!spec.inputKey().equals(event.inputKey())) continue;
+            EmaState state = states.get(entry.getKey());
+            state.onEvent(event);
+            publish(spec, state);
+        }
+    }
+
+    public synchronized EngineSnapshot.Snapshot snapshot() {
+        Map<String, EngineSnapshot.IndicatorSnapshot> out = new LinkedHashMap<>();
+        for (Map.Entry<String, EmaState> entry : states.entrySet()) {
+            out.put(entry.getKey(), new EngineSnapshot.IndicatorSnapshot(
+                entry.getKey(), liveCut.eventTimeMillis(), entry.getValue().snapshot()));
+        }
+        return new EngineSnapshot.Snapshot(out, liveCut, System.currentTimeMillis());
+    }
+
+    /**
+     * Restart path: restore state at snapshot.cut, then replay the exact
+     * exclusive gap (snapshot.nextPosition, archiveHead.nextPosition).
+     */
+    public synchronized void restart(EngineSnapshot.Snapshot snapshot, Lease lease) {
+        start(lease);
+        liveCut = snapshot.cut();
+        for (Map.Entry<String, EngineSnapshot.IndicatorSnapshot> entry : snapshot.indicators().entrySet()) {
+            IndicatorSpec spec = specs.get(entry.getKey());
+            if (spec == null) throw new IllegalStateException("missing catalog spec: " + entry.getKey());
+            states.put(entry.getKey(), EmaState.restore(entry.getValue().state()));
+        }
+        StreamCut target = archive.lastCut();
+        if (target.recordingId() == liveCut.recordingId()) {
+            archive.replay(liveCut.recordingId(), liveCut.nextPosition(), target.nextPosition(), event -> {
+                for (Map.Entry<String, IndicatorSpec> entry : specs.entrySet()) {
+                    IndicatorSpec spec = entry.getValue();
+                    if (!spec.inputKey().equals(event.inputKey())) continue;
+                    EmaState state = states.get(entry.getKey());
+                    state.onEvent(event);
+                    publish(spec, state);
+                }
+            });
+        }
+        liveCut = target;
+    }
+
+    public synchronized EmaState state(String indicatorId) {
+        return states.get(indicatorId);
+    }
+
+    public synchronized StreamCut liveCut() {
+        return liveCut;
+    }
+
+    public ValueStore values() {
+        return values;
+    }
+
+    private void publish(IndicatorSpec spec, EmaState state) {
+        if (state.initialized()) {
+            values.publish(lease, spec.indicatorId(), state.value(),
+                liveCut.eventTimeMillis(), state.lastSeq());
+        }
+    }
+}

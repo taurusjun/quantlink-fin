@@ -23,6 +23,7 @@ include(
     ":backend:runtime",
     ":backend:runtime-agent",
     ":backend:runtime-runner",
+    ":backend:indicator-engine",
     ":backend:ors-core",
     ":backend:telemetry",
     ":backend:reconciliation",
