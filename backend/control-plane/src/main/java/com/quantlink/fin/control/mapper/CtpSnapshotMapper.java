@@ -44,6 +44,8 @@ public interface CtpSnapshotMapper {
     Instant latestState(@Param("accountId") String accountId,
                         @Param("kind") String kind);
 
+    String latestTradingDay(@Param("accountId") String accountId);
+
     List<Map<String, Object>> listCtpOpenOrders(@Param("accountId") String accountId);
 
     List<Map<String, Object>> listLocalOpenOrders(@Param("accountId") String accountId);

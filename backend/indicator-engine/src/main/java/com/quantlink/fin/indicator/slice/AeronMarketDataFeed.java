@@ -23,8 +23,8 @@ public final class AeronMarketDataFeed implements MarketDataFeed {
 
     @Override
     public void subscribe(Consumer<MarketEvent> sink) {
-        worker.start();
         this.sink = sink;
+        worker.start();
     }
 
     private volatile Consumer<MarketEvent> sink;

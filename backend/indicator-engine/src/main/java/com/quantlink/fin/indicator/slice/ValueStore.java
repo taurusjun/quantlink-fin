@@ -32,4 +32,12 @@ public final class ValueStore {
     public Value get(String indicatorId) {
         return values.get(indicatorId);
     }
+
+    public Map<String, Value> values() {
+        return Map.copyOf(values);
+    }
+
+    public LeaseAuthority leaseAuthority() {
+        return authority;
+    }
 }

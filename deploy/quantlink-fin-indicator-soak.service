@@ -1,0 +1,16 @@
+[Unit]
+Description=quantlink-fin IndicatorEngine 24h soak monitor
+After=quantlink-fin-indicator-engine.service
+
+[Service]
+Type=simple
+User=quantlink
+Group=quantlink
+ExecStart=/bin/bash -c 'while true; do printf "%s active=%s pid=%s values=" "$(date -Is)" "$(systemctl is-active quantlink-fin-indicator-engine)" "$(systemctl show -p MainPID --value quantlink-fin-indicator-engine)"; journalctl -u quantlink-fin-indicator-engine -n 1 --no-pager -o cat; sleep 300; done'
+StandardOutput=append:/var/log/quantlink-fin/indicator-soak.log
+StandardError=append:/var/log/quantlink-fin/indicator-soak.log
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

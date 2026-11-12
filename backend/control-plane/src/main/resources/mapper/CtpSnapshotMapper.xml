@@ -43,6 +43,10 @@
         WHERE account_id = #{accountId} AND kind = #{kind}
     </select>
 
+    <select id="latestTradingDay" resultType="java.lang.String">
+        SELECT max(trading_day)::text FROM ctp_trade_snapshots WHERE account_id = #{accountId}
+    </select>
+
     <select id="listCtpOpenOrders" resultType="java.util.Map">
         SELECT client_order_id, instrument_id, status, qty, filled_qty, remaining_qty, price
         FROM ctp_order_snapshots

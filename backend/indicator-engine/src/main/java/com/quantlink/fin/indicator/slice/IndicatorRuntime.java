@@ -30,7 +30,10 @@ public final class IndicatorRuntime implements AutoCloseable {
         this.engineId = engineId;
         this.counterpartyId = counterpartyId;
         this.agentId = agentId;
-        this.leases = new RemoteLeaseAuthority(client, counterpartyId, agentId, ttlSeconds);
+        if (!(values.leaseAuthority() instanceof RemoteLeaseAuthority remote)) {
+            throw new IllegalArgumentException("ValueStore must use RemoteLeaseAuthority");
+        }
+        this.leases = remote;
         this.engine = new IndicatorEngine(archive, leases, values);
     }
 
@@ -54,15 +57,19 @@ public final class IndicatorRuntime implements AutoCloseable {
     public synchronized void onEvent(MarketEvent event) {
         engine.onEvent(event);
         if (pendingAck != null && hasReadyValue()) {
-            client.ack(engineId, counterpartyId, "engine-" + engineId + "-" + pendingAck.version,
+            client.ack(engineId, counterpartyId, pendingAck.requestId,
                 pendingAck.deltaId, pendingAck.epoch, pendingAck.version, "READY",
-                pendingAck.checksum, "");
+                pendingAck.checksum, OPERATOR_SET_HASH);
             pendingAck = null;
         }
     }
 
     public synchronized EngineSnapshot.Snapshot snapshot() {
         return engine.snapshot();
+    }
+
+    public java.util.Map<String, ValueStore.Value> values() {
+        return engine.values().values();
     }
 
     public synchronized void renew() {
@@ -77,7 +84,7 @@ public final class IndicatorRuntime implements AutoCloseable {
         for (JsonNode row : rows) {
             JsonNode spec = row.has("spec_json") ? read(row.get("spec_json").asText()) : row;
             String timeframe = spec.path("timeframe").asText("1m");
-            if (!"1m".equals(timeframe)) {
+            if (!"1m".equals(timeframe) && !"1d".equals(timeframe)) {
                 continue;
             }
             out.add(new IndicatorSpec(
@@ -98,19 +105,26 @@ public final class IndicatorRuntime implements AutoCloseable {
             long deltaId = row.path("id").asLong();
             String epoch = row.path("catalog_epoch").asText();
             String checksum = row.path("payload_sha256").asText();
-            client.ack(engineId, counterpartyId, "engine-" + engineId + "-" + version,
-                deltaId, epoch, version, "APPLIED", checksum, "");
-            pendingAck = new PendingAck(deltaId, epoch, version, checksum);
+            String requestId = "engine-" + engineId + "-" + java.util.UUID.randomUUID();
+            client.ack(engineId, counterpartyId, requestId,
+                deltaId, epoch, version, "APPLIED", checksum, OPERATOR_SET_HASH);
+            pendingAck = new PendingAck(deltaId, epoch, version, checksum, requestId);
             catalogVersion = Math.max(catalogVersion, version);
         }
     }
 
     private boolean hasReadyValue() {
-        return catalogVersion > 0;
+        return catalogVersion > 0 && !engine.values().values().isEmpty();
     }
 
-    private record PendingAck(long deltaId, String epoch, long version, String checksum) {
+    private record PendingAck(long deltaId, String epoch, long version, String checksum,
+                              String requestId) {
     }
+
+    // EMA/1 schema hash from the registered operator manifest. The control
+    // plane validates the 64-hex shape; full operator-set verification is P2.
+    private static final String OPERATOR_SET_HASH =
+        "a82e77bacf4987d0decbcbac6efc3b0e9749d90aab3870be2288dafce23b7900";
 
     private static JsonNode read(String json) {
         try {

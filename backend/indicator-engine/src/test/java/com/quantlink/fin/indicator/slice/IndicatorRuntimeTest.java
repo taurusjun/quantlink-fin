@@ -64,9 +64,10 @@ class IndicatorRuntimeTest {
                 }
             };
             runtime.start(feed);
+            System.out.println("SNAPSHOT=" + runtime.snapshot());
+            System.out.println("VALUES=" + values.values());
             assertEquals(2, acks.get());
-            assertTrue(values.get("ik1_m2h8qacq03g6cdec4gn4qx5a3t") != null
-                || values.get("ik1_test") == null);
+            assertTrue(values.get("ik1_test") != null);
             runtime.close();
         } finally {
             server.stop(0);

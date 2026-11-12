@@ -120,22 +120,38 @@ public class CtpVenueReconciler {
     }
 
     private void compareTrades(String accountId, List<String> differences) {
-        String day;
-        try {
-            day = calendar.tradingDayForNow()
-                .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-        } catch (RuntimeException ex) {
-            differences.add("trading calendar unavailable for CTP trade reconciliation");
-            return;
+        String ctpDay = ctpSnapshots.latestTradingDay(accountId);
+        if (ctpDay == null || ctpDay.isBlank()) {
+            try {
+                ctpDay = calendar.tradingDayForNow()
+                    .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            } catch (RuntimeException ex) {
+                differences.add("trading calendar unavailable for CTP trade reconciliation");
+                return;
+            }
         }
-        List<Map<String, Object>> local = ctpSnapshots.listLocalTrades(accountId, day);
-        List<Map<String, Object>> venue = ctpSnapshots.listCtpTrades(accountId, day);
+        List<Map<String, Object>> venue = ctpSnapshots.listCtpTrades(accountId, ctpDay);
+        List<Map<String, Object>> local = ctpSnapshots.listLocalTrades(accountId, ctpDay);
+        String localDay = ctpDay;
+        // Night-session CTP trades carry the next trading day while the local
+        // order/trade row may have been created on the previous calendar day.
+        if (local.isEmpty() && !venue.isEmpty()) {
+            try {
+                localDay = java.time.LocalDate.parse(ctpDay,
+                    java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                    .minusDays(1)
+                    .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+                local = ctpSnapshots.listLocalTrades(accountId, localDay);
+            } catch (RuntimeException ignored) {
+                localDay = ctpDay;
+            }
+        }
         long localQty = local.stream().mapToLong(row -> ((Number) row.get("qty")).longValue()).sum();
         long venueQty = venue.stream().mapToLong(row -> ((Number) row.get("qty")).longValue()).sum();
         if (local.size() != venue.size() || localQty != venueQty) {
-            differences.add("CTP trades day=" + day + " localCount=" + local.size()
-                + " ctpCount=" + venue.size() + " localQty=" + localQty
-                + " ctpQty=" + venueQty);
+            differences.add("CTP trades ctpDay=" + ctpDay + " localDay=" + localDay
+                + " localCount=" + local.size() + " ctpCount=" + venue.size()
+                + " localQty=" + localQty + " ctpQty=" + venueQty);
         }
     }
 

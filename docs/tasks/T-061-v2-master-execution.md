@@ -335,6 +335,10 @@ feat(indicator): T-059 P2 ...
 | 2026-11-12 | 190 最终验证 | PASS | 5 services active、18 张 indicator 表、V2 quote 双 venue、OrderSysID=118156 |
 | 2026-11-12 | I-P2 catalog/lease/ACK | DONE（core） | create/idempotent/outbox/delta/ACK/lease/engine 9001；P3 runtime 待接 |
 | 2026-11-12 | I-P3 runtime / 1d | DONE（code/test） | HTTP client/lease/ACK/catalog + 1d state + gate + Aeron live/V2 decode/Archive replay/ACK READY 测试通过；生产 24h/真实 feed 待验收 |
+| 2026-11-12 | IndicatorEngine 部署 | PASS | systemd 9001/1100，EMA13 ValueKV，PITR epoch 6->7 |
+| 2026-11-12 | 夜盘 trade-day 对账 | FIXED | CTP snapshot day authoritative；preview 不再报 CTP trades day 20261113 |
+| 2026-11-12 | CTP 异步拒单 | PASS | 900000000037 REJECTED with CTP ErrorID/ErrorMsg |
+| 2026-11-12 | 24h soak | RUNNING | indicator-soak.service started |
 | 2026-11-12 | I-P0 | PARTIAL | manifest + canonical indicatorId done；recording fixture/隔离待补 |
 
 ## 9. 第一批执行
