@@ -328,6 +328,7 @@ feat(indicator): T-059 P2 ...
 | 2026-11-12 | V-C3 | PARTIAL | Replay V2 上下文/1011/9xxx gate done；真实 Archive 联调待接 |
 | 2026-11-12 | I-TR-D6 | PARTIAL | TradingCalendar + DailyBar 日夜盘/周末/节假日/15:00/partial 基线 done；完整 barCut 集成待接 |
 | 2026-11-12 | V-D | PARTIAL | VenuePorts 接口/内存 registry/异步 submit/stale/health 测试 done；DB 实现待接 |
+| 2026-11-12 | 全部已提交 | DONE | `587a4ae..59b0349`，已推送 origin/main |
 | 2026-11-12 | I-P0 | PARTIAL | manifest + canonical indicatorId done；recording fixture/隔离待补 |
 
 ## 9. 第一批执行
