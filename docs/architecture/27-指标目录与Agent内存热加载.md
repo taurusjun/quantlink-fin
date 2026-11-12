@@ -582,6 +582,214 @@ Publisher 只读 outbox 发送 catalog delta。
 
 否则会出现 DB 已改、IndicatorEngine 未收到，或 IndicatorEngine 收到旧版本。
 
+### 7.6 新增指标从 DB 到 IndicatorEngine 的时序
+
+前提：新增指标必须走控制面 API，不能只对 `indicator` 表做裸 `INSERT`。
+
+```text
+管理面/API
+  -> DB 事务：
+       INSERT indicator
+       UPDATE indicator_catalog_state (version + 1)
+       INSERT indicator_catalog_outbox (event = CREATE)
+     COMMIT
+  -> Catalog Builder 读取 outbox
+  -> 校验、生成 canonicalSpec/indicatorId/displayName/warmupRef
+  -> 构建 CatalogDelta
+  -> 发送 CATALOG_DELTA 到目标 IndicatorEngine
+  -> Engine 接收线程校验
+  -> 预取 warmup artifact
+  -> 将 ApplyAdd 放入 producer 有界队列
+  -> producer 在两次 tick 之间创建 State、恢复 warmup、加入 RouteIndex
+  -> 原子切换 CatalogPlan
+  -> ACK APPLIED
+  -> key 状态 WARMUP
+  -> 样本足够后 READY
+```
+
+#### 1. DB 写入
+
+推荐表：
+
+```sql
+indicator (
+  indicator_id,
+  counterparty_id,
+  operator_code,
+  operator_version,
+  inputs_json,
+  params_json,
+  timeframe,
+  display_name,
+  warmup_ref,
+  enabled,
+  spec_hash
+)
+
+indicator_catalog_state (
+  counterparty_id PRIMARY KEY,
+  catalog_epoch,
+  catalog_version,
+  checksum
+)
+
+indicator_catalog_outbox (
+  id,
+  counterparty_id,
+  event_type,       -- CREATE / UPDATE / DELETE / DISABLE / ENABLE
+  indicator_id,
+  payload_json,
+  status,           -- PENDING / PUBLISHED / APPLIED / FAILED
+  attempts,
+  next_retry_at,
+  created_at
+)
+```
+
+事务必须同时写指标和 outbox。  
+只写 `indicator` 不写 outbox，Engine 不会知道。
+
+#### 2. Catalog Builder
+
+Builder 负责：
+
+```text
+校验 operator/version 存在
+生成 canonicalSpec
+生成 indicatorId/displayName
+校验 inputs 同 counterparty/exchange
+校验 key 是否重复
+生成 warmupRef
+构建 delta
+签名
+发送
+```
+
+如果使用已有 operator：
+
+```text
+EMA / PAIR_SPREAD / OPT_ATM_IV 已存在
+-> 可以热加载
+```
+
+如果是新 operator 代码：
+
+```text
+OperatorRegistry 中不存在
+-> 拒绝 delta，errorCode=OPERATOR_NOT_FOUND
+-> 先发布新 operator，再新增指标
+```
+
+#### 3. Engine 接收线程
+
+接收线程只做不可变准备工作：
+
+```text
+1. 校验 delta/baseVersion/checksum/签名
+2. 校验 indicatorId 与 canonicalSpec 一致
+3. 校验 operator/version 存在
+4. 校验 inputs 属于本 counterparty
+5. 校验订阅上限和资源上限
+6. 预取 warmup artifact 到本地缓存
+7. 构建不可变 PreparedSpec
+8. 放入 producer 的 ApplyAdd 队列
+```
+
+接收线程不能：
+
+```text
+创建可变 IndicatorState
+回放 warmup 到 State
+修改 RouteIndex
+修改 ValueKV
+```
+
+这些必须由 producer 线程在安全点执行。
+
+#### 4. Producer 应用
+
+```text
+ApplyAdd(spec, warmupArtifact)
+  -> createState(spec)
+  -> restoreWarmup/回放
+  -> 加入 RouteIndex
+  -> 加入 SubscriptionManager 引用
+  -> 切换 CatalogPlan
+  -> ValueKV 写入 WARMUP 占位
+  -> ACK APPLIED
+```
+
+warmup 完成后：
+
+```text
+WARMUP -> OK
+```
+
+样本不足：
+
+```text
+保持 WARMUP
+策略禁止新开仓
+```
+
+#### 5. ACK 与重试
+
+```text
+APPLIED   plan 已生效
+READY     key 已有有效值
+REJECTED  整批拒绝，旧 plan 不变
+```
+
+ACK 丢失时：
+
+```text
+控制面按 deltaId 重发
+Engine 按 deltaId 幂等
+```
+
+outbox 状态：
+
+```text
+PENDING -> PUBLISHED -> APPLIED
+                    -> FAILED（可重试）
+```
+
+#### 6. Engine 离线
+
+```text
+outbox 保持 PENDING/PUBLISHED
+Engine 重连后比较 catalogVersion
+版本相同 -> 无需动作
+版本落后 -> 拉全量 snapshot
+版本跳跃 -> 拉全量 snapshot
+```
+
+不能只补发增量而不校验 baseVersion。
+
+#### 7. 直接 SQL 的情况
+
+如果运维直接 `INSERT indicator`：
+
+```text
+必须同时写 outbox
+或者触发一次 catalog rebuild
+```
+
+否则 Engine 不会加载。  
+推荐禁止生产环境裸 SQL 写指标表，统一走 API。
+
+#### 8. 新增的可见性
+
+新指标创建后：
+
+```text
+策略向导可见
+但 key 状态可能是 WARMUP
+策略可绑定，但新开仓必须等 OK
+```
+
+不能创建后立即假设可交易。
+
 ## 8. IndicatorEngine 启动与本地恢复
 
 ### 8.1 启动流程
