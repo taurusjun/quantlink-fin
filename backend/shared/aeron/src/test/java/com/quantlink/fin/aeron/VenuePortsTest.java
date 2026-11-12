@@ -1,0 +1,70 @@
+package com.quantlink.fin.aeron;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class VenuePortsTest {
+    private static final VenuePorts.VenueDescriptor SIMNOW =
+        new VenuePorts.VenueDescriptor("SIMNOW",
+            Set.of(VenuePorts.Capability.MD, VenuePorts.Capability.ORDER));
+    private static final VenuePorts.VenueDescriptor SIMVENUE =
+        new VenuePorts.VenueDescriptor("SIMVENUE",
+            Set.of(VenuePorts.Capability.MD, VenuePorts.Capability.ORDER,
+                VenuePorts.Capability.REPLAY));
+
+    @Test
+    void registryIsFailClosedAndCapabilityFiltered() {
+        VenuePorts.InMemoryRegistry registry =
+            new VenuePorts.InMemoryRegistry(List.of(SIMNOW, SIMVENUE));
+        assertEquals("SIMNOW", registry.require("SIMNOW").venueId());
+        assertEquals(1, registry.list(VenuePorts.Capability.REPLAY).size());
+        assertThrows(IllegalArgumentException.class, () -> registry.require("UNKNOWN"));
+        assertFalse(registry.list(VenuePorts.Capability.OPTION_CHAIN).iterator().hasNext());
+    }
+
+    @Test
+    void executionSubmissionIsAsyncAndDoesNotClaimFill() {
+        VenuePorts.VenueExecutionPort port = new VenuePorts.VenueExecutionPort() {
+            @Override
+            public VenuePorts.OrderSubmission submit(String venueId, String requestId) {
+                return new VenuePorts.OrderSubmission(requestId, true);
+            }
+
+            @Override
+            public VenuePorts.CancelSubmission cancel(String venueId, String requestId) {
+                return new VenuePorts.CancelSubmission(requestId, true);
+            }
+        };
+        VenuePorts.OrderSubmission submission = port.submit("SIMNOW", "req-1");
+        assertTrue(submission.acceptedForPublication());
+        assertEquals("req-1", submission.requestId());
+    }
+
+    @Test
+    void accountSnapshotCarriesStaleFlag() {
+        Instant asOf = Instant.parse("2026-11-12T12:00:00Z");
+        VenuePorts.Snapshot<VenuePorts.AccountSnapshot> snapshot =
+            new VenuePorts.Snapshot<>(
+                new VenuePorts.AccountSnapshot("TEST-001", 1, 1, asOf), asOf, true);
+        assertTrue(snapshot.stale());
+        assertEquals("TEST-001", snapshot.value().accountId());
+    }
+
+    @Test
+    void healthPortExposesSessionAndFencing() {
+        VenuePorts.VenueHealthPort port = (venueId, accountId, orsId) ->
+            new VenuePorts.VenueSession(venueId, accountId, orsId, 77, 3, 1001,
+                "READY", Instant.now());
+        VenuePorts.VenueSession session = port.session("SIMNOW", "TEST-001", "ors-1");
+        assertEquals(77, session.sourceSessionId());
+        assertEquals(1001, session.fencingToken());
+    }
+}
