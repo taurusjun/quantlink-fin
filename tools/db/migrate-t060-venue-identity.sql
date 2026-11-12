@@ -20,7 +20,7 @@ SET position_channel = 'aeron:ipc', position_stream = 2006
 WHERE ors_id = 'ors-simnow-test-001' AND position_stream = 0;
 
 UPDATE ors_instances
-SET position_channel = 'aeron:ipc', position_stream = 2007
+SET position_channel = 'aeron:ipc', position_stream = 2013
 WHERE ors_id = 'ors-shengli-test-shengli' AND position_stream = 0;
 
 -- SimVenue does not publish a CTP position stream; keep 0 explicitly.

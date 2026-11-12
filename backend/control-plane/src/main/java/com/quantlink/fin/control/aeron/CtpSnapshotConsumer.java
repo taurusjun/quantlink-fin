@@ -118,12 +118,14 @@ public class CtpSnapshotConsumer {
 
     private void applyOrders(String account, long timestamp) {
         List<CtpSnapshotService.OrderRow> rows = orders.remove(account);
-        if (rows != null) snapshots.replaceOrders(account, rows, timestamp);
+        // The end-of-snapshot sentinel must publish an empty authoritative set
+        // too; otherwise an account with zero open orders never records state.
+        snapshots.replaceOrders(account, rows == null ? List.of() : rows, timestamp);
     }
 
     private void applyTrades(String account, long timestamp) {
         List<CtpSnapshotService.TradeRow> rows = trades.remove(account);
-        if (rows != null) snapshots.replaceTrades(account, rows, timestamp);
+        snapshots.replaceTrades(account, rows == null ? List.of() : rows, timestamp);
     }
 
     private static String trim(String value) {

@@ -6,7 +6,7 @@ VALUES
  ('ors-simnow-test-001', 'agent-simnow-01', 'SIMNOW', 'TEST-001', 'CTP', 'runtime-agent:agent-simnow-01',
   'STOPPED', 1000, 2100, 2101, 2102, 2103, 1100, 2006, 'runtime-agent:agent-simnow-01', null),
  ('ors-shengli-test-shengli', 'agent-shengli-01', 'SIMSHENGLI', 'TEST-SHENGLI', 'CTP',
-  'runtime-agent:agent-shengli-01', 'STOPPED', 0, 2110, 2111, 2112, 2113, 1110, 2007,
+  'runtime-agent:agent-shengli-01', 'STOPPED', 0, 2110, 2111, 2112, 2113, 1110, 2013,
   'runtime-agent:agent-shengli-01', null)
 ON CONFLICT (ors_id) DO UPDATE SET
   status=EXCLUDED.status,

@@ -131,7 +131,9 @@ public class ManualOrderPublisher {
             .routeId(route.routeId())
             .fencingToken(route.fencingToken())
             .requestId(requestId == null ? "" : requestId)
-            .strategyKey(strategyKey == null ? "" : strategyKey);
+            .strategyKey(strategyKey == null ? "" : strategyKey)
+            .counterpartyId(route.venueId())
+            .environment("SHADOW");
         Publication target = targetPublication(route.orderChannel(), route.orderStream(), true);
         if (target == null || !target.isConnected()) {
             return new Result(false, 0);
@@ -161,18 +163,20 @@ public class ManualOrderPublisher {
         if (!enabled()) {
             return new Result(false, 0);
         }
+        RouteInfo cancelRoute = routeInfo(accountId);
+        if (cancelRoute == null) {
+            log.error("no RUNNING ORS route for cancel account={}", accountId);
+            return new Result(false, 0);
+        }
         CancelRequestV2Encoder encoder = new CancelRequestV2Encoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
             .clientOrderId(clientOrderId)
             .instrumentId(instrumentId)
             .accountId(accountId == null ? "TEST-001" : accountId)
             .timestamp(System.nanoTime())
-            .requestId(java.util.UUID.randomUUID().toString());
-        RouteInfo cancelRoute = routeInfo(accountId);
-        if (cancelRoute == null) {
-            log.error("no RUNNING ORS route for cancel account={}", accountId);
-            return new Result(false, 0);
-        }
+            .requestId(java.util.UUID.randomUUID().toString())
+            .counterpartyId(cancelRoute.venueId())
+            .environment("SHADOW");
         Publication target = targetPublication(cancelRoute.cancelChannel(),
             cancelRoute.cancelStream(), false);
         if (target == null || !target.isConnected()) {

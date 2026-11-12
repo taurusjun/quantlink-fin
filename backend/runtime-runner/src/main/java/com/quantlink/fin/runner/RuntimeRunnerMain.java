@@ -470,7 +470,15 @@ public final class RuntimeRunnerMain {
                         orderGateway.submit(sized);
                         metrics.recordOrder(orderStart);
                     } catch (Exception ex) {
-                        log.error("[runner] order rejected", ex);
+                        String message = ex.getMessage() == null ? "" : ex.getMessage();
+                        if (message.startsWith("reconciliation gate is not passed")) {
+                            if (!throttled("RECON:" + intent.instrumentId() + ":" + intent.side(),
+                                    30_000L)) {
+                                log.warn("[runner] order rejected: {}", message);
+                            }
+                        } else {
+                            log.error("[runner] order rejected", ex);
+                        }
                     }
                 }
                 return;
@@ -509,9 +517,13 @@ public final class RuntimeRunnerMain {
         }
 
         private boolean throttled(String key) {
+            return throttled(key, throttleMillis);
+        }
+
+        private boolean throttled(String key, long minMillis) {
             long now = System.currentTimeMillis();
             Long previous = lastSent.get(key);
-            if (previous != null && now - previous < throttleMillis) {
+            if (previous != null && now - previous < Math.max(minMillis, throttleMillis)) {
                 return true;
             }
             lastSent.put(key, now);

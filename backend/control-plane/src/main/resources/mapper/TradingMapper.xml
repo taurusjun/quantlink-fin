@@ -121,7 +121,7 @@
     </select>
 
     <select id="findAccount" resultType="java.util.Map">
-        SELECT id, available, active FROM accounts WHERE id = #{accountId}
+        SELECT id, balance, available, margin, active FROM accounts WHERE id = #{accountId}
     </select>
 
     <select id="findSystemState" resultType="java.lang.String">

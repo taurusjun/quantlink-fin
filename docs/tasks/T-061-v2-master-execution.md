@@ -329,7 +329,9 @@ feat(indicator): T-059 P2 ...
 | 2026-11-12 | I-TR-D6 | PARTIAL | TradingCalendar + DailyBar 日夜盘/周末/节假日/15:00/partial 基线 done；完整 barCut 集成待接 |
 | 2026-11-12 | V-D | PARTIAL | VenuePorts 接口/内存 registry/异步 submit/stale/health 测试 done；DB 实现待接 |
 | 2026-11-12 | I-TR-R1 | DONE（unit） | AQJ1/CRC32C/PREPARED/APPLIED/torn tail/checkpoint 测试通过；engine 接入待接 |
-| 2026-11-12 | 全部已提交 | DONE | `587a4ae..HEAD`，已推送 origin/main |
+| 2026-11-12 | 190 重部署 | DONE | schema reset、position 2013、CTP/SimVenue/control-plane 已切换；见 evidence |
+| 2026-11-12 | 真实 OrderSysID | PASS | 900000000035 FILLED, exchange_order_id=118156 |
+| 2026-11-12 | 日志止血 | DONE | 1.2GB -> 19MB；Pair gate 日志 30s 节流 |
 | 2026-11-12 | I-P0 | PARTIAL | manifest + canonical indicatorId done；recording fixture/隔离待补 |
 
 ## 9. 第一批执行

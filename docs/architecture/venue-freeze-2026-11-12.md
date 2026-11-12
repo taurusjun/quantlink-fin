@@ -34,7 +34,7 @@ SimVenue --account  = SIMVENUE-001
 | venueId | MD | order | cancel | update | trade | position |
 |---|---:|---:|---:|---:|---:|---:|
 | SIMNOW | 1100 | 2100 | 2101 | 2102 | 2103 | 2006 |
-| SIMSHENGLI | 1110 | 2110 | 2111 | 2112 | 2113 | 2007（迁移后） |
+| SIMSHENGLI | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 |
 | SIMVENUE | 1001 | 3140 | 3141 | 3142 | 3143 | 0 |
 
 规则：
@@ -42,7 +42,7 @@ SimVenue --account  = SIMVENUE-001
 ```text
 同一 (channel, stream, writerRole) 只能一个 writer
 MD reader 可共享，但必须按 venueId scope
-position 2006 拆分完成前只允许一个 CTP 写
+position 2006 拆分完成前只允许一个 CTP 写；Shengli 用 2013，2007 是 account snapshot
 replay 发布只允许 9001-9999
 ```
 
@@ -113,7 +113,7 @@ abi/sbe/quantlink-fin-sbe.xml
 1994423e0ec79737a9b6aadc8245010284cdc3572eab5016e20271e1722e47be
 
 docs/tasks/T-060-venue-integration-migration.md
-803c411590d0082f0c83a0b48058ff8cc07d6ffadb26fc954a5b0265d55c15ba
+457e71f59c66f1bdab4039569a0c52357fd6f63626d5a99b6d8bcc3dd1fa0401
 
 docs/testing/T-060-venue-acceptance.md
 e4a0f2dea831cb2538ac7393aa5acf9b821a226651a5bd2744a3bb7b66322710
@@ -122,7 +122,7 @@ docs/testing/T-059-test-remediation.md
 6de1b6369cd092342afd7696e6eb3d9c3a97824c835bef713886fb0c21d7323e
 
 docs/tasks/T-061-v2-master-execution.md
-5aaf74a568318aca0e6ed97799bd723c42a13c5e3a86d5d503b8b2ed79fb8784
+2870f59f72e276daae94f9fbd9508ac20735623ddfe71954db82e24cdb05cfdf
 ```
 
 ## 5. 变更控制

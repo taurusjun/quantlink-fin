@@ -864,7 +864,6 @@ public final class PairSpreadRunner {
             metrics.recordOrder(orderStart);
             return id;
         } catch (Exception ex) {
-            log.error("[pair] submit failed {}", instrument, ex);
             String message = String.valueOf(ex.getMessage());
             if (message.contains("reconciliation gate")) {
                 long now = System.currentTimeMillis();
@@ -872,6 +871,9 @@ public final class PairSpreadRunner {
                     return null;
                 }
                 lastReconciliationAlertAt = now;
+                log.warn("[pair] submit rejected: {}", message);
+            } else {
+                log.error("[pair] submit failed {}", instrument, ex);
             }
             alert(instrument, side, price, "PAIR order rejected: " + message, 0);
             return null;

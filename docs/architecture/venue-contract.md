@@ -103,6 +103,8 @@ SIMNOW       1100
 SIMSHENGLI   1110
 SIMVENUE     1001
 SIMVENUE-RPL 1011（仅测试 replay 预留，不是生产 MD）
+
+注意：2007 是 account snapshot，不可被 position 复用。
 ```
 
 禁止按 `venueType` 推导；禁止代码回退 1001。

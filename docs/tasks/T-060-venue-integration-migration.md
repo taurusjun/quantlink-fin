@@ -92,7 +92,7 @@ ORS 显式配置优先于 descriptor 默认值
 | venueId | accountId | orsId | adapter | MD | order | cancel | update | trade | position | 状态 |
 |---|---|---|---:|---:|---:|---:|---:|---:|---|
 | SIMNOW | TEST-001 | ors-simnow-test-001 | CTP_CPP | 1100 | 2100 | 2101 | 2102 | 2103 | 2006 | RUNNING |
-| SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP_CPP | 1110 | 2110 | 2111 | 2112 | 2113 | 2006 | HALTED |
+| SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP_CPP | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 | HALTED |
 | SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM_JAVA | 1001 | 3140 | 3141 | 3142 | 3143 | n/a | RUNNING |
 
 这是当前基线，不是建议值。迁移任务必须先读这张表，再改配置；不能反过来按文档批量重排。
@@ -102,7 +102,7 @@ ORS 显式配置优先于 descriptor 默认值
 ```text
 1. SIMNOW 与 SIMSHENGLI 都写 position_stream=2006 / aeron:ipc
    两个 CTP 同时启动时，position 会交叉归因。
-   解决：拆为 2006(SIMNOW) / 2007(SIMSHENGLI)，或消息强制带 venueId 并由 consumer 严格 scope。
+   解决：拆为 2006(SIMNOW) / 2013(SIMSHENGLI)；2007 是 account snapshot，不可占用。
    在拆分完成前，只允许一个 CTP 写 2006。
 
 2. SimVenue 的 MD=1001 是模拟行情；SimNow MD=1100，Shengli MD=1110
@@ -257,7 +257,7 @@ replay 发布不落 live stream
 ### B Stream/ORS 迁移
 
 - [ ] 读取现有 3 个 ORS 行，不按 venueType 重排
-- [ ] position 2006 拆分：SimNow 2006 / Shengli 2007
+- [ ] position 拆分：SimNow 2006 / Shengli 2013（2007 是 account snapshot）
 - [ ] 双订阅旧/新 position stream
 - [ ] 迁移 ORS 行并校验 adapter 参数一致性
 - [ ] 在途订单/回报处理
