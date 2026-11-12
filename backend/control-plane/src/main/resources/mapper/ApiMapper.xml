@@ -56,6 +56,11 @@
         FROM positions p ORDER BY p.account_id, p.instrument_id
     </select>
 
+    <select id="listPositionLedger" resultType="java.util.Map">
+        SELECT account_id, instrument_id, long_qty, short_qty
+        FROM position_ledger ORDER BY account_id, instrument_id
+    </select>
+
     <select id="listOrders" resultType="java.util.Map">
         SELECT client_order_id, account_id, instrument_id, side, offset_flag, price, qty,
                filled_qty, status, source, venue, created_at

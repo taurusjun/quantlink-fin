@@ -16,6 +16,9 @@ import com.quantlink.fin.sim.SimOrderCodec;
 import com.quantlink.fin.sim.SimOrderRequest;
 import com.quantlink.fin.sim.SimOrderStatus;
 import com.quantlink.fin.sim.SimOrderUpdate;
+import com.quantlink.fin.sbe.MessageHeaderEncoder;
+import com.quantlink.fin.sbe.PositionSnapshotV2Encoder;
+import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.sim.SimSide;
 import com.quantlink.fin.sim.SimTimeInForce;
 import io.aeron.Aeron;
@@ -50,6 +53,7 @@ public final class SimVenueGateway implements AutoCloseable {
         int tradeStream,
         String mdChannel,
         int mdStream,
+        int positionStream,
         Path snapshotFile,
         Path journalFile,
         Path healthFile
@@ -64,8 +68,10 @@ public final class SimVenueGateway implements AutoCloseable {
     private final Subscription cancelRequests;
     private final Publication orderUpdates;
     private final Publication trades;
+    private final Publication positionSnapshots;
     private final AccountSnapshotPublisher accountSnapshots;
     private long lastAccountSnapshotAt;
+    private long lastPositionSnapshotAt;
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[8192]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
     private static final int RECENT_ORDER_LIMIT = 10_000;
@@ -105,6 +111,8 @@ public final class SimVenueGateway implements AutoCloseable {
         this.cancelRequests = aeron.addSubscription(config.cancelChannel(), config.cancelStream());
         this.orderUpdates = aeron.addPublication(config.updateChannel(), config.updateStream());
         this.trades = aeron.addPublication(config.tradeChannel(), config.tradeStream());
+        this.positionSnapshots = aeron.addPublication(AeronStreams.CHANNEL,
+            config.positionStream() > 0 ? config.positionStream() : AeronStreams.SIMVENUE_POSITION_SNAPSHOT);
         this.accountSnapshots = new AccountSnapshotPublisher(aeron);
         seedRecentOrders();
     }
@@ -145,7 +153,61 @@ public final class SimVenueGateway implements AutoCloseable {
         }, fragmentLimit);
         writeHealth();
         publishAccountSnapshot();
+        publishPositionSnapshot();
         return work + orders[0] + cancels[0];
+    }
+
+    private void publishPositionSnapshot() {
+        long now = System.currentTimeMillis();
+        if (now - lastPositionSnapshotAt < 1000) return;
+        lastPositionSnapshotAt = now;
+        long nowNanos = now * 1_000_000L;
+        String snapshotId = String.valueOf(nowNanos);
+        for (SimExchange.SimPosition position : exchange.positionsSnapshot()) {
+            int net = position.netQty();
+            int longQty = Math.max(0, net);
+            int shortQty = Math.max(0, -net);
+            PositionSnapshotV2Encoder encoder = new PositionSnapshotV2Encoder()
+                .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
+                .accountId(config.accountId())
+                .instrumentId(position.instrumentId())
+                .longQty(longQty)
+                .shortQty(shortQty)
+                .todayLong(Math.max(0, position.todayLong()))
+                .todayShort(Math.max(0, position.todayShort()))
+                .yesterdayLong(Math.max(0, position.yesterdayLong()))
+                .yesterdayShort(Math.max(0, position.yesterdayShort()))
+                .avgPrice(position.avgPrice())
+                .timestamp(nowNanos)
+                .longAvgPrice(position.avgPrice())
+                .shortAvgPrice(position.avgPrice())
+                .exchange("SHFE")
+                .counterpartyId(config.venueId())
+                .deploymentId(0)
+                .deploymentGeneration(0)
+                .orderEpoch(0)
+                .fencingToken(config.fencingToken())
+                .settlementPrice(0)
+                .environment("SHADOW")
+                .snapshotId(snapshotId)
+                .source(com.quantlink.fin.sbe.DataSource.SIM);
+            long result = positionSnapshots.offer(buffer, 0, encoder.encodedLength());
+            if (result < 0) {
+                log.warn("[sim-venue] position snapshot offer failed: {}", result);
+                return;
+            }
+        }
+        PositionSnapshotV2Encoder end = new PositionSnapshotV2Encoder()
+            .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
+            .accountId(config.accountId())
+            .instrumentId("")
+            .timestamp(nowNanos)
+            .counterpartyId(config.venueId())
+            .fencingToken(config.fencingToken())
+            .environment("SHADOW")
+            .snapshotId(snapshotId)
+            .source(com.quantlink.fin.sbe.DataSource.SIM);
+        positionSnapshots.offer(buffer, 0, end.encodedLength());
     }
 
     private void publishAccountSnapshot() {
@@ -410,6 +472,7 @@ public final class SimVenueGateway implements AutoCloseable {
         cancelRequests.close();
         orderUpdates.close();
         trades.close();
+        positionSnapshots.close();
         accountSnapshots.close();
     }
 }

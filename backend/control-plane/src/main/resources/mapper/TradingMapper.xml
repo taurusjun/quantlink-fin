@@ -115,6 +115,13 @@
             short_avg_price = EXCLUDED.short_avg_price, updated_at = now()
     </insert>
 
+    <select id="findPositionLedgerState" resultType="java.util.Map">
+        SELECT long_qty, short_qty, today_long, today_short,
+               yesterday_long, yesterday_short, avg_price
+        FROM position_ledger
+        WHERE account_id = #{accountId} AND instrument_id = #{instrumentId}
+    </select>
+
     <select id="findInstrument" resultType="java.util.Map">
         SELECT id, exchange, tick_size, lot_size, multiplier, instrument_type, active
         FROM instruments WHERE id = #{instrumentId}

@@ -55,13 +55,19 @@ public final class IndicatorRuntimeMain {
         System.out.println("[indicator-engine] started engine=" + engineId
             + " counterparty=" + counterparty + " md=" + mdStream);
         long lastLog = 0;
-        while (!Thread.currentThread().isInterrupted()) {
-            Thread.sleep(1_000);
-            if (System.currentTimeMillis() - lastLog > 30_000) {
-                lastLog = System.currentTimeMillis();
-                runtime.renew();
-                System.out.println("[indicator-engine] values=" + runtime.values());
+        try {
+            while (!Thread.currentThread().isInterrupted()) {
+                Thread.sleep(1_000);
+                if (System.currentTimeMillis() - lastLog > 30_000) {
+                    lastLog = System.currentTimeMillis();
+                    runtime.renew();
+                    System.out.println("[indicator-engine] values=" + runtime.values());
+                }
             }
+        } catch (RuntimeException ex) {
+            System.err.println("[indicator-engine] fatal: " + ex.getMessage()
+                + "; exiting for systemd restart");
+            System.exit(1);
         }
     }
 }

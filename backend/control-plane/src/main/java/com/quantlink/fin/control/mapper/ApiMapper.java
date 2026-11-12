@@ -25,6 +25,8 @@ public interface ApiMapper {
 
     List<Map<String, Object>> listPositions();
 
+    List<Map<String, Object>> listPositionLedger();
+
     List<Map<String, Object>> listOrders();
 
     Map<String, Object> orderCounts(@Param("startTs") Timestamp startTs,

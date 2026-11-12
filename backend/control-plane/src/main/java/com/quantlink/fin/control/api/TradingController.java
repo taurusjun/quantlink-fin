@@ -478,7 +478,7 @@ public class TradingController {
         int yesterdayLong = 0;
         int yesterdayShort = 0;
         if (!instruments.isEmpty()) {
-            List<Map<String, Object>> posRows = mapper.findPositionState(
+            List<Map<String, Object>> posRows = mapper.findPositionLedgerState(
                 request.accountId(), request.instrumentId());
             if (!posRows.isEmpty()) {
                 Map<String, Object> pos = posRows.get(0);

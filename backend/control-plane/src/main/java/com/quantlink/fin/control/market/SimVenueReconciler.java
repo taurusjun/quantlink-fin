@@ -180,7 +180,7 @@ public class SimVenueReconciler implements VenueReconciler {
         }
 
         Map<String, Integer> localPositions = new LinkedHashMap<>();
-        for (Map<String, Object> position : mapper.listPositions()) {
+        for (Map<String, Object> position : mapper.listPositionLedger()) {
             if (!accountId.equals(String.valueOf(position.get("account_id")))) continue;
             localPositions.put(String.valueOf(position.get("instrument_id")),
                 ((Number) position.get("long_qty")).intValue()

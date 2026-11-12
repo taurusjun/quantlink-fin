@@ -444,9 +444,8 @@ public final class AeronOrderGateway implements OrderGateway {
         if (Boolean.TRUE.equals(risk.get("reduceOnly"))) {
             throw new IllegalStateException("system is in reduce-only mode");
         }
-        if ("SIMVENUE".equals(String.valueOf(risk.get("venueId")))
-            && Boolean.FALSE.equals(risk.get("venueAvailable"))) {
-            throw new IllegalStateException("Sim Venue is unavailable or stale for account "
+        if (Boolean.FALSE.equals(risk.get("venueAvailable"))) {
+            throw new IllegalStateException("venue is unavailable or stale for account "
                 + risk.get("accountId"));
         }
         boolean calendarRequired = !Boolean.FALSE.equals(risk.get("calendarRequired"));

@@ -320,7 +320,7 @@ descriptor 默认流 < ORS 显式覆盖
 ```text
 SIMNOW       MD 1100  order 2100  cancel 2101  update 2102  trade 2103  position 2006
 SIMSHENGLI   MD 1110  order 2110  cancel 2111  update 2112  trade 2113  position 2013
-SIMVENUE     MD 1001  order 3140  cancel 3141  update 3142  trade 3143  position n/a
+SIMVENUE     MD 1001  order 3140  cancel 3141  update 3142  trade 3143  position 2014
 ```
 
 保留区间（只做规划）：

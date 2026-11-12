@@ -339,6 +339,8 @@ feat(indicator): T-059 P2 ...
 | 2026-11-12 | 夜盘 trade-day 对账 | FIXED | CTP snapshot day authoritative；preview 不再报 CTP trades day 20261113 |
 | 2026-11-12 | CTP 异步拒单 | PASS | 900000000037 REJECTED with CTP ErrorID/ErrorMsg |
 | 2026-11-12 | 24h soak | RUNNING | indicator-soak.service started |
+| 2026-11-13 | SimVenue clean retest | PASS | positions=6 / ledger=6 / strategy_positions=2 / venue recon passed=true |
+| 2026-11-13 | 统一接入收口 | DONE | SimVenue position 2014 + VenueReconciliationRouter + 无 SIMVENUE 字面量核心分支 |
 | 2026-11-12 | I-P0 | PARTIAL | manifest + canonical indicatorId done；recording fixture/隔离待补 |
 
 ## 9. 第一批执行

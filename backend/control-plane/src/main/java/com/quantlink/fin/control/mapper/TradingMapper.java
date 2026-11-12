@@ -70,6 +70,9 @@ public interface TradingMapper {
     List<Map<String, Object>> findPositionState(@Param("accountId") String accountId,
                                                 @Param("instrumentId") String instrumentId);
 
+    List<Map<String, Object>> findPositionLedgerState(@Param("accountId") String accountId,
+                                                      @Param("instrumentId") String instrumentId);
+
     int upsertPosition(@Param("accountId") String accountId,
                        @Param("instrumentId") String instrumentId,
                        @Param("longQty") int longQty,

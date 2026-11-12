@@ -10,7 +10,7 @@ import com.quantlink.fin.control.market.StrategyRuntimeCache;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.server.ResponseStatusException;
 import com.quantlink.fin.control.market.SimLocalVenueReconciler;
-import com.quantlink.fin.control.market.SimVenueReconciler;
+import com.quantlink.fin.control.market.VenueReconciliationRouter;
 import com.quantlink.fin.control.market.CtpVenueReconciler;
 import com.quantlink.fin.control.market.VenueReconciler;
 import com.quantlink.fin.control.market.StrategyPositionService;
@@ -38,7 +38,7 @@ public class StrategyRuntimeController {
     private final StrategyOrderMapper orders;
     private final ReconciliationController reconciliation;
     private final SimLocalVenueReconciler venueReconciler;
-    private final SimVenueReconciler simVenueReconciler;
+    private final VenueReconciliationRouter venueReconciliationRouter;
     private final CtpVenueReconciler ctpVenueReconciler;
     private final TradingCalendarService tradingCalendar;
     private final MarketDataService marketData;
@@ -54,7 +54,7 @@ public class StrategyRuntimeController {
                                      StrategyOrderMapper orders,
                                      ReconciliationController reconciliation,
                                      SimLocalVenueReconciler venueReconciler,
-                                     SimVenueReconciler simVenueReconciler,
+                                     VenueReconciliationRouter venueReconciliationRouter,
                                      CtpVenueReconciler ctpVenueReconciler,
                                      TradingCalendarService tradingCalendar,
                                      MarketDataService marketData,
@@ -70,7 +70,7 @@ public class StrategyRuntimeController {
         this.orders = orders;
         this.reconciliation = reconciliation;
         this.venueReconciler = venueReconciler;
-        this.simVenueReconciler = simVenueReconciler;
+        this.venueReconciliationRouter = venueReconciliationRouter;
         this.ctpVenueReconciler = ctpVenueReconciler;
         this.tradingCalendar = tradingCalendar;
         this.marketData = marketData;
@@ -267,10 +267,8 @@ public class StrategyRuntimeController {
         boolean accountPass = accountState == null || accountState.passed();
         String venueId = account == null || account.get("venue_id") == null
             ? "" : String.valueOf(account.get("venue_id"));
-        VenueReconciler.Result venue = "SIMVENUE".equalsIgnoreCase(venueId)
-            ? simVenueReconciler.check()
-            : simulatedVenue ? venueReconciler.check()
-            : ctpVenueReconciler.check(accountId);
+        VenueReconciler.Result venue = venueReconciliationRouter.check(venueId, accountId,
+            simulatedVenue ? "SIM" : "CTP");
         out.put("reconciliationGateEnabled", reconciliationGateEnabled);
         out.put("localReconciliationScope", "STRATEGY");
         out.put("localReconciliationPass", localPass);

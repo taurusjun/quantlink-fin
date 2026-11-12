@@ -13,21 +13,15 @@ public class ReconciliationGateService {
     }
 
     private final ScopedReconciliationService scoped;
-    private final SimLocalVenueReconciler simLocal;
-    private final SimVenueReconciler simVenue;
-    private final CtpVenueReconciler ctp;
+    private final VenueReconciliationRouter venues;
     private final boolean enabled;
 
     public ReconciliationGateService(
         ScopedReconciliationService scoped,
-        SimLocalVenueReconciler simLocal,
-        SimVenueReconciler simVenue,
-        CtpVenueReconciler ctp,
+        VenueReconciliationRouter venues,
         @Value("${qf.recon.gate.enabled:true}") boolean enabled) {
         this.scoped = scoped;
-        this.simLocal = simLocal;
-        this.simVenue = simVenue;
-        this.ctp = ctp;
+        this.venues = venues;
         this.enabled = enabled;
     }
 
@@ -46,15 +40,7 @@ public class ReconciliationGateService {
                     + strategy.issues().toString());
             }
         }
-        boolean simulated = "SIM".equalsIgnoreCase(venueType);
-        VenueReconciler.Result venue;
-        if ("SIMVENUE".equalsIgnoreCase(venueId)) {
-            venue = simVenue.check();
-        } else if (simulated) {
-            venue = simLocal.check();
-        } else {
-            venue = ctp.check(accountId);
-        }
+        VenueReconciler.Result venue = venues.check(venueId, accountId, venueType);
         if (!venue.passed()) {
             return new Result(false, "VENUE reconciliation scope=" + venue.scope()
                 + ": " + venue.differences());
