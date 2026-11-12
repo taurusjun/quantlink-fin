@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["period"],
+  "properties": {
+    "period": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}
