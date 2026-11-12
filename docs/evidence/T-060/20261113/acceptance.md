@@ -1,6 +1,6 @@
 # T-060 可执行验收记录（2026-11-13）
 
-- 代码基线：`f3a5396` + 本次未提交修复（见提交记录）
+- 代码基线：`6bb6eaa`（V1 清理与 venue 解析提交）
 - 环境：190 shadow `quantlink_fin_shadow`、SimVenue `SIMVENUE-001`、SimNow `TEST-001`
 - 证据目录：`docs/evidence/T-060/20261113/`
 - 结论：**P0 核心链路通过；多项矩阵条目仍为 PARTIAL/NOT_RUN，见第 6 节**
