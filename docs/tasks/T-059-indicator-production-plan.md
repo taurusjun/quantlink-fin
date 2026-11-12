@@ -7,6 +7,7 @@
   - `docs/architecture/adr/ADR-002-indicator-p1-closure.md`（APPROVED）
   - `docs/architecture/adr/ADR-003-indicator-runtime-residual-p1.md`（APPROVED）
   - `tools/db/schema-indicator-v2.sql`
+- 验收测试矩阵：`docs/testing/T-059-indicator-production-acceptance.md`
 - 现状：POC 和协议已完成；生产 Java、schema 实库、UI、运维尚未开始。
 
 > 本计划不包含 V1 兼容迁移。调试阶段允许破坏性 reset；旧 `indicator_defs` / `indicator_values`
