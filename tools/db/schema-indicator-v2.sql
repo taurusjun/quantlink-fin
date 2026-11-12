@@ -48,6 +48,7 @@ DROP TABLE IF EXISTS indicator_defs CASCADE;
 -- Also drop new tables if this debug reset is rerun.
 DROP TABLE IF EXISTS indicator_catalog_ack CASCADE;
 DROP TABLE IF EXISTS indicator_engine CASCADE;
+DROP TABLE IF EXISTS indicator_archive_segment CASCADE;
 DROP TABLE IF EXISTS indicator_chain_binding CASCADE;
 DROP TABLE IF EXISTS indicator_chain_snapshot CASCADE;
 DROP TABLE IF EXISTS indicator_warmup_artifact CASCADE;
@@ -319,6 +320,7 @@ CREATE TABLE indicator_value_history (
     id               BIGSERIAL,
     indicator_id     TEXT NOT NULL REFERENCES indicator(indicator_id) ON DELETE RESTRICT,
     event_as_of      TIMESTAMPTZ NOT NULL,
+    published_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     value            NUMERIC(20, 8),
     status           TEXT NOT NULL
                      CHECK (status IN ('OK', 'WARMUP', 'STALE', 'NO_DATA', 'STOPPED')),
@@ -400,6 +402,28 @@ CREATE TABLE indicator_chain_binding (
 
 CREATE INDEX idx_indicator_chain_binding_current
     ON indicator_chain_binding (indicator_id, effective_to);
+
+CREATE UNIQUE INDEX uq_indicator_chain_binding_current
+    ON indicator_chain_binding (indicator_id)
+    WHERE effective_to IS NULL;
+
+CREATE TABLE indicator_archive_segment (
+    stream_id              INTEGER NOT NULL,
+    recording_id           BIGINT NOT NULL,
+    session_id             INTEGER NOT NULL,
+    start_position         BIGINT NOT NULL,
+    stop_position          BIGINT,
+    start_ts               TIMESTAMPTZ NOT NULL,
+    stop_ts                TIMESTAMPTZ,
+    status                 TEXT NOT NULL DEFAULT 'ACTIVE'
+                           CHECK (status IN ('ACTIVE', 'STOPPED', 'GAP')),
+    previous_recording_id  BIGINT,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (stream_id, recording_id)
+);
+
+CREATE INDEX idx_indicator_archive_segment_active
+    ON indicator_archive_segment (stream_id, status, start_ts);
 
 -- ------------------------------------------------------------
 -- 10. Seed operator projection and catalog/lease rows
