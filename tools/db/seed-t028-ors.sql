@@ -1,12 +1,12 @@
 -- SimLocal is retired; SimVenue is the supported simulated venue.
 INSERT INTO ors_instances
  (ors_id, agent_id, venue_id, account_id, adapter_kind, process_key, status, fencing_token,
-  order_stream, cancel_stream, update_stream, trade_stream, md_stream, config_hash, last_heartbeat)
+  order_stream, cancel_stream, update_stream, trade_stream, md_stream, position_stream, config_hash, last_heartbeat)
 VALUES
  ('ors-simnow-test-001', 'agent-simnow-01', 'SIMNOW', 'TEST-001', 'CTP', 'runtime-agent:agent-simnow-01',
-  'STOPPED', 1000, 2100, 2101, 2102, 2103, 1100, 'runtime-agent:agent-simnow-01', null),
+  'STOPPED', 1000, 2100, 2101, 2102, 2103, 1100, 2006, 'runtime-agent:agent-simnow-01', null),
  ('ors-shengli-test-shengli', 'agent-shengli-01', 'SIMSHENGLI', 'TEST-SHENGLI', 'CTP',
-  'runtime-agent:agent-shengli-01', 'STOPPED', 0, 2110, 2111, 2112, 2113, 1110,
+  'runtime-agent:agent-shengli-01', 'STOPPED', 0, 2110, 2111, 2112, 2113, 1110, 2007,
   'runtime-agent:agent-shengli-01', null)
 ON CONFLICT (ors_id) DO UPDATE SET
   status=EXCLUDED.status,
@@ -14,6 +14,8 @@ ON CONFLICT (ors_id) DO UPDATE SET
   cancel_stream=EXCLUDED.cancel_stream,
   update_stream=EXCLUDED.update_stream,
   trade_stream=EXCLUDED.trade_stream,
+  md_stream=EXCLUDED.md_stream,
+  position_stream=EXCLUDED.position_stream,
   updated_at=now();
 
 -- SimLocal strategy bindings were removed with the venue retirement.

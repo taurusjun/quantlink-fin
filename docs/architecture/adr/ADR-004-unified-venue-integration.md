@@ -311,37 +311,39 @@ descriptor 默认流 < ORS 显式覆盖
 按 venueType 选 reconciler/stream
 ```
 
-## 7. Stream 分配
+## 7. Stream / ORS 分配
 
-冻结分配：
+`ors_instances` 是唯一事实源，`VenueDescriptor` 只给默认值。
+
+当前实际分配（2026-11-12）：
 
 ```text
-1000-1099   market data
-2001-2005   legacy execution
-2006-2009   CTP snapshots
-2100-2999   SIM execution
-3000-3999   PROD execution
-4000-4999   telemetry/control
-9001-9999   replay (ADR-003)
+SIMNOW       MD 1100  order 2100  cancel 2101  update 2102  trade 2103  position 2006
+SIMSHENGLI   MD 1110  order 2110  cancel 2111  update 2112  trade 2113  position 2006
+SIMVENUE     MD 1001  order 3140  cancel 3141  update 3142  trade 3143  position n/a
 ```
 
-MD 分配（v1）：
+保留区间（只做规划）：
 
 ```text
-SIMNOW       1001
-SIMSHENGLI   1002
-SIMVENUE     1010
-SIMVENUE-RPL 1011
+1000-1199   market data
+2001-2005   legacy execution
+2006-2099   snapshot（每 writer 唯一）
+2100-2999   sim/test execution
+3000-3999   prod execution
+4000-4999   telemetry/control
+9001-9999   replay (ADR-003)
 ```
 
 规则：
 
 ```text
-每个 venue 的 MD stream 唯一
-CTP 1001 不再被第二个 CTP 复用
-SimVenue 生产/测试分别用 1010/1011
-禁止 9101 / 3150
-registry 唯一性校验 (channel, stream, writerRole)
+不得按 venueType 推导 stream
+不得回退 1001/2100/3140
+同一 (channel, stream, writerRole) 只能有一个 writer
+多 reader 共享时必须按 venueId scope
+position 2006 必须拆给两个 CTP
+replay 发布只能落 9001-9999
 迁移期双订阅旧/新流
 ```
 

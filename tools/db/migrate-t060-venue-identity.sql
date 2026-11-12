@@ -1,0 +1,34 @@
+-- T-060 A0: venue identity and stream metadata.
+-- Safe to re-run. Does NOT delete venue/account/order data.
+-- Apply only after the T-060 archive/rollback point is recorded.
+
+ALTER TABLE ors_instances
+    ADD COLUMN IF NOT EXISTS position_channel TEXT NOT NULL DEFAULT 'aeron:ipc';
+ALTER TABLE ors_instances
+    ADD COLUMN IF NOT EXISTS position_stream INTEGER NOT NULL DEFAULT 0;
+
+-- REPLAY is metadata only; venue_type must not drive routing.
+ALTER TABLE venue_configs DROP CONSTRAINT IF EXISTS venue_configs_venue_type_check;
+ALTER TABLE venue_configs
+    ADD CONSTRAINT venue_configs_venue_type_check
+    CHECK (venue_type IN ('SIM', 'CTP', 'REPLAY'));
+
+-- Current baseline (2026-11-12). Split the CTP position writers before
+-- enabling both adapters concurrently.
+UPDATE ors_instances
+SET position_channel = 'aeron:ipc', position_stream = 2006
+WHERE ors_id = 'ors-simnow-test-001' AND position_stream = 0;
+
+UPDATE ors_instances
+SET position_channel = 'aeron:ipc', position_stream = 2007
+WHERE ors_id = 'ors-shengli-test-shengli' AND position_stream = 0;
+
+-- SimVenue does not publish a CTP position stream; keep 0 explicitly.
+UPDATE ors_instances
+SET position_stream = 0
+WHERE ors_id = 'ors-simvenue-001' AND position_stream <> 0;
+
+COMMENT ON COLUMN ors_instances.position_channel IS
+    'Position snapshot Aeron channel; writer must be unique per (channel, stream).';
+COMMENT ON COLUMN ors_instances.position_stream IS
+    'Position snapshot Aeron stream; 0 means not published by this adapter.';

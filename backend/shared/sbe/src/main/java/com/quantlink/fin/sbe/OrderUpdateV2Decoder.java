@@ -10,7 +10,7 @@ import org.agrona.DirectBuffer;
 @SuppressWarnings("all")
 public final class OrderUpdateV2Decoder
 {
-    public static final int BLOCK_LENGTH = 437;
+    public static final int BLOCK_LENGTH = 461;
     public static final int TEMPLATE_ID = 21;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -1863,6 +1863,159 @@ public final class OrderUpdateV2Decoder
     }
 
 
+    public static int sourceSessionIdId()
+    {
+        return 30;
+    }
+
+    public static int sourceSessionIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sourceSessionIdEncodingOffset()
+    {
+        return 437;
+    }
+
+    public static int sourceSessionIdEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sourceSessionIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sourceSessionIdNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sourceSessionIdMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sourceSessionIdMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public long sourceSessionId()
+    {
+        return buffer.getLong(offset + 437, BYTE_ORDER);
+    }
+
+
+    public static int sourcePublicationEpochId()
+    {
+        return 31;
+    }
+
+    public static int sourcePublicationEpochSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sourcePublicationEpochEncodingOffset()
+    {
+        return 445;
+    }
+
+    public static int sourcePublicationEpochEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sourcePublicationEpochMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sourcePublicationEpochNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sourcePublicationEpochMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sourcePublicationEpochMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public long sourcePublicationEpoch()
+    {
+        return buffer.getLong(offset + 445, BYTE_ORDER);
+    }
+
+
+    public static int eventTimeId()
+    {
+        return 32;
+    }
+
+    public static int eventTimeSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int eventTimeEncodingOffset()
+    {
+        return 453;
+    }
+
+    public static int eventTimeEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String eventTimeMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long eventTimeNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long eventTimeMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long eventTimeMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public long eventTime()
+    {
+        return buffer.getLong(offset + 453, BYTE_ORDER);
+    }
+
+
     public String toString()
     {
         if (null == buffer)
@@ -1996,6 +2149,15 @@ public final class OrderUpdateV2Decoder
         {
             builder.append((char)this.environment(i));
         }
+        builder.append('|');
+        builder.append("sourceSessionId=");
+        builder.append(this.sourceSessionId());
+        builder.append('|');
+        builder.append("sourcePublicationEpoch=");
+        builder.append(this.sourcePublicationEpoch());
+        builder.append('|');
+        builder.append("eventTime=");
+        builder.append(this.eventTime());
 
         limit(originalLimit);
 

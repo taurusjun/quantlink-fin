@@ -33,12 +33,14 @@ QF_SIM_VENUE_TRADE_CHANNEL / STREAM
 QF_SIM_VENUE_MD_CHANNEL / STREAM
 ```
 
-同机 Phase 1：
+同机 Phase 1（190 当前实际值）：
 
 ```text
 channel = aeron:ipc
-streams = 3120 / 3121 / 3122 / 3123
+order/cancel/update/trade = 3140 / 3141 / 3142 / 3143
 md = 1001
+venueId = SIMVENUE
+accountId = SIMVENUE-001
 ```
 
 独立主机 Phase 2：
@@ -129,12 +131,12 @@ curl -s -u "$QF_USER:$QF_PASS" \
 /data/u50_data/20260318/source/u50_20260318.csv
 ```
 
-回放前先启动一个隔离 venue，避免和生产 `SIMVENUE-001/1001` 混流：
+回放前先启动一个隔离 venue，避免和生产 `SIMVENUE/SIMVENUE-001`、`1001` 混流：
 
 ```text
 venue:   SIMVENUE-RPL
 account: SIMREPLAY-001
-md:      3150
+md:      1011（测试 replay 预留；禁止 3150 作 MD）
 order:   3151
 cancel:  3152
 update:  3153
@@ -152,7 +154,7 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
   --agent-id agent-simvenue-rpl --fencing-token 0 --cash 10000000 \
   --order-stream 3151 --cancel-stream 3152 \
   --update-stream 3153 --trade-stream 3154 \
-  --md-channel aeron:ipc --md-stream 3150 \
+  --md-channel aeron:ipc --md-stream 1011 \
   --snapshot-file /var/lib/quantlink-fin/sim-venue-replay/snapshot.json \
   --journal-file /var/lib/quantlink-fin/sim-venue-replay/journal.jsonl \
   --health-file /var/lib/quantlink-fin/sim-venue-replay/health.json
@@ -168,7 +170,7 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
   --start "2026-03-18 09:00:00" \
   --end "2026-03-18 09:00:10" \
   --limit 5000 \
-  --publish --channel aeron:ipc --stream 3150 \
+  --publish --channel aeron:ipc --stream 1011 \
   --aeron-dir /var/lib/quantlink-fin/aeron \
   --speed 10 --sample 3
 ```
@@ -187,7 +189,7 @@ cat /var/lib/quantlink-fin/sim-venue-replay/health.json
 - 喂给 Pair runner 时加 `--rebase-timestamps`，把 tick 时间改为当前时间，避免 runner 把历史行情判成过期；做历史 IV 计算时不要 rebase。
 - 回放后检查 venue health 的 `marketDataTicks`，确认行情确实进入 SimVenue。
 - 回放前最好使用独立 state 目录或清空目标 venue 的快照，避免和已有持仓混在一起。
-- 生产 `SIMVENUE-001` 当前订阅 `md-stream=1001`；不要把 3150 回放直接接到生产配置。
+- 生产 `SIMVENUE`（account `SIMVENUE-001`）当前订阅 `md-stream=1001`；不要把回放直接接到生产配置。
 - u50 文件按 `LocalTime` 顺序读取，`--end` 到达后停止；时间戳按 `Asia/Shanghai` 解析。
 
 ## 受控切换 / 回滚

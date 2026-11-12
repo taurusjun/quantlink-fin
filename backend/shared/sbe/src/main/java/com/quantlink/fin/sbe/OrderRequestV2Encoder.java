@@ -10,7 +10,7 @@ import org.agrona.MutableDirectBuffer;
 @SuppressWarnings("all")
 public final class OrderRequestV2Encoder
 {
-    public static final int BLOCK_LENGTH = 400;
+    public static final int BLOCK_LENGTH = 416;
     public static final int TEMPLATE_ID = 20;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -1908,6 +1908,110 @@ public final class OrderRequestV2Encoder
 
         return this;
     }
+
+    public static int sourceSessionIdId()
+    {
+        return 30;
+    }
+
+    public static int sourceSessionIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sourceSessionIdEncodingOffset()
+    {
+        return 400;
+    }
+
+    public static int sourceSessionIdEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sourceSessionIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sourceSessionIdNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sourceSessionIdMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sourceSessionIdMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public OrderRequestV2Encoder sourceSessionId(final long value)
+    {
+        buffer.putLong(offset + 400, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int sourcePublicationEpochId()
+    {
+        return 31;
+    }
+
+    public static int sourcePublicationEpochSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sourcePublicationEpochEncodingOffset()
+    {
+        return 408;
+    }
+
+    public static int sourcePublicationEpochEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sourcePublicationEpochMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sourcePublicationEpochNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sourcePublicationEpochMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sourcePublicationEpochMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public OrderRequestV2Encoder sourcePublicationEpoch(final long value)
+    {
+        buffer.putLong(offset + 408, value, BYTE_ORDER);
+        return this;
+    }
+
 
     public String toString()
     {

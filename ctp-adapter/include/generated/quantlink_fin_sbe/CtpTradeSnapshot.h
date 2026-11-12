@@ -90,17 +90,20 @@
 #define SBE_NULLVALUE_UINT64 (std::numeric_limits<std::uint64_t>::max)()
 
 
+#include "MessageHeader.h"
+#include "VenueSessionState.h"
+#include "InstrumentType.h"
+#include "GroupSizeEncoding.h"
+#include "Offset.h"
+#include "DataSource.h"
 #include "Side.h"
+#include "SettlementState.h"
 #include "OrderStatus.h"
 #include "OrderType.h"
 #include "GatewayState.h"
 #include "MarkSource.h"
-#include "MessageHeader.h"
 #include "TimeInForce.h"
-#include "InstrumentType.h"
 #include "CallPut.h"
-#include "GroupSizeEncoding.h"
-#include "Offset.h"
 
 namespace quantlink_fin_sbe {
 

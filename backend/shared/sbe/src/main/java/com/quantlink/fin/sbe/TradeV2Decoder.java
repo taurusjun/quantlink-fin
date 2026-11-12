@@ -10,7 +10,7 @@ import org.agrona.DirectBuffer;
 @SuppressWarnings("all")
 public final class TradeV2Decoder
 {
-    public static final int BLOCK_LENGTH = 393;
+    public static final int BLOCK_LENGTH = 417;
     public static final int TEMPLATE_ID = 22;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -1761,6 +1761,159 @@ public final class TradeV2Decoder
     }
 
 
+    public static int feeId()
+    {
+        return 30;
+    }
+
+    public static int feeSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int feeEncodingOffset()
+    {
+        return 393;
+    }
+
+    public static int feeEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String feeMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static double feeNullValue()
+    {
+        return Double.NaN;
+    }
+
+    public static double feeMinValue()
+    {
+        return -1.7976931348623157E308d;
+    }
+
+    public static double feeMaxValue()
+    {
+        return 1.7976931348623157E308d;
+    }
+
+    public double fee()
+    {
+        return buffer.getDouble(offset + 393, BYTE_ORDER);
+    }
+
+
+    public static int sourceSessionIdId()
+    {
+        return 31;
+    }
+
+    public static int sourceSessionIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sourceSessionIdEncodingOffset()
+    {
+        return 401;
+    }
+
+    public static int sourceSessionIdEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sourceSessionIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sourceSessionIdNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sourceSessionIdMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sourceSessionIdMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public long sourceSessionId()
+    {
+        return buffer.getLong(offset + 401, BYTE_ORDER);
+    }
+
+
+    public static int sourcePublicationEpochId()
+    {
+        return 32;
+    }
+
+    public static int sourcePublicationEpochSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sourcePublicationEpochEncodingOffset()
+    {
+        return 409;
+    }
+
+    public static int sourcePublicationEpochEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sourcePublicationEpochMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sourcePublicationEpochNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sourcePublicationEpochMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sourcePublicationEpochMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public long sourcePublicationEpoch()
+    {
+        return buffer.getLong(offset + 409, BYTE_ORDER);
+    }
+
+
     public String toString()
     {
         if (null == buffer)
@@ -1888,6 +2041,15 @@ public final class TradeV2Decoder
         {
             builder.append((char)this.environment(i));
         }
+        builder.append('|');
+        builder.append("fee=");
+        builder.append(this.fee());
+        builder.append('|');
+        builder.append("sourceSessionId=");
+        builder.append(this.sourceSessionId());
+        builder.append('|');
+        builder.append("sourcePublicationEpoch=");
+        builder.append(this.sourcePublicationEpoch());
 
         limit(originalLimit);
 

@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS shadow_orders (
 CREATE TABLE IF NOT EXISTS venue_configs (
     id              TEXT PRIMARY KEY,
     name            TEXT NOT NULL,
-    venue_type      TEXT NOT NULL CHECK (venue_type IN ('SIM', 'CTP')),
+    venue_type      TEXT NOT NULL CHECK (venue_type IN ('SIM', 'CTP', 'REPLAY')),
     enabled         BOOLEAN NOT NULL DEFAULT TRUE,
     front_address   TEXT NOT NULL DEFAULT '',
     md_address      TEXT NOT NULL DEFAULT '',
@@ -286,6 +286,8 @@ CREATE TABLE IF NOT EXISTS ors_instances (
     trade_stream    INTEGER NOT NULL DEFAULT 0,
     md_channel      TEXT NOT NULL DEFAULT 'aeron:ipc',
     md_stream       INTEGER,
+    position_channel TEXT NOT NULL DEFAULT 'aeron:ipc',
+    position_stream  INTEGER NOT NULL DEFAULT 0,
     config_hash     TEXT NOT NULL DEFAULT '',
     last_heartbeat  TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),

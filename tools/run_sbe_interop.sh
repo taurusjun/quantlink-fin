@@ -21,4 +21,8 @@ c++ -std=c++17 -O2 -I ctp-adapter/include/generated \
   ctp-adapter/test/sbe_java_interop_test.cpp -o /tmp/qf_sbe_java_interop_test
 /tmp/qf_sbe_java_interop_test
 
+c++ -std=c++17 -O2 -I ctp-adapter/include/generated \
+  ctp-adapter/test/sbe_v2_codec_test.cpp -o /tmp/qf_sbe_v2_codec_test
+/tmp/qf_sbe_v2_codec_test
+
 echo "SBE interop OK"

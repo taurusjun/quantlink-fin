@@ -10,7 +10,7 @@ import org.agrona.MutableDirectBuffer;
 @SuppressWarnings("all")
 public final class CancelRequestV2Encoder
 {
-    public static final int BLOCK_LENGTH = 176;
+    public static final int BLOCK_LENGTH = 248;
     public static final int TEMPLATE_ID = 23;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -781,6 +781,470 @@ public final class CancelRequestV2Encoder
     public CancelRequestV2Encoder orderEpoch(final long value)
     {
         buffer.putLong(offset + 168, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int counterpartyIdId()
+    {
+        return 9;
+    }
+
+    public static int counterpartyIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int counterpartyIdEncodingOffset()
+    {
+        return 176;
+    }
+
+    public static int counterpartyIdEncodingLength()
+    {
+        return 32;
+    }
+
+    public static String counterpartyIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte counterpartyIdNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte counterpartyIdMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte counterpartyIdMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int counterpartyIdLength()
+    {
+        return 32;
+    }
+
+
+    public CancelRequestV2Encoder counterpartyId(final int index, final byte value)
+    {
+        if (index < 0 || index >= 32)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 176 + (index * 1);
+        buffer.putByte(pos, value);
+
+        return this;
+    }
+
+    public static String counterpartyIdCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public CancelRequestV2Encoder putCounterpartyId(final byte[] src, final int srcOffset)
+    {
+        final int length = 32;
+        if (srcOffset < 0 || srcOffset > (src.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + srcOffset);
+        }
+
+        buffer.putBytes(offset + 176, src, srcOffset, length);
+
+        return this;
+    }
+
+    public CancelRequestV2Encoder counterpartyId(final String src)
+    {
+        final int length = 32;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("String too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 176, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 176 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public CancelRequestV2Encoder counterpartyId(final CharSequence src)
+    {
+        final int length = 32;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("CharSequence too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 176, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 176 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public static int exchangeId()
+    {
+        return 10;
+    }
+
+    public static int exchangeSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int exchangeEncodingOffset()
+    {
+        return 208;
+    }
+
+    public static int exchangeEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String exchangeMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte exchangeNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte exchangeMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte exchangeMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int exchangeLength()
+    {
+        return 8;
+    }
+
+
+    public CancelRequestV2Encoder exchange(final int index, final byte value)
+    {
+        if (index < 0 || index >= 8)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 208 + (index * 1);
+        buffer.putByte(pos, value);
+
+        return this;
+    }
+
+    public static String exchangeCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public CancelRequestV2Encoder putExchange(final byte[] src, final int srcOffset)
+    {
+        final int length = 8;
+        if (srcOffset < 0 || srcOffset > (src.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + srcOffset);
+        }
+
+        buffer.putBytes(offset + 208, src, srcOffset, length);
+
+        return this;
+    }
+
+    public CancelRequestV2Encoder exchange(final String src)
+    {
+        final int length = 8;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("String too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 208, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 208 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public CancelRequestV2Encoder exchange(final CharSequence src)
+    {
+        final int length = 8;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("CharSequence too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 208, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 208 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public static int environmentId()
+    {
+        return 11;
+    }
+
+    public static int environmentSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int environmentEncodingOffset()
+    {
+        return 216;
+    }
+
+    public static int environmentEncodingLength()
+    {
+        return 16;
+    }
+
+    public static String environmentMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte environmentNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte environmentMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte environmentMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int environmentLength()
+    {
+        return 16;
+    }
+
+
+    public CancelRequestV2Encoder environment(final int index, final byte value)
+    {
+        if (index < 0 || index >= 16)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 216 + (index * 1);
+        buffer.putByte(pos, value);
+
+        return this;
+    }
+
+    public static String environmentCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public CancelRequestV2Encoder putEnvironment(final byte[] src, final int srcOffset)
+    {
+        final int length = 16;
+        if (srcOffset < 0 || srcOffset > (src.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + srcOffset);
+        }
+
+        buffer.putBytes(offset + 216, src, srcOffset, length);
+
+        return this;
+    }
+
+    public CancelRequestV2Encoder environment(final String src)
+    {
+        final int length = 16;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("String too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 216, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 216 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public CancelRequestV2Encoder environment(final CharSequence src)
+    {
+        final int length = 16;
+        final int srcLength = null == src ? 0 : src.length();
+        if (srcLength > length)
+        {
+            throw new IndexOutOfBoundsException("CharSequence too large for copy: byte length=" + srcLength);
+        }
+
+        buffer.putStringWithoutLengthAscii(offset + 216, src);
+
+        for (int start = srcLength; start < length; ++start)
+        {
+            buffer.putByte(offset + 216 + start, (byte)0);
+        }
+
+        return this;
+    }
+
+    public static int sourceSessionIdId()
+    {
+        return 30;
+    }
+
+    public static int sourceSessionIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sourceSessionIdEncodingOffset()
+    {
+        return 232;
+    }
+
+    public static int sourceSessionIdEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sourceSessionIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sourceSessionIdNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sourceSessionIdMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sourceSessionIdMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public CancelRequestV2Encoder sourceSessionId(final long value)
+    {
+        buffer.putLong(offset + 232, value, BYTE_ORDER);
+        return this;
+    }
+
+
+    public static int sourcePublicationEpochId()
+    {
+        return 31;
+    }
+
+    public static int sourcePublicationEpochSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int sourcePublicationEpochEncodingOffset()
+    {
+        return 240;
+    }
+
+    public static int sourcePublicationEpochEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String sourcePublicationEpochMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long sourcePublicationEpochNullValue()
+    {
+        return 0xffffffffffffffffL;
+    }
+
+    public static long sourcePublicationEpochMinValue()
+    {
+        return 0x0L;
+    }
+
+    public static long sourcePublicationEpochMaxValue()
+    {
+        return 0xfffffffffffffffeL;
+    }
+
+    public CancelRequestV2Encoder sourcePublicationEpoch(final long value)
+    {
+        buffer.putLong(offset + 240, value, BYTE_ORDER);
         return this;
     }
 

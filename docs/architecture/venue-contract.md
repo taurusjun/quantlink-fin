@@ -96,14 +96,16 @@ synthetic 只表示数据是否模拟，不表示 venueType
 
 ### 2.4 每 venue MD 分配
 
+`ors_instances` 是唯一事实源，下面是 190 当前实际值：
+
 ```text
-SIMNOW       1001
-SIMSHENGLI   1002
-SIMVENUE     1010
-SIMVENUE-RPL 1011
+SIMNOW       1100
+SIMSHENGLI   1110
+SIMVENUE     1001
+SIMVENUE-RPL 1011（仅测试 replay 预留，不是生产 MD）
 ```
 
-不再允许第二个 CTP 复用 1001。
+禁止按 `venueType` 推导；禁止代码回退 1001。
 
 ## 3. OrderRequest v2
 
@@ -290,12 +292,14 @@ Capability 不是布尔：
 
 ## 12. Stream 分配
 
+`ors_instances` 是唯一事实源。保留区间：
+
 ```text
-1000-1099   MD
+1000-1199   MD
 2001-2005   legacy execution
-2006-2009   CTP snapshots
-2100-2999   SIM execution
-3000-3999   PROD execution
+2006-2099   snapshot（每 writer 唯一）
+2100-2999   sim/test execution
+3000-3999   prod execution
 4000-4999   telemetry/control
 9001-9999   replay only
 ```
@@ -303,9 +307,12 @@ Capability 不是布尔：
 禁止：
 
 ```text
+按 venueType 推导 stream
+代码回退 1001/2100/3140
 9101 作为 SimVenue MD（与 replay 冲突）
 3150 作为 MD
-默认共用 1001（CTP 1001 仅 CTP）
+同一 (channel,stream,writerRole) 多个 writer
+replay 发布写 live stream
 ```
 
 ## 13. Replay 上下文

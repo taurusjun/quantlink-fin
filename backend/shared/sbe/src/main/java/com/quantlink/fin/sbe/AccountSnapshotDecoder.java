@@ -10,7 +10,7 @@ import org.agrona.DirectBuffer;
 @SuppressWarnings("all")
 public final class AccountSnapshotDecoder
 {
-    public static final int BLOCK_LENGTH = 96;
+    public static final int BLOCK_LENGTH = 220;
     public static final int TEMPLATE_ID = 6;
     public static final int SCHEMA_ID = 1;
     public static final int SCHEMA_VERSION = 0;
@@ -760,6 +760,529 @@ public final class AccountSnapshotDecoder
     }
 
 
+    public static int counterpartyIdId()
+    {
+        return 30;
+    }
+
+    public static int counterpartyIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int counterpartyIdEncodingOffset()
+    {
+        return 96;
+    }
+
+    public static int counterpartyIdEncodingLength()
+    {
+        return 32;
+    }
+
+    public static String counterpartyIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte counterpartyIdNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte counterpartyIdMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte counterpartyIdMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int counterpartyIdLength()
+    {
+        return 32;
+    }
+
+
+    public byte counterpartyId(final int index)
+    {
+        if (index < 0 || index >= 32)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 96 + (index * 1);
+
+        return buffer.getByte(pos);
+    }
+
+
+    public static String counterpartyIdCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public int getCounterpartyId(final byte[] dst, final int dstOffset)
+    {
+        final int length = 32;
+        if (dstOffset < 0 || dstOffset > (dst.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
+        }
+
+        buffer.getBytes(offset + 96, dst, dstOffset, length);
+
+        return length;
+    }
+
+    public String counterpartyId()
+    {
+        final byte[] dst = new byte[32];
+        buffer.getBytes(offset + 96, dst, 0, 32);
+
+        int end = 0;
+        for (; end < 32 && dst[end] != 0; ++end);
+
+        return new String(dst, 0, end, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+
+    public int getCounterpartyId(final Appendable value)
+    {
+        for (int i = 0; i < 32; ++i)
+        {
+            final int c = buffer.getByte(offset + 96 + i) & 0xFF;
+            if (c == 0)
+            {
+                return i;
+            }
+
+            try
+            {
+                value.append(c > 127 ? '?' : (char)c);
+            }
+            catch (final java.io.IOException ex)
+            {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        }
+
+        return 32;
+    }
+
+
+    public static int environmentId()
+    {
+        return 31;
+    }
+
+    public static int environmentSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int environmentEncodingOffset()
+    {
+        return 128;
+    }
+
+    public static int environmentEncodingLength()
+    {
+        return 16;
+    }
+
+    public static String environmentMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte environmentNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte environmentMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte environmentMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int environmentLength()
+    {
+        return 16;
+    }
+
+
+    public byte environment(final int index)
+    {
+        if (index < 0 || index >= 16)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 128 + (index * 1);
+
+        return buffer.getByte(pos);
+    }
+
+
+    public static String environmentCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public int getEnvironment(final byte[] dst, final int dstOffset)
+    {
+        final int length = 16;
+        if (dstOffset < 0 || dstOffset > (dst.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
+        }
+
+        buffer.getBytes(offset + 128, dst, dstOffset, length);
+
+        return length;
+    }
+
+    public String environment()
+    {
+        final byte[] dst = new byte[16];
+        buffer.getBytes(offset + 128, dst, 0, 16);
+
+        int end = 0;
+        for (; end < 16 && dst[end] != 0; ++end);
+
+        return new String(dst, 0, end, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+
+    public int getEnvironment(final Appendable value)
+    {
+        for (int i = 0; i < 16; ++i)
+        {
+            final int c = buffer.getByte(offset + 128 + i) & 0xFF;
+            if (c == 0)
+            {
+                return i;
+            }
+
+            try
+            {
+                value.append(c > 127 ? '?' : (char)c);
+            }
+            catch (final java.io.IOException ex)
+            {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        }
+
+        return 16;
+    }
+
+
+    public static int snapshotIdId()
+    {
+        return 32;
+    }
+
+    public static int snapshotIdSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int snapshotIdEncodingOffset()
+    {
+        return 144;
+    }
+
+    public static int snapshotIdEncodingLength()
+    {
+        return 64;
+    }
+
+    public static String snapshotIdMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte snapshotIdNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte snapshotIdMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte snapshotIdMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int snapshotIdLength()
+    {
+        return 64;
+    }
+
+
+    public byte snapshotId(final int index)
+    {
+        if (index < 0 || index >= 64)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 144 + (index * 1);
+
+        return buffer.getByte(pos);
+    }
+
+
+    public static String snapshotIdCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public int getSnapshotId(final byte[] dst, final int dstOffset)
+    {
+        final int length = 64;
+        if (dstOffset < 0 || dstOffset > (dst.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
+        }
+
+        buffer.getBytes(offset + 144, dst, dstOffset, length);
+
+        return length;
+    }
+
+    public String snapshotId()
+    {
+        final byte[] dst = new byte[64];
+        buffer.getBytes(offset + 144, dst, 0, 64);
+
+        int end = 0;
+        for (; end < 64 && dst[end] != 0; ++end);
+
+        return new String(dst, 0, end, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+
+    public int getSnapshotId(final Appendable value)
+    {
+        for (int i = 0; i < 64; ++i)
+        {
+            final int c = buffer.getByte(offset + 144 + i) & 0xFF;
+            if (c == 0)
+            {
+                return i;
+            }
+
+            try
+            {
+                value.append(c > 127 ? '?' : (char)c);
+            }
+            catch (final java.io.IOException ex)
+            {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        }
+
+        return 64;
+    }
+
+
+    public static int tradingDayId()
+    {
+        return 33;
+    }
+
+    public static int tradingDaySinceVersion()
+    {
+        return 0;
+    }
+
+    public static int tradingDayEncodingOffset()
+    {
+        return 208;
+    }
+
+    public static int tradingDayEncodingLength()
+    {
+        return 8;
+    }
+
+    public static String tradingDayMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static byte tradingDayNullValue()
+    {
+        return (byte)0;
+    }
+
+    public static byte tradingDayMinValue()
+    {
+        return (byte)32;
+    }
+
+    public static byte tradingDayMaxValue()
+    {
+        return (byte)126;
+    }
+
+    public static int tradingDayLength()
+    {
+        return 8;
+    }
+
+
+    public byte tradingDay(final int index)
+    {
+        if (index < 0 || index >= 8)
+        {
+            throw new IndexOutOfBoundsException("index out of range: index=" + index);
+        }
+
+        final int pos = offset + 208 + (index * 1);
+
+        return buffer.getByte(pos);
+    }
+
+
+    public static String tradingDayCharacterEncoding()
+    {
+        return java.nio.charset.StandardCharsets.US_ASCII.name();
+    }
+
+    public int getTradingDay(final byte[] dst, final int dstOffset)
+    {
+        final int length = 8;
+        if (dstOffset < 0 || dstOffset > (dst.length - length))
+        {
+            throw new IndexOutOfBoundsException("Copy will go out of range: offset=" + dstOffset);
+        }
+
+        buffer.getBytes(offset + 208, dst, dstOffset, length);
+
+        return length;
+    }
+
+    public String tradingDay()
+    {
+        final byte[] dst = new byte[8];
+        buffer.getBytes(offset + 208, dst, 0, 8);
+
+        int end = 0;
+        for (; end < 8 && dst[end] != 0; ++end);
+
+        return new String(dst, 0, end, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+
+    public int getTradingDay(final Appendable value)
+    {
+        for (int i = 0; i < 8; ++i)
+        {
+            final int c = buffer.getByte(offset + 208 + i) & 0xFF;
+            if (c == 0)
+            {
+                return i;
+            }
+
+            try
+            {
+                value.append(c > 127 ? '?' : (char)c);
+            }
+            catch (final java.io.IOException ex)
+            {
+                throw new java.io.UncheckedIOException(ex);
+            }
+        }
+
+        return 8;
+    }
+
+
+    public static int staleAfterMsId()
+    {
+        return 34;
+    }
+
+    public static int staleAfterMsSinceVersion()
+    {
+        return 0;
+    }
+
+    public static int staleAfterMsEncodingOffset()
+    {
+        return 216;
+    }
+
+    public static int staleAfterMsEncodingLength()
+    {
+        return 4;
+    }
+
+    public static String staleAfterMsMetaAttribute(final MetaAttribute metaAttribute)
+    {
+        if (MetaAttribute.PRESENCE == metaAttribute)
+        {
+            return "required";
+        }
+
+        return "";
+    }
+
+    public static long staleAfterMsNullValue()
+    {
+        return 4294967295L;
+    }
+
+    public static long staleAfterMsMinValue()
+    {
+        return 0L;
+    }
+
+    public static long staleAfterMsMaxValue()
+    {
+        return 4294967294L;
+    }
+
+    public long staleAfterMs()
+    {
+        return (buffer.getInt(offset + 216, BYTE_ORDER) & 0xFFFF_FFFFL);
+    }
+
+
     public String toString()
     {
         if (null == buffer)
@@ -836,6 +1359,33 @@ public final class AccountSnapshotDecoder
         builder.append('|');
         builder.append("withdraw=");
         builder.append(this.withdraw());
+        builder.append('|');
+        builder.append("counterpartyId=");
+        for (int i = 0; i < counterpartyIdLength() && this.counterpartyId(i) > 0; i++)
+        {
+            builder.append((char)this.counterpartyId(i));
+        }
+        builder.append('|');
+        builder.append("environment=");
+        for (int i = 0; i < environmentLength() && this.environment(i) > 0; i++)
+        {
+            builder.append((char)this.environment(i));
+        }
+        builder.append('|');
+        builder.append("snapshotId=");
+        for (int i = 0; i < snapshotIdLength() && this.snapshotId(i) > 0; i++)
+        {
+            builder.append((char)this.snapshotId(i));
+        }
+        builder.append('|');
+        builder.append("tradingDay=");
+        for (int i = 0; i < tradingDayLength() && this.tradingDay(i) > 0; i++)
+        {
+            builder.append((char)this.tradingDay(i));
+        }
+        builder.append('|');
+        builder.append("staleAfterMs=");
+        builder.append(this.staleAfterMs());
 
         limit(originalLimit);
 

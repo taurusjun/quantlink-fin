@@ -1,0 +1,334 @@
+# T-061 V2 统筹执行计划
+
+- 状态：**EXECUTING**
+- 日期：2026-11-12
+- 范围：
+  - T-060 统一交易场所接入
+  - T-059 指标生产实现
+- 依据：
+  - ADR-001 / ADR-002 / ADR-003（指标协议，APPROVED）
+  - ADR-004 / `docs/architecture/venue-contract.md`（统一接入，APPROVED）
+  - `docs/tasks/T-060-venue-integration-migration.md`
+  - `docs/testing/T-060-venue-acceptance.md`
+  - `docs/tasks/T-059-indicator-production-plan.md`
+  - `docs/testing/T-059-indicator-production-acceptance.md`
+  - `docs/testing/T-059-test-remediation.md`
+
+> 本计划是唯一执行队列。  
+> 每个任务必须先有测试/验收，再实现；P0 失败立即停，不进入下一任务。  
+> 破坏性 DB 操作、真实 CTP 验收、开市窗口单独标记，不得用 mock 冒充。
+
+## 1. 执行原则
+
+```text
+1. 契约先于代码：身份、SBE 字段、stream 分配先冻结。
+2. ORS 是 stream 唯一事实源，不按 venueType 推导，不硬编码 1001/2100/3140。
+3. T-060 A0 先于 T-059 测试最终冻结；T-059 的 D6/R1/R5 可并行实现。
+4. 先 shadow/双读/双订阅，再切写，最后删旧分支。
+5. 每个任务必须有：代码/文档、测试、证据、回滚说明。
+6. POC/SimVenue 不能单独证明 CTP 契约；最终 CTP 验收必须真实会话。
+7. 不把“编译通过”当验收；不把“POC 通过”当生产验证。
+```
+
+## 2. 当前基线（2026-11-12）
+
+### 2.1 设计
+
+```text
+ADR-001/002/003：APPROVED
+ADR-004：APPROVED（设计层）
+venue-contract：APPROVED
+T-060：APPROVED（stream 章节已按 190 实际配置修正）
+T-059：DRAFT，测试评审 CHANGES REQUIRED；整改用例已补
+```
+
+### 2.2 190 实际 ORS
+
+| venueId | accountId | orsId | adapter | MD | order | cancel | update | trade | position |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| SIMNOW | TEST-001 | ors-simnow-test-001 | CTP | 1100 | 2100 | 2101 | 2102 | 2103 | 2006 |
+| SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP | 1110 | 2110 | 2111 | 2112 | 2113 | 2006 |
+| SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM | 1001 | 3140 | 3141 | 3142 | 3143 | n/a |
+
+已知冲突：
+
+```text
+position 2006 被两个 CTP 共用
+SimVenue MD=1001 只是模拟行情，不是 CTP 行情
+archive-replay 引用 2102/2103 等 live stream，需确认只读
+```
+
+### 2.3 实现状态
+
+```text
+T-060 生产代码：未开始
+T-059 生产 Java：未开始
+indicator schema：未应用到 shadow
+SBE 新字段：未生成
+旧 CTP/SIMVENUE 分支：未删除
+```
+
+## 3. 执行总览
+
+| 顺序 | 阶段 | 任务 | 依赖 | 验收 |
+|---:|---|---|---|---|
+| 0 | S0 | 契约/测试基线冻结 | 无 | V-A0-01/11、T059-TR-01..05 |
+| 1 | V-A0 | 身份 + SBE + golden | S0 | V-A0-01..12 |
+| 2 | I-P0 | operator manifest + fixtures | S0 | T059-P0-01..05 |
+| 3 | V-A1 | conformance harness | V-A0 | V-A1-01/02、V-01..12 |
+| 4 | I-TR | T-059 测试整改实现 | S0 | T059-TR-D6/R1/R5/P14/P17 |
+| 5 | V-A2 | Registry/Descriptor | V-A1 | V-A2-01..08 |
+| 6 | I-P1 | schema shadow | V-A0 + 用户确认 | T059-P1-01..12 |
+| 7 | V-B | stream/ORS 迁移 | V-A2 | V-B-01..08 |
+| 8 | I-P2 | catalog/lease/ACK | I-P1 | T059-P2-01..14 |
+| 9 | V-C1 | CTP adapter | V-B | V-C1-01..10 |
+| 10 | V-C2 | SimVenue adapter | V-B | V-C2-01..06 |
+| 11 | V-C3 | Replay adapter | V-B | V-C3-01..05 |
+| 12 | I-P3 | engine runtime | I-P2 + V-A0 | T059-P3-01..20 |
+| 13 | V-D | Venue Ports | V-C1..C3 | V-D-01..08 |
+| 14 | I-P4 | value/gate | I-P3 | T059-P4-01..09 |
+| 15 | V-F | 三 adapter conformance | V-D | V-F-01..04 |
+| 16 | I-P5 | 旧指标链路删除 | I-P4 + V-F | T059-P5-01..06 |
+| 17 | V-E | 旧交易分支删除 | V-F | V-E-01..03 |
+| 18 | I-P6 | 运维/UI | I-P5 | T059-P6-01..08 |
+| 19 | I-P7 | 最终验收/24h | I-P6 + V-E | T059-P7-01..08、V-ACC-01..06 |
+
+## 4. 任务明细
+
+### S0 契约/测试基线
+
+| ID | 交付 | 验收 | 状态 |
+|---|---|---|---|
+| S0-01 | T-060 stream/ORS 修正 | 190 实际 inventory 写入 T-060/ADR/contract | DONE |
+| S0-02 | T-060 验收矩阵 | `docs/testing/T-060-venue-acceptance.md` | DONE |
+| S0-03 | T-059 测试整改用例 | `docs/testing/T-059-test-remediation.md` | DONE |
+| S0-04 | 冻结清单：venue/account/ORS/stream/SBE ID | 文档 hash + 评审记录 | TODO |
+
+S0 退出：
+
+```text
+T-060 与 ADR/contract 无 stream 矛盾
+T-060 验收矩阵覆盖 A0-F/E
+T-059 评审 P0 缺口均有 case
+```
+
+### V-A0 身份 + SBE
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| V-A0-01 | 身份映射 SQL/约束 | V-A0-01/11 |
+| V-A0-02 | SimVenue env 拆分 | V-A0-02 |
+| V-A0-03 | `position_channel/position_stream` 迁移 | V-A0-12 |
+| V-A0-04 | `MarketDataV2` id=29 | V-A0-03/04/09 |
+| V-A0-05 | `VenueSession` id=28 + group | V-A0-05 |
+| V-A0-06 | Order/Trade/Account/Position/Cancel 新字段 | V-A0-06/07 |
+| V-A0-07 | C++/Java codegen + golden | V-A0-07/08 |
+| V-A0-08 | 兼容策略/未知消息拒绝 | V-A0-10 |
+
+退出：V-A0 P0 全绿；SBE 字段 ID 冻结。
+
+### I-P0 operator + fixtures
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| I-P0-01 | manifest 生成脚本 | T059-P0-01/02 |
+| I-P0-02 | recording 1021 fixture + sha256 | T059-P0-03/05、TR-02 |
+| I-P0-03 | au2612 1m EMA(13) spec | T059-P0-03 |
+| I-P0-04 | 双 instrument session/seq fixture | T059-P0-04、TR-D4-03 |
+| I-P0-05 | shadow 隔离/串行锁/清理 | TR-01/04 |
+
+退出：manifest 可重复；fixture 可离线复现。
+
+### V-A1 conformance harness
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| V-A1-01 | fake adapter | V-A1-01 |
+| V-A1-02 | CTP 录制帧回放 | V-A1-02 |
+| V-A1-03 | V-01..12 套件 | V-01..12 |
+| V-A1-04 | 负向正控 | V-A1 负向 case |
+
+退出：同一 suite 可对 fake/CTP 录制帧运行。
+
+### I-TR 测试整改实现
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| I-TR-01 | D6 1d barCut 测试 | TR-D6-01..08 |
+| I-TR-02 | R1 journal 测试 | TR-R1-01..10 |
+| I-TR-03 | R5 HWM/PITR 测试 | TR-R5-01..09 |
+| I-TR-04 | P1-4/P1-7 测试 | TR-P14/TR-P17 |
+| I-TR-05 | D2/D4/D5/P1-1/P1-3/P1-5/R4 | 对应 TR |
+| I-TR-06 | B13 E2E + 回归映射 | E2E-B13-001..012 |
+
+退出：TR P0 用例可执行；POC 反证按预期失败。
+
+### V-A2 Registry
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| V-A2-01 | descriptor 读模型 | V-A2-01/08 |
+| V-A2-02 | `(channel,stream,writerRole)` 唯一校验 | V-A2-03/06 |
+| V-A2-03 | descriptor/ORS 优先级 | V-A2-02/05 |
+| V-A2-04 | adapter 参数一致性校验 | V-A2-07 |
+| V-A2-05 | account/venue 校验 | V-A2-04 |
+
+### I-P1 schema shadow
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| I-P1-01 | schema reset smoke | T059-P1-01/02 |
+| I-P1-02 | outbox/ACK trigger 测试 | T059-P1-03..05 |
+| I-P1-03 | latest/engine/gap/ref 约束 | T059-P1-06..09 |
+| I-P1-04 | history 分区 | T059-P1-10..12 |
+
+> 实际 apply 需要用户确认 shadow DB 与破坏性 reset；未确认前只写脚本/本地测试。
+
+### V-B Stream/ORS
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| V-B-01 | position 2006/2007 拆分 | V-B-03/04/07 |
+| V-B-02 | ORS 行/adapter 参数同步 | V-B-01/08 |
+| V-B-03 | MD 绑定 1100/1110/1001 | V-B-05 |
+| V-B-04 | replay 发布只允许 9xxx | V-B-06 |
+| V-B-05 | 无硬编码 stream 分支 | V-B-02 |
+
+### I-P2 catalog/lease/ACK
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| I-P2-01 | canonical catalog API | T059-P2-01..05 |
+| I-P2-02 | outbox 字节一致 | T059-P2-06..10、TR-P14 |
+| I-P2-03 | lease/tokenEpoch/HWM | T059-P2-11..14、TR-R5 |
+| I-P2-04 | PRODUCER_LOST | T059-P2-13、TR-P13 |
+
+### V-C1/C2/C3 adapters
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| V-C1 | CTP channel/session/seq/cancel/account | V-C1-01..10 |
+| V-C2 | SimVenue 同 envelope/身份 | V-C2-01..06 |
+| V-C3 | Replay 上下文/9xxx | V-C3-01..05 |
+
+### I-P3 engine runtime
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| I-P3-01 | catalog/plan/RouteIndex | T059-P3-01..20 |
+| I-P3-02 | journal/WAL | TR-R1 |
+| I-P3-03 | live/replay/barrier | TR-D1/D2/D4/D5 |
+| I-P3-04 | state/value/heartbeat | T059-P3-15..19 |
+| I-P3-05 | hot reload | T059-P3-12..14/20 |
+
+### V-D Ports
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| V-D-01 | Registry/MD/Execution/Account/Health Port | V-D-01..08 |
+| V-D-02 | feature flag + shadow compare | V-D-07/08 |
+
+### I-P4 value/gate
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| I-P4-01 | VALUE consumer/latest/history | T059-P4-01..04 |
+| I-P4-02 | 策略 gate | T059-P4-05..09 |
+| I-P4-03 | stale/DB down | T059-P4-02/04/08 |
+
+### V-F / I-P5 / V-E
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| V-F | 三 adapter conformance | V-F-01..04 |
+| I-P5 | 删除旧指标表/代码/迁移 | T059-P5-01..06 |
+| V-E | 删除旧交易分支/默认 stream | V-E-01..03 |
+
+### I-P6 / I-P7
+
+| ID | 交付 | 验收 |
+|---|---|---|
+| I-P6-01 | 指标 UI/engine/ACK | T059-P6-01..03/08 |
+| I-P6-02 | archive roll/ref/retention | T059-P6-04..07、TR-P15 |
+| I-P7-01 | 性能/安全/24h | T059-P7-01..08 |
+| I-P7-02 | T-060 总验收 | V-ACC-01..06 |
+
+## 5. 门禁
+
+```text
+G0 S0：文档无矛盾；测试矩阵齐备
+G1 A0：SBE/golden/identity 全绿
+G2 A1：conformance harness 可重复
+G3 A2：registry 唯一性/优先级通过
+G4 P1：schema shadow 通过（需用户确认）
+G5 B：position/stream 隔离通过
+G6 C：三 adapter 契约通过
+G7 P3：D1 golden/kill -9/live barrier 通过
+G8 D：Ports/feature flag 通过
+G9 F：三 adapter conformance 全绿
+G10 P5/E：旧链路为 0
+G11 P6/P7：24h + 最终验收
+```
+
+任何 P0 fail：停止队列，记录证据，修复后从该任务重跑。
+
+## 6. 外部阻塞
+
+| 任务 | 缺什么 | 处理 |
+|---|---|---|
+| I-P1 schema apply | shadow DB 连接 + 破坏性 reset 确认 | 先写脚本/本地测试；确认后 apply |
+| V-C1 真实回调 | 开市/CTP 会话 | 标 `needs_market`，mock 只做预验收 |
+| V-B position 拆分 | 收盘维护窗口 | 先改 DB/参数/双订阅脚本，窗口执行 |
+| I-P7 24h | 连续运行窗口 | 单独排期 |
+| 非零出入金/费率/成交复验 | 真实事件 | 独立 `needs_market` 清单 |
+
+## 7. 证据与提交
+
+```text
+docs/evidence/T-061/<taskId>/<runId>/
+  result.json
+  stdout.log
+  sql/
+  artifacts/
+  metrics.csv
+  screenshots/
+```
+
+提交格式：
+
+```text
+feat(venue): T-060 A0 ...
+test(venue): T-060 A1 ...
+feat(indicator): T-059 P2 ...
+```
+
+每个提交必须附：
+
+```text
+测试命令
+通过数量
+证据路径
+未覆盖/阻塞
+```
+
+## 8. 执行日志
+
+| 时间 | 任务 | 结果 | 证据 |
+|---|---|---|---|
+| 2026-11-12 | S0-01 | DONE | T-060/ADR/contract |
+| 2026-11-12 | S0-02 | DONE | T-060 acceptance |
+| 2026-11-12 | S0-03 | DONE | T-059 remediation |
+| 2026-11-12 | S0-04 | DONE | `docs/architecture/venue-freeze-2026-11-12.md` |
+| 2026-11-12 | V-A0 | PARTIAL | SBE/golden/validator done；DB migration 未应用、190 SimVenue env 未切 |
+
+## 9. 第一批执行
+
+```text
+1. S0-04 冻结清单
+2. V-A0 身份 + SBE
+3. I-P0 operator manifest
+4. V-A1 conformance harness
+5. I-TR D6/R1/R5 测试
+```
+
+S0-04 完成后立即进入 V-A0；不等待 T-059 schema apply。

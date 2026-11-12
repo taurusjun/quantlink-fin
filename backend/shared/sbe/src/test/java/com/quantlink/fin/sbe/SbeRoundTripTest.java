@@ -347,6 +347,52 @@ class SbeRoundTripTest {
             .strategyId(1)
             .timestamp(1_760_000_000_000_000_000L);
         Files.write(dir.resolve("order.bin"), orderBuf.byteArray());
+
+        UnsafeBuffer mdV2Buf = buffer();
+        new MarketDataV2Encoder()
+            .wrapAndApplyHeader(mdV2Buf, 0, header)
+            .instrumentId("au2612")
+            .timestamp(1_760_000_000_000_000_000L)
+            .lastPrice(918.42)
+            .volume(12345)
+            .openInterest(6789.0)
+            .synthetic((short) 0)
+            .counterpartyId("SIMNOW")
+            .exchange("SHFE")
+            .sourceSessionId(77)
+            .sourcePublicationEpoch(3)
+            .seq(42)
+            .publishTime(1_760_000_000_000_000_100L)
+            .environment("SHADOW")
+            .replayEpoch(5)
+            .replaySessionId("replay-session-1")
+            .recordingId(1021)
+            .framePosition(33554319)
+            .engineId("engine-au-1")
+            .bidsCount(1).next().price(918.40).qty(5);
+        Files.write(dir.resolve("marketdata_v2.bin"), mdV2Buf.byteArray());
+
+        UnsafeBuffer sessionBuf = buffer();
+        VenueSessionEncoder session = new VenueSessionEncoder()
+            .wrapAndApplyHeader(sessionBuf, 0, header)
+            .counterpartyId("SIMNOW")
+            .accountId("TEST-001")
+            .orsId("ors-simnow-test-001")
+            .sourceSessionId(77)
+            .sourcePublicationEpoch(3)
+            .fencingToken(1001)
+            .tradingDay("20261112")
+            .loginState(GatewayState.UP)
+            .settlementState(SettlementState.SETTLED)
+            .leaseExpiry(1_760_000_100_000_000_000L)
+            .adapterSessionId("ctp-session-77")
+            .state(VenueSessionState.READY)
+            .reason("")
+            .timestamp(1_760_000_000_000_000_000L);
+        VenueSessionEncoder.LastSeqByStreamEncoder seqGroup = session.lastSeqByStreamCount(2);
+        seqGroup.next().streamId(1100).lastSeq(100);
+        seqGroup.next().streamId(2102).lastSeq(7);
+        Files.write(dir.resolve("venue_session.bin"), sessionBuf.byteArray());
     }
 
     @Test
