@@ -144,6 +144,17 @@ BAR           需要完整 bar
 新增或修改 operator 代码必须发布新版本。  
 OperatorRegistry 必须保留所有仍被 `strategy_indicator_binding` 引用的版本，不能只保留 N/N-1 后直接删除旧 key。
 
+权威关系：
+
+```text
+Java OperatorRegistry = 权威
+indicator_operator 表 = DB 投影/查询索引
+Catalog Builder 启动/发布前 upsert code/version/schema_hash/code_hash
+IndicatorEngine 校验 schemaHash/codeHash，不匹配 -> OPERATOR_SCHEMA_MISMATCH
+```
+
+不能由 DB 中的 operator 投影反向决定 Java 代码行为。
+
 ### 3.2 IndicatorSpec
 
 不可变语义对象：
@@ -221,6 +232,7 @@ record IndicatorValue(
     long seq,
     String producerId,
     String producerEpoch,
+    long tokenEpoch,
     long fencingToken,
     long catalogVersion,
     int keySchemaVersion
@@ -326,7 +338,11 @@ hash 输入是 canonical JSON：
 1. `operatorCode`、`exchange`、`counterpartyId` 使用主数据规范值，当前约定为大写。
 2. `instrument` 使用合约主数据 ID，不自行改大小写。
 3. `timeframe` 使用小写枚举：`tick / 1s / 1m / 5m / 1d`。
-4. 数字用 `BigDecimal.stripTrailingZeros().toPlainString()`，`13` 和 `13.0` 相同。
+4. 参数类型由 OperatorSchema 固定：
+   - `INTEGER` -> JSON integer，`13.0` 归一为 `13`
+   - `DECIMAL` -> canonical decimal string，先 `stripTrailingZeros`，不用 JSON float
+   - `ENUM` -> 小写枚举
+   - `BOOLEAN` -> `true/false`
 5. 布尔值只允许 `true/false`。
 6. 字符串做 NFKC、trim、连续空白归一；大小写是否敏感由参数 schema 决定。
 7. 参数顺序按 operator schema 固定，不依赖 JSON map 顺序。
@@ -338,6 +354,9 @@ hash 输入是 canonical JSON：
 10. 每个 input 必须包含 `field`；不同 leg 可以使用不同 field。
 11. 禁止把 `displayName`、`displayKey`、颜色、阈值、`enabled`、`warmupRef`、策略 ID、producer ID 放入 key。
 12. 只使用一个版本字段 `keySchemaVersion`；不再保留 `"schema"` 别名。
+13. canonical bytes 由 RFC 8785 JCS 序列化器一次生成，写入 `indicator.spec_canonical`。
+14. `indicator.spec_json` 只是查询投影；Engine/Catalog Builder 不得从 JSONB round-trip 重算 `indicatorId`。
+15. 生成 key 必须使用固定的 golden vectors 做 byte-level 对比。
 
 ### 4.3 显示名和唯一显示键
 
@@ -352,8 +371,8 @@ OPT_ATM_IV(au2612, 1m) @ SIMNOW
 `displayKey` 是唯一显示键，必须包含所有身份维度：
 
 ```text
-EMA(au2612, period=13, field=last, tf=1m, v1) @ SIMNOW
-PAIR_SPREAD(au2612, field=last, ag2612, field=mid, ratio=0.82, tf=1m, v1) @ SIMNOW
+EMA(au2612, period=13, field=last, tf=1m, v1) @ SIMNOW #9k3m7q2v
+PAIR_SPREAD(au2612, field=last, ag2612, field=mid, ratio=0.82, tf=1m, v1) @ SIMNOW #7r5t1w4x
 ```
 
 规则：
@@ -361,7 +380,8 @@ PAIR_SPREAD(au2612, field=last, ag2612, field=mid, ratio=0.82, tf=1m, v1) @ SIMN
 - 唯一约束：`(counterparty_id, display_key)`。
 - `displayName` 不唯一，仅用于 UI。
 - `displayKey` 由后端生成，用户不可编辑。
-- `displayKey` 过长时截断可读部分并追加 hash 后缀。
+- `displayKey` 始终追加 indicatorId 短 hash，避免 keySchemaVersion/operatorVersion 变化后撞唯一约束。
+- `displayKey` 过长时截断可读部分，但保留 hash 后缀。
 - 修改 `displayName` 不改变 `indicatorId`/`displayKey`。
 - API 路径使用 `indicatorId`，不使用 displayName/displayKey。
 
@@ -553,6 +573,7 @@ SET lease_id = :leaseId,
     owner_agent_id = :agentId,
     owner_engine_id = :engineId,
     producer_epoch = :producerEpoch,
+    token_epoch = token_epoch, -- reset/PITR 时由控制面先递增
     fencing_token = nextval('indicator_lease_token_seq'),
     status = 'ACTIVE',
     expires_at = now() + (:ttlSeconds * interval '1 second'),
@@ -560,7 +581,7 @@ SET lease_id = :leaseId,
     updated_at = now()
 WHERE counterparty_id = :counterpartyId
   AND (status IN ('EXPIRED', 'FENCED') OR expires_at < now())
-RETURNING lease_id, producer_epoch, fencing_token, expires_at;
+RETURNING lease_id, producer_epoch, token_epoch, fencing_token, expires_at;
 ```
 
 - 更新 1 行：获得 lease。
@@ -656,8 +677,9 @@ catalogVersion  同一 epoch 内按 counterparty 单调递增
 
 - 版本按 counterparty 独立，不是全局。
 - 版本由 DB sequence/outbox 生成，不由应用内存计数器生成。
-- IndicatorEngine 收到低版本或低 epoch 的 delta 直接拒绝。
-- epoch 变化时请求全量 snapshot，并清空旧 catalog/state。
+- `catalogEpoch` 是不透明代次，只比较“是否相同”，不比较大小。
+- 同一 epoch 内，低 `catalogVersion` 拒绝；epoch 不同 -> 拉全量 snapshot。
+- epoch 变化时清空旧 catalog/plan；State 按新 plan 重建/warmup。
 - API 必须带 `counterpartyId`。
 
 ### 7.2 Snapshot
@@ -670,7 +692,8 @@ catalogVersion  同一 epoch 内按 counterparty 单调递增
   "counterpartyId": "SIMNOW",
   "generatedAt": "2026-11-12T15:00:00+08:00",
   "checksum": "sha256:...",
-  "signature": "hmac-sha256:...",
+  "signature": "ed25519:...",
+  "keyId": "catalog-key-2026-11",
   "operators": [
     {"code": "EMA", "version": 1, "schemaHash": "..."},
     {"code": "PAIR_SPREAD", "version": 1, "schemaHash": "..."}
@@ -808,6 +831,8 @@ indicator (
   display_key,
   warmup_ref,
   enabled,
+  retired_at,
+  spec_canonical,
   spec_json,
   spec_hash
 )
@@ -824,12 +849,26 @@ indicator_catalog_outbox (
   counterparty_id,
   event_type,       -- CREATE / UPDATE / DELETE / DISABLE / ENABLE
   indicator_id,
+  catalog_version,
   payload_json,
   status,           -- PENDING / PUBLISHED / APPLIED / FAILED
   attempts,
   next_retry_at,
   created_at
 )
+```
+
+其他表：
+
+```text
+indicator_operator           Java OperatorRegistry 的 DB 投影
+indicator_engine             engine 注册/心跳/applied catalog
+indicator_catalog_ack        snapshot/delta ACK 幂等
+indicator_lease              lease/fencing
+indicator_chain_snapshot     option chain 展开后的合约集合
+indicator_latest             最新值
+indicator_value_history      采样历史
+indicator_warmup_artifact    bars/state/series warmup 元数据
 ```
 
 事务必须同时写指标和 outbox。  
@@ -1118,6 +1157,7 @@ GET /internal/indicators/{indicatorId}/warmup
   "archiveRefs": [
     {
       "input": "SIMNOW/SHFE/au2612/last",
+      "replaySource": "ARCHIVE",
       "recordingId": 123456,
       "streamId": 1001,
       "position": 987654321,
@@ -1144,10 +1184,10 @@ GET /internal/indicators/{indicatorId}/warmup
 
 要求：
 
-- 每个 input 一条 `archiveRef`。
+- 每个 archive-backed input 一条 `archiveRef`。
+- 没有 Archive 的输入使用 `replaySource=WARMUP` 或 `NONE`，不能伪造 archiveRef。
 - `recordingId + position` 必须可重放。
 - `lastInputSeq` 必须与行情消息的 per-input seq 对齐。
-- 没有 Archive 的输入使用 `warmupRef`/bar replay，不能伪造 archiveRef。
 - `warmupTo` 是 snapshot 的预热截止时间，不一定等于 watermark。
 
 要求：
@@ -1527,8 +1567,11 @@ tick
 
 ```text
 RouteIndex:
-  MarketInputKey -> Set<indicatorId>
+  MarketInputKey -> int[] localIds
 ```
+
+`localId` 只在同一个 CatalogPlan 内有效。  
+跨进程、API、历史、日志仍使用 `indicatorId`。
 
 `MarketInputKey`：
 
@@ -1826,6 +1869,7 @@ VALUE_SNAPSHOT
   engineId
   counterpartyId
   producerEpoch
+  tokenEpoch
   fencingToken
   catalogVersion
   chunkIndex / chunkCount
@@ -1836,6 +1880,7 @@ VALUE_DELTA
   engineId
   counterpartyId
   producerEpoch
+  tokenEpoch
   fencingToken
   catalogVersion
   streamSeq
@@ -1845,6 +1890,7 @@ VALUE_INVALIDATE
   engineId
   counterpartyId
   producerEpoch
+  tokenEpoch
   fencingToken
   reason
 
@@ -1852,6 +1898,7 @@ VALUE_ENGINE_STATE
   engineId
   counterpartyId
   producerEpoch
+  tokenEpoch
   fencingToken
   leaseExpiresAt
   heartbeatAt
@@ -1914,10 +1961,25 @@ status
 reason
 time_source
 seq
+producer_id
 producer_epoch
 fencing_token
+catalog_epoch
 catalog_version
 key_schema_version
+```
+
+写入 guard：
+
+```text
+latest 只接受：
+  fencing_token > current.fencing_token
+  或 fencing_token 相同且 seq > current.seq
+
+history 唯一键：
+  (indicator_id, producer_epoch, seq, event_as_of)
+
+重复/乱序消息不能回退 latest。
 ```
 
 删除指标：
@@ -1928,7 +1990,8 @@ indicator_latest FK ON DELETE RESTRICT
 ```
 
 不能 cascade 删除历史。  
-保留期、分区、压缩由控制面 retention job 管理。
+默认历史采样 1m + 状态变化；tick/1s 不全量落库。  
+按天/月分区；保留期、分区、压缩由控制面 retention job 管理。
 
 ## 16. Pair 指标
 
@@ -2003,8 +2066,13 @@ OPT_IV_RANK(au2612, 20d, 1d) @ SIMNOW
 - `strikeSelector` 不得依赖当前 IV 才能选 strike；使用 delta 或上一交易日 IV，避免循环依赖。
 - ATM IV / 25Δ RR 不得用标的期货 tick 直接代替。
 - `OPT_IV_RANK` 必须声明 `lookbackDays/minSamples/sampling=1d`；历史不足 -> `NO_DATA`。
+- `OPT_IV_RANK` 使用 `indicator_warmup_artifact.artifact_type='series'`，由控制面日线 job 生成；30 天 Archive 不足以提供 20d/60d 日序列。
+- 冷启动 reset 后 IV Rank 保持 `NO_DATA`，直到 series 样本满足 `minSamples`。
 - 期权链接口必须按 counterparty/exchange 查询，不能全局。
 - CTP 订阅上限不足 -> 整批拒绝 catalog，返回具体超限合约。
+- 每条 chain 的 ATM/25Δ/Rank 计算必须有 coalescing 窗口（建议 200ms~1s），不能任一期权 tick 触发全链重算。
+- 单次 tick 最多重算受影响的 strike；IV/Greeks 增量更新。
+- 5000 合约链必须有 fanout 上限和背压；超过预算的 tick 合并到下一次 batch。
 
 #### Chain snapshot 与 roll
 
@@ -2126,13 +2194,17 @@ GET    /api/v1/agents/{agentId}/indicator-status
 - 删除返回 409 如果存在绑定。
 - 错误码结构化：`KEY_CONFLICT`、`BINDING_EXISTS`、`OPERATOR_NOT_FOUND`、`CATALOG_VERSION_GAP`、`SUBSCRIPTION_LIMIT`、`LEASE_HELD`、`LEASE_LOST`。
 
-控制面 lease 内部接口：
+控制面 lease / engine 内部接口：
 
 ```text
 POST /internal/indicator-leases/{counterpartyId}/acquire
 POST /internal/indicator-leases/{counterpartyId}/renew
 POST /internal/indicator-leases/{counterpartyId}/release
 GET  /internal/indicator-leases/{counterpartyId}
+
+POST /internal/indicator-engines/register
+POST /internal/indicator-engines/{engineId}/heartbeat
+POST /internal/indicator-engines/{engineId}/deregister
 ```
 
 IndicatorEngine 内部：

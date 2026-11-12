@@ -65,7 +65,7 @@ Agent / ORS 能算的 → Agent 计算 → SBE/Aeron → 控制面消费 → Web
 |---|---|---|
 | `StrategyPnlService` | 请求时从 trades/positions 算 PnL | Runtime Agent |
 | `StrategyPnlSnapshotService` | 控制面每秒重算 PnL | 运行数据任务，且生产者为 Agent |
-| `IndicatorEngine` | 控制面从行情算指标 | Runtime / 独立指标数据任务 |
+| `IndicatorEngine` | 历史代码：控制面从行情算指标 | V1 删除；改由按 counterparty 的独立 IndicatorEngine 计算 |
 | `PortfolioController` | 控制面把账户余额和持仓 PnL 相加 | 运行数据任务，管理面只读 |
 | `AccountSnapshotService` | 控制面计算 realized/unrealized | 账户数据任务/Adapter |
 | `ScopedReconciliationService` | 控制面请求时算对账 | 定时对账任务 |
@@ -77,7 +77,7 @@ Agent / ORS 能算的 → Agent 计算 → SBE/Aeron → 控制面消费 → Web
 | 数据 | 权威计算方 | 传输 | 频率 | 持久化 |
 |---|---|---|---|---|
 | 行情 tick | 交易所/Adapter | Aeron → WS | 实时 | 可选 ticks |
-| 指标值 | Agent（策略指标）/控制面（全局指标） | WS | tick 驱动/1s | indicator_values |
+| 指标值 | IndicatorEngine（按 counterparty，见 doc 27） | WS | tick 驱动/1s | indicator_latest / indicator_value_history |
 | 策略持仓 | Runtime Agent | SBE → Aeron → WS | 成交/定时 | strategy_positions |
 | 策略 PnL | Runtime Agent（FIFO） | SBE → Aeron → WS | 成交 + 1s mark | strategy_pnl_snapshot |
 | 策略订单/成交 | Runtime Agent / Venue | SBE → Aeron → WS | 事件 | orders/trades |
@@ -275,7 +275,7 @@ WS 广播：不阻塞行情线程
 3. CTP/SimVenue/SimLocal Adapter：账户/持仓定时查询后发布，不再只写 DB。
 4. Control Plane：消费者、事件缓存、WS 分发、快照 API；删除请求时 PnL 现算和 portfolio 轮询路径。
 5. Web：`useMarketData` 扩展事件类型；删除 `/portfolio/live` 轮询、指标/策略 PnL 轮询；首屏快照。
-6. 指标：策略指标由 Agent 发；全局指标由控制面流式计算；期权必须订阅，无报价 N/A。
+6. 指标：全部指标按 counterparty 由独立 IndicatorEngine 计算；V1 无全局指标，控制面不计算指标；期权必须按柜台订阅，无报价 N/A。详见 doc 27。
 7. 测试：断 WS、断行情、Agent 离线、重复事件、乱序、重连、背压、快照一致性。
 
 ## 10. 验收标准

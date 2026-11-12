@@ -504,7 +504,8 @@ CTP/SimVenue tick
 6. **历史/分位计算按 scope**
    - `OPT_IV_RANK` 的历史必须是 `SIMNOW/au2612` 或 `SIMSHENGLI/au2612` 各自的历史，不能合并。
 7. **PAIR 指标不适合作为公共柜台指标**
-   - PAIR_SPREAD/ZSCORE/HEDGE_LATENCY 依赖策略配对的 legs 和阈值，应保持 STRATEGY_PRIVATE。
+   - 历史方案：PAIR_SPREAD/ZSCORE/HEDGE_LATENCY 依赖策略配对的 legs 和阈值，曾建议保持 STRATEGY_PRIVATE。
+   - V1 已改为：pair 指标属于同柜台共享指标，由 CounterpartyIndicatorEngine 计算；见 doc 27。
    - 公开的只能是单合约/标的级指标。
 8. **数据量**
    - definitions 数量不会按策略无限膨胀；scopes 约等于柜台数 × 指标定义数。
