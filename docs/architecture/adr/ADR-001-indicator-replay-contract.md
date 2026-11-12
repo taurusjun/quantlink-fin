@@ -169,7 +169,7 @@ nextPosition == toPositionExclusive
 eventAsOf == 最后一帧 SBE timestamp
 ```
 
-通过后才把 D1 标为 CLOSED。
+通过后才满足 D1 的 production 准入，协议决策本身已 CLOSED。
 
 ## 4. D2：live barrier
 
@@ -185,9 +185,16 @@ eventAsOf == 最后一帧 SBE timestamp
 6. assert archiveDurableHead >= applyCut.nextPosition
 7. replay Archive 到 applyCut.nextPosition（exclusive）
 8. assert lastAppliedFrameEnd == applyCut.nextPosition
-9. drain live buffer 中每个 input 的 seq > applyCut.inputs[key].lastSeq
+9. drain live buffer：按每个 input 的 (sourceSessionId, sourcePublicationEpoch) + seq 处理
+   - 同 session/epoch 且 seq > lastSeq：接受
+   - 同 session/epoch 且 seq <= lastSeq：重复，丢弃
+   - session/epoch 不同：不能沿用旧 lastSeq；若是控制面 current epoch，重新捕获 applyCut
+     或进入 WARMUP；非 current epoch 丢弃并告警
 10. 切换到 live
 ```
+
+barrier 期间发生 publisher restart / image change 时，不允许静默续接。
+必须重新捕获 applyCut，或进入 WARMUP/REJECT；新 epoch 的 seq 从 1 开始不能被当作重复。
 
 不能：
 
@@ -207,6 +214,10 @@ liveStartPosition > applyCut.nextPosition
 liveStartPosition <= applyCut.nextPosition
   -> 允许，replay 与 buffer 重叠部分按 seq 去重
 ```
+
+上述 position 比较只在 live image 的 sourceSessionId/sourcePublicationEpoch 与
+applyCut 的对应 input cursor 一致时有效。session/epoch 不一致时 position 归零或不可比，
+必须按 D4 的 epoch 规则处理，并重新捕获 applyCut 或进入 WARMUP。
 
 如果 image 在 cut 之后才可用，`[cut, liveStart)` 既不在 replay 也不在 buffer，必须失败，不能静默继续。
 
@@ -466,7 +477,7 @@ holiday eve -> 节后第一个交易日
 tradingDay 由交易所日历决定，不能用自然日
 ```
 
-日盘/夜盘收盘触发：
+日盘收盘（交易日最后一个日盘 session 结束）：
 
 ```text
 daily bar close
@@ -474,11 +485,22 @@ barEndEventAsOf = 最后一条已应用 tick 时间
 barCut.status = CLOSED
 ```
 
+夜盘收盘：
+
+```text
+只结束 night segment
+当前交易日 bar 仍为 PARTIAL
+不把 barCut.status 置为 CLOSED
+```
+
+如果交易所日历定义该交易日以夜盘结束（没有后续日盘），按 calendar 的
+`tradingDayEnd` 触发 CLOSED。
+
 测试至少覆盖：
 
 ```text
-15:00 日盘收盘
-02:30 夜盘收盘
+15:00 日盘收盘 -> CLOSED
+02:30 夜盘收盘 -> 仍 PARTIAL
 09:30 / 20:00 / 21:00 恢复
 Friday night -> Monday
 holiday eve -> next trading day
