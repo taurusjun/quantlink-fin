@@ -114,23 +114,41 @@ public final class ArchiveReplayTool {
                          startPosition, stopPosition, initialTermId, segmentFileLength,
                          termBufferLength, mtuLength, sessionId, streamId, strippedChannel,
                          originalChannel, sourceIdentity) -> {
-                            if (id > latest.id) {
+                            boolean active = stopTimestamp == 0
+                                || stopTimestamp == AeronArchive.NULL_TIMESTAMP
+                                || stopPosition == AeronArchive.NULL_POSITION;
+                            // A crashed/aborted recording can have a recording id
+                            // but no fragments (limit == start). Do not select it:
+                            // startReplay would reject 0..0 forever.
+                            if (id > latest.id && (active || stopPosition > startPosition)) {
                                 latest.id = id;
                                 latest.startPosition = startPosition;
                                 latest.stopPosition = stopPosition;
-                                latest.active = stopTimestamp == 0
-                                    || stopTimestamp == AeronArchive.NULL_TIMESTAMP
-                                    || stopPosition == AeronArchive.NULL_POSITION;
+                                latest.active = active;
+                            } else if (id > latest.id && !active) {
+                                System.err.println("[replay] skipping empty recordingId=" + id
+                                    + " stream=" + stream + " start=" + startPosition
+                                    + " stop=" + stopPosition);
                             }
                         });
                     if (latest.id < 0) {
-                        System.out.println("[replay] no recording for stream=" + stream);
+                        System.out.println("[replay] no usable recording for stream=" + stream);
+                        continue;
+                    }
+                    if (!latest.active && latest.stopPosition <= latest.startPosition) {
+                        System.err.println("[replay] skipping empty recordingId=" + latest.id
+                            + " stream=" + stream + " start=" + latest.startPosition
+                            + " stop=" + latest.stopPosition);
                         continue;
                     }
                     long checkpoint = checkpoints.getOrDefault(stream, AeronArchive.NULL_POSITION);
+                    if (!latest.active && checkpoint >= latest.stopPosition) {
+                        System.out.println("[replay] stream=" + stream + " already at checkpoint="
+                            + checkpoint + " stop=" + latest.stopPosition + "; skipping");
+                        continue;
+                    }
                     long from = latest.startPosition;
                     long replayLength = latest.active
-                        || latest.stopPosition <= latest.startPosition
                         ? Long.MAX_VALUE : latest.stopPosition - latest.startPosition;
                     String coverage = "start";
                     if (checkpoint >= latest.startPosition
@@ -153,12 +171,23 @@ public final class ArchiveReplayTool {
                     } catch (RuntimeException ex) {
                         System.err.println("[replay] replay start rejected stream=" + stream
                             + " position=" + from + ": " + ex.getMessage()
-                            + "; replaying from recording start");
+                            + "; retrying from recording start");
                         from = latest.startPosition;
-                        length = latest.active || latest.stopPosition <= latest.startPosition
+                        replayLength = latest.active
                             ? Long.MAX_VALUE : latest.stopPosition - latest.startPosition;
-                        sessionId = archive.startReplay(latest.id, from, replayLength,
-                            "aeron:ipc", stream);
+                        if (!latest.active && replayLength <= 0) {
+                            System.err.println("[replay] empty recordingId=" + latest.id
+                                + " stream=" + stream + "; skipping");
+                            continue;
+                        }
+                        try {
+                            sessionId = archive.startReplay(latest.id, from, replayLength,
+                                "aeron:ipc", stream);
+                        } catch (RuntimeException retry) {
+                            System.err.println("[replay] replay retry rejected stream=" + stream
+                                + ": " + retry.getMessage() + "; skipping");
+                            continue;
+                        }
                     }
                     replaySessions.add(sessionId);
                     System.out.println("[replay] recordingId=" + latest.id
