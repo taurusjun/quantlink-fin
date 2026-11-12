@@ -1,374 +1,373 @@
-# ADR-004 统一交易场所接入层
+# ADR-004 统一交易场所接入层（修订版）
 
-- 状态：**DRAFT — 架构评审 CHANGES REQUIRED**
+- 状态：**DRAFT — REVISED，待复审**
 - 日期：2026-11-12
-- 范围：CTP Adapter、SimVenue Adapter、Replay Adapter 与交易核心之间的统一接入
-- 关联：
-  - `docs/reviews/2026-11-12-adr-004-venue-review.md`
-  - `docs/architecture/19-独立模拟交易所与正式接入.md`
-  - `docs/architecture/22-多柜台接入与管理系统设计.md`
-  - `docs/architecture/adr/ADR-001-indicator-replay-contract.md`
-  - `docs/architecture/adr/ADR-002-indicator-p1-closure.md`
-  - `docs/architecture/adr/ADR-003-indicator-runtime-residual-p1.md`
-  - `docs/tasks/T-059-indicator-production-plan.md`
+- 评审记录：`docs/reviews/2026-11-12-adr-004-venue-review.md`
+- 规范字段：`docs/architecture/venue-contract.md`
+- 迁移计划：`docs/tasks/T-060-venue-integration-migration.md`
 
-## 1. 背景
+> 统一的是契约，不是进程。
+> CTP C++、SimVenue Java、Replay Java 仍是独立 adapter，通过 Aeron/SBE 实现同一 Venue Contract。
 
-SimVenue Gateway 和 CTP Adapter 都是 **venue adapter**，处于同一层，这个判断本身正确。
+## 1. 决策摘要
 
-问题在于：交易系统直接依赖了 adapter 的差异：
+| # | 决策 |
+|---|---|
+| D1 | `venueId` 是唯一接入身份；`accountId`、`exchange`、`counterparty` 分离 |
+| D2 | 交易核心只依赖 Venue Ports + Registry，不依赖 CTP/SIMVENUE |
+| D3 | 所有 adapter 统一 MarketData / OrderUpdate / Trade / Account / Position / Session envelope |
+| D4 | stream 由 Registry/ORS 分配，禁止默认共用 1001；replay 区不复用 |
+| D5 | `venueType` 仅元数据；行为由 capabilities/environment 决定 |
+| D6 | 先契约/conformance，再 registry/stream，再 adapter/ports，最后删旧分支 |
+| D7 | v1 路由键 `(venueId, accountId) -> ORS -> channel/stream` |
 
-```text
-CTP:     2001/2002/2003/2004 + 1001 + CTP session
-SimVenue:2120/2122/2123 + 1001 + SimVenue session
-控制面:  if CTP / if SIM / if SIMVENUE
-Runner:  if SIMVENUE ... special case
-```
+## 2. 身份与所有权
 
-因此“同一层”没有变成“统一接入”，反而让每个调用方都知道具体 adapter。
-
-本 ADR 定义：
+### 2.1 唯一映射
 
 ```text
-交易系统只依赖 Venue Contract / Venue Ports
-CTP、SimVenue、Replay 只是 adapter 实现
-adapter 仍然是独立进程
-统一的是契约，不是进程
+venueId        = venue_configs.id
+accountId      = accounts.id
+exchange       = instruments.exchange
+orsId          = ors_instances.ors_id
+
+venue_configs.id
+  = accounts.venue_id
+  = orders.venue_id
+  = ors_instances.venue_id
 ```
 
-## 2. 术语
-
-| 英文 | 中文 | 说明 |
-|---|---|---|
-| exchange | 交易所 | SHFE / DCE / CZCE / INE |
-| venue | 交易场所 / 交易接入点 | CTP 柜台、SimVenue、Replay 等实际连接入口 |
-| counterparty | 柜台 / 交易对手方 | 资金、持仓、账户所属机构 |
-| venueId | 交易场所实例 ID | `SIMNOW`、`SIMVENUE-001`、`REPLAY` |
-| venueType | 接入类型 | `CTP` / `SIM` / `REPLAY`，仅元数据 |
-| venueAdapter | 接入适配器 | CTP Adapter、SimVenue Adapter、Replay Adapter |
-
-`venueType` 不参与消息结构选择，只用于运维展示、环境/能力判断和测试标记。
-
-## 3. 分层
+SBE 兼容字段：
 
 ```text
-Trading Core
-  Strategy / Risk / OrderRouter / Indicator / Gate
-        │
-        ▼
-Venue Ports（交易核心只依赖这一层）
-  VenueRegistry
-  VenueMarketDataPort
-  VenueExecutionPort
-  VenueAccountPort
-  VenueHealthPort
-        │
-        ▼
-Canonical Venue Contract（SBE + 语义）
-  VenueDescriptor
-  MarketDataEnvelope
-  OrderRequestEnvelope
-  OrderUpdateEnvelope
-  TradeEnvelope
-  Position/AccountSnapshotEnvelope
-  VenueSessionEnvelope
-        │
-        ├── CTP Adapter（C++，独立进程）
-        ├── SimVenue Adapter（Java，独立进程）
-        └── Replay Adapter（Java/Archive，独立进程）
+SBE counterpartyId 语义 = venueId
 ```
 
-禁令：
+`counterpartyId` 保留为 wire 字段名，但不再作为独立路由主键。
+
+### 2.2 SimVenue
+
+现有默认：
 
 ```text
-交易核心不得 import CtpAeronBridge / SimVenueGateway
-交易核心不得判断 CTP / SIMVENUE
-交易核心不得选择 adapter 私有 stream
+--venue-id SIMVENUE-001
+--account  SIMVENUE-001
 ```
 
-## 4. VenueDescriptor 与 Registry
+修订后：
+
+```text
+venueId   = SIMVENUE
+accountId = SIMVENUE-001
+```
+
+`venue_configs.id`、`SimVenue --venue-id`、`accounts.venue_id` 必须一致。
+部署 env 不得再用 `SIMVENUE-001` 作为 venueId。
+
+### 2.3 路由键
+
+v1：
+
+```text
+(venueId, accountId) -> orsId -> channel/stream
+```
+
+`VenueDescriptor` 声明 venue 默认/能力；`ors_instances` 持有该账户的实际执行通道。
+ORS 覆盖必须显式，服务端校验：
+
+```text
+account.venue_id == request.venueId
+```
+
+## 3. VenueDescriptor
 
 ```text
 VenueDescriptor {
   venueId
-  counterpartyId
+  descriptorVersion
+  counterpartyId          // 元数据/兼容
   exchange[]
-  environment          SHADOW | LIVE | REPLAY
-  venueType            CTP | SIM | REPLAY
-  adapterKind          CTP_CPP | SIM_JAVA | REPLAY_JAVA
-  capabilities[]       MD | ORDER | CANCEL | POSITION | ACCOUNT |
-                       OPTION_CHAIN | SETTLEMENT | FEES | MARGIN
-  channels/streams:
-    md
-    order
-    cancel
-    update
-    trade
-    positionSnapshot
-    accountSnapshot
-    health
-  sessionPolicy:
-    sourceSessionField
-    seqScope
-    reconnectMode
-    fencingMode
+  environment             SHADOW | LIVE | REPLAY
+  venueType               CTP | SIM | REPLAY   // 仅元数据
+  adapterKind             CTP_CPP | SIM_JAVA | REPLAY_JAVA
+  enabled / status
+  capabilities[]          {supported, constraints}
+  accountBindings[]
+  channels/streams
+  calendarMode
+  sessionPolicy
+  snapshotSources
+  healthSource
   reconciliationMode
+  writerRole
 }
 ```
 
-`VenueRegistry` 是唯一的路由来源。
-
-交易核心通过：
+Capabilities 至少：
 
 ```text
-venueId -> VenueDescriptor -> capability -> Port
+MD
+ORDER
+CANCEL
+POSITION
+ACCOUNT
+CALENDAR
+SETTLEMENT
+FEES
+MARGIN
+OPTION_CHAIN
+RECONCILIATION
+HEALTH
+SNAPSHOT
+TRADE
+ORDER_SNAPSHOT
+TRADE_SNAPSHOT
+REPLAY
 ```
 
-选择行为，而不是通过 `venueType` 选择代码分支。
+未知 venue/capability 必须 fail-closed，禁止默认 CTP/SIMVENUE。
 
-## 5. 统一消息契约
+## 4. Venue Ports
 
-### 5.1 MarketDataEnvelope
+Port 只在 control-plane/runner 消费侧，C++ 不实现 Java 接口。
+
+```java
+interface VenueExecutionPort {
+    OrderSubmission submit(VenueId venue, OrderRequestEnvelope request);
+    CancelSubmission cancel(VenueId venue, CancelRequestEnvelope request);
+}
+
+record OrderSubmission(String requestId, boolean acceptedForPublication) {}
+
+interface VenueAccountPort {
+    Snapshot<AccountSnapshot> account(VenueId venue, AccountId account);
+    Snapshot<List<PositionSnapshot>> positions(VenueId venue, AccountId account);
+}
+
+record Snapshot<T>(T value, Instant asOf, boolean stale) {}
+```
+
+`submit` 不是同步成交确认，只表示“已受理发布”；真实 ACK/成交从 OrderUpdate/Trade 异步回来。
+
+## 5. 统一消息
+
+完整字段表见 `docs/architecture/venue-contract.md`。
+
+### 5.1 MarketData
 
 ```text
 venueId
-counterpartyId
+sourceSessionId
+sourcePublicationEpoch
+seq
 exchange
 instrumentId
-sourceSessionId
-publicationEpoch
-seq
-eventTime
-lastPrice
-bid/ask/depth
-volume
-openInterest
+eventTime / publishTime
+last/bid/ask/depth
+volume/openInterest
 synthetic
+environment
 ```
 
-CTP 和 SimVenue 都必须携带这些字段。
-`streamId` 只是 transport 分配，不参与身份判断。
-
-### 5.2 ExecutionEnvelope
+`seq` 作用域：
 
 ```text
-venueId
-accountId
-clientOrderId
-venueOrderId
-requestId
-routeId
-deploymentId / generation
-fencingToken
-sequence
-status
-filledQty
-avgPrice
-reason
+(venueId, sourceSessionId, sourcePublicationEpoch, instrumentId)
 ```
 
-SimVenue 的撮合规则仍在 adapter 内部，交易核心只看到统一回报。
+从 1 单调；重复/旧序丢弃；gap 必须检测并告警，进入 WARMUP。
 
-### 5.3 Account/Position Snapshot
+### 5.2 Execution
+
+拆为：
 
 ```text
-venueId
-accountId
-asOf
-equity / available / margin
-positions[]
+OrderUpdateEnvelope
+TradeEnvelope
+CancelRequestEnvelope
 ```
 
-CTP 查询快照、SimVenue 账本快照、Replay 快照使用同一 envelope。
+必须包含：
+
+```text
+venueId/accountId/instrumentId/exchange
+clientOrderId/venueOrderId
+requestId/routeId
+deploymentId/generation
+orderEpoch/fencingToken/sequence
+environment
+status/filledQty/remainingQty/avgPrice/reason
+tradeId/fee
+```
+
+`venueOrderId` 来自 CTP OrderSysID，不用 instrumentId 代替。
+
+### 5.3 Account/Position
+
+Position 保留现有 V2 字段：
+
+```text
+longQty/shortQty
+todayLong/todayShort
+yesterdayLong/yesterdayShort
+avgPrice/longAvgPrice/shortAvgPrice
+settlementPrice
+```
+
+Account 保留：
+
+```text
+balance/available/margin/frozenMargin
+commission/closeProfit/positionProfit
+deposit/withdraw
+```
+
+Snapshot 增加：
+
+```text
+venueId/accountId
+snapshotId
+asOf/tradingDay
+staleAfterMs
+source
+```
 
 ### 5.4 VenueSession
 
+键：
+
 ```text
-venueId
+(venueId, accountId, orsId)
+```
+
+字段：
+
+```text
 sourceSessionId
 publicationEpoch
 fencingToken
-state: STARTING | READY | REPLAYING | FENCED | LOST
-lastHeartbeat
+tradingDay
+loginState/settlementState
+leaseExpiry
+lastSeqByStream
+adapterSessionId
+state STARTING|READY|REPLAYING|FENCED|LOST
+reason
 ```
 
-CTP 登录/结算/断线重连、SimVenue 启动/恢复都映射为同一状态机。
-
-## 6. Venue Ports
-
-```java
-interface VenueRegistryPort {
-    VenueDescriptor require(VenueId venueId);
-    List<VenueDescriptor> list(Capability capability);
-}
-
-interface VenueMarketDataPort {
-    Subscription subscribe(VenueId venueId, InstrumentKey key,
-                           Consumer<MarketDataEnvelope> sink);
-}
-
-interface VenueExecutionPort {
-    OrderAck submit(VenueId venueId, OrderRequestEnvelope request);
-    void cancel(VenueId venueId, CancelRequestEnvelope request);
-}
-
-interface VenueAccountPort {
-    AccountSnapshot account(VenueId venueId, AccountId accountId);
-    List<PositionSnapshot> positions(VenueId venueId, AccountId accountId);
-}
-
-interface VenueHealthPort {
-    VenueSession session(VenueId venueId);
-}
-```
-
-实现由 Aeron consumer 完成，不由 CTP/SimVenue 类直接实现。
-CTP C++ 进程不需要实现 Java 接口。
-
-## 7. Adapter 边界
-
-### CTP Adapter
+fencing 规则：
 
 ```text
-CTP SDK / 回调线程
-  -> CTP session/seq/fencing 适配
-  -> Canonical MarketData / OrderUpdate / Trade
-  -> Aeron
+current fencing > 0 时，incoming 0 拒绝
+只有 SHADOW + legacy 才允许 0
+旧 session/epoch/orderEpoch 一律拒绝
 ```
 
-CTP 私有逻辑保留：
+## 6. Registry 与 ORS
 
 ```text
-CTP 登录/结算
-CTP 错误码
-DBL_MAX 空档位
-TradeID 命名
-CTP 查询快照
+VenueRegistry
+  venueId -> VenueDescriptor
+  capabilities / calendar / health / snapshot sources
+
+ORS
+  (venueId, accountId) -> orsId
+  -> actual channel/stream allocation
 ```
 
-### SimVenue Adapter
+优先级：
 
 ```text
-SimVenue matching/ledger
-  -> Canonical MarketData / OrderUpdate / Trade
-  -> Aeron
+descriptor 默认流 < ORS 显式覆盖
+覆盖不一致 -> registry 启动失败
 ```
 
-SimVenue 私有逻辑保留：
+禁止：
 
 ```text
-撮合规则
-模拟账本
-测试时钟/种子
+按 account 查 ORS 后绕开 request.venueId 校验
+按 venueType 选 reconciler/stream
 ```
 
-但不得改变 envelope。
+## 7. Stream 分配
 
-### Replay Adapter
+冻结分配：
 
 ```text
-Archive 1001
-  -> ReplayGrant / ReplayEnvelope
-  -> Canonical MarketData
+1000-1099   market data
+2001-2005   legacy execution
+2006-2009   CTP snapshots
+2100-2999   SIM execution
+3000-3999   PROD execution
+4000-4999   telemetry/control
+9001-9999   replay (ADR-003)
 ```
 
-Replay 没有订单能力，capability 只有 `MD`。
-
-## 8. Stream/Channel 分配
-
-- `VenueDescriptor` 提供 channel/stream，不在交易核心硬编码。
-- CTP 现有 `1001/2001-2009` 可以作为 legacy 兼容，但 envelope 带 `venueId`。
-- SimVenue 测试实例使用独立 stream（如 9101），不与 CTP 1001 混流。
-- 新 venue 从 registry 分配 slot；禁止两个 adapter 共用同一 stream/channel 身份。
-- `streamId` 不是 venue 身份；`venueId + sourceSessionId + publicationEpoch + seq` 才是。
-
-## 9. 交易核心改造清单
-
-| 位置 | 当前问题 | 目标 |
-|---|---|---|
-| `ExchangeController` | `"CTP".equals(type)` 决定健康 | 读 `VenueDescriptor.capabilities/session` |
-| `TradingController` | `SIM -> SIMVENUE`，`CTP` 分支 | `VenueRegistry` 解析 venue |
-| `StrategyRuntimeController` | `SIMVENUE` 特判 reconciler | `VenueReconciler` 由 registry 选择 |
-| `ReconciliationGateService` | `if SIMVENUE else CTP` | `VenueReconciliationPort` |
-| `StrategyOrderService` | `simulatedVenue` 分支 | capability + gateway |
-| `AeronOrderGateway` | `SIMVENUE` 特判 | canonical order gateway |
-| `AeronOrderUpdateConsumer` | venue 默认 `SIM` | envelope.venueId |
-| `MarketDataAeronConsumer` | 固定 `AERON_STREAMS` | registry subscription |
-| `SystemStatusController` | SimVenue 专用 health | `VenueHealthPort` |
-| `SimVenueReconciler` / `CtpVenueReconciler` | 两套接口 | 同一 `VenueReconciler`，内部实现不同 |
-
-## 10. 迁移阶段
-
-### Phase A：契约冻结
-
-- [ ] 冻结 `VenueDescriptor` / capabilities
-- [ ] 冻结 `MarketDataEnvelope` / `ExecutionEnvelope`
-- [ ] 冻结 session/seq/epoch 语义
-- [ ] 写 conformance suite 规格
-
-### Phase B：Registry/stream
-
-- [ ] `venue_configs` 增加 venueId/capabilities/adapterKind/channel/stream
-- [ ] 移除交易核心硬编码 stream
-- [ ] CTP/SimVenue 分配独立测试 stream
-
-### Phase C：Adapter
-
-- [ ] CTP 填 `counterparty/exchange/sourceSessionId/publicationEpoch/seq`
-- [ ] SimVenue 填同样字段
-- [ ] Replay 填 `venueId=REPLAY`
-- [ ] 三条链路输出同一 SBE envelope
-
-### Phase D：Ports
-
-- [ ] `VenueRegistryPort`
-- [ ] `VenueMarketDataPort`
-- [ ] `VenueExecutionPort`
-- [ ] `VenueAccountPort`
-- [ ] `VenueHealthPort`
-- [ ] 重构 consumers/order router/reconciler
-
-### Phase E：删除分支
-
-- [ ] 交易核心无 `CTP`/`SIMVENUE` 字符串
-- [ ] 旧 controller/reconciler 特判删除
-- [ ] 旧 stream 硬编码删除
-
-### Phase F：Conformance
-
-- [ ] 同一套 case 跑 CTP/SimVenue/Replay
-- [ ] 只按 capability skip
-- [ ] 经济行为差异在 adapter 内部断言
-
-## 11. 验收
+规则：
 
 ```text
-1. 同一策略/指标/订单代码不改，切换 venueId 即可从 SimVenue 到 CTP
-2. 交易核心无 if venueType == SIM/CTP
-3. 行情 envelope 字段完整，session/epoch/seq 连续
-4. 旧 epoch/旧 session 被拒绝
-5. 两个 venue 行情不串流
-6. 同一 conformance case 在 SimVenue/CTP 都通过协议层
-7. UI 能显示 venueType，但交易路径不依赖它
+CTP 1001 仅 CTP
+SimVenue 测试实例使用 1010 或 1011（MD 区），不用 9101
+禁止 3150 作为 MD
+registry 唯一性校验 (channel, stream, writerRole)
+迁移期双订阅旧/新流
 ```
 
-## 12. 非目标
+## 8. 迁移顺序
 
 ```text
-不把 CTP 与 SimVenue 合并成一个进程
-不做 CTP wire protocol 兼容层
+A0 身份映射 + SBE 字段 + golden vectors
+A1 conformance harness（fake adapter + CTP 录制帧）
+A2 descriptor 读模型 + registry 校验（不切路由）
+B stream 双订阅 + ORS 迁移
+C1 CTP adapter（shadow）
+C2 SimVenue adapter（shadow）
+C3 Replay adapter（shadow）
+D Venue Ports + feature flag + shadow compare
+F conformance 全绿（从 A 持续）
+E 最后删除旧分支
+```
+
+每阶段必须有：
+
+```text
+feature flag
+双读/双订阅
+回滚触发条件
+在途订单/回报处理
+```
+
+## 9. 验收
+
+```text
+1. 同一策略代码/配置，新建 deployment 指向新 venueId/account/ORS，不改代码
+2. 交易核心无 venueType == CTP/SIMVENUE 分支
+3. 行情 seq 严格递增、无重复/乱序，gap 被检测并告警
+4. 旧 session/epoch/fencing 被拒绝，0 值规则明确
+5. 同一 (channel,stream) 两 venue 不交叉归因；registry 拒绝重复 writer
+6. 同一 conformance suite 跑 CTP 录制帧、SimVenue、Replay
+7. 新 venueId 的 UI 不依赖字面量
+```
+
+## 10. 非目标
+
+```text
+不合并 CTP/SimVenue 进程
+不做真实 CTP wire protocol 兼容
 不要求模拟撮合等价真实交易所
 不做完整 FIX/快速行情
-不在本 ADR 内改指标生产实现
+不替代 ADR-001/002/003 的指标协议
 ```
 
-## 13. 风险
+## 11. 风险
 
 | 风险 | 处理 |
 |---|---|
-| CTP session/seq 语义特殊 | adapter 内部映射，envelope 统一 |
-| SimVenue 缺交易日历 | 增加 calendar capability，bar/1d 标 not supported |
-| stream 冲突 | registry 分配 + per-venue stream |
-| 旧代码大量 venue 分支 | Phase A-F 分阶段，grep gate |
-| CTP C++ 无法共享 Java Port | contract over Aeron；Java Port 只在消费端 |
-| 两个 adapter 行为差异 | conformance suite + capability 声明 |
+| 身份迁移 | A0 映射表 + DB 约束 |
+| SBE 版本兼容 | 追加字段 + 版本/Schema 兼容测试 |
+| stream 切换在途订单 | 双订阅 + 迁移窗口 |
+| replay 9xxx 冲突 | 禁止非 replay 使用 9xxx |
+| descriptor/ORS 双源 | 明确优先级 + 启动校验 |
+| environment 失真 | 删除 mapper 硬编码 SHADOW |
+| cancel 无 fencing | CancelRequest 补字段 + adapter 校验 |
+| CTP IPC-only | descriptor 标记或 CTP 增加 channel 参数 |
