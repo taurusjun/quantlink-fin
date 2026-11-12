@@ -301,6 +301,7 @@ public:
     bool fatal() const { return fatal_.load(std::memory_order_relaxed); }
 
     void close() {
+        if (closing_.exchange(true, std::memory_order_acq_rel)) return;
         mdPub_.reset();
         updatePub_.reset();
         tradePub_.reset();
@@ -377,6 +378,9 @@ private:
     }
 
     void publishTick(const Tick& tick) {
+        if (closing_.load(std::memory_order_acquire)) return;
+        auto publication = mdPub_;
+        if (!publication) return;
         alignas(64) char storage[65536];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
@@ -399,12 +403,13 @@ private:
         // Market data is a loss-tolerant stream. If no subscriber is attached
         // (for example the control plane is restarting), drop the tick instead
         // of blocking the CTP callback; drops are counted and reported.
-        if (mdPub_->offer(buffer, 0, message.encodedLength() + 8) < 0L) {
+        if (publication->offer(buffer, 0, message.encodedLength() + 8) < 0L) {
             mdDropped_.fetch_add(1, std::memory_order_relaxed);
         }
     }
 
     void publishOrder(const OrderReport& report) {
+        if (closing_.load(std::memory_order_acquire) || !updatePub_) return;
         alignas(64) char storage[65536];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
@@ -435,6 +440,7 @@ private:
     }
 
     void publishTrade(const TradeReport& trade) {
+        if (closing_.load(std::memory_order_acquire) || !tradePub_) return;
         alignas(64) char storage[65536];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
@@ -509,8 +515,9 @@ private:
     }
 
     CtpSession& session_;
-    std::shared_ptr<aeron::Aeron> aeron_;
+    std::atomic<bool> closing_{false};
     std::atomic<bool> fatal_{false};
+    std::shared_ptr<aeron::Aeron> aeron_;
     std::shared_ptr<aeron::Publication> mdPub_;
     std::shared_ptr<aeron::Publication> updatePub_;
     std::shared_ptr<aeron::Publication> tradePub_;

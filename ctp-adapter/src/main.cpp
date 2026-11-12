@@ -203,11 +203,19 @@ int main(int argc, char** argv) {
         if (*feeDirEnv != '\0') feeOutputDir = feeDirEnv;
     }
 
+    // Keep both owners outside the try block so the exception path can stop
+    // CTP callbacks before closing Aeron native resources.
+    std::unique_ptr<qf::CtpSession> session;
+    std::unique_ptr<qf::CtpAeronBridge> bridge;
+    auto shutdown = [&]() {
+        if (session) session->logout();
+        if (bridge) bridge->close();
+    };
+
     try {
         qf::CtpConfig config = qf::CtpConfig::load(configPath);
         std::cout << "[ctp] config loaded: " << config.summary() << "\n";
 
-        std::unique_ptr<qf::CtpSession> session;
         if (simulate) {
             qf::SimExchangeConfig simConfig;
             simConfig.seed = 42;
@@ -331,7 +339,6 @@ int main(int argc, char** argv) {
             std::cout << "[ctp] read-only: no order sent (add --order to send)\n";
         }
 
-        std::unique_ptr<qf::CtpAeronBridge> bridge;
         if (!aeronDir.empty()) {
             bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session,
                 mdStream, orderStream, updateStream, tradeStream, cancelStream,
@@ -548,10 +555,10 @@ int main(int argc, char** argv) {
                       << " short=" << position.shortQty << "\n";
         }
 
-        if (bridge) bridge->close();
-        session->logout();
+        shutdown();
         return 0;
     } catch (const std::exception& ex) {
+        shutdown();
         std::cerr << "[ctp] error: " << ex.what() << "\n";
         return 1;
     }
