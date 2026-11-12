@@ -3,7 +3,7 @@ package com.quantlink.fin.indicator.slice;
 import java.util.Objects;
 
 /** Minimal stateful EMA state; one instance per indicator key. */
-public final class EmaState {
+public final class EmaState implements IndicatorState {
     public record Snapshot(
         int period,
         int samples,
@@ -65,6 +65,34 @@ public final class EmaState {
 
     public Snapshot snapshot() {
         return new Snapshot(period, samples, ema, initialized, lastSessionId, lastSeq);
+    }
+
+    @Override
+    public String stateType() {
+        return "EMA";
+    }
+
+    @Override
+    public String snapshotJson() {
+        return "{\"period\":" + period + ",\"samples\":" + samples
+            + ",\"ema\":" + Double.toString(ema) + ",\"initialized\":" + initialized
+            + ",\"lastSessionId\":" + lastSessionId + ",\"lastSeq\":" + lastSeq + "}";
+    }
+
+    public static EmaState restoreJson(String json) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode node =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            EmaState state = new EmaState(node.path("period").asInt());
+            state.samples = node.path("samples").asInt();
+            state.ema = node.path("ema").asDouble();
+            state.initialized = node.path("initialized").asBoolean();
+            state.lastSessionId = node.path("lastSessionId").asInt(-1);
+            state.lastSeq = node.path("lastSeq").asLong(-1);
+            return state;
+        } catch (Exception ex) {
+            throw new IllegalStateException("EMA restore failed", ex);
+        }
     }
 
     public static EmaState restore(Snapshot snapshot) {

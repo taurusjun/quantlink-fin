@@ -15,7 +15,9 @@ public record IndicatorSpec(
         Objects.requireNonNull(counterpartyId, "counterpartyId");
         Objects.requireNonNull(exchange, "exchange");
         Objects.requireNonNull(instrumentId, "instrumentId");
-        if (!"1m".equals(timeframe)) throw new IllegalArgumentException("vertical slice supports 1m only");
+        if (!"1m".equals(timeframe) && !"1d".equals(timeframe)) {
+            throw new IllegalArgumentException("timeframe must be 1m or 1d");
+        }
         if (period < 1) throw new IllegalArgumentException("period must be > 0");
     }
 

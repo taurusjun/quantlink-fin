@@ -109,7 +109,8 @@ public class IndicatorCatalogService {
     public List<Map<String, Object>> list(String counterpartyId) {
         return jdbc.queryForList("""
             SELECT indicator_id, counterparty_id, operator_code, operator_version, timeframe,
-                   display_name, enabled, retired_at, spec_hash, created_at
+                   display_name, enabled, retired_at, spec_hash, spec_json::text AS spec_json,
+                   created_at
             FROM indicator WHERE counterparty_id=? ORDER BY indicator_id
             """, counterpartyId);
     }

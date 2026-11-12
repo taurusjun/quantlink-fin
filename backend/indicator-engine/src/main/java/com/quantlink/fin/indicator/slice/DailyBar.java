@@ -64,6 +64,18 @@ public final class DailyBar {
         return snapshot();
     }
 
+    public synchronized void restore(java.time.LocalDate tradingDay, double open, double high,
+                                     double low, double close, boolean closed,
+                                     LocalDateTime lastEventTime) {
+        this.tradingDay = tradingDay;
+        this.open = open;
+        this.high = high;
+        this.low = low;
+        this.close = close;
+        this.closed = closed;
+        this.lastEventTime = lastEventTime;
+    }
+
     public synchronized Snapshot snapshot() {
         if (tradingDay == null) return null;
         return new Snapshot(tradingDay, open, high, low, close, closed, lastEventTime);

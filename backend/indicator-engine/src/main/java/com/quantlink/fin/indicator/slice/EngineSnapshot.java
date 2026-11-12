@@ -6,7 +6,8 @@ public final class EngineSnapshot {
     public record IndicatorSnapshot(
         String indicatorId,
         long watermark,
-        EmaState.Snapshot state
+        String stateType,
+        String stateJson
     ) {
     }
 

@@ -17,7 +17,7 @@ public final class IndicatorEngine {
     private final EmaOperator operator = new EmaOperator();
 
     private final Map<String, IndicatorSpec> specs = new LinkedHashMap<>();
-    private final Map<String, EmaState> states = new LinkedHashMap<>();
+    private final Map<String, IndicatorState> states = new LinkedHashMap<>();
 
     private Lease lease;
     private StreamCut liveCut = new StreamCut(1, 1001, 0, 0, 0, 0);
@@ -40,7 +40,7 @@ public final class IndicatorEngine {
     public synchronized void loadCatalog(Collection<IndicatorSpec> catalog) {
         for (IndicatorSpec spec : catalog) {
             specs.put(spec.indicatorId(), spec);
-            states.putIfAbsent(spec.indicatorId(), operator.create(spec));
+            states.putIfAbsent(spec.indicatorId(), createState(spec));
         }
     }
 
@@ -75,7 +75,7 @@ public final class IndicatorEngine {
             }
         }
 
-        EmaState state = operator.create(spec);
+        IndicatorState state = createState(spec);
         archive.replay(cut.recordingId(), archive.firstPosition(cut.recordingId()),
             cut.nextPosition(), event -> {
                 if (event.inputKey().equals(spec.inputKey())) state.onEvent(event);
@@ -105,7 +105,7 @@ public final class IndicatorEngine {
         }
         if (live != null) live.beginBuffer();
         liveCut = applyCut.cut();
-        EmaState state = operator.create(spec);
+        IndicatorState state = createState(spec);
         archive.replay(applyCut.cut().recordingId(),
             archive.firstPosition(applyCut.cut().recordingId()),
             applyCut.cut().nextPosition(), event -> {
@@ -131,7 +131,7 @@ public final class IndicatorEngine {
         for (Map.Entry<String, IndicatorSpec> entry : specs.entrySet()) {
             IndicatorSpec spec = entry.getValue();
             if (!spec.inputKey().equals(event.inputKey())) continue;
-            EmaState state = states.get(entry.getKey());
+            IndicatorState state = states.get(entry.getKey());
             state.onEvent(event);
             publish(spec, state);
         }
@@ -139,9 +139,9 @@ public final class IndicatorEngine {
 
     public synchronized EngineSnapshot.Snapshot snapshot() {
         Map<String, EngineSnapshot.IndicatorSnapshot> out = new LinkedHashMap<>();
-        for (Map.Entry<String, EmaState> entry : states.entrySet()) {
+        for (Map.Entry<String, IndicatorState> entry : states.entrySet()) {
             out.put(entry.getKey(), new EngineSnapshot.IndicatorSnapshot(
-                entry.getKey(), liveCut.eventTimeMillis(), entry.getValue().snapshot()));
+                entry.getKey(), liveCut.eventTimeMillis(), entry.getValue().stateType(), entry.getValue().snapshotJson()));
         }
         return new EngineSnapshot.Snapshot(out, liveCut, System.currentTimeMillis());
     }
@@ -156,7 +156,7 @@ public final class IndicatorEngine {
         for (Map.Entry<String, EngineSnapshot.IndicatorSnapshot> entry : snapshot.indicators().entrySet()) {
             IndicatorSpec spec = specs.get(entry.getKey());
             if (spec == null) throw new IllegalStateException("missing catalog spec: " + entry.getKey());
-            states.put(entry.getKey(), EmaState.restore(entry.getValue().state()));
+            states.put(entry.getKey(), restoreState(entry.getValue()));
         }
         StreamCut target = archive.lastCut();
         if (target.recordingId() == liveCut.recordingId()) {
@@ -164,7 +164,7 @@ public final class IndicatorEngine {
                 for (Map.Entry<String, IndicatorSpec> entry : specs.entrySet()) {
                     IndicatorSpec spec = entry.getValue();
                     if (!spec.inputKey().equals(event.inputKey())) continue;
-                    EmaState state = states.get(entry.getKey());
+                    IndicatorState state = states.get(entry.getKey());
                     state.onEvent(event);
                     publish(spec, state);
                 }
@@ -173,7 +173,7 @@ public final class IndicatorEngine {
         liveCut = target;
     }
 
-    public synchronized EmaState state(String indicatorId) {
+    public synchronized IndicatorState state(String indicatorId) {
         return states.get(indicatorId);
     }
 
@@ -185,7 +185,22 @@ public final class IndicatorEngine {
         return values;
     }
 
-    private void publish(IndicatorSpec spec, EmaState state) {
+    private IndicatorState createState(IndicatorSpec spec) {
+        if ("1d".equals(spec.timeframe())) {
+            return new DailyBarState(new TradingCalendar(java.util.Set.of()));
+        }
+        return new EmaState(spec.period());
+    }
+
+    private static IndicatorState restoreState(EngineSnapshot.IndicatorSnapshot snapshot) {
+        return switch (snapshot.stateType()) {
+            case "DAILY_BAR" -> DailyBarState.restoreJson(snapshot.stateJson());
+            case "EMA" -> EmaState.restoreJson(snapshot.stateJson());
+            default -> throw new IllegalStateException("unknown state type: " + snapshot.stateType());
+        };
+    }
+
+    private void publish(IndicatorSpec spec, IndicatorState state) {
         if (state.initialized()) {
             values.publish(lease, spec.indicatorId(), state.value(),
                 liveCut.eventTimeMillis(), state.lastSeq());

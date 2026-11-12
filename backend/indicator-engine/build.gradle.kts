@@ -8,5 +8,6 @@ dependencies {
     implementation(project(":backend:shared:aeron"))
     implementation(project(":backend:shared:sbe"))
     implementation("io.aeron:aeron-archive:1.54.0")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.2")
     testImplementation("org.junit.jupiter:junit-jupiter")
 }

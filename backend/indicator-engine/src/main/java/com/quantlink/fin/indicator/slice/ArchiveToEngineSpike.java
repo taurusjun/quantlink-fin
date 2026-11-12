@@ -77,7 +77,7 @@ public final class ArchiveToEngineSpike {
             engine.loadCatalog(java.util.List.of(spec));
             engine.seedLiveCut(cut);
             engine.addIndicator(spec);
-            EmaState state = engine.state(spec.indicatorId());
+            IndicatorState state = engine.state(spec.indicatorId());
             long first = adapter.firstPosition(cut.recordingId());
             if (adapter.frames() == 0) {
                 throw new IllegalStateException("replay produced no frames");
