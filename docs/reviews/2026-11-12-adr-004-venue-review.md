@@ -2,7 +2,7 @@
 
 - 日期：2026-11-12
 - 对象：`docs/architecture/adr/ADR-004-unified-venue-integration.md`
-- 结论：**APPROVED WITH CHANGES**
+- 结论：**APPROVED（设计层；第三轮确认）**
 - 含义：方向正确，“统一契约、adapter 独立进程”成立；但当前文本不能冻结为实施契约。
 
 ## 1. 总体判断
@@ -183,7 +183,13 @@ docs/tasks/T-xxx-venue-migration.md
 
 前者放字段表/SBE ID/状态机/conformance case，后者放阶段/rollback/stream 分配表。
 
-## 6. 审核边界
+## 7. 最终确认
+
+第三次定向确认：上一轮 3 个 P0 中，多 CTP MD、ReplayGrant、SBE 布局均已闭合。
+T-060 的 MD 表已同步四行分配，验收 #2 已改为“无 venueType 分支，且无字面量 venueId 分支”。
+结论更新为：**APPROVED（设计层）**。
+
+## 8. 审核边界
 
 - 只读评审 ADR-004、doc 19/22、指定代码/SBE/schema/runbook。
 - 未修改文件，未执行 SQL/测试。

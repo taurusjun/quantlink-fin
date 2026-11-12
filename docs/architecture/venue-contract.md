@@ -1,6 +1,6 @@
 # 统一交易场所契约（Venue Contract）
 
-- 状态：**DRAFT — 规范字段基线**
+- 状态：**APPROVED — 规范字段基线**
 - 日期：2026-11-12
 - 关联：`docs/architecture/adr/ADR-004-unified-venue-integration.md`
 - 迁移：`docs/tasks/T-060-venue-integration-migration.md`
@@ -27,9 +27,48 @@ SBE counterpartyId 语义 = venueId
 accountId 不参与 venue 身份
 ```
 
-## 2. MarketData v2
+## 2. MarketDataV2
 
-现有 `MarketData` 已有：
+现有 `MarketData` 的固定字段和 group 布局不适合把新字段追加在 group 之后。
+新增 `MarketDataV2`（建议 message id=29），固定字段全部放在 Bids/Asks group 之前。
+
+### 2.1 新消息布局
+
+```text
+venueId / counterpartyId
+sourceSessionId
+sourcePublicationEpoch
+seq
+exchange
+instrumentId
+eventTime / publishTime
+last/bid/ask/depth
+volume/openInterest
+synthetic
+environment
+replayEpoch
+replaySessionId
+recordingId
+framePosition
+engineId
+```
+
+建议字段 ID：
+
+```text
+sourceSessionId          id=30  uint64
+sourcePublicationEpoch   id=31  uint64
+seq                      id=32  uint64
+publishTime              id=33  uint64
+environment              id=34  Environment
+replayEpoch              id=35  uint64
+replaySessionId          id=36  char[64]
+recordingId              id=37  uint64
+framePosition            id=38  uint64
+engineId                 id=39  char[64]
+```
+
+### 2.2 现有字段
 
 ```text
 instrumentId  id=1
@@ -44,30 +83,27 @@ Bids group    id=10 (price 11, qty 12)
 Asks group    id=20 (price 21, qty 22)
 ```
 
-新增字段建议：
+### 2.3 规则
 
 ```text
-sourceSessionId          id=30  uint64
-sourcePublicationEpoch   id=31  uint64
-seq                      id=32  uint64
-publishTime              id=33  uint64
-environment              id=34  Environment
-replayEpoch              id=35  uint64  // 0 for live
-replaySessionId          id=36  uint64  // 0 for live
-recordingId              id=37  uint64  // 0 for live
-framePosition            id=38  uint64  // 0 for live
-```
-
-规则：
-
-```text
-seq 作用域 = (counterpartyId/venueId, sourceSessionId,
-              sourcePublicationEpoch, instrumentId)
+seq 作用域 = (venueId, sourceSessionId, sourcePublicationEpoch,
+              exchange, instrumentId)
 seq 从 1 开始，单调
 重复 seq 丢弃
 seq > last+1 -> gap，WARMUP/告警
 synthetic 只表示数据是否模拟，不表示 venueType
 ```
+
+### 2.4 每 venue MD 分配
+
+```text
+SIMNOW       1001
+SIMSHENGLI   1002
+SIMVENUE     1010
+SIMVENUE-RPL 1011
+```
+
+不再允许第二个 CTP 复用 1001。
 
 ## 3. OrderRequest v2
 
@@ -207,13 +243,13 @@ venueId / counterpartyId
 accountId
 orsId
 sourceSessionId
-publicationEpoch
+sourcePublicationEpoch
 fencingToken
 tradingDay
 loginState
 settlementState
 leaseExpiry
-lastSeqByStream
+lastSeqByStream group {streamId,lastSeq}
 adapterSessionId
 state
 reason
@@ -287,6 +323,7 @@ sourcePublicationEpoch
 ```
 
 MarketData 新字段 `replayEpoch/replaySessionId/recordingId/framePosition` 仅在 replay 时非 0。
+`replaySessionId` 使用 `char[64]`，与 ADR-003 的 TEXT 对齐；`engineId` 使用 `char[64]`。
 
 ## 14. Conformance Cases
 

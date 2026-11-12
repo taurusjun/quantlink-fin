@@ -1,6 +1,6 @@
 # ADR-004 统一交易场所接入层（修订版）
 
-- 状态：**DRAFT — REVISED，待复审**
+- 状态：**APPROVED — 统一接入契约；实现待迁移**
 - 日期：2026-11-12
 - 评审记录：`docs/reviews/2026-11-12-adr-004-venue-review.md`
 - 规范字段：`docs/architecture/venue-contract.md`
@@ -85,7 +85,7 @@ account.venue_id == request.venueId
 VenueDescriptor {
   venueId
   descriptorVersion
-  counterpartyId          // 元数据/兼容
+  counterpartyId          // = venueId（兼容字段名）
   exchange[]
   environment             SHADOW | LIVE | REPLAY
   venueType               CTP | SIM | REPLAY   // 仅元数据
@@ -132,16 +132,31 @@ REPLAY
 Port 只在 control-plane/runner 消费侧，C++ 不实现 Java 接口。
 
 ```java
+interface VenueRegistryPort {
+    VenueDescriptor require(VenueId venue);
+    List<VenueDescriptor> list(Capability capability);
+}
+
+interface VenueMarketDataPort {
+    Subscription subscribe(VenueId venue, InstrumentKey key,
+                           Consumer<MarketDataEnvelope> sink);
+}
+
 interface VenueExecutionPort {
     OrderSubmission submit(VenueId venue, OrderRequestEnvelope request);
     CancelSubmission cancel(VenueId venue, CancelRequestEnvelope request);
 }
 
 record OrderSubmission(String requestId, boolean acceptedForPublication) {}
+record CancelSubmission(String requestId, boolean acceptedForPublication) {}
 
 interface VenueAccountPort {
     Snapshot<AccountSnapshot> account(VenueId venue, AccountId account);
     Snapshot<List<PositionSnapshot>> positions(VenueId venue, AccountId account);
+}
+
+interface VenueHealthPort {
+    VenueSession session(VenueId venue, AccountId account, OrsId ors);
 }
 
 record Snapshot<T>(T value, Instant asOf, boolean stale) {}
@@ -155,8 +170,10 @@ record Snapshot<T>(T value, Instant asOf, boolean stale) {}
 
 ### 5.1 MarketData
 
+使用新消息 `MarketDataV2`，固定字段必须位于 Bids/Asks group 之前：
+
 ```text
-venueId
+venueId / counterpartyId
 sourceSessionId
 sourcePublicationEpoch
 seq
@@ -167,12 +184,17 @@ last/bid/ask/depth
 volume/openInterest
 synthetic
 environment
+replayEpoch
+replaySessionId
+recordingId
+framePosition
+engineId
 ```
 
 `seq` 作用域：
 
 ```text
-(venueId, sourceSessionId, sourcePublicationEpoch, instrumentId)
+(venueId, sourceSessionId, sourcePublicationEpoch, exchange, instrumentId)
 ```
 
 从 1 单调；重复/旧序丢弃；gap 必须检测并告警，进入 WARMUP。
@@ -244,7 +266,7 @@ source
 
 ```text
 sourceSessionId
-publicationEpoch
+sourcePublicationEpoch
 fencingToken
 tradingDay
 loginState/settlementState
@@ -303,12 +325,22 @@ descriptor 默认流 < ORS 显式覆盖
 9001-9999   replay (ADR-003)
 ```
 
+MD 分配（v1）：
+
+```text
+SIMNOW       1001
+SIMSHENGLI   1002
+SIMVENUE     1010
+SIMVENUE-RPL 1011
+```
+
 规则：
 
 ```text
-CTP 1001 仅 CTP
-SimVenue 测试实例使用 1010 或 1011（MD 区），不用 9101
-禁止 3150 作为 MD
+每个 venue 的 MD stream 唯一
+CTP 1001 不再被第二个 CTP 复用
+SimVenue 生产/测试分别用 1010/1011
+禁止 9101 / 3150
 registry 唯一性校验 (channel, stream, writerRole)
 迁移期双订阅旧/新流
 ```
@@ -341,7 +373,7 @@ feature flag
 
 ```text
 1. 同一策略代码/配置，新建 deployment 指向新 venueId/account/ORS，不改代码
-2. 交易核心无 venueType == CTP/SIMVENUE 分支
+2. 交易核心无 `venueType` 分支，且无字面量 `venueId` 分支
 3. 行情 seq 严格递增、无重复/乱序，gap 被检测并告警
 4. 旧 session/epoch/fencing 被拒绝，0 值规则明确
 5. 同一 (channel,stream) 两 venue 不交叉归因；registry 拒绝重复 writer

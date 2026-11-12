@@ -1,6 +1,6 @@
 # T-060 统一交易场所接入迁移计划
 
-- 状态：**DRAFT — 待执行确认**
+- 状态：**APPROVED — 迁移计划**
 - 日期：2026-11-12
 - 设计：`docs/architecture/adr/ADR-004-unified-venue-integration.md`
 - 规范：`docs/architecture/venue-contract.md`
@@ -50,6 +50,19 @@ docs/runbooks/sim-venue.md
 venue_configs / accounts / orders
 ```
 
+身份迁移审计范围：
+
+```text
+trades
+books
+strategy_positions
+counterparty_exchange
+agent_strategy_bindings
+position_history
+```
+
+不能只改 venue_configs/accounts/orders。
+
 ## 2. Stream 分配
 
 | 区域 | 范围 | 用途 |
@@ -65,8 +78,12 @@ venue_configs / accounts / orders
 规则：
 
 ```text
-CTP MD = 1001（仅 CTP）
-SimVenue test MD = 1010 / 1011（不用 9101）
+每 venue MD 唯一：
+  SIMNOW       1001
+  SIMSHENGLI   1002
+  SIMVENUE     1010
+  SIMVENUE-RPL 1011
+禁止第二个 CTP 复用 1001
 禁止 3150 作为 MD
 禁止非 replay 使用 9001-9999
 registry 启动校验 (channel, stream, writerRole) 唯一
@@ -90,7 +107,12 @@ registry 启动校验 (channel, stream, writerRole) 唯一
 | `AeronOrderMapper/TradingMapper` | environment 硬编码 `SHADOW` | envelope.environment |
 | `SystemStatusController` | 单 SimVenue health | `VenueHealthPort` |
 | `CtpVenueReconciler` | 未实现接口 | 统一 `VenueReconciler` |
-| UI | 字面量 venue | registry 驱动 |
+| `ExchangeController.normalizeType` / `venue_type CHECK` | 只接受 SIM/CTP | 增加 REPLAY |
+| `MarketDataAeronConsumer.staleSynthetic` | 隐式丢弃 Replay 历史 | 由 environment/replay 字段决定 |
+| `ManualOrderPublisher.connected()` | 全局任一 publication | 目标 venue/ORS 健康 |
+| `TradingController.isSimulatedVenue` | 空字符串当模拟 | 显式 venueId，禁止默认 |
+| `OptionChainV2/ManualBook/StrategyWizard` | venue 字面量 | registry 驱动 |
+| `ReconciliationGateService` | gate 默认值不一致 | 统一配置源 |
 
 ## 4. 阶段
 
@@ -140,7 +162,7 @@ registry 启动校验 (channel, stream, writerRole) 唯一
 ### C2 SimVenue adapter
 
 - [ ] 相同 envelope
-- [ ] 独立 test MD stream 1010
+- [ ] 生产 MD 1010、测试 MD 1011
 - [ ] virtual clock/seed 测试模式
 - [ ] calendar capability
 
@@ -185,6 +207,18 @@ feature flag
 在途订单处理
 ```
 
+回滚触发阈值（初始值，实施时确认）：
+
+```text
+conformance case 失败 >= 1
+shadow compare 差异 >= 1 笔
+订单/回报关联失败 >= 1
+pending order 超过 30s
+adapter heartbeat 丢失 > 5s
+```
+
+每阶段必须有明确 owner 和回滚负责人。
+
 重点：
 
 ```text
@@ -197,7 +231,7 @@ identity 切换：DB 映射先加列，不删旧字段
 
 ```text
 1. 同一策略代码/配置，新建 deployment 指向新 venueId/account/ORS
-2. 交易核心无 venueType 分支
+2. 交易核心无 `venueType` 分支，且无字面量 `venueId` 分支
 3. 行情 seq 严格递增；gap 告警
 4. 旧 session/epoch/fencing 拒绝，0 值规则明确
 5. 同一 stream 两 venue 不交叉归因
