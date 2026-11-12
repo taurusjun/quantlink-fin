@@ -61,16 +61,36 @@ journal 崩溃续跑        可行（异常注入）
 
 因此架构方向可以继续，不需要推翻。
 
-## 5. 未验证
+## 5. 真实 Archive 回放结果
+
+在 190 上执行 `ArchiveReplaySpike`：
 
 ```text
-真实 Aeron Archive 1001 端到端回放
-真实 kill -9 后的 producer 续跑
-真实 CTP 行情
-Aeron live image/position 映射
-DB/catalog/outbox/ACK
-warmupRef / 1d / 期权链 / pair
-多 Agent / PITR / HA
+recordingId = 0
+sourceStream = 1001
+from = 70298624
+to = 77944576
+replayStream = 9001
+fragments = 29867
+maxPosition = 77944576
+active = false
+```
+
+结论：
+
+```text
+Archive 1001 可真实重放
+replay 到专用 9001，未写回 live 1001
+maxPosition 精确到达 recording stop
+```
+
+这证明 Archive transport/replay 路径成立，但仍未验证：
+
+```text
+SBE MarketData -> MarketEvent 解码
+真实 tick 驱动 IndicatorEngine
+真实 streamCut/applyCut 连续性
+真实 kill -9 续跑
 ```
 
 这些属于生产实现，不是 POC 退出条件。
@@ -107,7 +127,8 @@ POC 的交付物是：
 
 ```text
 核心架构假设：PASS
-真实 Archive E2E：PENDING（spike CLI 已就绪，缺 Archive 环境）
+真实 Archive transport/replay：PASS
+真实 Archive -> 指标 Engine 解码链路：PENDING
 生产实现：未开始
 ```
 
