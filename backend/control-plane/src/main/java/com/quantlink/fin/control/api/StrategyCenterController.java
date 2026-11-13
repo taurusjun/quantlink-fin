@@ -65,7 +65,9 @@ public class StrategyCenterController {
         Access access = access(authentication);
         List<Map<String, Object>> strategies = new ArrayList<>();
         for (Map<String, Object> row : mapper.listStrategies(access.allowedAccounts())) {
-            strategies.add(strategyView(row));
+            Map<String, Object> view = strategyView(row);
+            view.put("indicators", rows(mapper.listIndicators(string(row.get("id")))));
+            strategies.add(view);
         }
         List<Map<String, Object>> accounts = new ArrayList<>();
         for (Map<String, Object> row : mapper.listAccounts(access.allowedAccounts())) {

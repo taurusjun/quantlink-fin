@@ -44,6 +44,7 @@ type Strategy = {
   pnl?: number | null
   pnlSource?: string | null
   pnlAsOf?: string | null
+  indicators?: Indicator[]
 }
 
 type Account = {
@@ -471,7 +472,9 @@ function StrategyCard({ strategy, live, source, pnl, indicators, liveIndicators,
   alerts: Array<{ alert_id: number }>
   onOpen: () => void
 }) {
-  const strategyIndicators = indicators.filter((indicator) => indicator.strategy_id === strategy.id).slice(0, 3)
+  const strategyIndicators = (strategy.indicators?.length
+    ? strategy.indicators
+    : indicators.filter((indicator) => indicator.strategy_id === strategy.id)).slice(0, 3)
   const deployment = strategy.deploymentState ?? strategy.deploymentStatus
   const asOf = live?.asOf ?? strategy.pnlAsOf
   const ageMs = asOf ? Math.max(0, Date.now() - new Date(asOf).getTime()) : null
