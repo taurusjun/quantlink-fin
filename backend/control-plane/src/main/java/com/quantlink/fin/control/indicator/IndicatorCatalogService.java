@@ -77,9 +77,9 @@ public class IndicatorCatalogService {
         Map<String, Object> state = lockState(request.counterpartyId());
         long version = ((Number) state.get("catalog_version")).longValue() + 1;
         String epoch = String.valueOf(state.get("catalog_epoch"));
-        String displayName = request.displayName() == null || request.displayName().isBlank()
-            ? "EMA(" + request.period() + ") " + request.instrumentId() + " " + request.timeframe()
-            : request.displayName().trim();
+        // The catalog is counterparty-scoped, so the display name must not
+        // repeat the venue: "EMA13 ag2612", not "SIMVENUE EMA13 ag2612".
+        String displayName = "EMA" + request.period() + " " + request.instrumentId();
         String displayKey = "EMA(" + request.period() + ") " + request.instrumentId() + " "
             + request.timeframe() + "#" + canonical.indicatorId().substring(18);
 
