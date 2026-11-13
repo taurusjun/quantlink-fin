@@ -119,7 +119,8 @@
         LEFT JOIN strategy_versions cv
                ON cv.strategy_id = s.id AND cv.version = s.current_version
         LEFT JOIN LATERAL (
-            SELECT deployment_id, generation, status, actual_state, target_agent_id, target_ors_id
+            SELECT deployment_id, generation, status, actual_state, target_agent_id, target_ors_id,
+                   requested_by, updated_at, error
             FROM strategy_deployments
             WHERE strategy_id = s.id
             ORDER BY deployment_id DESC LIMIT 1

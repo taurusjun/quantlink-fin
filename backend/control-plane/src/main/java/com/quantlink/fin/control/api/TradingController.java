@@ -183,6 +183,11 @@ public class TradingController {
         if (existing == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown strategy: " + id);
         }
+        String actor = principal == null ? "system" : principal.getName();
+        Object boundAccount = existing.get("bound_account_id");
+        if (boundAccount != null && !String.valueOf(boundAccount).isBlank()) {
+            accountAccess.requireTrade(actor, String.valueOf(boundAccount));
+        }
         boolean deployed = strategyCenter.listDeployments(id).stream().anyMatch(row -> {
             String state = String.valueOf(row.getOrDefault("actual_state",
                 row.getOrDefault("status", ""))).toUpperCase();
@@ -192,7 +197,6 @@ public class TradingController {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "策略已部署，不能直接修改生效配置；请使用“更新版本”创建新版本");
         }
-        String actor = principal == null ? "system" : principal.getName();
         String parent = String.valueOf(existing.getOrDefault("current_version",
             existing.getOrDefault("version", "v0.1.0")));
         String draftVersion = request.version() == null || request.version().isBlank()
