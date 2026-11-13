@@ -4,6 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.aeron.OrderUpdateEnvelope;
+import com.quantlink.fin.aeron.TradeEnvelope;
+import com.quantlink.fin.aeron.VenueExecutionCodec;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
@@ -40,6 +43,7 @@ import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -60,6 +64,13 @@ public final class AeronOrderGateway implements OrderGateway {
     }
 
     private record LocalPosition(int netQty, double avgPrice) {
+    }
+
+    /** Venue-scoped execution callback exposed to the unified access layer. */
+    public interface ExecutionListener {
+        void onOrderUpdate(OrderUpdateEnvelope update);
+
+        void onTrade(TradeEnvelope trade);
     }
 
     private record InstrumentRule(double tickSize, int lotSize, boolean active,
@@ -93,6 +104,8 @@ public final class AeronOrderGateway implements OrderGateway {
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[4096]);
     private final Map<Long, LocalOrder> orders = new ConcurrentHashMap<>();
     private final Map<String, LocalPosition> positions = new ConcurrentHashMap<>();
+    private final CopyOnWriteArrayList<ExecutionListener> executionListeners =
+        new CopyOnWriteArrayList<>();
     private final Map<String, InstrumentRule> instruments = new ConcurrentHashMap<>();
     private final Map<String, List<SessionWindow>> sessions = new ConcurrentHashMap<>();
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
@@ -245,6 +258,36 @@ public final class AeronOrderGateway implements OrderGateway {
             + " order=" + orderChannel + ":" + orderStream
             + " update=" + updateChannel + ":" + updateStream
             + " trade=" + tradeChannel + ":" + tradeStream + " agent=" + agentId);
+    }
+
+    /**
+     * Register a venue-scoped event listener. Callbacks run on the order I/O
+     * thread; listeners must not block or call back into the gateway.
+     */
+    public AutoCloseable addExecutionListener(ExecutionListener listener) {
+        if (listener == null) throw new IllegalArgumentException("listener is required");
+        executionListeners.add(listener);
+        return () -> executionListeners.remove(listener);
+    }
+
+    private void notifyOrderUpdate(OrderUpdateEnvelope update) {
+        for (ExecutionListener listener : executionListeners) {
+            try {
+                listener.onOrderUpdate(update);
+            } catch (RuntimeException ex) {
+                log.error("[order] execution listener failed on order update", ex);
+            }
+        }
+    }
+
+    private void notifyTrade(TradeEnvelope trade) {
+        for (ExecutionListener listener : executionListeners) {
+            try {
+                listener.onTrade(trade);
+            } catch (RuntimeException ex) {
+                log.error("[order] execution listener failed on trade", ex);
+            }
+        }
     }
 
     @Override
@@ -777,6 +820,11 @@ public final class AeronOrderGateway implements OrderGateway {
                                io.aeron.logbuffer.Header header) {
         OrderUpdateV2Decoder decoder = new OrderUpdateV2Decoder()
             .wrapAndApplyHeader(data, offset, new MessageHeaderDecoder());
+        try {
+            notifyOrderUpdate(VenueExecutionCodec.toOrderUpdateEnvelope(decoder));
+        } catch (RuntimeException ex) {
+            log.warn("[order] invalid venue order-update envelope: " + ex.getMessage());
+        }
         long id = decoder.clientOrderId();
         LocalOrder current = orders.get(id);
         if (current == null) {
@@ -811,6 +859,11 @@ public final class AeronOrderGateway implements OrderGateway {
             return;
         }
         rememberTrade(tradeId);
+        try {
+            notifyTrade(VenueExecutionCodec.toTradeEnvelope(trade));
+        } catch (RuntimeException ex) {
+            log.warn("[order] invalid venue trade envelope: " + ex.getMessage());
+        }
         LocalOrder order = orders.get(trade.clientOrderId());
         String strategyKey = trade.strategyKey() == null ? null : trade.strategyKey().trim();
         if (strategyKey != null && !strategyKey.isBlank()

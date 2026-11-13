@@ -136,7 +136,16 @@ public final class MarketDataCodec {
         );
     }
 
-    public static MarketDataMessage decodeV2(DirectBuffer buffer, int offset) {
+    /**
+     * Decode a MarketDataV2 frame without discarding venue/session/sequence
+     * context. This is the runtime-side canonical decode path.
+     */
+    public static MarketDataEnvelope decodeEnvelope(DirectBuffer buffer, int offset) {
+        MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, offset);
+        if (header.templateId() != MarketDataV2Encoder.TEMPLATE_ID) {
+            throw new IllegalArgumentException("venue envelope requires MarketDataV2, template="
+                + header.templateId());
+        }
         MarketDataV2Decoder decoder = new MarketDataV2Decoder()
             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
         VenueEnvelopeValidator.requireMarketDataV2(decoder);
@@ -159,10 +168,33 @@ public final class MarketDataCodec {
             askQtys[i] = ask.qty();
             i++;
         }
-        return new MarketDataMessage(
-            decoder.instrumentId(), decoder.timestamp(), decoder.lastPrice(),
-            decoder.volume(), decoder.openInterest(), bidPrices, bidQtys,
-            askPrices, askQtys, decoder.synthetic() != 0);
+        return new MarketDataEnvelope(
+            decoder.counterpartyId(),
+            decoder.exchange(),
+            decoder.instrumentId(),
+            decoder.sourceSessionId(),
+            decoder.sourcePublicationEpoch(),
+            decoder.seq(),
+            decoder.timestamp(),
+            decoder.publishTime(),
+            decoder.environment(),
+            decoder.replayEpoch(),
+            decoder.replaySessionId(),
+            decoder.recordingId(),
+            decoder.framePosition(),
+            decoder.engineId(),
+            decoder.synthetic() != 0,
+            decoder.lastPrice(),
+            decoder.volume(),
+            decoder.openInterest(),
+            bidPrices,
+            bidQtys,
+            askPrices,
+            askQtys);
+    }
+
+    public static MarketDataMessage decodeV2(DirectBuffer buffer, int offset) {
+        return decodeEnvelope(buffer, offset).toLegacy();
     }
 
     private static double price(double[] values, int i) {

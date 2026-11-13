@@ -1,5 +1,7 @@
 # ADR-004 统一交易场所接入层评审
 
+> **历史评审（2026-11-12）**。本文保留当时的 P0/OPEN 判断用于追溯；其中身份/stream/SBE 已由 S0-04 冻结，Ports 与 adapter 接入仍按 T-061 状态表为 PARTIAL。当前是否完成以 T-060/T-061 和代码为准，不要把本文的 OPEN 当成今天的最终状态。
+
 - 日期：2026-11-12
 - 对象：`docs/architecture/adr/ADR-004-unified-venue-integration.md`
 - 结论：**APPROVED（设计层；第三轮确认）**

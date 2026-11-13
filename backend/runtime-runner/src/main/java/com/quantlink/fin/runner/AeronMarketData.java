@@ -1,7 +1,7 @@
 package com.quantlink.fin.runner;
 
-import com.quantlink.fin.aeron.MarketDataMessage;
-import com.quantlink.fin.aeron.MarketDataSubscriber;
+import com.quantlink.fin.aeron.AeronVenueMarketDataPort;
+import com.quantlink.fin.aeron.MarketDataEnvelope;
 import io.aeron.Aeron;
 
 import java.util.ArrayList;
@@ -13,13 +13,11 @@ import java.util.concurrent.ConcurrentHashMap;
 final class AeronMarketData implements MarketDataProvider {
     private static final long MAX_SYNTHETIC_AGE_MS = 60_000;
     private final Aeron aeron;
-    private final MarketDataSubscriber subscriber;
+    private final AeronVenueMarketDataPort venuePort;
     private final ControlPlaneMarketData fallback;
     private volatile long lastAeronTickMs;
     private volatile long lastFallbackMs;
     private final Map<String, ControlPlaneClient.Tick> latest = new ConcurrentHashMap<>();
-    private final Thread worker;
-    private volatile boolean running = true;
 
     AeronMarketData(RunnerConfig config, ControlPlaneClient client) {
         Aeron.Context context = new Aeron.Context();
@@ -27,27 +25,15 @@ final class AeronMarketData implements MarketDataProvider {
             context.aeronDirectoryName(config.aeronDir());
         }
         this.aeron = Aeron.connect(context);
-        this.subscriber = new MarketDataSubscriber(aeron, config.mdChannel(), config.mdStream());
+        this.venuePort = new AeronVenueMarketDataPort(aeron, config.mdChannel(), config.mdStream());
         this.fallback = new ControlPlaneMarketData(client);
-        this.worker = new Thread(this::run, "qf-runner-md");
-        this.worker.setDaemon(true);
-        this.worker.start();
+        String venueId = firstNonBlank(config.get("counterpartyId", ""),
+            config.get("venueId", ""), "*");
+        this.venuePort.subscribe(venueId, "*", this::accept);
     }
 
-    private void run() {
-        while (running && !Thread.currentThread().isInterrupted()) {
-            subscriber.poll(this::accept, 10);
-            try {
-                Thread.sleep(1);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
-    }
-
-    private void accept(MarketDataMessage message) {
-        if (isStaleSynthetic(message.timestampNanos(), message.synthetic(),
+    private void accept(MarketDataEnvelope message) {
+        if (isStaleSynthetic(message.eventTimeNanos(), message.synthetic(),
                 System.currentTimeMillis())) {
             // Skip the retained SimVenue backlog; pick up the live tail.
             return;
@@ -64,7 +50,7 @@ final class AeronMarketData implements MarketDataProvider {
             return;
         }
         ControlPlaneClient.Tick previous = latest.get(message.instrumentId());
-        long timestampMs = message.timestampNanos() / 1_000_000L;
+        long timestampMs = message.eventTimeNanos() / 1_000_000L;
         if (previous != null && !shouldReplace(previous.timestampMs(), timestampMs)) {
             // Replay/out-of-order sample: keep the newer observation.
             return;
@@ -136,8 +122,14 @@ final class AeronMarketData implements MarketDataProvider {
 
     @Override
     public void close() {
-        running = false;
-        subscriber.close();
+        venuePort.close();
         aeron.close();
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) return value;
+        }
+        return "*";
     }
 }

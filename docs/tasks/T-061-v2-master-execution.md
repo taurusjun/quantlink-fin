@@ -416,3 +416,20 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
   2026-11-13 17:21:27 起为预跑，不计最终 PASS。
 - P4 已覆盖控制面 `/strategy/orders` 与 runtime-runner `AeronOrderGateway` 两条开仓路径。
 - P2 故障注入通过：engine FAILED / lease FENCED / latest PRODUCER_LOST / 旧 fencing 409 / 新 fencing 200。
+
+## 8. 2026-11-14 V-D 运行面接入补齐
+
+- `VenuePorts` 运行面从 `MarketDataMessage` 迁到 typed envelope：
+  `MarketDataEnvelope` / `OrderUpdateEnvelope` / `TradeEnvelope` /
+  `PositionEnvelope` / `VenueSessionEnvelope` / `OrderRequestEnvelope` /
+  `CancelRequestEnvelope`。
+- `MarketDataCodec.decodeEnvelope()` 保留 venueId / sourceSessionId /
+  sourcePublicationEpoch / seq / publishTime / environment，不再在解码后丢弃。
+- 新增 `AeronVenueMarketDataPort`：Aeron poll 限定在 I/O 线程，按 venue/instrument
+  回调，带 seq 重复/缺口统计。
+- 新增 `AeronVenueExecutionPort`：通过 `AeronOrderGateway` 的成交/订单事件提供
+  venue-scoped execution subscribe；submit/cancel 只返回“已受理发布”，不冒充成交。
+- runner 行情改走 `AeronVenueMarketDataPort`；成交通过 Port 事件入队，并在策略
+  主循环应用，不再只依赖 5 秒 `Portfolio` 同步。
+- 状态：V-D 仍为 **PARTIAL**。DB-backed VenueRegistry、完整 VenueAccountPort
+  position/session 流、真实 adapter conformance 和 runner StrategyEventLoop 尚未完成。

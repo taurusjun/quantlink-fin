@@ -1,7 +1,8 @@
 # T-060 统一交易场所接入迁移计划
 
-- 状态：**APPROVED — 迁移计划**
+- 状态：**APPROVED — 迁移计划；实现 PARTIAL（未完成）**
 - 日期：2026-11-12
+- 状态校准：2026-11-14。`APPROVED` 指计划通过，不指 A0-F/E 已完成。当前实际状态以 T-061 状态表为准：V-A0/V-A1/V-A2/V-C1/V-C2/V-C3/V-D 均为 PARTIAL；运行面 runner 尚未完全迁到 Venue Ports。
 - 设计：`docs/architecture/adr/ADR-004-unified-venue-integration.md`
 - 规范：`docs/architecture/venue-contract.md`
 - 评审：`docs/reviews/2026-11-12-adr-004-venue-review.md`

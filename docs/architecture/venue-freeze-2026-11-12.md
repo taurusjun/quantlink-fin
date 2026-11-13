@@ -2,6 +2,7 @@
 
 - 状态：**FROZEN — S0-04**
 - 范围：venue identity / ORS stream / SBE message-field IDs
+- 不冻结：`VenuePorts` 运行面接口、事件投递语义、runner 内部线程模型。它们见 ADR-004 §4 与 V3 运行面设计；当前仍为实现进行中。
 - 依据：
   - `docs/architecture/adr/ADR-004-unified-venue-integration.md`
   - `docs/architecture/venue-contract.md`

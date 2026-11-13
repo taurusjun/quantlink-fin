@@ -4,6 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.quantlink.fin.aeron.MarketDataMessage;
+import com.quantlink.fin.aeron.OrderUpdateEnvelope;
+import com.quantlink.fin.aeron.TradeEnvelope;
+import com.quantlink.fin.aeron.VenuePorts;
 import com.quantlink.fin.runtime.engine.RuntimeEngine;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
@@ -19,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -88,6 +92,28 @@ public final class RuntimeRunnerMain {
             config.version(), "", config.fingerprint(), "UP");
         MarketDataProvider marketData = MarketDataProviderFactory.create(config, controlPlane);
         OrderGateway orderGateway = OrderGatewayFactory.create(config, controlPlane);
+        ConcurrentLinkedQueue<TradeEnvelope> liveFills = new ConcurrentLinkedQueue<>();
+        AeronVenueExecutionPort executionPort = null;
+        if (orderGateway instanceof AeronOrderGateway aeronGateway) {
+            String venueId = config.get("counterpartyId", "");
+            String accountId = config.get("accountId", "");
+            if (!venueId.isBlank() && !accountId.isBlank()) {
+                executionPort = new AeronVenueExecutionPort(aeronGateway, venueId, accountId);
+                executionPort.subscribe(venueId, new VenuePorts.ExecutionSink() {
+                    @Override
+                    public void onOrderUpdate(OrderUpdateEnvelope update) {
+                        // Order state remains owned by AeronOrderGateway.
+                    }
+
+                    @Override
+                    public void onTrade(TradeEnvelope trade) {
+                        if (config.strategyId().equals(trade.strategyKey())) {
+                            liveFills.add(trade);
+                        }
+                    }
+                });
+            }
+        }
         ControlPlaneClient.DeploymentState initial = controlPlane.deploymentState();
         AtomicReference<ControlPlaneClient.DeploymentState> deployment =
             new AtomicReference<>(initial);
@@ -223,6 +249,7 @@ public final class RuntimeRunnerMain {
                     refreshPositions(portfolio, orderGateway);
                     nextPositionRefresh = now + config.positionRefreshMillis();
                 }
+                drainLiveFills(portfolio, liveFills);
                 if (strategy instanceof FuturesPairStrategy pair && now >= nextPairState) {
                     controlPlane.updatePairState(pair.snapshot(), deployment.get().status());
                     nextPairState = now + 2000;
@@ -292,6 +319,7 @@ public final class RuntimeRunnerMain {
         statePoller.interrupt();
         engine.stop();
         marketData.close();
+        if (executionPort != null) executionPort.close();
         orderGateway.close();
         if (pnlPublisher != null) pnlPublisher.close();
         closeout.close();
@@ -360,6 +388,19 @@ public final class RuntimeRunnerMain {
             log.error("[runner] drain timeout strategy=" + config.strategyId());
         } catch (Exception ex) {
             log.error("[runner] drain failed", ex);
+        }
+    }
+
+    /**
+     * Applies fills on the strategy thread. The Venue Port listener only
+     * enqueues; Portfolio remains single-threaded.
+     */
+    private static void drainLiveFills(Portfolio portfolio,
+                                       ConcurrentLinkedQueue<TradeEnvelope> fills) {
+        TradeEnvelope trade;
+        while ((trade = fills.poll()) != null) {
+            Side side = "SELL".equalsIgnoreCase(trade.side()) ? Side.SELL : Side.BUY;
+            portfolio.applyFill(trade.instrumentId(), side, trade.price(), trade.qty(), trade.fee());
         }
     }
 

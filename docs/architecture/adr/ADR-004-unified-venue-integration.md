@@ -1,7 +1,8 @@
 # ADR-004 统一交易场所接入层（修订版）
 
-- 状态：**APPROVED — 统一接入契约；实现待迁移**
+- 状态：**APPROVED — 契约冻结；实现进行中（T-060/T-061）**
 - 日期：2026-11-12
+- 状态校准：2026-11-14。`APPROVED` 表示决策与契约通过，不代表 adapter/Ports/runner 已全部接入。冻结范围仅限身份、stream、SBE 字段；Venue Ports 的运行面投递语义仍在补齐。
 - 评审记录：`docs/reviews/2026-11-12-adr-004-venue-review.md`
 - 规范字段：`docs/architecture/venue-contract.md`
 - 迁移计划：`docs/tasks/T-060-venue-integration-migration.md`

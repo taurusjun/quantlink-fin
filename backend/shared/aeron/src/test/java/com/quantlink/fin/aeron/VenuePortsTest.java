@@ -34,16 +34,25 @@ class VenuePortsTest {
     void executionSubmissionIsAsyncAndDoesNotClaimFill() {
         VenuePorts.VenueExecutionPort port = new VenuePorts.VenueExecutionPort() {
             @Override
-            public VenuePorts.OrderSubmission submit(String venueId, String requestId) {
-                return new VenuePorts.OrderSubmission(requestId, true);
+            public VenuePorts.OrderSubmission submit(OrderRequestEnvelope request) {
+                return new VenuePorts.OrderSubmission(request.requestId(), true);
             }
 
             @Override
-            public VenuePorts.CancelSubmission cancel(String venueId, String requestId) {
-                return new VenuePorts.CancelSubmission(requestId, true);
+            public VenuePorts.CancelSubmission cancel(CancelRequestEnvelope request) {
+                return new VenuePorts.CancelSubmission(request.requestId(), true);
+            }
+
+            @Override
+            public AutoCloseable subscribe(String venueId, VenuePorts.ExecutionSink sink) {
+                return () -> {
+                };
             }
         };
-        VenuePorts.OrderSubmission submission = port.submit("SIMNOW", "req-1");
+        VenuePorts.OrderSubmission submission = port.submit(new OrderRequestEnvelope(
+            "SIMNOW", "SHFE", "TEST-001", "book", "ors-1", "s", "req-1",
+            "SHADOW", 1, "au2612", "B", "OPEN", "LIMIT", "DAY", 1, 1,
+            1, 1, 1, 1, 1, 1, 1));
         assertTrue(submission.acceptedForPublication());
         assertEquals("req-1", submission.requestId());
     }
