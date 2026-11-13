@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import { isTickAligned, roundToTick } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
 import { useConfirm } from '../components/ConfirmDialog'
-import { scopedTickKey, useMarketData } from '../hooks/useMarketData'
+import { scopedTickKey, useMarketData, useMarketEvent } from '../hooks/useMarketData'
 import {
   Alert, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent,
   DialogTitle, Divider, FormControlLabel, MenuItem, Stack, Switch, Tab,
@@ -186,6 +186,22 @@ export default function ManualBook() {
       .then(setData)
       .catch((ex) => setError(ex instanceof Error ? ex.message : '手工簿加载失败'))
       .finally(() => setLoading(false))
+  }, [])
+
+  const reloadQuiet = useCallback(() => {
+    apiGet<Overview>('/api/v1/manual-book')
+      .then(setData)
+      .catch((ex) => setError(ex instanceof Error ? ex.message : '手工簿刷新失败'))
+  }, [])
+  const wsReload = useRef<number | undefined>(undefined)
+  useMarketEvent((payload) => {
+    const type = String(payload.type ?? '')
+    if (!['strategy-view', 'account_position', 'account_snapshot'].includes(type)) return
+    if (wsReload.current) window.clearTimeout(wsReload.current)
+    wsReload.current = window.setTimeout(reloadQuiet, 400)
+  })
+  useEffect(() => () => {
+    if (wsReload.current) window.clearTimeout(wsReload.current)
   }, [])
 
   const loadState = useCallback(() => {

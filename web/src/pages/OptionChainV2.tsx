@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiGet } from '../api/client'
 import PageSkeleton from '../components/PageSkeleton'
+import { scopedTickKey, useMarketData } from '../hooks/useMarketData'
 import DataTable from '../components/DataTable'
 import {
   Alert, Box, Card, CardContent, MenuItem, Stack, TableBody, TableCell,
@@ -70,6 +71,21 @@ export default function OptionChainV2() {
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [tickRefresh, setTickRefresh] = useState(0)
+  const { ticks } = useMarketData()
+  const lastChainRefresh = useRef(0)
+  const spotTick = counterpartyId
+    ? ticks[scopedTickKey(counterpartyId, exchange, underlying)] : undefined
+  useEffect(() => {
+    if (!spotTick?.timestampMs) return
+    const now = Date.now()
+    if (now - lastChainRefresh.current < 1000) return
+    lastChainRefresh.current = now
+    setTickRefresh((n) => n + 1)
+  }, [spotTick?.timestampMs])
+  useEffect(() => {
+    lastChainRefresh.current = 0
+  }, [counterpartyId, exchange, underlying, expiry])
 
   useEffect(() => {
     apiGet<Array<{ venue_id: string; status: string }>>('/api/v1/execution/contexts')
@@ -94,7 +110,7 @@ export default function OptionChainV2() {
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 200)
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [underlying, expiry, counterpartyId, exchange])
+  }, [underlying, expiry, counterpartyId, exchange, tickRefresh])
 
   const expiryDate = rows[0]?.expiryDate
   const daysToExpiry = rows[0]?.daysToExpiry

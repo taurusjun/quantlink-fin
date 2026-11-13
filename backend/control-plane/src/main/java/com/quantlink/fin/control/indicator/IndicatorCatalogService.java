@@ -422,7 +422,7 @@ public class IndicatorCatalogService {
         Map<String, Object> state = requireState(counterpartyId);
         requireActiveLease(counterpartyId, tokenEpoch, fencingToken);
         String effectiveStatus = status == null || status.isBlank() ? "OK" : status;
-        jdbc.update("""
+        int changed = jdbc.update("""
             INSERT INTO indicator_latest
               (indicator_id, value, status, source, event_as_of, seq, producer_id,
                token_epoch, fencing_token, catalog_epoch, catalog_version)
@@ -438,6 +438,16 @@ public class IndicatorCatalogService {
             """, indicatorId, value, effectiveStatus, eventAsOfMillis, seq, engineId,
             tokenEpoch, fencingToken, state.get("catalog_epoch"),
             ((Number) state.get("catalog_version")).longValue());
+        if (changed > 0) {
+            try {
+                broadcaster.broadcast(MAPPER.writeValueAsString(Map.of(
+                    "type", "indicator", "id", indicatorId, "value", value,
+                    "unit", "", "status", effectiveStatus,
+                    "timestampMs", eventAsOfMillis)));
+            } catch (Exception ignored) {
+                // UI fan-out must never fail a producer ACK path.
+            }
+        }
         return Map.of("indicatorId", indicatorId, "status", effectiveStatus, "seq", seq);
     }
 

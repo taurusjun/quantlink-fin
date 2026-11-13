@@ -119,12 +119,17 @@ export default function OrdersV2() {
   }, [tab, page, status, range, accountId, strategyId])
 
   // Orders/trades arrive on the global socket; refresh the blotter instead of polling.
+  const [positionTick, setPositionTick] = useState(0)
   const reloadTimer = useRef<number | undefined>(undefined)
   useMarketEvent((payload) => {
     const type = String(payload.type ?? '')
-    if (!['order', 'order-update', 'trade', 'trade-update', 'execution'].includes(type)) return
-    if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
-    reloadTimer.current = window.setTimeout(() => setReloadTick((n) => n + 1), 400)
+    if (['order', 'order-update', 'trade', 'trade-update', 'execution', 'strategy-view'].includes(type)) {
+      if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
+      reloadTimer.current = window.setTimeout(() => setReloadTick((n) => n + 1), 400)
+    }
+    if (type === 'account_position' || type === 'strategy-view') {
+      setPositionTick((n) => n + 1)
+    }
   })
   useEffect(() => () => {
     if (reloadTimer.current) window.clearTimeout(reloadTimer.current)
@@ -139,7 +144,7 @@ export default function OrdersV2() {
       })
       .catch(() => { /* the positions tab shows the error when opened */ })
     return () => { cancelled = true }
-  }, [accountId])
+  }, [accountId, positionTick])
 
   useEffect(() => {
     if (tab === 2) {

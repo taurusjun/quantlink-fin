@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
+import { useMarketEvent } from '../hooks/useMarketData'
 import {
   Alert, Box, Button, Card, CardContent, Chip, Stack, Table, TableBody,
   TableCell, TableHead, TableRow, Typography,
@@ -45,10 +46,19 @@ export default function SystemAlerts() {
     }
   }, [filter])
 
+  const wsReload = useRef<number | undefined>(undefined)
+  useMarketEvent((payload) => {
+    if (String(payload.type ?? '') !== 'alert') return
+    if (wsReload.current) window.clearTimeout(wsReload.current)
+    wsReload.current = window.setTimeout(() => { void load() }, 500)
+  })
   useEffect(() => {
     void load()
-    const timer = window.setInterval(() => { void load() }, 5000)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(() => { void load() }, 60_000)
+    return () => {
+      window.clearInterval(timer)
+      if (wsReload.current) window.clearTimeout(wsReload.current)
+    }
   }, [load])
 
   const act = async (id: number, action: 'ack' | 'silence' | 'resolve') => {

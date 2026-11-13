@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import { cloneIndicatorsForStrategy } from '../utils/indicatorCopies'
-import { scopedTickKey, useMarketData, type StrategyPnl } from '../hooks/useMarketData'
+import { scopedTickKey, useMarketData, useMarketEvent, type StrategyPnl } from '../hooks/useMarketData'
 import { formatDateTime } from '../utils/format'
 import PageSkeleton from '../components/PageSkeleton'
 import { useConfirm } from '../components/ConfirmDialog'
@@ -1416,18 +1416,30 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
   }
   const positionLine = `当前持仓 ${detail.positions.length} 个 / ${positionQty} 手`
   const livePnl = strategyPnl[strategy.id]
-  const displayedPnl = livePnl?.pnl ?? detail.pnl.pnl
+  const pnlReported = detail.pnl.source !== 'NO_AGENT_DATA'
+  const displayedPnl = livePnl?.pnl ?? (pnlReported ? detail.pnl.pnl : null)
   const pnlAsOf = livePnl?.asOf ?? detail.pnl.asOf
   const warning = contextWarning(strategy)
   const refreshRef = useRef(onRefresh)
   useEffect(() => { refreshRef.current = onRefresh }, [onRefresh])
+  const wsRefresh = useRef<number | undefined>(undefined)
+  useMarketEvent((payload) => {
+    const type = String(payload.type ?? '')
+    if (!['strategy-view', 'strategy_pnl', 'strategy_position',
+      'account_position', 'account_snapshot', 'indicator', 'strategy'].includes(type)) return
+    if (wsRefresh.current) window.clearTimeout(wsRefresh.current)
+    wsRefresh.current = window.setTimeout(() => refreshRef.current(), 500)
+  })
+  useEffect(() => () => {
+    if (wsRefresh.current) window.clearTimeout(wsRefresh.current)
+  }, [])
   useEffect(() => {
-    // WS is the primary path. This snapshot refresh is a fallback for a
-    // disconnected/slow feed and also makes stale data visible faster.
+    // Trading state is WS-driven. Account snapshots are slow-moving, so keep
+    // a low-frequency fallback for them; visibility still forces a refresh.
     const refresh = () => {
       if (!document.hidden) refreshRef.current()
     }
-    const timer = window.setInterval(refresh, 10_000)
+    const timer = window.setInterval(refresh, 60_000)
     const onVisible = () => refresh()
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', onVisible)
@@ -1651,9 +1663,13 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
         </CardContent></Card>
         <Card variant="outlined"><CardContent>
           <Typography variant="caption" color="text.secondary">策略 PnL（运行体上报，非账户口径）</Typography>
-          <Typography variant="h5" color={pnlColor(displayedPnl)}>{money(displayedPnl)}</Typography>
+          <Typography variant="h5" color={pnlColor(displayedPnl ?? 0)}>
+            {displayedPnl == null ? '—' : money(displayedPnl)}
+          </Typography>
           <Typography variant="caption" color="text.secondary">
-            现金流 {money(livePnl?.cashFlow ?? detail.pnl.cashFlow)} · 费用 {money(livePnl?.fees ?? detail.pnl.fees)}
+            {displayedPnl == null
+              ? '运行体未上报 PnL（无 runtime instance）'
+              : `现金流 ${money(livePnl?.cashFlow ?? detail.pnl.cashFlow)} · 费用 ${money(livePnl?.fees ?? detail.pnl.fees)}`}
           </Typography>
           <Typography variant="caption" color="text.secondary" display="block">
             {livePnl?.source === 'AGENT' ? 'Agent 实时' : livePnl ? '控制面估算' : '快照'}
