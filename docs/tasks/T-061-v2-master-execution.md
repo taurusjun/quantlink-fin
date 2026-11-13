@@ -438,3 +438,7 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - Conformance（2026-11-14）：新增 `AeronVenueMarketDataPortTest`（真实 Aeron IPC 发布→venue callback）与
   `RecordedCtpOrderTradeFramesTest` 的 Envelope 断言；真实 CTP 订单/成交录制帧通过。
 - 仍未完成：真实 CTP 行情录制帧、SimVenue/Replay adapter 的 envelope conformance、runner 事件循环验收。
+- 2026-11-14 验证：`:backend:shared:aeron:test`、`:backend:runtime-runner:test`、
+  `:backend:sim-venue:test`、`:backend:replay-gateway:test` 全部通过；
+  CTP order/trade 录制帧、Aeron venue market-data port、SimVenue/Replay 现有 conformance 均绿。
+- 仍待 live 验收：真实 CTP MD 录制帧、跨进程 SimVenue/Replay envelope 抓包、24h soak。
