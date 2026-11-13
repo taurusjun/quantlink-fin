@@ -45,7 +45,7 @@ class SimVenueGatewayTest {
                 "SIMVENUE-TEST", "TEST-ACCOUNT", "", 0,
                 channel, orderStream, channel, cancelStream,
                 channel, updateStream, channel, tradeStream,
-                channel, 1001, 2014,
+                channel, 1001, 2014, 2018,
                 temp.resolve("snapshot.json"), temp.resolve("journal.jsonl"),
                 temp.resolve("health.json"));
 
@@ -117,7 +117,7 @@ class SimVenueGatewayTest {
                 "SIMVENUE-PERSIST", "TEST-ACCOUNT", "", 0,
                 channel, 4220, channel, 4221,
                 channel, 4222, channel, 4223,
-                channel, 1001, 2014,
+                channel, 1001, 2014, 2018,
                 temp.resolve("snapshot-persist-error.json"), journalDir, health);
             try (SimVenueGateway gateway = new SimVenueGateway(
                     aeron, new SimExchange(1_000_000, 0), store, config);
@@ -158,7 +158,7 @@ class SimVenueGatewayTest {
                 "SIMVENUE-BACKPRESSURE", "TEST-ACCOUNT", "", 0,
                 channel, 4320, channel, 4321,
                 channel, 4322, channel, 4323,
-                channel, 1001, 2014,
+                channel, 1001, 2014, 2018,
                 temp.resolve("snapshot-backpressure.json"),
                 temp.resolve("journal-backpressure.jsonl"), health);
             try (SimVenueGateway gateway = new SimVenueGateway(

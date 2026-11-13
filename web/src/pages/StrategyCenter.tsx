@@ -571,8 +571,7 @@ export default function StrategyCenter() {
   const openManual = () => {
     const accounts = (overview?.accounts ?? [])
       .filter((item) => item.counterpartyId !== 'SIMLOCAL')
-    const first = accounts.find((item) => item.counterpartyId === 'SIMVENUE')
-      ?? accounts[0]
+    const first = accounts[0]
     setManualAccount(first?.id ?? '')
     setManualPrice('0')
     setManualQty('1')

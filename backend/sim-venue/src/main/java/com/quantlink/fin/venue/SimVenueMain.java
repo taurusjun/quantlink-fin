@@ -41,6 +41,7 @@ public final class SimVenueMain {
         int tradeStream = 3143;
         int mdStream = 1001;
         int positionStream = 2014;
+        int accountStream = 2018;
         java.util.List<SimVenueMarketDataGenerator.Instrument> mdInstruments =
             new java.util.ArrayList<>(SimVenueMarketDataGenerator.DEFAULT_INSTRUMENTS);
         boolean customInstruments = false;
@@ -68,6 +69,7 @@ public final class SimVenueMain {
                 case "--trade-stream" -> tradeStream = Integer.parseInt(args[++i]);
                 case "--md-stream" -> mdStream = Integer.parseInt(args[++i]);
                 case "--position-stream" -> positionStream = Integer.parseInt(args[++i]);
+                case "--account-stream" -> accountStream = Integer.parseInt(args[++i]);
                 case "--md-instrument" -> {
                     String[] parts = args[++i].split(":");
                     if (parts.length < 3 || parts.length > 4) {
@@ -98,7 +100,7 @@ public final class SimVenueMain {
             venueId, accountId, agentId, fencingToken,
             orderChannel, orderStream, cancelChannel, cancelStream,
             updateChannel, updateStream, tradeChannel, tradeStream,
-            mdChannel, mdStream, positionStream,
+            mdChannel, mdStream, positionStream, accountStream,
             snapshot, journal, health);
 
         Aeron.Context context = new Aeron.Context();
@@ -113,6 +115,7 @@ public final class SimVenueMain {
                 + " update=" + updateChannel + ":" + updateStream
                 + " md=" + mdChannel + ":" + mdStream
                 + " position=" + positionStream
+                + " account=" + accountStream
                 + " mdInstruments=" + mdInstruments.size()
                 + " recovered=" + (recovered != null ? recovered.sequence() : 0));
             while (!Thread.currentThread().isInterrupted()) {

@@ -10,6 +10,11 @@ public final class AeronStreams {
     public static final int GATEWAY_HEALTH = 2005;
     public static final int POSITION_SNAPSHOT = 2006;
     public static final int SIMVENUE_POSITION_SNAPSHOT = 2014;
+    public static final int SHENGLI_POSITION_SNAPSHOT = 2013;
+    public static final int SHENGLI_ACCOUNT_SNAPSHOT = 2015;
+    public static final int SHENGLI_ORDER_SNAPSHOT = 2016;
+    public static final int SHENGLI_TRADE_SNAPSHOT = 2017;
+    public static final int SIMVENUE_ACCOUNT_SNAPSHOT = 2018;
     public static final int ACCOUNT_SNAPSHOT = 2007;
     public static final int CTP_ORDER_SNAPSHOT = 2008;
     public static final int CTP_TRADE_SNAPSHOT = 2009;

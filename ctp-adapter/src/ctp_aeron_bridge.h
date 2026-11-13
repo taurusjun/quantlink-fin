@@ -98,7 +98,11 @@ public:
         session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
         session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
         session_.setTradeHandler([this](const TradeReport& trade) { publishTrade(trade); });
-        std::cout << "[ctp-aeron] connected dir=" << dir << std::endl;
+        std::cout << "[ctp-aeron] connected dir=" << dir
+                  << " accountStream=" << accountStream
+                  << " positionStream=" << positionStream
+                  << " orderSnapshotStream=" << orderSnapshotStream
+                  << " tradeSnapshotStream=" << tradeSnapshotStream << std::endl;
     }
 
     void publishPositions(const std::string& accountId, const std::vector<PositionSnapshot>& positions) {
@@ -173,6 +177,8 @@ public:
             .putSnapshotId(snapshotId)
             .putTradingDay(currentTradingDay())
             .staleAfterMs(5000);
+        std::cerr << "[ctp-aeron] account offer stream=" << accountPub_->streamId()
+                  << " connected=" << accountPub_->isConnected() << std::endl;
         offer(*accountPub_, buffer, message.encodedLength() + 8);
     }
 

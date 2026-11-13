@@ -63,7 +63,8 @@ const ageColor = (value: number | null) => {
 export default function OptionChainV2() {
   const [underlying, setUnderlying] = useState('au2612')
   const [expiry, setExpiry] = useState('202612')
-  const [counterpartyId, setCounterpartyId] = useState('SIMVENUE')
+  const [counterpartyId, setCounterpartyId] = useState('')
+  const [venues, setVenues] = useState<string[]>([])
   const [exchange, setExchange] = useState('SHFE')
   const [greek, setGreek] = useState<Greek>('Delta')
   const [rows, setRows] = useState<Row[]>([])
@@ -71,7 +72,19 @@ export default function OptionChainV2() {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    apiGet<Array<{ venue_id: string; status: string }>>('/api/v1/execution/contexts')
+      .then((rows) => {
+        const ids = [...new Set(rows.filter((row) => row.status === 'RUNNING')
+          .map((row) => row.venue_id).filter(Boolean))].sort()
+        setVenues(ids)
+        setCounterpartyId((current) => current && ids.includes(current) ? current : (ids[0] ?? ''))
+      })
+      .catch(() => setVenues([]))
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
+    if (!counterpartyId) return () => { cancelled = true }
     setLoading(true)
     setError('')
     const timer = window.setTimeout(() => {
@@ -102,7 +115,7 @@ export default function OptionChainV2() {
           onChange={(event) => setExpiry(event.target.value)} sx={{ width: 120 }} />
         <TextField select size="small" label="柜台" value={counterpartyId}
           onChange={(event) => setCounterpartyId(event.target.value)} sx={{ width: 170 }}>
-          {['SIMVENUE', 'SIMNOW', 'SIMSHENGLI'].map((venue) => (
+          {venues.map((venue) => (
             <MenuItem key={venue} value={venue}>{venue}</MenuItem>
           ))}
         </TextField>
@@ -119,7 +132,7 @@ export default function OptionChainV2() {
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {!loading && rows.length > 0 && quotedStrikes === 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          当前柜台 {counterpartyId} 没有期权报价。SimNow 当前 ORS 已 HALTED；请切换到 SIMVENUE 查看可用报价。
+          当前柜台 {counterpartyId} 没有期权报价；请切换柜台或检查该 venue 的行情/ORS 状态。
         </Alert>
       )}
       {!loading && rows.length > 0 && (

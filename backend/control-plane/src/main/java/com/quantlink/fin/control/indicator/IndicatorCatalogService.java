@@ -177,6 +177,20 @@ public class IndicatorCatalogService {
         if (request.engineId() == null || request.requestId() == null) {
             throw new IllegalArgumentException("engineId/requestId are required");
         }
+        String status = request.status();
+        String errorCode = request.errorCode() == null ? "" : request.errorCode();
+        String errorDetail = request.errorDetail() == null ? "" : request.errorDetail();
+        // P1-7: an engine that applied a different operator set must never be
+        // promoted to APPLIED. Keep the first rejection final.
+        if ("APPLIED".equals(status) || "READY".equals(status)) {
+            String expected = operatorSetHash();
+            String reported = request.operatorSetHash() == null ? "" : request.operatorSetHash();
+            if (!reported.isBlank() && !expected.equals(reported)) {
+                status = "REJECTED_FINAL";
+                errorCode = "OPERATOR_SET_MISMATCH";
+                errorDetail = "reported=" + reported + " expected=" + expected;
+            }
+        }
         jdbc.update("""
             INSERT INTO indicator_catalog_ack
               (engine_id, counterparty_id, request_id, target_type, delta_id, snapshot_id,
@@ -192,20 +206,19 @@ public class IndicatorCatalogService {
               applied_at=EXCLUDED.applied_at
             """, request.engineId(), request.counterpartyId(), request.requestId(),
             request.targetType(), request.deltaId(), request.snapshotId(),
-            request.catalogEpoch(), request.catalogVersion(), request.status(),
+            request.catalogEpoch(), request.catalogVersion(), status,
             request.appliedChecksum() == null ? "" : request.appliedChecksum(),
             request.operatorSetHash() == null ? "" : request.operatorSetHash(),
-            request.errorCode() == null ? "" : request.errorCode(),
-            request.errorDetail() == null ? "" : request.errorDetail(), request.status());
-        if (request.deltaId() != null && ("APPLIED".equals(request.status())
-            || "READY".equals(request.status()))) {
+            errorCode, errorDetail, status);
+        if (request.deltaId() != null && ("APPLIED".equals(status)
+            || "READY".equals(status))) {
             jdbc.update("""
                 UPDATE indicator_catalog_outbox SET status='APPLIED', applied_at=now()
                 WHERE id=? AND status IN ('PENDING','PUBLISHED','FAILED')
                 """, request.deltaId());
         }
         return Map.of("engineId", request.engineId(), "requestId", request.requestId(),
-            "status", request.status());
+            "status", status, "errorCode", errorCode);
     }
 
     @Transactional

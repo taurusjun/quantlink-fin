@@ -161,12 +161,23 @@ export default function ManualBook() {
   const [reduceState, setReduceState] = useState<Record<string, string>>({})
   const [reduceBusy, setReduceBusy] = useState(false)
 
-  const venueForAccount = (account: string) => {
-    if (account.startsWith('SIMVENUE')) return 'SIMVENUE'
-    if (account.startsWith('SIMSHENGLI') || account === 'TEST-SHENGLI') return 'SIMSHENGLI'
-    if (account.startsWith('SIMNOW') || account === 'TEST-001') return 'SIMNOW'
-    return 'SIMVENUE'
-  }
+  const [venueByAccount, setVenueByAccount] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    apiGet<Array<{ account_id: string; venue_id: string; status: string }>>('/api/v1/execution/contexts')
+      .then((rows) => {
+        const map: Record<string, string> = {}
+        for (const row of rows) {
+          if (row.status === 'RUNNING' && row.account_id && row.venue_id) {
+            map[row.account_id] = row.venue_id
+          }
+        }
+        setVenueByAccount(map)
+      })
+      .catch(() => setVenueByAccount({}))
+  }, [])
+
+  const venueForAccount = (account: string) => venueByAccount[account] ?? ''
 
   const load = useCallback(() => {
     setLoading(true)
@@ -272,11 +283,7 @@ export default function ManualBook() {
   const manualAccounts = useMemo(
     () => [...new Set((data?.books ?? []).map((book) => book.account_id))]
       .filter((account) => account !== 'SIMLOCAL-001')
-      .sort((left, right) => {
-        if (left === 'SIMVENUE-001' && right !== 'SIMVENUE-001') return -1
-        if (right === 'SIMVENUE-001' && left !== 'SIMVENUE-001') return 1
-        return left.localeCompare(right)
-      }),
+      .sort((left, right) => left.localeCompare(right)),
     [data])
 
   const cancel = async (order: Order) => {
@@ -400,8 +407,7 @@ export default function ManualBook() {
   })
 
   const openNewOrder = () => {
-    const preferred = manualAccounts.find((account) => account === 'SIMVENUE-001')
-      ?? manualAccounts[0] ?? ''
+    const preferred = manualAccounts[0] ?? ''
     setNewAccount(preferred)
     setNewInstrument('au2612')
     setNewSide('B')

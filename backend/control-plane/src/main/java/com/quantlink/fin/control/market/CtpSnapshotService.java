@@ -28,7 +28,12 @@ public class CtpSnapshotService {
     @Transactional
     public void replaceOrders(String accountId, List<OrderRow> rows, long snapshotAtNanos) {
         mapper.deleteOrders(accountId);
-        for (OrderRow row : rows) {
+        // CTP may return the same client order id more than once (e.g. a
+        // re-query during a state transition). The snapshot table is keyed by
+        // (account_id, client_order_id), so keep the last observation.
+        java.util.Map<Long, OrderRow> unique = new java.util.LinkedHashMap<>();
+        for (OrderRow row : rows) unique.put(row.clientOrderId(), row);
+        for (OrderRow row : unique.values()) {
             mapper.insertOrder(accountId, row.clientOrderId(), row.instrumentId(),
                 row.exchangeId(), row.orderSysId(), row.status(), row.price(), row.qty(),
                 row.filledQty(), row.remainingQty(), row.tradingDay(), snapshotAtNanos);
@@ -39,7 +44,12 @@ public class CtpSnapshotService {
     @Transactional
     public void replaceTrades(String accountId, List<TradeRow> rows, long snapshotAtNanos) {
         mapper.deleteTrades(accountId);
+        java.util.Map<String, TradeRow> unique = new java.util.LinkedHashMap<>();
         for (TradeRow row : rows) {
+            unique.put(row.tradeId().isEmpty()
+                ? row.clientOrderId() + ":" + row.qty() : row.tradeId(), row);
+        }
+        for (TradeRow row : unique.values()) {
             mapper.insertTrade(accountId, row.clientOrderId(), row.tradeId(),
                 row.instrumentId(), row.exchangeId(), row.side(), row.price(), row.qty(),
                 row.tradingDay(), snapshotAtNanos);

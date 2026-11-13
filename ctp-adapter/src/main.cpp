@@ -423,15 +423,37 @@ int main(int argc, char** argv) {
             };
             auto publishQuery = [&]() {
                 if (!bridge || boundAccount.empty()) return;
+                std::cerr << "[ctp] publishQuery account=" << boundAccount << std::endl;
                 std::time_t now = std::time(nullptr);
                 char stamp[32];
                 std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S%z", std::localtime(&now));
                 lastPositionQueryAt = stamp;
                 lastAccountQueryAt = stamp;
-                bridge->publishPositions(boundAccount, session->queryPositions());
-                bridge->publishAccount(boundAccount, session->queryAccount());
-                bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
-                bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
+                // Publish account first. A slow/failed position/order query must
+                // not prevent the equity snapshot that gates risk acceptance.
+                try {
+                    const auto account = session->queryAccount();
+                    std::cerr << "[ctp] account snapshot account=" << boundAccount
+                              << " balance=" << account.balance << std::endl;
+                    bridge->publishAccount(boundAccount, account);
+                } catch (const std::exception& ex) {
+                    std::cerr << "[ctp] account query failed: " << ex.what() << "\n";
+                }
+                try {
+                    bridge->publishPositions(boundAccount, session->queryPositions());
+                } catch (const std::exception& ex) {
+                    std::cerr << "[ctp] position query failed: " << ex.what() << "\n";
+                }
+                try {
+                    bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
+                } catch (const std::exception& ex) {
+                    std::cerr << "[ctp] order query failed: " << ex.what() << "\n";
+                }
+                try {
+                    bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
+                } catch (const std::exception& ex) {
+                    std::cerr << "[ctp] trade query failed: " << ex.what() << "\n";
+                }
             };
             // The CTP adapter is the only process holding the live login. At
             // fee-refresh time it writes authoritative snapshots for the

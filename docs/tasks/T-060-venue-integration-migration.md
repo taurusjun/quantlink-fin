@@ -93,7 +93,7 @@ ORS 显式配置优先于 descriptor 默认值
 |---|---|---|---:|---:|---:|---:|---:|---:|---|
 | SIMNOW | TEST-001 | ors-simnow-test-001 | CTP_CPP | 1100 | 2100 | 2101 | 2102 | 2103 | 2006 | RUNNING |
 | SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP_CPP | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 | HALTED |
-| SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM_JAVA | 1001 | 3140 | 3141 | 3142 | 3143 | 2014 | RUNNING |
+| SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM_JAVA | 1001 | 3140 | 3141 | 3142 | 3143 | pos=2014 acct=2018 | RUNNING |
 
 这是当前基线，不是建议值。迁移任务必须先读这张表，再改配置；不能反过来按文档批量重排。
 

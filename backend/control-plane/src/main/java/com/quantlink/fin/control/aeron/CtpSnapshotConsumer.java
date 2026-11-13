@@ -35,6 +35,8 @@ public class CtpSnapshotConsumer {
     private Aeron aeron;
     private Subscription orderSubscription;
     private Subscription tradeSubscription;
+    private Subscription shengliOrderSubscription;
+    private Subscription shengliTradeSubscription;
     private Thread worker;
     private volatile boolean running;
 
@@ -57,6 +59,10 @@ public class CtpSnapshotConsumer {
                 AeronStreams.CHANNEL, AeronStreams.CTP_ORDER_SNAPSHOT);
             tradeSubscription = aeron.addSubscription(
                 AeronStreams.CHANNEL, AeronStreams.CTP_TRADE_SNAPSHOT);
+            shengliOrderSubscription = aeron.addSubscription(
+                AeronStreams.CHANNEL, AeronStreams.SHENGLI_ORDER_SNAPSHOT);
+            shengliTradeSubscription = aeron.addSubscription(
+                AeronStreams.CHANNEL, AeronStreams.SHENGLI_TRADE_SNAPSHOT);
             running = true;
             worker = new Thread(this::run, "qf-ctp-snapshots");
             worker.setDaemon(true);
@@ -68,51 +74,59 @@ public class CtpSnapshotConsumer {
 
     private void run() {
         while (running) {
-            orderSubscription.poll((buffer, offset, length, header) -> {
-                try {
-                    CtpOrderSnapshotDecoder decoder = new CtpOrderSnapshotDecoder()
-                        .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                    String account = trim(decoder.accountId());
-                    if (decoder.clientOrderId() == 0 && trim(decoder.instrumentId()).isEmpty()) {
-                        applyOrders(account, decoder.timestamp());
-                    } else {
-                        orders.computeIfAbsent(account, ignored -> new ArrayList<>()).add(
-                            new CtpSnapshotService.OrderRow(
-                                decoder.clientOrderId(), trim(decoder.instrumentId()),
-                                trim(decoder.exchangeId()), trim(decoder.orderSysId()),
-                                decoder.status().name(), decoder.price(), decoder.qty(),
-                                decoder.filledQty(), decoder.remainingQty(),
-                                trim(decoder.tradingDay())));
-                    }
-                } catch (RuntimeException ex) {
-                    System.err.println("[ctp-snapshot] order: " + ex.getMessage());
-                }
-            }, 10);
-            tradeSubscription.poll((buffer, offset, length, header) -> {
-                try {
-                    CtpTradeSnapshotDecoder decoder = new CtpTradeSnapshotDecoder()
-                        .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                    String account = trim(decoder.accountId());
-                    if (trim(decoder.tradeId()).isEmpty()) {
-                        applyTrades(account, decoder.timestamp());
-                    } else {
-                        trades.computeIfAbsent(account, ignored -> new ArrayList<>()).add(
-                            new CtpSnapshotService.TradeRow(
-                                decoder.clientOrderId(), trim(decoder.tradeId()),
-                                trim(decoder.instrumentId()), trim(decoder.exchangeId()),
-                                decoder.side() == com.quantlink.fin.sbe.Side.BUY ? "B" : "S",
-                                decoder.price(), decoder.qty(), trim(decoder.tradingDay())));
-                    }
-                } catch (RuntimeException ex) {
-                    System.err.println("[ctp-snapshot] trade: " + ex.getMessage());
-                }
-            }, 10);
+            orderSubscription.poll(this::onOrder, 10);
+            shengliOrderSubscription.poll(this::onOrder, 10);
+            tradeSubscription.poll(this::onTrade, 10);
+            shengliTradeSubscription.poll(this::onTrade, 10);
             try {
                 Thread.sleep(5);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    private void onOrder(org.agrona.DirectBuffer buffer, int offset, int length,
+                         io.aeron.logbuffer.Header header) {
+        try {
+            CtpOrderSnapshotDecoder decoder = new CtpOrderSnapshotDecoder()
+                .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+            String account = trim(decoder.accountId());
+            if (decoder.clientOrderId() == 0 && trim(decoder.instrumentId()).isEmpty()) {
+                applyOrders(account, decoder.timestamp());
+            } else {
+                orders.computeIfAbsent(account, ignored -> new ArrayList<>()).add(
+                    new CtpSnapshotService.OrderRow(
+                        decoder.clientOrderId(), trim(decoder.instrumentId()),
+                        trim(decoder.exchangeId()), trim(decoder.orderSysId()),
+                        decoder.status().name(), decoder.price(), decoder.qty(),
+                        decoder.filledQty(), decoder.remainingQty(),
+                        trim(decoder.tradingDay())));
+            }
+        } catch (RuntimeException ex) {
+            System.err.println("[ctp-snapshot] order: " + ex.getMessage());
+        }
+    }
+
+    private void onTrade(org.agrona.DirectBuffer buffer, int offset, int length,
+                         io.aeron.logbuffer.Header header) {
+        try {
+            CtpTradeSnapshotDecoder decoder = new CtpTradeSnapshotDecoder()
+                .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+            String account = trim(decoder.accountId());
+            if (trim(decoder.tradeId()).isEmpty()) {
+                applyTrades(account, decoder.timestamp());
+            } else {
+                trades.computeIfAbsent(account, ignored -> new ArrayList<>()).add(
+                    new CtpSnapshotService.TradeRow(
+                        decoder.clientOrderId(), trim(decoder.tradeId()),
+                        trim(decoder.instrumentId()), trim(decoder.exchangeId()),
+                        decoder.side() == com.quantlink.fin.sbe.Side.BUY ? "B" : "S",
+                        decoder.price(), decoder.qty(), trim(decoder.tradingDay())));
+            }
+        } catch (RuntimeException ex) {
+            System.err.println("[ctp-snapshot] trade: " + ex.getMessage());
         }
     }
 
@@ -140,6 +154,8 @@ public class CtpSnapshotConsumer {
         if (!AeronWorker.stop(worker, 5000, log, "ctp-snapshot")) return;
         if (orderSubscription != null) orderSubscription.close();
         if (tradeSubscription != null) tradeSubscription.close();
+        if (shengliOrderSubscription != null) shengliOrderSubscription.close();
+        if (shengliTradeSubscription != null) shengliTradeSubscription.close();
         if (aeron != null) aeron.close();
     }
 }

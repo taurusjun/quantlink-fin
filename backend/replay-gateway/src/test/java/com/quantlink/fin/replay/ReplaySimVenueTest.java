@@ -48,7 +48,7 @@ class ReplaySimVenueTest {
                 "SIMVENUE-TEST", "TEST-ACCOUNT", "", 0,
                 channel, orderStream, channel, cancelStream,
                 channel, updateStream, channel, tradeStream,
-                channel, mdStream, 2014,
+                channel, mdStream, 2014, 2018,
                 temp.resolve("snapshot.json"), temp.resolve("journal.jsonl"),
                 temp.resolve("health.json"));
 

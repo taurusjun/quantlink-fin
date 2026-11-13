@@ -372,13 +372,18 @@ T-059 D6/R1/P2/P3/P4：PASS；R5/P14/P17/D2/D4/D5/E2E：未完成
 证据：`docs/evidence/T-060/20261113/`、`docs/evidence/T-059/20261113/`、`docs/evidence/T-061/20261113/`。
 
 V1 清理：
-- 删除 control-plane `IndicatorEngine`、`IndicatorStreamConsumer`、`IndicatorMapper`、`IndicatorHistoryTask`。
+- 删除 control-plane `IndicatorEngine`、`IndicatorStreamConsumer`、`IndicatorMapper`、`IndicatorHistoryTask`、`StrategyIndicatorOwnership/Remap`。
 - 删除 runner `IndicatorPublisher`/`IndicatorDefMapper`。
-- 删除 `schema-shadow.sql` 的 V1 表；`/api/v1/legacy-indicators` 返回 410。
+- 删除旧迁移 t037/t040/t043/t055-pair/t056 与 seed-t030。
+- 删除 `schema-shadow.sql` 的 V1 表；legacy controller 已删除。
 - 策略详情/策略视图/fork 改读 V2 `strategy_indicator_binding` + `indicator_latest`。
 - 190 shadow `indicator_defs`/`indicator_values` 已不存在；V2 `indicator_engine` 存在。
 
+Snapshot streams：SimNow account/order/trade=2007/2008/2009，Shengli=2015/2016/2017，SimVenue account=2018；control-plane consumer 已订阅。
+UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 默认偏好。
+
 遗留：
-- 双 CTP/SimShengli 夜盘/真实 CTP 重连/rollback/UI 新 venue 未验收。
+- SimShengli CTP account/position snapshot 尚未到达 control-plane（C++ adapter 查询已执行，发布链路待修）。
+- 双 CTP/SimShengli 夜盘/真实 CTP 重连/rollback 未验收。
 - R5/P14/P17/D2/D4/D5/B13 全量 E2E 未完成。
 - control-plane 重启窗口内 engine 会 fail-fast 重启；已验证自动恢复，但尚未做 24h 连续故障演练。

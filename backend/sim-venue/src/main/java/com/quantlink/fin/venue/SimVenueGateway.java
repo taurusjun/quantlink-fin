@@ -54,6 +54,7 @@ public final class SimVenueGateway implements AutoCloseable {
         String mdChannel,
         int mdStream,
         int positionStream,
+        int accountStream,
         Path snapshotFile,
         Path journalFile,
         Path healthFile
@@ -113,7 +114,9 @@ public final class SimVenueGateway implements AutoCloseable {
         this.trades = aeron.addPublication(config.tradeChannel(), config.tradeStream());
         this.positionSnapshots = aeron.addPublication(AeronStreams.CHANNEL,
             config.positionStream() > 0 ? config.positionStream() : AeronStreams.SIMVENUE_POSITION_SNAPSHOT);
-        this.accountSnapshots = new AccountSnapshotPublisher(aeron);
+        this.accountSnapshots = new AccountSnapshotPublisher(aeron, AeronStreams.CHANNEL,
+            config.accountStream() > 0 ? config.accountStream()
+                : AeronStreams.SIMVENUE_ACCOUNT_SNAPSHOT);
         seedRecentOrders();
     }
 

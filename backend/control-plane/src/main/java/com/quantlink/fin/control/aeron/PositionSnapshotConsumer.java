@@ -39,6 +39,7 @@ public class PositionSnapshotConsumer {
     private final Map<String, Long> lastSnapshotTs = new HashMap<>();
     private Aeron aeron;
     private Subscription ctpSubscription;
+    private Subscription shengliSubscription;
     private Subscription simVenueSubscription;
     private Thread worker;
     private final ThrottledLog fragmentError = new ThrottledLog(5000);
@@ -63,6 +64,8 @@ public class PositionSnapshotConsumer {
             aeron = Aeron.connect(context);
             ctpSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
                 AeronStreams.POSITION_SNAPSHOT);
+            shengliSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
+                AeronStreams.SHENGLI_POSITION_SNAPSHOT);
             simVenueSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
                 AeronStreams.SIMVENUE_POSITION_SNAPSHOT);
             running = true;
@@ -77,6 +80,8 @@ public class PositionSnapshotConsumer {
     private void run() {
         while (running) {
             ctpSubscription.poll((buffer, offset, length, header) ->
+                handle(buffer, offset, length), 10);
+            shengliSubscription.poll((buffer, offset, length, header) ->
                 handle(buffer, offset, length), 10);
             simVenueSubscription.poll((buffer, offset, length, header) ->
                 handle(buffer, offset, length), 10);
@@ -153,6 +158,7 @@ public class PositionSnapshotConsumer {
         running = false;
         if (!AeronWorker.stop(worker, 5000, log, "position-snapshot")) return;
         if (ctpSubscription != null) ctpSubscription.close();
+        if (shengliSubscription != null) shengliSubscription.close();
         if (simVenueSubscription != null) simVenueSubscription.close();
         if (aeron != null) aeron.close();
     }

@@ -136,11 +136,7 @@ export default function StrategyWizard() {
       .then((rows) => {
         const running = rows
           .filter((row) => row.status === 'RUNNING' && row.venue_id !== 'SIMLOCAL')
-          .sort((left, right) => {
-            if (left.venue_id === 'SIMVENUE' && right.venue_id !== 'SIMVENUE') return -1
-            if (right.venue_id === 'SIMVENUE' && left.venue_id !== 'SIMVENUE') return 1
-            return left.venue_id.localeCompare(right.venue_id)
-          })
+          .sort((left, right) => left.venue_id.localeCompare(right.venue_id))
         setContexts(running)
         if (running[0]) setOrsId(running[0].ors_id)
       })

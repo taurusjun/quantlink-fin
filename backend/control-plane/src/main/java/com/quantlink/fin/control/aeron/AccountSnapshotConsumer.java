@@ -27,6 +27,8 @@ public class AccountSnapshotConsumer {
     private final String aeronDir;
     private Aeron aeron;
     private Subscription subscription;
+    private Subscription shengliSubscription;
+    private Subscription simVenueSubscription;
     private Thread worker;
     private volatile boolean running;
 
@@ -48,6 +50,11 @@ public class AccountSnapshotConsumer {
             if (aeronDir != null && !aeronDir.isBlank()) context.aeronDirectoryName(aeronDir);
             aeron = Aeron.connect(context);
             subscription = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ACCOUNT_SNAPSHOT);
+            shengliSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
+                AeronStreams.SHENGLI_ACCOUNT_SNAPSHOT);
+            simVenueSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
+                AeronStreams.SIMVENUE_ACCOUNT_SNAPSHOT);
+            log.info("[account-snapshot] subscribed streams=2007,2015,2018");
             running = true;
             worker = new Thread(this::run, "qf-account-snapshots");
             worker.setDaemon(true);
@@ -59,39 +66,42 @@ public class AccountSnapshotConsumer {
 
     private void run() {
         while (running) {
-            subscription.poll((buffer, offset, length, header) -> {
-                try {
-                    AccountSnapshotDecoder decoder = new AccountSnapshotDecoder()
-                        .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
-                    long snapshotNanos = decoder.timestamp();
-                    if (snapshotNanos > 0
-                        && snapshotNanos < System.currentTimeMillis() * 1_000_000L - 120_000_000_000L) {
-                        // Aeron IPC may replay old fragments after a restart. Never
-                        // resurrect a retired account from a stale snapshot.
-                        return;
-                    }
-                    String accountId = trim(decoder.accountId());
-                    snapshots.record(accountId, decoder.balance(),
-                        decoder.available(), decoder.margin(), decoder.commission(),
-                        decoder.deposit(), decoder.withdraw(), decoder.timestamp());
-                    long ts = decoder.timestamp();
-                    String asOf = java.time.Instant.ofEpochSecond(ts / 1_000_000_000L,
-                        ts % 1_000_000_000L).toString();
-                    broadcaster.broadcast(WsJson.event("account_snapshot", WsJson.fields(
-                        "accountId", accountId, "equity", decoder.balance(),
-                        "available", decoder.available(), "margin", decoder.margin(),
-                        "commission", decoder.commission(), "deposit", decoder.deposit(),
-                        "withdraw", decoder.withdraw(), "asOf", asOf, "source", "COUNTER")));
-                } catch (RuntimeException ex) {
-                    System.err.println("[account-snapshot] " + ex.getMessage());
-                }
-            }, 10);
+            subscription.poll(this::onSnapshot, 10);
+            shengliSubscription.poll(this::onSnapshot, 10);
+            simVenueSubscription.poll(this::onSnapshot, 10);
             try {
                 Thread.sleep(5);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    private void onSnapshot(org.agrona.DirectBuffer buffer, int offset, int length,
+                            io.aeron.logbuffer.Header header) {
+        try {
+            AccountSnapshotDecoder decoder = new AccountSnapshotDecoder()
+                .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
+            long snapshotNanos = decoder.timestamp();
+            if (snapshotNanos > 0
+                && snapshotNanos < System.currentTimeMillis() * 1_000_000L - 120_000_000_000L) {
+                return;
+            }
+            String accountId = trim(decoder.accountId());
+            snapshots.record(accountId, decoder.balance(),
+                decoder.available(), decoder.margin(), decoder.commission(),
+                decoder.deposit(), decoder.withdraw(), decoder.timestamp());
+            long ts = decoder.timestamp();
+            String asOf = java.time.Instant.ofEpochSecond(ts / 1_000_000_000L,
+                ts % 1_000_000_000L).toString();
+            broadcaster.broadcast(WsJson.event("account_snapshot", WsJson.fields(
+                "accountId", accountId, "equity", decoder.balance(),
+                "available", decoder.available(), "margin", decoder.margin(),
+                "commission", decoder.commission(), "deposit", decoder.deposit(),
+                "withdraw", decoder.withdraw(), "asOf", asOf, "source", "COUNTER")));
+        } catch (RuntimeException ex) {
+            System.err.println("[account-snapshot] " + ex.getMessage());
         }
     }
 
@@ -106,6 +116,8 @@ public class AccountSnapshotConsumer {
         running = false;
         if (!AeronWorker.stop(worker, 5000, log, "account-snapshot")) return;
         if (subscription != null) subscription.close();
+        if (shengliSubscription != null) shengliSubscription.close();
+        if (simVenueSubscription != null) simVenueSubscription.close();
         if (aeron != null) aeron.close();
     }
 }

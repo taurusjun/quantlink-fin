@@ -6,7 +6,8 @@ SELECT ors_id, venue_id, account_id, adapter_kind, status,
        cancel_channel, cancel_stream,
        update_channel, update_stream,
        trade_channel, trade_stream,
-       position_channel, position_stream
+       position_channel, position_stream,
+       account_stream, order_snapshot_stream, trade_snapshot_stream
 FROM ors_instances
 ORDER BY ors_id;
 
