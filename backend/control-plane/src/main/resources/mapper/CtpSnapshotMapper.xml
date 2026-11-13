@@ -67,6 +67,7 @@
         SELECT trade_id, client_order_id, instrument_id, side, price, qty
         FROM ctp_trade_snapshots
         WHERE account_id = #{accountId} AND trading_day = #{tradingDay}::date
+          AND (CAST(#{since} AS timestamptz) IS NULL OR snapshot_at > CAST(#{since} AS timestamptz))
         ORDER BY trade_id
     </select>
 
@@ -74,6 +75,7 @@
         SELECT trade_id, client_order_id, instrument_id, side, price, qty
         FROM trades
         WHERE account_id = #{accountId} AND trading_day = #{tradingDay}::date
+          AND (CAST(#{since} AS timestamptz) IS NULL OR created_at > CAST(#{since} AS timestamptz))
         ORDER BY trade_id
     </select>
 </mapper>

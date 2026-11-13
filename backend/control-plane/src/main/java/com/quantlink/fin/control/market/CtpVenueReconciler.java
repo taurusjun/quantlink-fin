@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.fin.control.mapper.CloseSnapshotMapper;
 import com.quantlink.fin.control.mapper.CtpSnapshotMapper;
 import com.quantlink.fin.control.mapper.TradingMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,6 +21,7 @@ public class CtpVenueReconciler {
     private final AccountSnapshotService snapshots;
     private final CtpSnapshotMapper ctpSnapshots;
     private final TradingMapper trading;
+    private final CloseSnapshotMapper closeSnapshots;
     private final TradingCalendarService calendar;
     private final boolean enabled;
     private final long maxAgeSeconds;
@@ -30,6 +32,7 @@ public class CtpVenueReconciler {
         AccountSnapshotService snapshots,
         CtpSnapshotMapper ctpSnapshots,
         TradingMapper trading,
+        CloseSnapshotMapper closeSnapshots,
         TradingCalendarService calendar,
         @Value("${qf.recon.ctp.enabled:true}") boolean enabled,
         @Value("${qf.recon.ctp.max-age-seconds:90}") long maxAgeSeconds,
@@ -38,6 +41,7 @@ public class CtpVenueReconciler {
         this.snapshots = snapshots;
         this.ctpSnapshots = ctpSnapshots;
         this.trading = trading;
+        this.closeSnapshots = closeSnapshots;
         this.calendar = calendar;
         this.enabled = enabled;
         this.maxAgeSeconds = maxAgeSeconds;
@@ -130,8 +134,11 @@ public class CtpVenueReconciler {
                 return;
             }
         }
-        List<Map<String, Object>> venue = ctpSnapshots.listCtpTrades(accountId, ctpDay);
-        List<Map<String, Object>> local = ctpSnapshots.listLocalTrades(accountId, ctpDay);
+        java.time.Instant baselineAt = closeSnapshots.maxBaselineAsOf("ACCOUNT", accountId);
+        List<Map<String, Object>> venue =
+            ctpSnapshots.listCtpTrades(accountId, ctpDay, baselineAt);
+        List<Map<String, Object>> local =
+            ctpSnapshots.listLocalTrades(accountId, ctpDay, baselineAt);
         String localDay = ctpDay;
         // Night-session CTP trades carry the next trading day while the local
         // order/trade row may have been created on the previous calendar day.
@@ -141,7 +148,7 @@ public class CtpVenueReconciler {
                     java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
                     .minusDays(1)
                     .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-                local = ctpSnapshots.listLocalTrades(accountId, localDay);
+                local = ctpSnapshots.listLocalTrades(accountId, localDay, baselineAt);
             } catch (RuntimeException ignored) {
                 localDay = ctpDay;
             }

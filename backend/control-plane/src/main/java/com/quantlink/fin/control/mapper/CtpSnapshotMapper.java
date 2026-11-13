@@ -51,8 +51,10 @@ public interface CtpSnapshotMapper {
     List<Map<String, Object>> listLocalOpenOrders(@Param("accountId") String accountId);
 
     List<Map<String, Object>> listCtpTrades(@Param("accountId") String accountId,
-                                            @Param("tradingDay") String tradingDay);
+                                            @Param("tradingDay") String tradingDay,
+                                            @Param("since") Instant since);
 
     List<Map<String, Object>> listLocalTrades(@Param("accountId") String accountId,
-                                              @Param("tradingDay") String tradingDay);
+                                              @Param("tradingDay") String tradingDay,
+                                              @Param("since") Instant since);
 }
