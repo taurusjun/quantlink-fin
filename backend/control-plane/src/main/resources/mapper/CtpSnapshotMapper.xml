@@ -71,6 +71,18 @@
         ORDER BY trade_id
     </select>
 
+    <select id="listTradeBaseline" resultType="java.lang.String">
+        SELECT trade_id FROM ctp_trade_baseline
+        WHERE account_id = #{accountId} AND trading_day = #{tradingDay}::date
+        ORDER BY trade_id
+    </select>
+
+    <insert id="insertTradeBaseline">
+        INSERT INTO ctp_trade_baseline (account_id, trading_day, trade_id)
+        VALUES (#{accountId}, #{tradingDay}::date, #{tradeId})
+        ON CONFLICT DO NOTHING
+    </insert>
+
     <select id="listLocalTrades" resultType="java.util.Map">
         SELECT trade_id, client_order_id, instrument_id, side, price, qty
         FROM trades

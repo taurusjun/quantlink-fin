@@ -136,9 +136,28 @@ public class CtpVenueReconciler {
         }
         java.time.Instant baselineAt = closeSnapshots.maxBaselineAsOf("ACCOUNT", accountId);
         List<Map<String, Object>> venue =
-            ctpSnapshots.listCtpTrades(accountId, ctpDay, baselineAt);
+            ctpSnapshots.listCtpTrades(accountId, ctpDay, null);
         List<Map<String, Object>> local =
-            ctpSnapshots.listLocalTrades(accountId, ctpDay, baselineAt);
+            ctpSnapshots.listLocalTrades(accountId, ctpDay, null);
+        List<String> baseline = new java.util.ArrayList<>(
+            ctpSnapshots.listTradeBaseline(accountId, ctpDay));
+        if (baseline.isEmpty() && !venue.isEmpty()) {
+            for (Map<String, Object> row : venue) {
+                String tradeId = String.valueOf(row.get("trade_id")).trim();
+                ctpSnapshots.insertTradeBaseline(accountId, ctpDay, tradeId);
+                baseline.add(tradeId);
+            }
+        }
+        java.util.Set<String> baselineSet = new java.util.HashSet<>(baseline);
+        if (!baselineSet.isEmpty()) {
+            List<Map<String, Object>> filteredVenue = new java.util.ArrayList<>();
+            for (Map<String, Object> row : venue) {
+                if (!baselineSet.contains(String.valueOf(row.get("trade_id")).trim())) {
+                    filteredVenue.add(row);
+                }
+            }
+            venue = filteredVenue;
+        }
         String localDay = ctpDay;
         // Night-session CTP trades carry the next trading day while the local
         // order/trade row may have been created on the previous calendar day.

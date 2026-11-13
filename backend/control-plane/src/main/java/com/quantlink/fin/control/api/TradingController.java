@@ -464,8 +464,14 @@ public class TradingController {
         int yesterdayLong = 0;
         int yesterdayShort = 0;
         if (!instruments.isEmpty()) {
-            List<Map<String, Object>> posRows = mapper.findPositionLedgerState(
+            // Venue truth first (PositionSnapshotV2), ledger only when the
+            // venue has not published a snapshot for this account.
+            List<Map<String, Object>> posRows = mapper.findPositionState(
                 request.accountId(), request.instrumentId());
+            if (posRows.isEmpty()) {
+                posRows = mapper.findPositionLedgerState(
+                    request.accountId(), request.instrumentId());
+            }
             if (!posRows.isEmpty()) {
                 Map<String, Object> pos = posRows.get(0);
                 todayLong = ((Number) pos.get("today_long")).intValue();

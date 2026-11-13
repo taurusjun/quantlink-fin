@@ -150,6 +150,16 @@ CREATE TABLE IF NOT EXISTS trades (
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_trades_trade_id ON trades(trade_id);
 
+-- Trades that existed when incremental reconciliation started. They are
+-- venue truth but predate the local ledger baseline.
+CREATE TABLE IF NOT EXISTS ctp_trade_baseline (
+    account_id      TEXT NOT NULL,
+    trading_day     DATE NOT NULL,
+    trade_id        TEXT NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (account_id, trading_day, trade_id)
+);
+
 CREATE TABLE IF NOT EXISTS shadow_orders (
     id              BIGSERIAL PRIMARY KEY,
     strategy_id     TEXT NOT NULL,

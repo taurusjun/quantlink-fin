@@ -382,8 +382,13 @@ V1 清理：
 Snapshot streams：SimNow account/order/trade=2007/2008/2009，Shengli=2015/2016/2017，SimVenue account=2018；control-plane consumer 已订阅。
 UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 默认偏好。
 
+双 CTP 日盘（2026-11-13）：
+- SimNow/Shengli 均 LOGGED_IN；account/order/trade/position 快照已按柜台分流。
+- SimNow `900000001001` OPEN；Shengli `900000001003` CLOSE CANCELED；仓位 4/3/6 按账户隔离。
+- 证据：`docs/evidence/T-060/20261113/dual-ctp-day.md`。
+
 遗留：
-- SimShengli CTP account/position snapshot 尚未到达 control-plane（C++ adapter 查询已执行，发布链路待修）。
-- 双 CTP/SimShengli 夜盘/真实 CTP 重连/rollback 未验收。
+- SimShengli MD tick 停在 10:44，CTP CLOSE 被 CANCELED；成交隔离待完成。
+- 双 CTP/夜盘/真实 CTP 重连/rollback 未验收。
 - R5/P14/P17/D2/D4/D5/B13 全量 E2E 未完成。
 - control-plane 重启窗口内 engine 会 fail-fast 重启；已验证自动恢复，但尚未做 24h 连续故障演练。
