@@ -149,6 +149,14 @@ public class MarketDataService {
         return scoped.size() + scopedVenue.size();
     }
 
+    /** All scoped ticks, used by runtime fallbacks; never a global-instrument quote. */
+    public synchronized List<Tick> allTicks() {
+        Map<String, Tick> out = new LinkedHashMap<>();
+        out.putAll(scoped);
+        out.putAll(scopedVenue);
+        return new java.util.ArrayList<>(out.values());
+    }
+
     /** Scoped tick for a concrete counterparty/exchange/instrument triple. */
     public synchronized Tick tick(String counterpartyId, String exchange, String instrumentId) {
         if (counterpartyId == null || counterpartyId.isBlank()

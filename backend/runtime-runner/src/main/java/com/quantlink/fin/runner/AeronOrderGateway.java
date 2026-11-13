@@ -961,11 +961,17 @@ public final class AeronOrderGateway implements OrderGateway {
         }
         Object rows = snapshot.get("positions");
         if (rows instanceof List<?> list) {
+            String leg1 = config.get("leg1", "");
+            String leg2 = config.get("leg2", "");
+            boolean pairStrategy = !leg1.isBlank() && !leg2.isBlank();
             Map<String, LocalPosition> next = new LinkedHashMap<>();
             for (Object item : list) {
                 if (!(item instanceof Map<?, ?> row)) continue;
                 String instrument = string(row.get("instrument_id"));
                 if (instrument.isBlank()) continue;
+                // A pair runner must never seed unrelated account positions:
+                // they have no scoped mark and would make PnL permanently stale.
+                if (pairStrategy && !instrument.equals(leg1) && !instrument.equals(leg2)) continue;
                 int longQty = integer(row.get("long_qty"), 0);
                 int shortQty = integer(row.get("short_qty"), 0);
                 next.put(instrument, new LocalPosition(longQty - shortQty,

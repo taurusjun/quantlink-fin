@@ -94,7 +94,7 @@ public final class ControlPlaneClient {
     }
 
     public List<Tick> ticks() throws IOException, InterruptedException {
-        HttpResponse<String> response = get("/api/v1/market/ticks");
+        HttpResponse<String> response = get("/api/v1/market/ticks/all");
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IOException("market ticks HTTP " + response.statusCode() + ": " + response.body());
         }

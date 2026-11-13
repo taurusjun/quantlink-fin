@@ -37,6 +37,11 @@ public class MarketDataController {
         this.marketData = marketData;
     }
 
+    @GetMapping("/ticks/all")
+    public List<MarketDataService.Tick> allTicks() {
+        return marketData.allTicks();
+    }
+
     @GetMapping("/ticks")
     public MarketDataService.Tick tick(@RequestParam String counterpartyId,
                                        @RequestParam String exchange,

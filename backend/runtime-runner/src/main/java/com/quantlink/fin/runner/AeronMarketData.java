@@ -14,17 +14,21 @@ final class AeronMarketData implements MarketDataProvider {
     private static final long MAX_SYNTHETIC_AGE_MS = 60_000;
     private final Aeron aeron;
     private final MarketDataSubscriber subscriber;
+    private final ControlPlaneMarketData fallback;
+    private volatile long lastAeronTickMs;
+    private volatile long lastFallbackMs;
     private final Map<String, ControlPlaneClient.Tick> latest = new ConcurrentHashMap<>();
     private final Thread worker;
     private volatile boolean running = true;
 
-    AeronMarketData(RunnerConfig config) {
+    AeronMarketData(RunnerConfig config, ControlPlaneClient client) {
         Aeron.Context context = new Aeron.Context();
         if (!config.aeronDir().isBlank()) {
             context.aeronDirectoryName(config.aeronDir());
         }
         this.aeron = Aeron.connect(context);
         this.subscriber = new MarketDataSubscriber(aeron, config.mdChannel(), config.mdStream());
+        this.fallback = new ControlPlaneMarketData(client);
         this.worker = new Thread(this::run, "qf-runner-md");
         this.worker.setDaemon(true);
         this.worker.start();
@@ -65,6 +69,7 @@ final class AeronMarketData implements MarketDataProvider {
             // Replay/out-of-order sample: keep the newer observation.
             return;
         }
+        lastAeronTickMs = System.currentTimeMillis();
         latest.put(message.instrumentId(), new ControlPlaneClient.Tick(
             message.instrumentId(),
             price(message.lastPrice()),
@@ -110,6 +115,22 @@ final class AeronMarketData implements MarketDataProvider {
 
     @Override
     public List<ControlPlaneClient.Tick> ticks() {
+        long now = System.currentTimeMillis();
+        if (now - lastAeronTickMs > 2_000
+            && now - lastFallbackMs > 500) {
+            lastFallbackMs = now;
+            try {
+                for (ControlPlaneClient.Tick tick : fallback.ticks()) {
+                    ControlPlaneClient.Tick previous = latest.get(tick.instrumentId());
+                    if (previous == null || shouldReplace(previous.timestampMs(), tick.timestampMs())) {
+                        latest.put(tick.instrumentId(), tick);
+                    }
+                }
+                lastAeronTickMs = now;
+            } catch (Exception ignored) {
+                // fallback is best-effort; Aeron remains the primary path
+            }
+        }
         return new ArrayList<>(latest.values());
     }
 

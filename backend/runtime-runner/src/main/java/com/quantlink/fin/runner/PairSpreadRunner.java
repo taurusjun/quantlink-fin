@@ -84,6 +84,7 @@ public final class PairSpreadRunner {
     private double avg;
     private boolean initialized;
     private volatile String mode = "UNKNOWN";
+    private volatile long lastMdWarnMs;
     private volatile boolean stateRunning = true;
     private long configGeneration = -1;
     private volatile int lastPairPosition;
@@ -550,6 +551,14 @@ public final class PairSpreadRunner {
         ControlPlaneClient.Tick t2 = byInstrument.get(leg2);
         if (t1 == null || t2 == null || t1.bidPrice() <= 0 || t1.askPrice() <= 0
             || t2.bidPrice() <= 0 || t2.askPrice() <= 0) {
+            long now = System.currentTimeMillis();
+            if (now - lastMdWarnMs > 5_000) {
+                lastMdWarnMs = now;
+                log.warn("[pair] MD incomplete leg1={} leg2={} available={} t1={} t2={}",
+                    leg1, leg2, byInstrument.keySet(),
+                    t1 == null ? "null" : (t1.bidPrice() + "/" + t1.askPrice()),
+                    t2 == null ? "null" : (t2.bidPrice() + "/" + t2.askPrice()));
+            }
             return;
         }
         lastT1 = t1;

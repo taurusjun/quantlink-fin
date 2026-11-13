@@ -6,7 +6,7 @@ final class MarketDataProviderFactory {
 
     static MarketDataProvider create(RunnerConfig config, ControlPlaneClient client) {
         if (config.mdStream() > 0) {
-            return new AeronMarketData(config);
+            return new AeronMarketData(config, client);
         }
         return new ControlPlaneMarketData(client);
     }

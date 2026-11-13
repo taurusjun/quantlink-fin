@@ -509,8 +509,12 @@ public class StrategyCenterController {
         out.put("strategyStatus", row.get("strategy_status"));
         out.put("version", row.get("version"));
         out.put("currentVersion", row.get("current_version"));
-        out.put("deploymentStatus", row.get("deployment_status"));
-        out.put("deploymentState", row.get("deployment_state"));
+        boolean hasDeployment = row.get("deployment_id") != null;
+        out.put("deploymentStatus", hasDeployment
+            ? String.valueOf(row.get("deployment_state")) : "UNDEPLOYED");
+        out.put("deploymentState", hasDeployment ? row.get("deployment_state") : null);
+        out.put("runtimeInstanceId", row.get("runtime_instance_id"));
+        out.put("runtimeInstanceStatus", row.get("runtime_instance_status"));
         out.put("environment", row.get("deployment_mode") == null
             ? "SHADOW" : String.valueOf(row.get("deployment_mode")));
         out.put("deploymentId", row.get("deployment_id"));

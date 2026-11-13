@@ -83,6 +83,12 @@
                d.deployment_id, d.generation, d.status AS deployment_state,
                CASE WHEN d.status = 'ACTIVE' THEN 'LIVE' ELSE 'SHADOW' END AS deployment_mode,
                d.actual_state, d.target_agent_id, d.target_ors_id,
+               (SELECT ri.instance_id FROM runtime_instances ri
+                 WHERE ri.strategy_id = s.id
+                 ORDER BY ri.last_heartbeat DESC NULLS LAST LIMIT 1) AS runtime_instance_id,
+               (SELECT ri.status FROM runtime_instances ri
+                 WHERE ri.strategy_id = s.id
+                 ORDER BY ri.last_heartbeat DESC NULLS LAST LIMIT 1) AS runtime_instance_status,
                COALESCE((
                    SELECT sum(p.long_qty - p.short_qty) FROM strategy_positions p
                    WHERE p.strategy_id = s.id
