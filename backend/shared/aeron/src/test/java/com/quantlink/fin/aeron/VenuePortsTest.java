@@ -68,6 +68,26 @@ class VenuePortsTest {
     }
 
     @Test
+    void marketDataPortIsVenueScopedCallback() {
+        VenuePorts.VenueMarketDataPort port = (venueId, instrumentId, sink) -> {
+            assertEquals("SIMNOW", venueId);
+            assertEquals("au2612", instrumentId);
+            sink.accept(new MarketDataEnvelope("SIMNOW", "SHFE", "au2612",
+                77, 3, 1, 1, 1, "SHADOW", 0, "", 0, 0, "",
+                false, 918.42, 1, 2,
+                new double[]{918.40}, new int[]{1},
+                new double[]{918.44}, new int[]{1}));
+            return () -> {
+            };
+        };
+        port.subscribe("SIMNOW", "au2612", envelope -> {
+            assertEquals("SIMNOW", envelope.venueId());
+            assertEquals(77, envelope.sourceSessionId());
+            assertEquals(1, envelope.seq());
+        });
+    }
+
+    @Test
     void healthPortExposesSessionAndFencing() {
         VenuePorts.VenueHealthPort port = (venueId, accountId, orsId) ->
             new VenuePorts.VenueSession(venueId, accountId, orsId, 77, 3, 1001,
