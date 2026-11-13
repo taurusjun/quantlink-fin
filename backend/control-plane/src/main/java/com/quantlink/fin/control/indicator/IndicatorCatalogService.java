@@ -205,8 +205,10 @@ public class IndicatorCatalogService {
               error_detail=EXCLUDED.error_detail,
               applied_at=EXCLUDED.applied_at
             """, request.engineId(), request.counterpartyId(), request.requestId(),
-            request.targetType(), request.deltaId(), request.snapshotId(),
-            request.catalogEpoch(), request.catalogVersion(), status,
+            request.targetType() == null ? "DELTA" : request.targetType(),
+            request.deltaId(), request.snapshotId(),
+            request.catalogEpoch() == null ? "" : request.catalogEpoch(),
+            request.catalogVersion(), status,
             request.appliedChecksum() == null ? "" : request.appliedChecksum(),
             request.operatorSetHash() == null ? "" : request.operatorSetHash(),
             errorCode, errorDetail, status);
