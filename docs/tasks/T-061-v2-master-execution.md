@@ -412,6 +412,7 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - ACK 非法状态 400；REJECTED_RETRYABLE 200。
 - 手工平仓账本补种修复已提交/部署，待 2026-11-16 开盘真实平仓复测。
 - readonly-smoke 24/24 通过；t030-pair 全绿。
-- 24h soak 起点 2026-11-13 17:21:27 CST（engine PID 480888），目标 2026-11-14 17:21:27。
+- 最终 24h soak 窗口：2026-11-16 09:00 → 2026-11-17 09:00 CST（周一开盘起算）。
+  2026-11-13 17:21:27 起为预跑，不计最终 PASS。
 - P4 已覆盖控制面 `/strategy/orders` 与 runtime-runner `AeronOrderGateway` 两条开仓路径。
 - P2 故障注入通过：engine FAILED / lease FENCED / latest PRODUCER_LOST / 旧 fencing 409 / 新 fencing 200。
