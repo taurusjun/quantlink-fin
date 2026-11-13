@@ -139,6 +139,7 @@ export default function ManualBook() {
   const [newSide, setNewSide] = useState('B')
   const [newOffset, setNewOffset] = useState('OPEN')
   const [newPrice, setNewPrice] = useState('0')
+  const newPriceTouched = useRef(false)
   const [newQty, setNewQty] = useState('1')
   const [newTif, setNewTif] = useState('DAY')
   const [newQuote, setNewQuote] = useState<{
@@ -257,7 +258,11 @@ export default function ManualBook() {
       .then((quote) => {
         if (cancelled) return
         setNewQuote(quote)
-        if (quote.lastPrice > 0) setNewPrice(String(quote.lastPrice))
+        // Only seed the order price before the trader edits it. Live quotes
+        // are displayed separately and must never overwrite manual input.
+        if (!newPriceTouched.current && quote.lastPrice > 0) {
+          setNewPrice(String(quote.lastPrice))
+        }
       })
       .catch(() => { /* no scoped quote: keep manual price */ })
     return () => { cancelled = true }
@@ -269,6 +274,16 @@ export default function ManualBook() {
     : ''
   const liveNewQuote = newQuoteKey ? ticks[newQuoteKey] : undefined
   const displayedNewQuote = liveNewQuote ?? newQuote
+  const applyNewPrice = (value: number | undefined) => {
+    if (!Number.isFinite(value) || !value || value <= 0) return
+    newPriceTouched.current = true
+    setNewPrice(String(value))
+    setNewPreview(null)
+  }
+  const resetNewPrice = () => {
+    newPriceTouched.current = false
+    setNewPrice('0')
+  }
   const newTickSize = Number((newPreview as { tickSize?: number } | null)?.tickSize ?? 0)
   const newPriceValue = Number(newPrice)
   const newPriceAligned = !newTickSize
@@ -283,12 +298,6 @@ export default function ManualBook() {
   const riskBlocked = riskReported && riskUtilization >= 1
   const riskTone = riskUtilization >= 1 ? 'error'
     : riskUtilization >= 0.8 ? 'warning' : 'info' 
-
-  useEffect(() => {
-    if (liveNewQuote?.lastPrice && liveNewQuote.lastPrice > 0) {
-      setNewPrice(String(liveNewQuote.lastPrice))
-    }
-  }, [liveNewQuote?.timestampMs, liveNewQuote?.lastPrice])
 
   useEffect(() => {
     if (!reduceAccount && data?.books.length) setReduceAccount(data.books[0].account_id)
@@ -428,7 +437,7 @@ export default function ManualBook() {
     setNewInstrument('au2612')
     setNewSide('B')
     setNewOffset('OPEN')
-    setNewPrice('0')
+    resetNewPrice()
     setNewQty('1')
     setNewTif('DAY')
     setNewPreview(null)
@@ -625,7 +634,11 @@ export default function ManualBook() {
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Alert severity="info">手工单进入 MANUAL book，不进入策略排名或策略自动收盘。</Alert>
             <TextField select label="账户" value={newAccount}
-              onChange={(event) => { setNewAccount(event.target.value); setNewPreview(null) }} fullWidth>
+              onChange={(event) => {
+                setNewAccount(event.target.value)
+                resetNewPrice()
+                setNewPreview(null)
+              }} fullWidth>
               {manualAccounts.map((account) => (
                 <MenuItem key={account} value={account}>{account}</MenuItem>
               ))}
@@ -633,11 +646,13 @@ export default function ManualBook() {
             <Autocomplete freeSolo options={instrumentIds} value={newInstrument}
               onChange={(_, value) => {
                 setNewInstrument(value ?? '')
-                setNewPrice('0')
+                resetNewPrice()
                 setNewPreview(null)
               }}
               onInputChange={(_, value) => {
+                if (value === newInstrument) return
                 setNewInstrument(value)
+                resetNewPrice()
                 setNewPreview(null)
               }}
               renderInput={(params) => (
@@ -645,6 +660,22 @@ export default function ManualBook() {
                   error={!instrumentKnown}
                   helperText={instrumentKnown ? '支持输入代码筛选' : '合约不存在或未启用'} />
               )} />
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Typography variant="caption" color="text.secondary">当前行情</Typography>
+              <Chip size="small" variant="outlined" clickable
+                disabled={!(displayedNewQuote?.lastPrice && displayedNewQuote.lastPrice > 0)}
+                label={`最新 ${displayedNewQuote?.lastPrice ? money(displayedNewQuote.lastPrice) : '--'}`}
+                onClick={() => applyNewPrice(displayedNewQuote?.lastPrice)} />
+              <Chip size="small" variant="outlined" clickable
+                disabled={!(displayedNewQuote?.bidPrice && displayedNewQuote.bidPrice > 0)}
+                label={`买一 ${displayedNewQuote?.bidPrice ? money(displayedNewQuote.bidPrice) : '--'}`}
+                onClick={() => applyNewPrice(displayedNewQuote?.bidPrice)} />
+              <Chip size="small" variant="outlined" clickable
+                disabled={!(displayedNewQuote?.askPrice && displayedNewQuote.askPrice > 0)}
+                label={`卖一 ${displayedNewQuote?.askPrice ? money(displayedNewQuote.askPrice) : '--'}`}
+                onClick={() => applyNewPrice(displayedNewQuote?.askPrice)} />
+              <Typography variant="caption" color="text.secondary">点击填入委托价</Typography>
+            </Stack>
             <Stack direction="row" spacing={1}>
               <TextField select label="方向" value={newSide}
                 onChange={(event) => { setNewSide(event.target.value); setNewPreview(null) }} sx={{ width: 120 }}>
@@ -657,17 +688,21 @@ export default function ManualBook() {
                 <MenuItem value="CLOSE">平仓</MenuItem>
                 <MenuItem value="CLOSE_TODAY">平今</MenuItem>
               </TextField>
-              <TextField label="价格" value={newPrice}
+              <TextField label="委托价格" value={newPrice}
                 error={!newPriceAligned}
                 helperText={newTickSize > 0
                   ? `最小变动 ${newTickSize}${newPriceAligned ? '' : '，需为整数倍'}`
-                  : undefined}
+                  : '手动输入；当前行情见上方'}
                 onBlur={() => {
                   if (newTickSize > 0 && Number.isFinite(newPriceValue)) {
                     setNewPrice(String(roundToTick(newPriceValue, newTickSize)))
                   }
                 }}
-                onChange={(event) => { setNewPrice(event.target.value); setNewPreview(null) }} fullWidth />
+                onChange={(event) => {
+                  newPriceTouched.current = true
+                  setNewPrice(event.target.value)
+                  setNewPreview(null)
+                }} fullWidth />
             </Stack>
             <Stack direction="row" spacing={1}>
               <TextField label="数量" value={newQty}
@@ -681,7 +716,7 @@ export default function ManualBook() {
               <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
                 柜台：{displayedNewQuote?.counterpartyId ?? venueForAccount(newAccount)}
                 {' · '}交易所 {displayedNewQuote?.exchange ?? '-'}
-                {displayedNewQuote ? ` · 买一 ${money(displayedNewQuote.bidPrice)} / 卖一 ${money(displayedNewQuote.askPrice)}` : ' · 无 scoped 行情'}
+                {displayedNewQuote ? '' : ' · 无 scoped 行情'}
               </Typography>
             </Stack>
             {runtimeRisk?.available && (
