@@ -53,3 +53,5 @@
 - `MarketEventSequencer` 已接入 `IndicatorRuntime.onEvent`：重复/过期事件直接丢弃，
   新 session 到达后旧 session 事件返回 `OLD_SESSION` 并丢弃。
 - 单测覆盖 `dropsEventsFromOlderSession`。
+- 手工下单预览改为真实 `au2612`：HTTP 200，`allowed=true`，notional=839000，
+  margin=100680，reasons=[]。原 `ag2612` 是无效测试合约。

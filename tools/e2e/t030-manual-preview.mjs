@@ -16,8 +16,8 @@ page.on('pageerror', (error) => errors.push(String(error)))
 await page.goto('/strategy-center', { waitUntil: 'networkidle', timeout: 60_000 })
 await page.getByRole('button', { name: '手工下单' }).click()
 await page.getByText('V2 手工下单', { exact: true }).waitFor({ timeout: 15_000 })
-await page.getByLabel('合约').fill('ag2612')
-await page.getByLabel('价格').fill('11800')
+await page.getByLabel('合约').fill('au2612')
+await page.getByLabel('价格').fill('839.00')
 await page.getByLabel('数量').fill('1')
 
 const responsePromise = page.waitForResponse(
