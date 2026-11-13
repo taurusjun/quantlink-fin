@@ -75,6 +75,21 @@ public class IndicatorCatalogController {
         return service.delta(counterpartyId, Math.max(0, fromVersion));
     }
 
+    @GetMapping("/engines")
+    public List<Map<String, Object>> engines() {
+        return service.engines();
+    }
+
+    @GetMapping("/leases")
+    public List<Map<String, Object>> leases() {
+        return service.leases();
+    }
+
+    @GetMapping("/acks")
+    public List<Map<String, Object>> acks(@RequestParam(defaultValue = "20") int limit) {
+        return service.acknowledgements(limit);
+    }
+
     @GetMapping("/{indicatorId}")
     public Map<String, Object> get(@PathVariable String indicatorId) {
         try {
@@ -148,6 +163,8 @@ public class IndicatorCatalogController {
                 body.catalogVersion() == null ? 0 : body.catalogVersion(), body.status(),
                 body.appliedChecksum(), body.operatorSetHash(), body.errorCode(),
                 body.errorDetail()));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (org.springframework.dao.DataAccessException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 ex.getMostSpecificCause().getMessage());

@@ -398,3 +398,13 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - 双 CTP/夜盘/真实 CTP 重连/rollback 未验收。
 - R5/P14/P17/D2/D4/D5/B13 全量 E2E 未完成。
 - control-plane 重启窗口内 engine 会 fail-fast 重启；已验证自动恢复，但尚未做 24h 连续故障演练。
+
+
+## 7. 2026-11-13 下午补充
+
+- 双 CTP 成交：SimNow 900000001005 FILLED；SimShengli 900000001004 CLOSE 3 FILLED。
+- SimShengli 平仓成交进入 `unassigned_trade`，ledger 未归属；venue position 已正确平掉。
+- A1 真实 update/trade fixture 已入仓并通过测试。
+- P4 gate、VenueRegistry、V2 指标详情/历史/绑定、Engine/Lease/ACK 状态接口已上线。
+- E2E `t030-pair` 全绿；`readonly-smoke` 仅 `/execution` 表格单元格断言失败；`t030-lifecycle` 全绿。
+- rollback SQL 事务 dry-run 通过；shadow compare 无差异。

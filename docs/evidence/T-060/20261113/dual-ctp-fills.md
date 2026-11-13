@@ -1,0 +1,35 @@
+# 双 CTP 成交隔离（2026-11-13 日盘）
+
+## 结果
+
+| 柜台 | clientOrderId | 动作 | 状态 | filled |
+|---|---|---|---:|---:|
+| SIMNOW | 900000001005 | B 1 OPEN au2612 | FILLED | 1 |
+| SIMSHENGLI | 900000001004 | B 3 CLOSE au2612 | FILLED | 3 |
+
+- SimNow 成交写入 `trades`：`TEST-001|2026-11-13|249807`，账户/venue 正确。
+- SimShengli 平仓 3 手全部成交，`positions` 中 TEST-SHENGLI short 行被柜台快照移除。
+- SimShengli 3 笔成交进入 `unassigned_trade`（trade_id 8335/8333/8272），没有进入账户 ledger。
+  这是平仓归属/账本缺口，venue truth 仍然正确。
+- 两柜台订单、成交流、仓位、快照没有串柜台。
+- `/api/v1/reconciliation/shadow` 返回 `passed=true, differences=[]`。
+
+## 真实帧 fixture
+
+- 抓取 stream 2102/2103/2112/2113：`2102=4 2103=1 2112=6 2113=3`
+- fixture：`backend/shared/aeron/src/test/resources/ctp-order-trade.bin`
+- 测试：`RecordedCtpOrderTradeFramesTest` 通过，覆盖两个柜台 OrderUpdateV2/TradeV2。
+
+## P4 / Registry
+
+- 策略 `TEST-STRAT-PAIR-01` 绑定 SIMVENUE EMA13 但无 OK 值；OPEN 被 422：
+  `指标 gate 未通过，禁止开仓：indicator ... status=null`。
+- `GET /api/v1/venue-registry` 返回 SIMVENUE/SIMNOW/SIMSHENGLI 及 ORS 能力，200。
+- `GET /api/v1/indicators/engines|leases|acks` 200。
+- rollback SQL 在事务中 dry-run 后 ROLLBACK，三条 ORS 更新成功。
+
+## 遗留
+
+1. SimShengli 平仓成交未归属到 MANUAL/account ledger（unassigned_trade）。
+2. 4 核 load≈42，3 个 TradeBot 各 ~96%，CTP MD 有调度饥饿风险；建议迁走/限 quota。
+3. 24h soak 计时被多次部署重启打断，需重新连续计时。

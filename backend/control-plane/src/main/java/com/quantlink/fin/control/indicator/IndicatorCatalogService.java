@@ -137,6 +137,31 @@ public class IndicatorCatalogService {
             """ + suffix, args);
     }
 
+    public List<Map<String, Object>> engines() {
+        return jdbc.queryForList("""
+            SELECT engine_id, counterparty_id, agent_id, status, replay_stream_id,
+                   replay_epoch, replay_session_id, last_heartbeat
+            FROM indicator_engine ORDER BY counterparty_id
+            """);
+    }
+
+    public List<Map<String, Object>> leases() {
+        return jdbc.queryForList("""
+            SELECT counterparty_id, lease_id, owner_engine_id, token_epoch, fencing_token,
+                   status, expires_at, last_renew_at
+            FROM indicator_lease ORDER BY counterparty_id
+            """);
+    }
+
+    public List<Map<String, Object>> acknowledgements(int limit) {
+        return jdbc.queryForList("""
+            SELECT engine_id, counterparty_id, request_id, target_type, delta_id,
+                   catalog_epoch, catalog_version, status, error_code, error_detail,
+                   applied_at
+            FROM indicator_catalog_ack ORDER BY id DESC LIMIT ?
+            """, Math.max(1, Math.min(limit, 500)));
+    }
+
     public Map<String, Object> get(String indicatorId) {
         List<Map<String, Object>> rows = queryList("WHERE i.indicator_id=?", indicatorId);
         if (rows.isEmpty()) throw new IllegalArgumentException("unknown indicator: " + indicatorId);

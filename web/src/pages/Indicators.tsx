@@ -180,6 +180,9 @@ export default function Indicators() {
   const [form, setForm] = useState({ ...EMPTY })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [engines, setEngines] = useState<Array<Record<string, unknown>>>([])
+  const [leases, setLeases] = useState<Array<Record<string, unknown>>>([])
+  const [acks, setAcks] = useState<Array<Record<string, unknown>>>([])
   const [instruments, setInstruments] = useState<InstrumentOption[]>([])
   const [strategies, setStrategies] = useState<StrategyOption[]>([])
   const [filterSymbol, setFilterSymbol] = useState('')
@@ -208,6 +211,12 @@ export default function Indicators() {
 
   useEffect(() => {
     void reload()
+    void apiGet<Array<Record<string, unknown>>>('/api/v1/indicators/engines')
+      .then(setEngines).catch(() => setEngines([]))
+    void apiGet<Array<Record<string, unknown>>>('/api/v1/indicators/leases')
+      .then(setLeases).catch(() => setLeases([]))
+    void apiGet<Array<Record<string, unknown>>>('/api/v1/indicators/acks?limit=5')
+      .then(setAcks).catch(() => setAcks([]))
     void apiGet<InstrumentOption[]>('/api/v1/instruments').then(setInstruments).catch(() => setInstruments([]))
     void apiGet<StrategyOption[]>('/api/v1/strategies').then(setStrategies).catch(() => setStrategies([]))
   }, [reload])
@@ -326,6 +335,41 @@ export default function Indicators() {
           </Button>
         </Stack>
       </Stack>
+
+      <Card variant="outlined">
+        <CardContent>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>IndicatorEngine / Lease / ACK</Typography>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+            <Box sx={{ flex: 1 }}>
+              <Typography variant="caption" color="text.secondary">Engines</Typography>
+              {engines.map((row) => (
+                <Typography key={String(row.engine_id)} variant="body2">
+                  {String(row.counterparty_id)} · {String(row.status)} · replay {String(row.replay_stream_id)}
+                </Typography>
+              ))}
+              {!engines.length && <Typography variant="caption">无引擎</Typography>}
+            </Box>
+            <Box sx={{ flex: 1 }}>
+              <Typography variant="caption" color="text.secondary">Leases</Typography>
+              {leases.map((row) => (
+                <Typography key={String(row.lease_id)} variant="body2">
+                  {String(row.counterparty_id)} · {String(row.status)} · epoch {String(row.token_epoch)}
+                </Typography>
+              ))}
+              {!leases.length && <Typography variant="caption">无 lease</Typography>}
+            </Box>
+            <Box sx={{ flex: 1 }}>
+              <Typography variant="caption" color="text.secondary">Recent ACK</Typography>
+              {acks.map((row, index) => (
+                <Typography key={`${String(row.request_id)}-${index}`} variant="body2">
+                  {String(row.engine_id)} · {String(row.status)} · {String(row.error_code ?? '')}
+                </Typography>
+              ))}
+              {!acks.length && <Typography variant="caption">无 ACK</Typography>}
+            </Box>
+          </Stack>
+        </CardContent>
+      </Card>
 
       {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
