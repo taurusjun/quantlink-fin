@@ -29,13 +29,15 @@ for (const strategy of overview.strategies) {
       `${strategy.id}: ACTIVE but agent actualState=${strategy.actualState}`)
     assert.ok(strategy.runtimeInstanceId,
       `${strategy.id}: ACTIVE without runtime_instances row`)
+    assert.equal(strategy.runtimeInstanceStatus, 'UP',
+      `${strategy.id}: ACTIVE but runtime instance is ${strategy.runtimeInstanceStatus}`)
   } else {
     assert.equal(strategy.deploymentId, null,
       `${strategy.id}: has deployment but reports ${strategy.deploymentStatus}`)
     assert.equal(strategy.deploymentStatus, 'UNDEPLOYED',
       `${strategy.id}: no deployment but deploymentStatus=${strategy.deploymentStatus}`)
-    assert.ok(!strategy.runtimeInstanceId,
-      `${strategy.id}: no deployment but runtimeInstanceId=${strategy.runtimeInstanceId}`)
+    // Historical STOPPED runtime rows are audit data; they must not make the
+    // strategy look deployed, but their presence is not an ACTIVE invariant.
   }
 }
 
