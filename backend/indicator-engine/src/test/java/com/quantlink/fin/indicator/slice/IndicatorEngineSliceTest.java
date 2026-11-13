@@ -105,7 +105,8 @@ class IndicatorEngineSliceTest {
         assertNotNull(newLease);
         assertFalse(authority.renew(oldLease));
         assertFalse(values.publish(oldLease, spec().indicatorId(), 999, 1, 1));
-        assertTrue(values.publish(newLease, spec().indicatorId(), 100, 2, 2));
+        assertTrue(values.publish(newLease, spec().indicatorId(), 100,
+            1_700_000_060_000L, 2));
     }
 
     @Test

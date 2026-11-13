@@ -24,6 +24,8 @@ public final class ValueStore {
 
     public boolean publish(Lease lease, String indicatorId, double value, long asOf, long seq) {
         if (!authority.isCurrent(lease)) return false;
+        Value previous = values.get(indicatorId);
+        if (previous != null && asOf < previous.asOf()) return false;
         values.put(indicatorId, new Value(indicatorId, value, asOf, seq,
             lease.tokenEpoch(), lease.fencingToken()));
         return true;
