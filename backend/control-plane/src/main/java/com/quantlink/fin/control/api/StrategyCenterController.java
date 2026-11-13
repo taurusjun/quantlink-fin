@@ -173,7 +173,7 @@ public class StrategyCenterController {
         // persisted ledger; never recompute it in the management plane.
         List<Map<String, Object>> livePositions = runtime.positions(id);
         result.put("positions", livePositions.isEmpty()
-            ? rows(mapper.listPositions(id)) : livePositions);
+            ? rows(mapper.listPositions(id)) : normalizeRuntimePositions(livePositions));
         result.put("indicators", rows(mapper.listIndicators(id)));
         result.put("pairConfig", pairConfig);
         result.put("pnl", pnlView(id));
@@ -542,6 +542,36 @@ public class StrategyCenterController {
         out.put("realizedPnl", snapshot.get("realized"));
         out.put("fees", snapshot.get("fees"));
         return out;
+    }
+
+    /**
+     * Runtime positions use the SBE/camelCase shape; the management API and
+     * the UI use the snake_case position contract. Convert at the boundary so
+     * a live Agent position never renders as an empty table row.
+     */
+    private static List<Map<String, Object>> normalizeRuntimePositions(
+            List<Map<String, Object>> rows) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> position = new LinkedHashMap<>(row);
+            putAlias(position, "instrument_id", row.get("instrumentId"));
+            putAlias(position, "account_id", row.get("accountId"));
+            putAlias(position, "counterparty_id", row.get("counterpartyId"));
+            putAlias(position, "long_qty", row.get("longQty"));
+            putAlias(position, "short_qty", row.get("shortQty"));
+            putAlias(position, "avg_price", row.get("avgPrice"));
+            putAlias(position, "realized_pnl", row.get("realized"));
+            putAlias(position, "position_epoch", row.get("positionEpoch"));
+            putAlias(position, "as_of", row.get("asOf"));
+            position.putIfAbsent("source", "AGENT");
+            position.putIfAbsent("exchange", row.getOrDefault("exchange", ""));
+            out.add(position);
+        }
+        return out;
+    }
+
+    private static void putAlias(Map<String, Object> target, String key, Object value) {
+        if (target.get(key) == null && value != null) target.put(key, value);
     }
 
     private Map<String, Object> pnlView(String strategyId) {
