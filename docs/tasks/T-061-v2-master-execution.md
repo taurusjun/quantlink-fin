@@ -387,6 +387,11 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - SimNow `900000001001` OPEN；Shengli `900000001003` CLOSE CANCELED；仓位 4/3/6 按账户隔离。
 - 证据：`docs/evidence/T-060/20261113/dual-ctp-day.md`。
 
+新增（2026-11-13）：
+- R5：`TokenEpochHwm` + `/api/v1/indicators/recovery/bump`、`/recovery/hwm`；文件损坏 fail-closed，PITR 文件高水位不回退。
+- P14：outbox `payload_jcs` 与 `payload_sha256` 已用 DB sha256 复核；同 requestId ACK 两次只落一行。
+- T-060：`/api/v1/reconciliation/shadow` 做 positions(venue truth) vs position_ledger 只读比较；`tools/db/rollback-t060-venue-streams.sql` 回滚脚本。
+
 遗留：
 - SimShengli MD tick 停在 10:44，CTP CLOSE 被 CANCELED；成交隔离待完成。
 - 双 CTP/夜盘/真实 CTP 重连/rollback 未验收。

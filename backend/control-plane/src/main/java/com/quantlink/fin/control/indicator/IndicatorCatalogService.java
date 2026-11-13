@@ -3,6 +3,7 @@ package com.quantlink.fin.control.indicator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.springframework.dao.DataAccessException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,9 +21,13 @@ public class IndicatorCatalogService {
         .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
     private final JdbcTemplate jdbc;
+    private final TokenEpochHwm hwm;
 
-    public IndicatorCatalogService(JdbcTemplate jdbc) {
+    public IndicatorCatalogService(JdbcTemplate jdbc,
+                                   @Value("${qf.indicator.hwm-file:/var/lib/quantlink-fin/indicator-token-epoch.hwm}")
+                                   String hwmFile) {
         this.jdbc = jdbc;
+        this.hwm = new TokenEpochHwm(java.nio.file.Path.of(hwmFile));
     }
 
     public record CreateRequest(String counterpartyId, String exchange, String instrumentId,
@@ -296,6 +301,77 @@ public class IndicatorCatalogService {
             """, counterpartyId, engineId, fencingToken);
         if (changed == 0) throw new IllegalStateException("lease is not current");
         return Map.of("counterpartyId", counterpartyId, "released", true);
+    }
+
+    @Transactional
+    public Map<String, Object> advanceTokenEpoch(String counterpartyId, String reason) {
+        if (counterpartyId == null || counterpartyId.isBlank()) {
+            throw new IllegalArgumentException("counterpartyId is required");
+        }
+        requireState(counterpartyId);
+        long database = maximumTokenEpoch();
+        long file;
+        try {
+            file = hwm.read();
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex.getMessage(), ex);
+        }
+        long next = next("indicator_token_epoch_seq");
+        if (file > database) {
+            // Database was restored below the durable HWM: force a new epoch.
+            next = Math.max(next, file + 1);
+            jdbc.update("SELECT setval('indicator_token_epoch_seq', ?, true)", next);
+        } else {
+            next = Math.max(next, database + 1);
+        }
+        jdbc.update("""
+            UPDATE indicator_catalog_state
+            SET restore_generation = restore_generation + 1,
+                token_epoch_bumped_for = ?, updated_at = now()
+            WHERE counterparty_id = ?
+            """, reason == null ? "" : reason, counterpartyId);
+        jdbc.update("""
+            UPDATE indicator_lease
+            SET status='FENCED', expires_at=now(), updated_at=now()
+            WHERE counterparty_id=? AND status='ACTIVE'
+            """, counterpartyId);
+        try {
+            hwm.ensureAtLeast(next);
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException("cannot persist tokenEpoch HWM", ex);
+        }
+        return Map.of("counterpartyId", counterpartyId, "tokenEpoch", next,
+            "restoreGeneration", restoreGeneration(counterpartyId), "hwmFile", file);
+    }
+
+    public Map<String, Object> hwmStatus(String counterpartyId) {
+        Map<String, Object> state = requireState(counterpartyId);
+        long file;
+        try {
+            file = hwm.read();
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex.getMessage(), ex);
+        }
+        return Map.of("counterpartyId", counterpartyId, "hwmFile", file,
+            "databaseMax", maximumTokenEpoch(),
+            "restoreGeneration", ((Number) state.get("restore_generation")).longValue());
+    }
+
+    private long maximumTokenEpoch() {
+        Long value = jdbc.queryForObject("""
+            SELECT GREATEST(
+              COALESCE((SELECT max(token_epoch) FROM indicator_lease), 0),
+              COALESCE((SELECT max(replay_epoch) FROM indicator_engine), 0),
+              COALESCE((SELECT last_value FROM indicator_token_epoch_seq), 0))
+            """, Long.class);
+        return value == null ? 0 : value;
+    }
+
+    private long restoreGeneration(String counterpartyId) {
+        Long value = jdbc.queryForObject(
+            "SELECT restore_generation FROM indicator_catalog_state WHERE counterparty_id=?",
+            Long.class, counterpartyId);
+        return value == null ? 0 : value;
     }
 
     private Map<String, Object> requireState(String counterpartyId) {

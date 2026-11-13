@@ -188,6 +188,28 @@ public class IndicatorCatalogController {
         }
     }
 
+    @PostMapping("/recovery/bump")
+    public Map<String, Object> bumpTokenEpoch(@RequestBody Map<String, String> body) {
+        try {
+            return service.advanceTokenEpoch(body.get("counterpartyId"), body.get("reason"));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        } catch (IllegalStateException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage());
+        }
+    }
+
+    @GetMapping("/recovery/hwm")
+    public Map<String, Object> hwm(@RequestParam String counterpartyId) {
+        try {
+            return service.hwmStatus(counterpartyId);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        } catch (IllegalStateException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage());
+        }
+    }
+
     @PostMapping("/producer-lost/{counterpartyId}")
     public Map<String, Object> producerLost(@PathVariable String counterpartyId) {
         return service.producerLost(counterpartyId);
