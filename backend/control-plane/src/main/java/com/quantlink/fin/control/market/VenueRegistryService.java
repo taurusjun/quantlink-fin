@@ -30,10 +30,16 @@ public class VenueRegistryService implements VenuePorts.VenueRegistryPort {
             ORDER BY v.sort_order, v.id
             """);
         Map<String, Set<VenuePorts.Capability>> byVenue = new java.util.LinkedHashMap<>();
+        Map<String, String> typeByVenue = new java.util.LinkedHashMap<>();
+        Map<String, String> adapterByVenue = new java.util.LinkedHashMap<>();
         for (Map<String, Object> row : rows) {
             String venue = String.valueOf(row.get("id"));
             Set<VenuePorts.Capability> caps =
                 byVenue.computeIfAbsent(venue, ignored -> new LinkedHashSet<>());
+            typeByVenue.putIfAbsent(venue, String.valueOf(row.get("venue_type")));
+            if (row.get("adapter_kind") != null) {
+                adapterByVenue.putIfAbsent(venue, String.valueOf(row.get("adapter_kind")));
+            }
             if (!Boolean.TRUE.equals(row.get("enabled"))) continue;
             if (positive(row.get("md_stream"))) caps.add(VenuePorts.Capability.MD);
             if (positive(row.get("order_stream"))) caps.add(VenuePorts.Capability.ORDER);
@@ -48,7 +54,11 @@ public class VenueRegistryService implements VenuePorts.VenueRegistryPort {
             if ("REPLAY".equalsIgnoreCase(type)) caps.add(VenuePorts.Capability.REPLAY);
         }
         List<VenuePorts.VenueDescriptor> out = new ArrayList<>();
-        byVenue.forEach((venue, caps) -> out.add(new VenuePorts.VenueDescriptor(venue, caps)));
+        byVenue.forEach((venue, caps) -> out.add(new VenuePorts.VenueDescriptor(
+            venue,
+            "REPLAY".equalsIgnoreCase(typeByVenue.get(venue)) ? "REPLAY" : "SHADOW",
+            adapterByVenue.getOrDefault(venue, "UNKNOWN"),
+            caps)));
         return out;
     }
 

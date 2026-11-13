@@ -25,12 +25,22 @@ public final class VenuePorts {
         ORDER_SNAPSHOT, TRADE_SNAPSHOT, REPLAY
     }
 
-    public record VenueDescriptor(String venueId, Set<Capability> capabilities) {
+    public record VenueDescriptor(String venueId, String environment, String adapterKind,
+                                  Set<Capability> capabilities) {
         public VenueDescriptor {
             if (venueId == null || venueId.isBlank()) {
                 throw new IllegalArgumentException("venueId is required");
             }
+            environment = environment == null || environment.isBlank()
+                ? "SHADOW" : environment;
+            adapterKind = adapterKind == null || adapterKind.isBlank()
+                ? "UNKNOWN" : adapterKind;
             capabilities = Set.copyOf(capabilities);
+        }
+
+        /** Compatibility constructor for tests/shadow wiring. */
+        public VenueDescriptor(String venueId, Set<Capability> capabilities) {
+            this(venueId, "SHADOW", "UNKNOWN", capabilities);
         }
     }
 
