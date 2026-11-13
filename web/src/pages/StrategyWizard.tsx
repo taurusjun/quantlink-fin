@@ -102,6 +102,7 @@ export default function StrategyWizard() {
   const [name, setName] = useState('')
   const [type, setType] = useState('option_quoting')
   const [underlying, setUnderlying] = useState('au2612')
+  const [hedgeInstrumentId, setHedgeInstrumentId] = useState('au2612')
   const [expiry, setExpiry] = useState('202612')
   const [leg2, setLeg2] = useState('ag2706')
   const [maxPosition, setMaxPosition] = useState('20')
@@ -180,6 +181,7 @@ export default function StrategyWizard() {
         setSourceStrategy(data.strategy)
         setMode(String(data.strategy.environment ?? sourceConfig.mode ?? 'SHADOW'))
         if (data.strategy.orsId) setOrsId(data.strategy.orsId)
+        if (sourceConfig.hedgeInstrumentId) setHedgeInstrumentId(String(sourceConfig.hedgeInstrumentId))
         setSelectedIndicators((data.indicators ?? []).map((item) => item.id))
         setSourceLoaded(true)
       })
@@ -216,13 +218,14 @@ export default function StrategyWizard() {
     expiry: type === 'option_quoting' ? expiry : undefined,
     leg1: type === 'futures_pair' ? underlying : undefined,
     leg2: type === 'futures_pair' ? leg2 : undefined,
+    hedgeInstrumentId: type === 'simple_hedging' ? hedgeInstrumentId : undefined,
     quoting: {
       maxPosition: Number(maxPosition) || 20,
       maxLoss: Number(maxLoss) || 0,
     },
     indicators: selectedIndicators,
     mode,
-  }), [underlying, expiry, type, leg2, maxPosition, maxLoss, mode, selectedIndicators])
+  }), [underlying, expiry, type, leg2, hedgeInstrumentId, maxPosition, maxLoss, mode, selectedIndicators])
 
   const toggleIndicator = (id: string, checked: boolean) => {
     setSelectedIndicators((current) => checked
@@ -437,6 +440,17 @@ export default function StrategyWizard() {
                   </MenuItem>
                 ))}
               </TextField>
+              {type === 'simple_hedging' && (
+                <TextField select label="对冲合约" value={hedgeInstrumentId}
+                  onChange={(e) => setHedgeInstrumentId(e.target.value)}
+                  helperText="Delta 对冲订单发到这个合约">
+                  {instruments.map((instrument) => (
+                    <MenuItem key={instrument.id} value={instrument.id}>
+                      {instrument.id} · {instrument.exchange} · {instrument.instrument_type}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
               {type === 'option_quoting' && (
                 <TextField label="到期月" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
               )}
