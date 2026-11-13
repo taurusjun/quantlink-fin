@@ -57,8 +57,7 @@ public final class IndicatorRuntime implements AutoCloseable {
 
     public synchronized void onEvent(MarketEvent event) {
         MarketEventSequencer.Decision decision = sequencer.observe(event);
-        if (decision == MarketEventSequencer.Decision.DUPLICATE_OR_STALE
-            || decision == MarketEventSequencer.Decision.OLD_SESSION) {
+        if (decision == MarketEventSequencer.Decision.DUPLICATE_OR_STALE) {
             return;
         }
         engine.onEvent(event);
