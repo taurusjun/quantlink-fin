@@ -416,6 +416,7 @@ public class IndicatorCatalogService {
             throw new IllegalArgumentException("indicator/counterparty mismatch");
         }
         Map<String, Object> state = requireState(counterpartyId);
+        requireActiveLease(counterpartyId, tokenEpoch, fencingToken);
         String effectiveStatus = status == null || status.isBlank() ? "OK" : status;
         jdbc.update("""
             INSERT INTO indicator_latest
@@ -434,6 +435,27 @@ public class IndicatorCatalogService {
             tokenEpoch, fencingToken, state.get("catalog_epoch"),
             ((Number) state.get("catalog_version")).longValue());
         return Map.of("indicatorId", indicatorId, "status", effectiveStatus, "seq", seq);
+    }
+
+    private void requireActiveLease(String counterpartyId, long tokenEpoch, long fencingToken) {
+        Map<String, Object> lease = jdbc.query("""
+            SELECT status, token_epoch, fencing_token, expires_at
+            FROM indicator_lease WHERE counterparty_id=?
+            """, rs -> rs.next() ? Map.of(
+                "status", rs.getString(1),
+                "token_epoch", rs.getLong(2),
+                "fencing_token", rs.getLong(3),
+                "expires_at", rs.getTimestamp(4).toInstant()) : null, counterpartyId);
+        if (lease == null || !"ACTIVE".equals(lease.get("status"))) {
+            throw new IllegalStateException("producer lease is not active");
+        }
+        if (((Number) lease.get("token_epoch")).longValue() != tokenEpoch
+            || ((Number) lease.get("fencing_token")).longValue() != fencingToken) {
+            throw new IllegalStateException("stale/fenced producer token");
+        }
+        if (((java.time.Instant) lease.get("expires_at")).isBefore(java.time.Instant.now())) {
+            throw new IllegalStateException("producer lease expired");
+        }
     }
 
     @Transactional
@@ -653,6 +675,22 @@ public class IndicatorCatalogService {
             """, engineId);
         if (changed == 0) throw new IllegalArgumentException("unknown engine: " + engineId);
         return Map.of("engineId", engineId, "status", "ACTIVE");
+    }
+
+    @Transactional
+    public int sweepExpiredProducers() {
+        List<String> expired = jdbc.queryForList("""
+            SELECT DISTINCT counterparty_id FROM indicator_lease
+            WHERE status='ACTIVE' AND expires_at < now()
+            """, String.class);
+        for (String counterpartyId : expired) {
+            producerLost(counterpartyId);
+            jdbc.update("""
+                UPDATE indicator_engine SET status='FAILED', updated_at=now()
+                WHERE counterparty_id=? AND status='ACTIVE'
+                """, counterpartyId);
+        }
+        return expired.size();
     }
 
     @Transactional

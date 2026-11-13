@@ -265,6 +265,8 @@ public class IndicatorCatalogController {
                 body.fencingToken() == null ? 0 : body.fencingToken(), body.status());
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        } catch (IllegalStateException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage());
         }
     }
 

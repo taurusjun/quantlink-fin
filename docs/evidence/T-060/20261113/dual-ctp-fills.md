@@ -42,8 +42,8 @@
 - 修复：平仓成交应用前，按 venue `positions` 补种空/不足的账本和 MANUAL book；
   新增 `BookPositionServiceTest`。已部署，**下一个交易时段需真实平仓复测**（2026-11-16 09:00）。
 - `readonly-smoke` 24/24 页面通过（修正空表 `colSpan` 误报断言）。
-- 最终 soak 起点：engine PID 473945，启动 **2026-11-13 17:00:28 CST**；
-  目标连续 24h 无重启：**2026-11-14 17:00:28 CST**。
+- 最终 soak 起点：engine PID 480888，启动 **2026-11-13 17:21:27 CST**；
+  目标连续 24h 无重启：**2026-11-14 17:21:27 CST**。
 - P4 runner 路径：`AeronOrderGateway.submit` 在发布 OPEN 前调用
   `/api/v1/indicators/gate`；无绑定放行，有绑定但无 OK 值拒绝。控制面重启不重启
   indicator-engine（PID 463150 持续运行），soak 起点不变。
@@ -55,3 +55,16 @@
 - 单测覆盖 `dropsEventsFromOlderSession`。
 - 手工下单预览改为真实 `au2612`：HTTP 200，`allowed=true`，notional=839000，
   margin=100680，reasons=[]。原 `ag2612` 是无效测试合约。
+
+## P2 故障注入（2026-11-13 17:18-17:21）
+
+- SIGKILL `indicator-engine` 且 `systemctl stop` 防自动拉起。
+- 租约过期后 watchdog 5s 内执行：`indicator_engine.status=FAILED`、
+  `indicator_lease.status=FENCED`、`indicator_latest.status=PRODUCER_LOST/source=CONTROL`。
+- 旧 fencing token 写值：HTTP 409 `producer lease is not active`；
+  engine 重启后旧 token 仍 409 `stale/fenced producer token`。
+- 新 fencing token 写值 HTTP 200；`seq=0` 被 watermark 忽略，latest 未被测试值污染。
+- engine 恢复：PID 480888，启动 2026-11-13 17:21:27，lease fencing=31 ACTIVE。
+- `publishValue` 现在强制校验 ACTIVE lease + tokenEpoch + fencingToken + expires_at。
+- 最终 soak 起点：**2026-11-13 17:21:27 CST**，目标 **2026-11-14 17:21:27 CST**。
+  周末无行情，本段 soak 验证进程/租约/心跳稳定性；指标值恢复在周一开盘验证。
