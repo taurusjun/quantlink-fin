@@ -1,0 +1,17 @@
+[Unit]
+Description=quantlink-fin IndicatorEngine runtime (SimVenue)
+After=network.target quantlink-fin-control.service
+Wants=quantlink-fin-control.service
+
+[Service]
+Type=simple
+Environment="JAVA_OPTS=--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-exports=java.base/sun.nio.ch=ALL-UNNAMED"
+User=quantlink
+Group=quantlink
+ExecStart=/opt/quantlink-fin/indicator-engine/bin/indicator-engine --control-plane http://127.0.0.1:18081 --user test_admin --password test --engine-id indicator-engine-simvenue --counterparty SIMVENUE --agent-id agent-simvenue-01 --aeron-dir /var/lib/quantlink-fin/aeron --md-stream 1001 --lease-ttl 60
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

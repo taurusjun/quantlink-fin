@@ -29,6 +29,8 @@ INSERT INTO instruments
      multiplier, tick_size, lot_size)
 VALUES
     ('au2612', 'SHFE', 'au', 'FUTURE', NULL, 202612, NULL, NULL, 1000, 0.02, 1),
+    ('ag2612', 'SHFE', 'ag', 'FUTURE', NULL, 202612, NULL, NULL, 15, 1, 1),
+    ('ag2706', 'SHFE', 'ag', 'FUTURE', NULL, 202706, NULL, NULL, 15, 1, 1),
     ('au2612C900', 'SHFE', 'au', 'OPTION', 'au2612', 202612, 900, 'C', 1000, 0.02, 1),
     ('au2612P900', 'SHFE', 'au', 'OPTION', 'au2612', 202612, 900, 'P', 1000, 0.02, 1),
     ('au2612C920', 'SHFE', 'au', 'OPTION', 'au2612', 202612, 920, 'C', 1000, 0.02, 1),
@@ -41,8 +43,18 @@ INSERT INTO strategies (id, name, strategy_type, status, version, config_json)
 VALUES
     ('TEST-STRAT-OPT-01', 'au 期权做市', 'option_quoting', 'ACTIVE', 'v0.1.0', '{"underlying":"au2612"}'),
     ('TEST-STRAT-HEDGE-01', 'au 期货对冲', 'simple_hedging', 'ACTIVE', 'v0.1.0', '{"underlying":"au2612"}'),
-    ('TEST-STRAT-PAIR-01', 'ag 跨期', 'futures_pair', 'SHADOW', 'v0.1.0', '{"leg1":"ag2612","leg2":"ag2702"}')
+    ('TEST-STRAT-PAIR-01', 'ag 跨期', 'futures_pair', 'SHADOW', 'v0.1.0', '{"leg1":"ag2612","leg2":"ag2706"}')
 ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO strategy_pair_configs
+    (strategy_id, leg1, leg2, price_ratio, tick_size, alpha, avg_spread_away,
+     entry_spread, exit_spread, remove_spread, max_pair_position,
+     hedge_timeout_millis, cooldown_millis)
+VALUES
+    ('TEST-STRAT-PAIR-01', 'ag2612', 'ag2706', 1, 1, 0.0000240672, 100,
+     5, 2, 3, 1, 60000, 60000)
+ON CONFLICT (strategy_id) DO UPDATE SET
+    leg1 = EXCLUDED.leg1, leg2 = EXCLUDED.leg2, updated_at = now();
 
 INSERT INTO orders
     (client_order_id, account_id, instrument_id, side, offset_flag, price, qty, filled_qty,
