@@ -15,6 +15,39 @@ public class BookPositionService {
         this.mapper = mapper;
     }
 
+    /**
+     * Seed an empty manual book from venue truth before a close. Without this,
+     * a position opened before this process started has no book ledger row and
+     * the close fill is rejected as over-closing.
+     */
+    public void seedFromVenue(String bookId, String bookType, String accountId,
+                              String counterpartyId, String exchange, String instrumentId,
+                              Map<String, Object> venue) {
+        if (bookId == null || bookId.isBlank() || venue == null
+            || "STRATEGY".equalsIgnoreCase(bookType)) {
+            return;
+        }
+        Map<String, Object> current = mapper.find(bookId, accountId, exchange, instrumentId);
+        if (intValue(current, "long_qty") + intValue(current, "short_qty") > 0) return;
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("bookId", bookId);
+        row.put("bookType", bookType == null ? "MANUAL" : bookType);
+        row.put("accountId", accountId);
+        row.put("counterpartyId", counterpartyId);
+        row.put("exchange", exchange);
+        row.put("instrumentId", instrumentId);
+        row.put("todayLong", intValue(venue, "today_long"));
+        row.put("todayShort", intValue(venue, "today_short"));
+        row.put("yesterdayLong", intValue(venue, "yesterday_long"));
+        row.put("yesterdayShort", intValue(venue, "yesterday_short"));
+        row.put("longQty", intValue(venue, "long_qty"));
+        row.put("shortQty", intValue(venue, "short_qty"));
+        row.put("avgPrice", number(venue, "avg_price"));
+        row.put("realizedPnl", 0.0);
+        row.put("fees", 0.0);
+        mapper.upsert(row);
+    }
+
     public void applyFill(String bookId, String bookType, String accountId,
                           String counterpartyId, String exchange, String instrumentId,
                           String side, String offset, int qty, double price) {

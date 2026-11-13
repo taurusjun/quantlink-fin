@@ -134,6 +134,9 @@ public interface AeronOrderMapper {
     Map<String, Object> findPositionLedger(@Param("accountId") String accountId,
                                      @Param("instrumentId") String instrumentId);
 
+    Map<String, Object> findVenuePosition(@Param("accountId") String accountId,
+                                          @Param("instrumentId") String instrumentId);
+
     int upsertPositionLedger(@Param("accountId") String accountId,
                        @Param("instrumentId") String instrumentId,
                        @Param("longQty") int longQty,

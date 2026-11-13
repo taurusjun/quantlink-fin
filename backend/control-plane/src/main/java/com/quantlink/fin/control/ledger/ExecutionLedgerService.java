@@ -91,6 +91,15 @@ public class ExecutionLedgerService {
         }
         String bookId = string(order.get("book_id"));
         String bookType = string(order.get("book_type"));
+        if (!"OPEN".equalsIgnoreCase(offset)) {
+            seedLedgerFromVenue(accountId, instrumentId, side, offset, tradeQty);
+            Map<String, Object> venue = orders.findVenuePosition(accountId, instrumentId);
+            if (venue != null) {
+                bookPositions.seedFromVenue(bookId, bookType, accountId,
+                    string(order.get("counterparty_id")), string(order.get("exchange")),
+                    instrumentId, venue);
+            }
+        }
         if (bookId != null && !"STRATEGY".equalsIgnoreCase(bookType)) {
             bookPositions.applyFill(bookId, bookType, accountId,
                 string(order.get("counterparty_id")), string(order.get("exchange")),
@@ -101,6 +110,31 @@ public class ExecutionLedgerService {
         telemetry.write(new TelemetryEvent.TradeEvent(Instant.now(), tradeId,
             clientOrderId, instrumentId, side, tradePrice, tradeQty, "aeron"));
         return true;
+    }
+
+    /**
+     * CTP positions can predate this process and therefore have no ledger row.
+     * A close must be checked against venue truth first; seed the ledger only
+     * when it is empty or too small for the closing side.
+     */
+    private void seedLedgerFromVenue(String accountId, String instrumentId, String side,
+                                     String offset, int qty) {
+        Map<String, Object> ledger = orders.findPositionLedger(accountId, instrumentId);
+        int ledgerSide = ledger == null ? 0
+            : ("B".equals(side) ? intValue(ledger.get("short_qty")) : intValue(ledger.get("long_qty")));
+        if (ledgerSide >= qty) return;
+        Map<String, Object> venue = orders.findVenuePosition(accountId, instrumentId);
+        if (venue == null) return;
+        int venueSide = "B".equals(side) ? intValue(venue.get("short_qty")) : intValue(venue.get("long_qty"));
+        if (venueSide < qty) return;
+        log.info("[trade] seeding ledger from venue account={} instrument={} side={} ledger={} venue={}",
+            accountId, instrumentId, side, ledgerSide, venueSide);
+        orders.upsertPositionLedger(accountId, instrumentId,
+            intValue(venue.get("long_qty")), intValue(venue.get("short_qty")),
+            intValue(venue.get("today_long")), intValue(venue.get("today_short")),
+            intValue(venue.get("yesterday_long")), intValue(venue.get("yesterday_short")),
+            number(venue.get("avg_price")), number(venue.get("long_avg_price")),
+            number(venue.get("short_avg_price")));
     }
 
     private void applyAccountPosition(String accountId, String instrumentId, String side,
