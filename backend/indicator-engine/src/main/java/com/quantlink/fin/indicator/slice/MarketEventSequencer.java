@@ -31,7 +31,16 @@ public final class MarketEventSequencer {
         Key key = new Key(event.counterpartyId(), event.instrumentId(), event.sessionId());
         Cursor previous = cursors.get(key);
         if (previous != null) {
-            if (event.seq() <= previous.seq()) return Decision.DUPLICATE_OR_STALE;
+            if (event.seq() <= previous.seq()) {
+                // A publisher restart can reuse the same Aeron session while
+                // resetting its sequence. A newer event time wins over a lower
+                // sequence number; only genuinely older data is stale.
+                if (event.eventTimeMillis() <= previous.eventAsOf()) {
+                    return Decision.DUPLICATE_OR_STALE;
+                }
+                cursors.put(key, new Cursor(event.seq(), event.eventTimeMillis()));
+                return Decision.ACCEPT;
+            }
             if (event.seq() - previous.seq() - 1 > maxGap) {
                 cursors.put(key, new Cursor(event.seq(), event.eventTimeMillis()));
                 return Decision.GAP;

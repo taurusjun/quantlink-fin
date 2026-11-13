@@ -202,9 +202,8 @@ export default function StrategyWizard() {
       .then((rows) => {
         const enabled = rows.filter((row) => row.enabled !== false)
         setIndicators(enabled)
-        setSelectedIndicators((current) => current.length
-          ? current
-          : enabled.filter((row) => !row.strategy_id).slice(0, 3).map((row) => row.id))
+        // Selection comes only from the strategy's actual bindings. Never
+        // auto-select indicators: an unbound strategy must stay unbound.
       })
       .catch(() => setIndicators([]))
     apiGet<CommonConfigData>('/api/v1/common-config/defaults')

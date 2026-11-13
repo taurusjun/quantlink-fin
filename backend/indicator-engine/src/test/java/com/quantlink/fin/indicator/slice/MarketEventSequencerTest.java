@@ -22,6 +22,18 @@ class MarketEventSequencerTest {
     }
 
     @Test
+    void acceptsSequenceResetWhenEventTimeAdvances() {
+        MarketEventSequencer sequencer = new MarketEventSequencer(2);
+        assertEquals(MarketEventSequencer.Decision.ACCEPT, sequencer.observe(event("au2612", 7, 100)));
+        assertEquals(MarketEventSequencer.Decision.ACCEPT,
+            sequencer.observe(new MarketEvent("SIMNOW", "SHFE", "au2612", 7, 1,
+                0, 100, 1_700_000_000_500L, 101)));
+        assertEquals(MarketEventSequencer.Decision.DUPLICATE_OR_STALE,
+            sequencer.observe(new MarketEvent("SIMNOW", "SHFE", "au2612", 7, 1,
+                0, 100, 1_700_000_000_000L, 99)));
+    }
+
+    @Test
     void acceptsNewAeronSessionEvenIfSessionNumberIsLower() {
         MarketEventSequencer sequencer = new MarketEventSequencer(2);
         assertEquals(MarketEventSequencer.Decision.ACCEPT, sequencer.observe(event("au2612", 8, 1)));
