@@ -197,10 +197,15 @@ public class TradingController {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "策略已部署，不能直接修改生效配置；请使用“更新版本”创建新版本");
         }
-        String parent = String.valueOf(existing.getOrDefault("current_version",
-            existing.getOrDefault("version", "v0.1.0")));
+        // Editing an undeployed strategy must not create timestamped draft
+        // versions. Keep the declared version stable; version snapshots are
+        // created only when a deployment/version update actually needs one.
+        String baseVersion = String.valueOf(existing.getOrDefault("version", "v0.1.0"));
+        String currentVersion = String.valueOf(existing.getOrDefault("current_version", baseVersion));
+        if (baseVersion.isBlank() || baseVersion.contains("-draft-")) baseVersion = "v0.1.0";
+        if (currentVersion.isBlank() || currentVersion.contains("-draft-")) currentVersion = baseVersion;
         String draftVersion = request.version() == null || request.version().isBlank()
-            ? parent + "-draft-" + System.currentTimeMillis() : request.version().trim();
+            ? currentVersion : request.version().trim();
         String config = request.configJson() == null
             ? String.valueOf(existing.getOrDefault("config_json", "{}")) : request.configJson();
         String type = request.strategyType() == null || request.strategyType().isBlank()
@@ -210,14 +215,13 @@ public class TradingController {
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
-        strategyCenter.insertVersion(id, draftVersion, config, parent, actor, "edit draft");
+        strategyCenter.insertVersion(id, draftVersion, config, null, actor, "edit draft");
         strategyCenter.setCurrentVersion(id, draftVersion);
         int updated = mapper.updateStrategy(id, request.name(), request.strategyType(),
             null, draftVersion, config);
         audit(principal, "UPDATE_STRATEGY_DRAFT", id,
-            Map.of("version", draftVersion, "parentVersion", parent));
-        return Map.of("id", id, "updated", updated, "version", draftVersion,
-            "parentVersion", parent);
+            Map.of("version", draftVersion));
+        return Map.of("id", id, "updated", updated, "version", draftVersion);
     }
 
     @PostMapping("/strategies/{id}/status")
