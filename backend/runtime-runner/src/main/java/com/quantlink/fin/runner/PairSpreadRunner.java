@@ -943,6 +943,12 @@ public final class PairSpreadRunner {
         try {
             Portfolio portfolio = new Portfolio(0);
             for (ControlPlaneClient.Position position : positions) {
+                // A pair strategy owns only its two legs. Account-level
+                // positions (e.g. an unrelated au position) must never leak
+                // into strategy PnL and make it permanently unmarked.
+                if (!leg1.equals(position.instrumentId()) && !leg2.equals(position.instrumentId())) {
+                    continue;
+                }
                 portfolio.replacePosition(position.instrumentId(),
                     position.netQty(), position.avgPrice());
             }
