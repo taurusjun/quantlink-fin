@@ -430,17 +430,15 @@ public class IndicatorCatalogService {
             ON CONFLICT (indicator_id) DO UPDATE SET
               value=EXCLUDED.value, status=EXCLUDED.status, source='PRODUCER',
               event_as_of=EXCLUDED.event_as_of,
-              -- seq is a producer-local counter and resets on engine restart.
-              -- The stored watermark must stay globally monotonic.
-              seq=GREATEST(indicator_latest.seq + 1, EXCLUDED.seq),
+              -- seq is the DB value-version, not a producer/market sequence.
+              -- Producer seq resets on restart and must never gate freshness.
+              seq=indicator_latest.seq + 1,
               producer_id=EXCLUDED.producer_id, token_epoch=EXCLUDED.token_epoch,
               fencing_token=EXCLUDED.fencing_token,
               catalog_epoch=EXCLUDED.catalog_epoch,
               catalog_version=EXCLUDED.catalog_version, updated_at=now()
             WHERE indicator_latest.event_as_of IS NULL
                OR EXCLUDED.event_as_of > indicator_latest.event_as_of
-               OR (EXCLUDED.event_as_of = indicator_latest.event_as_of
-                   AND EXCLUDED.seq >= indicator_latest.seq)
             """, indicatorId, value, effectiveStatus, eventAsOfMillis, seq, engineId,
             tokenEpoch, fencingToken, state.get("catalog_epoch"),
             ((Number) state.get("catalog_version")).longValue());

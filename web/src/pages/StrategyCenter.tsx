@@ -1844,7 +1844,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onDeploy, onEmergency, on
             <Typography variant="body2">权益 {money(detail.accountContext.equity)}</Typography>
             <Typography variant="body2">可用 {money(detail.accountContext.available)}</Typography>
             <Typography variant="body2">保证金 {money(detail.accountContext.margin)}</Typography>
-            <Typography variant="body2">共享策略 {detail.accountStrategies?.length ?? 0}</Typography>
+            <Typography variant="body2">账户下策略 {detail.accountStrategies?.length ?? 0} 个</Typography>
           </Stack>
           {detail.accountPnl && (
             <Stack direction="row" spacing={3} sx={{ mt: 0.8 }} flexWrap="wrap">
