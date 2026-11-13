@@ -33,3 +33,14 @@
 1. SimShengli 平仓成交未归属到 MANUAL/account ledger（unassigned_trade）。
 2. 4 核 load≈42，3 个 TradeBot 各 ~96%，CTP MD 有调度饥饿风险；建议迁走/限 quota。
 3. 24h soak 计时被多次部署重启打断，需重新连续计时。
+
+## 收尾修复（2026-11-13 16:xx）
+
+- ACK 非法状态：`BOGUS` 从 500 改为 **400**；`REJECTED_RETRYABLE` 合法 ACK 返回 200。
+- `unassigned_trade` 根因：CTP 隔夜仓在 `position_ledger`/`book_positions` 中没有种入，
+  平仓成交触发 `book close exceeds yesterday short`，事务回滚后被降级为 unassigned。
+- 修复：平仓成交应用前，按 venue `positions` 补种空/不足的账本和 MANUAL book；
+  新增 `BookPositionServiceTest`。已部署，**下一个交易时段需真实平仓复测**（2026-11-16 09:00）。
+- `readonly-smoke` 24/24 页面通过（修正空表 `colSpan` 误报断言）。
+- 最终 soak 起点：engine PID 463150，启动 **2026-11-13 16:25:30 CST**；
+  目标连续 24h 无重启：**2026-11-14 16:25:30 CST**。

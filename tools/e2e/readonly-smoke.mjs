@@ -105,7 +105,8 @@ for (const target of pages) {
         for (const table of document.querySelectorAll('table')) {
           const heads = table.querySelectorAll('thead th').length
           const firstRow = table.tBodies[0]?.rows[0]
-          if (firstRow && firstRow.cells.length !== heads) {
+          if (firstRow && firstRow.cells.length !== heads
+              && !(firstRow.cells.length === 1 && firstRow.cells[0].colSpan >= heads)) {
             return `${heads} headers vs ${firstRow.cells.length} cells`
           }
         }

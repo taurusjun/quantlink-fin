@@ -408,3 +408,8 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - P4 gate、VenueRegistry、V2 指标详情/历史/绑定、Engine/Lease/ACK 状态接口已上线。
 - E2E `t030-pair` 全绿；`readonly-smoke` 仅 `/execution` 表格单元格断言失败；`t030-lifecycle` 全绿。
 - rollback SQL 事务 dry-run 通过；shadow compare 无差异。
+
+- ACK 非法状态 400；REJECTED_RETRYABLE 200。
+- 手工平仓账本补种修复已提交/部署，待 2026-11-16 开盘真实平仓复测。
+- readonly-smoke 24/24 通过；t030-pair 全绿。
+- 24h soak 起点 2026-11-13 16:25:30 CST（engine PID 463150），目标 2026-11-14 16:25:30。
