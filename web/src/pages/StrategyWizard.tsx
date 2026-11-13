@@ -215,10 +215,25 @@ export default function StrategyWizard() {
       .catch(() => setGlobalLoaded(false))
   }, [])
 
+  const contractLocked = Boolean(isEdit && sourceStrategy?.deploymentId)
   const selected = useMemo(() => contexts.find((row) => row.ors_id === orsId), [contexts, orsId])
-  const indicatorCounterparty = isEdit ? sourceStrategy?.counterpartyId : selected?.venue_id
+  const boundCounterparty = isEdit && sourceStrategy?.deploymentId
+    ? sourceStrategy?.counterpartyId : null
+  const indicatorCounterparty = boundCounterparty ?? selected?.venue_id ?? sourceStrategy?.counterpartyId
+  const indicatorInstruments = type === 'futures_pair'
+    ? new Set([underlying.trim(), leg2.trim()].filter(Boolean))
+    : type === 'simple_hedging'
+      ? new Set([hedgeInstrumentId.trim(), underlying.trim()].filter(Boolean))
+      : new Set([underlying.trim()].filter(Boolean))
   const availableIndicators = indicators.filter((indicator) =>
-    !indicatorCounterparty || indicator.counterparty_id === indicatorCounterparty)
+    Boolean(indicatorCounterparty)
+      && indicator.counterparty_id === indicatorCounterparty
+      && indicatorInstruments.has(indicator.symbol))
+  const availableIds = availableIndicators.map((indicator) => indicator.id).join('|')
+  useEffect(() => {
+    const allowed = new Set(availableIds ? availableIds.split('|') : [])
+    setSelectedIndicators((current) => current.filter((id) => allowed.has(id)))
+  }, [availableIds])
   const config = useMemo(() => ({
     underlying,
     expiry: type === 'option_quoting' ? expiry : undefined,
@@ -433,7 +448,9 @@ export default function StrategyWizard() {
             <Stack spacing={2}>
               <TextField label="策略名称" value={name} onChange={(e) => setName(e.target.value)}
                 helperText="系统会根据名称生成唯一策略 ID，例如 STRAT-AU-QUOTE-AB12C" />
-              <TextField select label="策略类型" value={type} onChange={(e) => setType(e.target.value)}>
+              <TextField select label="策略类型" value={type} disabled={contractLocked}
+                helperText={contractLocked ? '已部署策略不可变更类型/合约；请复制策略' : undefined}
+                onChange={(e) => setType(e.target.value)}>
                 {TYPES.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
               </TextField>
             </Stack>
@@ -441,7 +458,9 @@ export default function StrategyWizard() {
           {step === 2 && (
             <Stack spacing={2}>
               <TextField select label={type === 'futures_pair' ? '第一腿合约' : '标的/合约'}
-                value={underlying} onChange={(e) => setUnderlying(e.target.value)}>
+                value={underlying} disabled={contractLocked}
+                helperText={contractLocked ? '已部署策略合约不可变更；换合约请复制策略' : undefined}
+                onChange={(e) => setUnderlying(e.target.value)}>
                 {instruments.map((instrument) => (
                   <MenuItem key={instrument.id} value={instrument.id}>
                     {instrument.id} · {instrument.exchange} · {instrument.instrument_type}
@@ -450,6 +469,7 @@ export default function StrategyWizard() {
               </TextField>
               {type === 'simple_hedging' && (
                 <TextField select label="对冲合约" value={hedgeInstrumentId}
+                  disabled={contractLocked}
                   onChange={(e) => setHedgeInstrumentId(e.target.value)}
                   helperText="Delta 对冲订单发到这个合约">
                   {instruments.map((instrument) => (
@@ -460,10 +480,11 @@ export default function StrategyWizard() {
                 </TextField>
               )}
               {type === 'option_quoting' && (
-                <TextField label="到期月" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+                <TextField label="到期月" value={expiry} disabled={contractLocked}
+                  onChange={(e) => setExpiry(e.target.value)} />
               )}
               {type === 'futures_pair' && (
-                <TextField select label="第二腿合约" value={leg2}
+                <TextField select label="第二腿合约" value={leg2} disabled={contractLocked}
                   onChange={(e) => setLeg2(e.target.value)}>
                   {instruments.map((instrument) => (
                     <MenuItem key={instrument.id} value={instrument.id}>
