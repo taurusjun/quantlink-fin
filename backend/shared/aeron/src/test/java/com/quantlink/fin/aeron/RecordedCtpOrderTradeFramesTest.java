@@ -50,18 +50,29 @@ class RecordedCtpOrderTradeFramesTest {
                         .wrapAndApplyHeader(buffer, 0, new MessageHeaderDecoder());
                     if (d.clientOrderId() == 0) continue;
                     orderFrames++;
-                    String venue = d.counterpartyId().trim();
+                    OrderUpdateEnvelope envelope =
+                        VenueExecutionCodec.toOrderUpdateEnvelope(d);
+                    String venue = envelope.venueId().trim();
                     if (!venue.isEmpty()) orderVenues.add(venue);
-                    String account = d.accountId().trim();
+                    String account = envelope.accountId().trim();
                     if (!account.isEmpty()) accounts.put(account, venue);
+                    assertEquals(venue, d.counterpartyId().trim());
+                    assertEquals(account, d.accountId().trim());
+                    assertEquals(d.clientOrderId(), envelope.clientOrderId());
+                    assertEquals(d.status().name(), envelope.status());
                 } else if (template == TradeV2Decoder.TEMPLATE_ID) {
                     TradeV2Decoder d = new TradeV2Decoder()
                         .wrapAndApplyHeader(buffer, 0, new MessageHeaderDecoder());
                     if (d.tradeId().trim().isEmpty()) continue;
                     tradeFrames++;
-                    String venue = d.counterpartyId().trim();
+                    TradeEnvelope envelope = VenueExecutionCodec.toTradeEnvelope(d);
+                    String venue = envelope.venueId().trim();
                     if (!venue.isEmpty()) tradeVenues.add(venue);
                     assertFalse(d.tradeId().trim().isEmpty());
+                    assertEquals(d.tradeId(), envelope.tradeId());
+                    assertEquals(d.counterpartyId(), envelope.venueId());
+                    assertEquals(d.accountId(), envelope.accountId());
+                    assertEquals(d.side().name(), envelope.side());
                 }
             }
         }
