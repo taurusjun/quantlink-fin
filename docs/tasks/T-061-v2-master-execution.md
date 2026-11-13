@@ -435,3 +435,6 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
   position/session 流、真实 adapter conformance 和 runner StrategyEventLoop 尚未完成。
 - `VenueRegistryService` 直接实现 `VenuePorts.VenueRegistryPort`（DB-backed + capability filter）。
 - 新增 `ControlPlaneVenueAccountPort`：提供 account/position snapshot，明确仅用于 bootstrap/reconciliation；position/session 实时流仍未接。
+- Conformance（2026-11-14）：新增 `AeronVenueMarketDataPortTest`（真实 Aeron IPC 发布→venue callback）与
+  `RecordedCtpOrderTradeFramesTest` 的 Envelope 断言；真实 CTP 订单/成交录制帧通过。
+- 仍未完成：真实 CTP 行情录制帧、SimVenue/Replay adapter 的 envelope conformance、runner 事件循环验收。
