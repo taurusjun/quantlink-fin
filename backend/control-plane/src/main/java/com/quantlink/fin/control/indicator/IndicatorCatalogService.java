@@ -304,6 +304,40 @@ public class IndicatorCatalogService {
     }
 
     @Transactional
+    public Map<String, Object> publishValue(String engineId, String counterpartyId,
+                                            String indicatorId, double value,
+                                            long eventAsOfMillis, long seq,
+                                            long tokenEpoch, long fencingToken,
+                                            String status) {
+        Map<String, Object> row = jdbc.query("""
+            SELECT counterparty_id FROM indicator WHERE indicator_id=?
+            """, rs -> rs.next() ? Map.of("counterparty_id", rs.getString(1)) : null,
+            indicatorId);
+        if (row == null || !counterpartyId.equals(row.get("counterparty_id"))) {
+            throw new IllegalArgumentException("indicator/counterparty mismatch");
+        }
+        Map<String, Object> state = requireState(counterpartyId);
+        String effectiveStatus = status == null || status.isBlank() ? "OK" : status;
+        jdbc.update("""
+            INSERT INTO indicator_latest
+              (indicator_id, value, status, source, event_as_of, seq, producer_id,
+               token_epoch, fencing_token, catalog_epoch, catalog_version)
+            VALUES (?,?,?, 'PRODUCER', to_timestamp(? / 1000.0), ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (indicator_id) DO UPDATE SET
+              value=EXCLUDED.value, status=EXCLUDED.status, source='PRODUCER',
+              event_as_of=EXCLUDED.event_as_of, seq=EXCLUDED.seq,
+              producer_id=EXCLUDED.producer_id, token_epoch=EXCLUDED.token_epoch,
+              fencing_token=EXCLUDED.fencing_token,
+              catalog_epoch=EXCLUDED.catalog_epoch,
+              catalog_version=EXCLUDED.catalog_version, updated_at=now()
+            WHERE EXCLUDED.seq >= indicator_latest.seq
+            """, indicatorId, value, effectiveStatus, eventAsOfMillis, seq, engineId,
+            tokenEpoch, fencingToken, state.get("catalog_epoch"),
+            ((Number) state.get("catalog_version")).longValue());
+        return Map.of("indicatorId", indicatorId, "status", effectiveStatus, "seq", seq);
+    }
+
+    @Transactional
     public Map<String, Object> advanceTokenEpoch(String counterpartyId, String reason) {
         if (counterpartyId == null || counterpartyId.isBlank()) {
             throw new IllegalArgumentException("counterpartyId is required");
@@ -346,14 +380,16 @@ public class IndicatorCatalogService {
 
     public Map<String, Object> hwmStatus(String counterpartyId) {
         Map<String, Object> state = requireState(counterpartyId);
+        long database = maximumTokenEpoch();
         long file;
         try {
+            hwm.ensureAtLeast(database);
             file = hwm.read();
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex.getMessage(), ex);
         }
         return Map.of("counterpartyId", counterpartyId, "hwmFile", file,
-            "databaseMax", maximumTokenEpoch(),
+            "databaseMax", database,
             "restoreGeneration", ((Number) state.get("restore_generation")).longValue());
     }
 
@@ -376,11 +412,12 @@ public class IndicatorCatalogService {
 
     private Map<String, Object> requireState(String counterpartyId) {
         Map<String, Object> state = jdbc.query("""
-            SELECT catalog_epoch, catalog_version FROM indicator_catalog_state
-            WHERE counterparty_id=?
+            SELECT catalog_epoch, catalog_version, restore_generation
+            FROM indicator_catalog_state WHERE counterparty_id=?
             """, rs -> rs.next() ? Map.of(
                 "catalog_epoch", rs.getString(1),
-                "catalog_version", rs.getLong(2)) : null, counterpartyId);
+                "catalog_version", rs.getLong(2),
+                "restore_generation", rs.getLong(3)) : null, counterpartyId);
         if (state == null) throw new IllegalArgumentException("unknown counterparty: " + counterpartyId);
         return state;
     }

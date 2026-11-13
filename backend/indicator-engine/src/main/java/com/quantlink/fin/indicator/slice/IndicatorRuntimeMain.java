@@ -77,9 +77,14 @@ public final class IndicatorRuntimeMain {
         System.out.println("[indicator-engine] started engine=" + engineId
             + " counterparty=" + counterparty + " md=" + mdStream);
         long lastLog = 0;
+        long lastPublish = 0;
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 Thread.sleep(1_000);
+                if (System.currentTimeMillis() - lastPublish >= 5_000) {
+                    lastPublish = System.currentTimeMillis();
+                    runtime.publishValues();
+                }
                 if (System.currentTimeMillis() - lastLog > 30_000) {
                     lastLog = System.currentTimeMillis();
                     runtime.renew();

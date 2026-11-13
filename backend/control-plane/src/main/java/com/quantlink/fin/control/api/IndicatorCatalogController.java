@@ -30,6 +30,11 @@ public class IndicatorCatalogController {
                             Long ttlSeconds) {
     }
 
+    public record ValueBody(String engineId, String counterpartyId, String indicatorId,
+                            Double value, Long eventAsOfMillis, Long seq,
+                            Long tokenEpoch, Long fencingToken, String status) {
+    }
+
     private final IndicatorCatalogService service;
 
     public IndicatorCatalogController(IndicatorCatalogService service) {
@@ -185,6 +190,20 @@ public class IndicatorCatalogController {
             return service.heartbeat(engineId);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage());
+        }
+    }
+
+    @PostMapping("/values")
+    public Map<String, Object> value(@RequestBody ValueBody body) {
+        try {
+            return service.publishValue(body.engineId(), body.counterpartyId(),
+                body.indicatorId(), body.value() == null ? 0 : body.value(),
+                body.eventAsOfMillis() == null ? System.currentTimeMillis() : body.eventAsOfMillis(),
+                body.seq() == null ? 0 : body.seq(),
+                body.tokenEpoch() == null ? 0 : body.tokenEpoch(),
+                body.fencingToken() == null ? 0 : body.fencingToken(), body.status());
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
     }
 

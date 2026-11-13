@@ -70,6 +70,17 @@ public final class ControlPlaneIndicatorClient {
             "operatorSetHash", operatorSetHash == null ? "" : operatorSetHash));
     }
 
+    public JsonNode publishValue(String engineId, String counterpartyId, String indicatorId,
+                                 double value, long eventAsOfMillis, long seq,
+                                 long tokenEpoch, long fencingToken) {
+        return post("/api/v1/indicators/values", Map.of(
+            "engineId", engineId, "counterpartyId", counterpartyId,
+            "indicatorId", indicatorId, "value", value,
+            "eventAsOfMillis", eventAsOfMillis, "seq", seq,
+            "tokenEpoch", tokenEpoch, "fencingToken", fencingToken,
+            "status", "OK"));
+    }
+
     public JsonNode heartbeat(String engineId) {
         return post("/api/v1/indicators/engines/" + url(engineId) + "/heartbeat", Map.of());
     }

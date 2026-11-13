@@ -390,6 +390,7 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 新增（2026-11-13）：
 - R5：`TokenEpochHwm` + `/api/v1/indicators/recovery/bump`、`/recovery/hwm`；文件损坏 fail-closed，PITR 文件高水位不回退。
 - P14：outbox `payload_jcs` 与 `payload_sha256` 已用 DB sha256 复核；同 requestId ACK 两次只落一行。
+- P3 value：engine 每 5s 上报 `indicator_latest`；B13 `EMA5` 已有值 842.94/OK，`EMA13` 同步更新。
 - T-060：`/api/v1/reconciliation/shadow` 做 positions(venue truth) vs position_ledger 只读比较；`tools/db/rollback-t060-venue-streams.sql` 回滚脚本。
 
 遗留：

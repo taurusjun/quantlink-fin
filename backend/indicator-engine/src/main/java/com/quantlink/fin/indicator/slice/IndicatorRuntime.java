@@ -72,6 +72,23 @@ public final class IndicatorRuntime implements AutoCloseable {
         return engine.values().values();
     }
 
+    /** Push the latest value KV to the control plane. Failures are retried on
+     * the next heartbeat and never block tick processing. */
+    public int publishValues() {
+        int published = 0;
+        for (ValueStore.Value value : engine.values().values().values()) {
+            try {
+                client.publishValue(engineId, counterpartyId, value.indicatorId(),
+                    value.value(), value.asOf(), value.seq(),
+                    value.tokenEpoch(), value.fencingToken());
+                published++;
+            } catch (RuntimeException ignored) {
+                // control-plane outage: keep the in-memory value and retry
+            }
+        }
+        return published;
+    }
+
     public synchronized void renew() {
         if (lease == null || !leases.renew(lease)) {
             throw new IllegalStateException("lease renewal failed");
@@ -114,7 +131,7 @@ public final class IndicatorRuntime implements AutoCloseable {
     }
 
     private boolean hasReadyValue() {
-        return catalogVersion > 0 && !engine.values().values().isEmpty();
+        return catalogVersion > 0 && !engine.values().values().values().isEmpty();
     }
 
     private record PendingAck(long deltaId, String epoch, long version, String checksum,
