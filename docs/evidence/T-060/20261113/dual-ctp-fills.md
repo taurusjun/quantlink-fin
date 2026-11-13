@@ -42,8 +42,14 @@
 - 修复：平仓成交应用前，按 venue `positions` 补种空/不足的账本和 MANUAL book；
   新增 `BookPositionServiceTest`。已部署，**下一个交易时段需真实平仓复测**（2026-11-16 09:00）。
 - `readonly-smoke` 24/24 页面通过（修正空表 `colSpan` 误报断言）。
-- 最终 soak 起点：engine PID 463150，启动 **2026-11-13 16:25:30 CST**；
-  目标连续 24h 无重启：**2026-11-14 16:25:30 CST**。
+- 最终 soak 起点：engine PID 473945，启动 **2026-11-13 17:00:28 CST**；
+  目标连续 24h 无重启：**2026-11-14 17:00:28 CST**。
 - P4 runner 路径：`AeronOrderGateway.submit` 在发布 OPEN 前调用
   `/api/v1/indicators/gate`；无绑定放行，有绑定但无 OK 值拒绝。控制面重启不重启
   indicator-engine（PID 463150 持续运行），soak 起点不变。
+
+## P3 旧 session
+
+- `MarketEventSequencer` 已接入 `IndicatorRuntime.onEvent`：重复/过期事件直接丢弃，
+  新 session 到达后旧 session 事件返回 `OLD_SESSION` 并丢弃。
+- 单测覆盖 `dropsEventsFromOlderSession`。

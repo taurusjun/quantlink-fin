@@ -8,7 +8,7 @@ import java.util.Map;
  * venue+instrument+session so two instruments or a new session cannot collide.
  */
 public final class MarketEventSequencer {
-    public enum Decision { ACCEPT, DUPLICATE_OR_STALE, GAP }
+    public enum Decision { ACCEPT, DUPLICATE_OR_STALE, GAP, OLD_SESSION }
 
     private record Key(String venue, String instrument, int sessionId) {
     }
@@ -16,8 +16,12 @@ public final class MarketEventSequencer {
     private record Cursor(long seq, long eventAsOf) {
     }
 
+    private record Base(String venue, String instrument) {
+    }
+
     private final long maxGap;
     private final Map<Key, Cursor> cursors = new HashMap<>();
+    private final Map<Base, Integer> activeSessions = new HashMap<>();
 
     public MarketEventSequencer(long maxGap) {
         if (maxGap < 0) throw new IllegalArgumentException("maxGap must be >= 0");
@@ -25,6 +29,14 @@ public final class MarketEventSequencer {
     }
 
     public synchronized Decision observe(MarketEvent event) {
+        Base base = new Base(event.counterpartyId(), event.instrumentId());
+        Integer activeSession = activeSessions.get(base);
+        if (activeSession != null && event.sessionId() < activeSession) {
+            return Decision.OLD_SESSION;
+        }
+        if (activeSession == null || event.sessionId() > activeSession) {
+            activeSessions.put(base, event.sessionId());
+        }
         Key key = new Key(event.counterpartyId(), event.instrumentId(), event.sessionId());
         Cursor previous = cursors.get(key);
         if (previous != null) {

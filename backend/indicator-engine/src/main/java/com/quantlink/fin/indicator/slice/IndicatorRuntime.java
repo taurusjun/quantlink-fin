@@ -11,6 +11,7 @@ import java.util.List;
  */
 public final class IndicatorRuntime implements AutoCloseable {
     private final IndicatorEngine engine;
+    private final MarketEventSequencer sequencer = new MarketEventSequencer(16);
     private final Archive archive;
     private final ControlPlaneIndicatorClient client;
     private final RemoteLeaseAuthority leases;
@@ -55,6 +56,11 @@ public final class IndicatorRuntime implements AutoCloseable {
     }
 
     public synchronized void onEvent(MarketEvent event) {
+        MarketEventSequencer.Decision decision = sequencer.observe(event);
+        if (decision == MarketEventSequencer.Decision.DUPLICATE_OR_STALE
+            || decision == MarketEventSequencer.Decision.OLD_SESSION) {
+            return;
+        }
         engine.onEvent(event);
         if (pendingAck != null && hasReadyValue()) {
             client.ack(engineId, counterpartyId, pendingAck.requestId,

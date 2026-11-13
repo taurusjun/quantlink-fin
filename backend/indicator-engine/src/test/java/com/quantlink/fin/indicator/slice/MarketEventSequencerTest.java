@@ -22,6 +22,16 @@ class MarketEventSequencerTest {
     }
 
     @Test
+    void dropsEventsFromOlderSession() {
+        MarketEventSequencer sequencer = new MarketEventSequencer(2);
+        assertEquals(MarketEventSequencer.Decision.ACCEPT, sequencer.observe(event("au2612", 8, 1)));
+        assertEquals(MarketEventSequencer.Decision.OLD_SESSION,
+            sequencer.observe(event("au2612", 7, 2)));
+        assertEquals(MarketEventSequencer.Decision.ACCEPT,
+            sequencer.observe(event("au2612", 8, 2)));
+    }
+
+    @Test
     void gapWithinBudgetIsAcceptedAndBeyondBudgetIsFlagged() {
         MarketEventSequencer sequencer = new MarketEventSequencer(2);
         sequencer.observe(event("au2612", 7, 1));
