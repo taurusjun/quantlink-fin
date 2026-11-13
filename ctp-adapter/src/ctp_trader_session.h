@@ -93,6 +93,18 @@ public:
             return false;
         }
         if (mdReady_) {
+            const auto now = std::chrono::steady_clock::now();
+            // CTP MD fronts can keep the TCP session and subscription alive
+            // while silently stopping OnRtnDepthMarketData. During trading
+            // hours, rebuild the MD session if no tick arrived for 5s.
+            if (tradingTime() && lastMdTickAt_ != std::chrono::steady_clock::time_point{}
+                && now - lastMdTickAt_ > std::chrono::seconds(5)
+                && now - lastMdRebuildAt_ > std::chrono::seconds(10)) {
+                std::cerr << "[ctp] md tick silent for >5s; rebuilding MD session\n";
+                lastMdRebuildAt_ = now;
+                mdReady_ = false;
+                startMarketData(false);
+            }
             return true;
         }
         const auto now = std::chrono::steady_clock::now();
@@ -131,6 +143,7 @@ public:
         md_->RegisterFront(const_cast<char*>(config_.frontAddrMd.c_str()));
         md_->Init();
         mdStartedAt_ = std::chrono::steady_clock::now();
+        lastMdTickAt_ = mdStartedAt_;
 
         if (!wait) {
             return true;
@@ -286,6 +299,7 @@ public:
     }
 
     void emitDepthTick(const CThostFtdcDepthMarketDataField* tick) {
+        lastMdTickAt_ = std::chrono::steady_clock::now();
         if (tick == nullptr || !tickHandler_) return;
         Tick snapshot;
         snapshot.instrumentId = tick->InstrumentID;
@@ -1027,6 +1041,17 @@ public:
 private:
     std::atomic<bool> mdReady_{false};
     std::chrono::steady_clock::time_point mdStartedAt_{};
+    std::chrono::steady_clock::time_point lastMdTickAt_{};
+    std::chrono::steady_clock::time_point lastMdRebuildAt_{};
+
+    static bool tradingTime() {
+        std::time_t now = std::time(nullptr);
+        std::tm local{};
+        localtime_r(&now, &local);
+        int minute = local.tm_hour * 60 + local.tm_min;
+        return (minute >= 9 * 60 && minute <= 15 * 60)
+            || minute >= 21 * 60 || minute <= 2 * 60 + 30;
+    }
     bool accountReady_{false};
     bool positionsReady_{false};
     bool feeReady_{false};

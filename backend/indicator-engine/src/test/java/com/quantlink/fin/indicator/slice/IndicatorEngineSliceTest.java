@@ -180,6 +180,24 @@ class IndicatorEngineSliceTest {
     }
 
     @Test
+    void oldSessionDoesNotSuppressNewSessionWithSameSeq() {
+        InMemoryArchive archive = archiveWith(2);
+        FakeLeaseAuthority authority = new FakeLeaseAuthority(1, 3_600_000);
+        Lease lease = authority.acquire("engine-1");
+        ValueStore values = new ValueStore(authority);
+        IndicatorEngine engine = new IndicatorEngine(archive, authority, values);
+        engine.start(lease);
+        engine.loadCatalog(List.of(spec()));
+
+        engine.onEvent(new MarketEvent(CP, EX, INSTRUMENT, 7, 1L, 1_000L,
+            100, 1_700_000_000_000L, 101));
+        engine.onEvent(new MarketEvent(CP, EX, INSTRUMENT, 8, 1L, 1_100L,
+            100, 1_700_000_060_000L, 102));
+
+        assertEquals(2, engine.state(spec().indicatorId()).samples());
+    }
+
+    @Test
     void duplicateSequenceIsIgnoredWithinSession() {
         InMemoryArchive archive = archiveWith(2);
         FakeLeaseAuthority authority = new FakeLeaseAuthority(1, 3_600_000);
