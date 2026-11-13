@@ -363,6 +363,14 @@ type AccountDetail = {
   }
 }
 
+function activationLabel(status?: string | null): string {
+  const value = String(status ?? '').toUpperCase()
+  if (value === 'ACTIVE') return '已激活'
+  if (value === 'FAILED') return '激活失败'
+  if (value === 'UNDEPLOYED' || value === 'UNBOUND') return '未部署'
+  return '未激活'
+}
+
 const statusColor = (status?: string | null): 'success' | 'warning' | 'error' | 'default' => {
   const value = (status ?? '').toUpperCase()
   if (['ACTIVE', 'RUNNING', 'VALIDATED', 'BOUND'].includes(value)) return 'success'
@@ -927,7 +935,7 @@ export default function StrategyCenter() {
                   </TableCell>
                   <TableCell>
                     <Stack spacing={0.5} alignItems="flex-start">
-                      <Chip size="small" label={`部署 ${strategy.deploymentState ?? strategy.deploymentStatus}`}
+                      <Chip size="small" label={activationLabel(strategy.deploymentState ?? strategy.deploymentStatus)}
                         title={`deployment_status=${strategy.deploymentState ?? strategy.deploymentStatus}`}
                         color={statusColor(strategy.deploymentState ?? strategy.deploymentStatus)} />
                       <Chip size="small" label={`策略 ${strategy.strategyStatus ?? strategy.status}`}
@@ -1565,13 +1573,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
                 run: async () => execute('策略已停用', () => apiPost(
                   `/api/v1/strategy-deployments/${strategy.deploymentId}/deactivate`, {})),
               })}>停用策略</MenuItem>
-            <MenuItem disabled={!strategy.deploymentId || (!deploymentActive && !strategyRunning)}
-              onClick={() => askDanger({
-                title: '停止策略', action: '停止（actualState → STOPPED）', confirmLabel: '停止',
-                impact: ['运行进程退出，之后才能删除策略', '不会自动撤单或平仓', positionLine],
-                run: async () => execute('策略已停止（STOPPED）', () => apiPost(
-                  `/api/v1/strategy-deployments/${strategy.deploymentId}/stop`, {})),
-              })}>停止策略</MenuItem>
+
             <MenuItem onClick={() => { setActionMenu(null); onCopy() }}>复制策略</MenuItem>
             <Divider />
             <MenuItem onClick={() => askDanger({
@@ -1583,7 +1585,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
             <MenuItem disabled={!deletable} onClick={() => askDanger({
               title: '删除策略', action: '删除策略定义与部署', confirmLabel: '删除策略',
               requireText: strategy.id,
-              impact: ['仅 STOPPED 且无持仓、无订单/成交历史时允许', positionLine,
+              impact: ['仅未激活且无持仓、无订单/成交历史时允许', positionLine,
                 '删除后不可恢复；审计与成交历史保留'],
               run: async () => {
                 setActionBusy(true)
@@ -1606,7 +1608,7 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
         <Chip size="small" label={strategy.environment ?? 'SHADOW'} color={live ? 'error' : 'default'} />
         <Chip size="small" label={`策略 ${strategy.strategyStatus ?? strategy.status}`}
           color={statusColor(strategy.strategyStatus ?? strategy.status)} />
-        <Chip size="small" label={`部署 ${strategy.deploymentState ?? strategy.deploymentStatus}`}
+        <Chip size="small" label={activationLabel(strategy.deploymentState ?? strategy.deploymentStatus)}
           color={statusColor(strategy.deploymentState ?? strategy.deploymentStatus)} />
         <Chip size="small" label={`版本 ${strategy.currentVersion ?? strategy.version}`} />
         <Chip size="small" label={`代 ${strategy.generation ?? '-'}`} />

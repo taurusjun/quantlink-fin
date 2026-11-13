@@ -475,7 +475,10 @@ function StrategyCard({ strategy, live, source, pnl, indicators, liveIndicators,
   const strategyIndicators = (strategy.indicators?.length
     ? strategy.indicators
     : indicators.filter((indicator) => indicator.strategy_id === strategy.id)).slice(0, 3)
-  const deployment = strategy.deploymentState ?? strategy.deploymentStatus
+  const rawDeployment = strategy.deploymentState ?? strategy.deploymentStatus
+  const deployment = String(rawDeployment).toUpperCase() === 'ACTIVE' ? '已激活'
+    : String(rawDeployment).toUpperCase() === 'FAILED' ? '激活失败'
+      : ['UNDEPLOYED', 'UNBOUND'].includes(String(rawDeployment).toUpperCase()) ? '未部署' : '未激活'
   const asOf = live?.asOf ?? strategy.pnlAsOf
   const ageMs = asOf ? Math.max(0, Date.now() - new Date(asOf).getTime()) : null
   const ageTone = ageMs == null ? 'text.disabled' : ageMs > 5000 ? 'error.main' : ageMs > 1000 ? 'warning.main' : 'text.secondary'
