@@ -32,6 +32,7 @@ type InstrumentOption = {
 type Indicator = {
   id: string
   name: string
+  counterparty_id?: string
   indicator_type: string
   symbol: string
   strategy_id?: string | null
@@ -55,6 +56,7 @@ type SourceDetail = {
     currentVersion?: string | null
     version?: string | null
     orsId?: string | null
+    counterpartyId?: string | null
     environment?: string | null
   }
   pairConfig?: {
@@ -146,6 +148,7 @@ export default function StrategyWizard() {
   useEffect(() => {
     if (!sourceId) return
     let cancelled = false
+    setSelectedIndicators([])
     apiGet<SourceDetail>(`/api/v1/strategy-center/strategies/${encodeURIComponent(sourceId)}`)
       .then((data) => {
         if (cancelled) return
@@ -213,6 +216,9 @@ export default function StrategyWizard() {
   }, [])
 
   const selected = useMemo(() => contexts.find((row) => row.ors_id === orsId), [contexts, orsId])
+  const indicatorCounterparty = isEdit ? sourceStrategy?.counterpartyId : selected?.venue_id
+  const availableIndicators = indicators.filter((indicator) =>
+    !indicatorCounterparty || indicator.counterparty_id === indicatorCounterparty)
   const config = useMemo(() => ({
     underlying,
     expiry: type === 'option_quoting' ? expiry : undefined,
@@ -482,11 +488,11 @@ export default function StrategyWizard() {
               <Box>
                 <Typography variant="subtitle2">引用指标</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                  从指标中心选择；创建时复制为策略私有指标，不修改共享定义。
+                  只显示与当前策略同柜台的指标；保存时绑定到当前策略，不修改指标定义。
                 </Typography>
-                {!indicators.length && <Alert severity="info">指标中心暂无可用指标。</Alert>}
+                {!availableIndicators.length && <Alert severity="info">当前柜台暂无可用指标。</Alert>}
                 <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 0.5 }}>
-                  {indicators.map((indicator) => (
+                  {availableIndicators.map((indicator) => (
                     <FormControlLabel key={indicator.id}
                       control={<Checkbox size="small"
                         checked={selectedIndicators.includes(indicator.id)}
