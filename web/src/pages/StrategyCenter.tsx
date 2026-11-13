@@ -1112,7 +1112,7 @@ export default function StrategyCenter() {
 
       <Drawer anchor="right" open={Boolean(detail) || detailLoading}
         onClose={() => setDetail(null)}
-        PaperProps={{ sx: { width: { xs: '100%', md: 760 }, p: 0, top: 48, height: 'calc(100% - 48px)' } }}>
+        PaperProps={{ sx: { width: { xs: '100%', md: 'calc(100vw - 16px)' }, maxWidth: '100vw', p: 0, top: 48, height: 'calc(100% - 48px)' } }}>
         <Box sx={{ p: 2.5 }}>
           {detailLoading && !detail && <PageSkeleton />}
           {detail && <StrategyDetailPanel key={detail.strategy.id} detail={detail}
