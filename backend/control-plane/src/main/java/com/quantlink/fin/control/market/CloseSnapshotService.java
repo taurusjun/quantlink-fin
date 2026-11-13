@@ -52,6 +52,10 @@ public class CloseSnapshotService {
     }
 
     @Transactional
+    public Instant latestRunCutoff() {
+        return mapper.latestRunCutoff();
+    }
+
     public Map<String, Object> capture(Request request) {
         LocalDate tradingDay = request.tradingDay() == null
             ? LocalDate.now(ZONE) : request.tradingDay();

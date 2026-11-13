@@ -112,6 +112,14 @@ public class ScopedReconciliationService {
             Map<String, Object> baseline = closeSnapshots.findLatestBaseline(
                 "STRATEGY", strategyId, instrument);
             Instant baselineAt = baselineAt(baseline);
+            if (baselineAt == null) {
+                // A flat instrument has no position_baselines item. Use the
+                // account snapshot time so pre-baseline trades are excluded.
+                String accountId = String.valueOf(position.get("account_id"));
+                baselineAt = closeSnapshots.maxBaselineAsOf("ACCOUNT", accountId);
+                if (baselineAt == null) baselineAt = closeSnapshots.latestRunCutoff();
+                if (baselineAt == null) baselineAt = scopeBaselineAt;
+            }
             int baselineNet = baselineNet(baseline);
             Integer tradeNet = mapper.sumStrategyTradeNet(strategyId, instrument, baselineAt);
             int net = tradeNet == null ? 0 : tradeNet;
@@ -143,6 +151,8 @@ public class ScopedReconciliationService {
             Map<String, Object> baseline = closeSnapshots.findLatestBaseline(
                 "ACCOUNT", accountId, instrument);
             Instant baselineAt = baselineAt(baseline);
+            if (baselineAt == null) baselineAt = closeSnapshots.latestRunCutoff();
+            if (baselineAt == null) baselineAt = scopeBaselineAt;
             int baselineNet = baselineNet(baseline);
             Integer tradeNet = mapper.sumAccountTradeNet(accountId, instrument, baselineAt);
             int net = tradeNet == null ? 0 : tradeNet;

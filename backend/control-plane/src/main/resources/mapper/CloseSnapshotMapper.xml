@@ -26,6 +26,10 @@
         WHERE run_id = #{runId}::uuid
     </update>
 
+    <select id="latestRunCutoff" resultType="java.time.Instant">
+        SELECT max(cutoff_at) FROM position_snapshot_run
+    </select>
+
     <select id="latestPositionSnapshotAt" resultType="java.time.Instant">
         SELECT max(created_at) FROM position_history
     </select>

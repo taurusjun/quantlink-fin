@@ -31,6 +31,8 @@ public interface CloseSnapshotMapper {
 
     Instant latestPositionSnapshotAt();
 
+    Instant latestRunCutoff();
+
     List<Map<String, Object>> listAccountPositions();
 
     List<Map<String, Object>> listStrategyPositions();
