@@ -75,7 +75,7 @@ type SourceDetail = {
   indicators?: Array<{ id: string }>
 }
 
-const STEPS = ['基本信息', '标的与合约', '风险与模式', '指标与通用配置', '账户与部署']
+const STEPS = ['基本信息', '账户与部署', '标的与合约', '风险与模式', '指标与通用配置']
 
 const TYPES = [
   ['option_quoting', '期权做市'],
@@ -410,8 +410,10 @@ export default function StrategyWizard() {
   const canNext = step === 0
     ? name.trim().length > 0
     : step === 1
-      ? underlying.trim().length > 0 && (type !== 'futures_pair' || leg2.trim().length > 0)
-      : true
+      ? Boolean(orsId)
+      : step === 2
+        ? underlying.trim().length > 0 && (type !== 'futures_pair' || leg2.trim().length > 0)
+        : true
 
   return (
     <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
@@ -436,7 +438,7 @@ export default function StrategyWizard() {
               </TextField>
             </Stack>
           )}
-          {step === 1 && (
+          {step === 2 && (
             <Stack spacing={2}>
               <TextField select label={type === 'futures_pair' ? '第一腿合约' : '标的/合约'}
                 value={underlying} onChange={(e) => setUnderlying(e.target.value)}>
@@ -472,7 +474,7 @@ export default function StrategyWizard() {
               )}
             </Stack>
           )}
-          {step === 2 && (
+          {step === 3 && (
             <Stack spacing={2}>
               <TextField label="最大持仓" value={maxPosition} onChange={(e) => setMaxPosition(e.target.value)} />
               <TextField label="最大亏损" value={maxLoss} onChange={(e) => setMaxLoss(e.target.value)} />
@@ -483,7 +485,7 @@ export default function StrategyWizard() {
               {mode === 'LIVE' && <Alert severity="warning">LIVE 需要额外审批；当前无审批不会自动上线。</Alert>}
             </Stack>
           )}
-          {step === 3 && (
+          {step === 4 && (
             <Stack spacing={2}>
               <Box>
                 <Typography variant="subtitle2">引用指标</Typography>
@@ -521,7 +523,7 @@ export default function StrategyWizard() {
               )}
             </Stack>
           )}
-          {step === 4 && (
+          {step === 1 && (
             <Stack spacing={2}>
               {isEdit && sourceStrategy?.deploymentId ? (
                 <TextField label="目标 ORS" value={sourceStrategy?.orsId ?? orsId} disabled fullWidth

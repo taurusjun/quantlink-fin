@@ -104,14 +104,9 @@ public final class HeartbeatClient implements AutoCloseable {
             boolean shouldRun = !localKill && orsReady && deployment != null
                 && ("ACTIVE".equals(deployment.status())
                     || "INACTIVE".equals(deployment.status()));
-            if (deployment != null && shouldRun && !deployment.version().equals(instance.version())) {
-                if (processes.isRunning(instance.id())) {
-                    processes.stop(instance.id());
-                }
-                report(deployment, "FAILED", "version mismatch local=" + instance.version()
-                    + " deployment=" + deployment.version());
-                continue;
-            }
+            // The runner loads its pinned version/config from strategy_deployments.
+            // The agent config's static instance.version is only a label and must
+            // never block a version update.
             if (shouldRun) {
                 boolean generationChanged = deployment != null
                     && appliedGeneration.getOrDefault(instance.id(), -1L) != deployment.generation();
