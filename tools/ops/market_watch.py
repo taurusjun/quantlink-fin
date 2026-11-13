@@ -54,8 +54,8 @@ def now_ms() -> int:
 
 def sample() -> dict:
     ts = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
-    indicator_max = psql("select coalesce(extract(epoch from max(ts))*1000,0)::bigint "
-                         "from indicator_values")
+    indicator_max = psql("select coalesce(extract(epoch from max(event_as_of))*1000,0)::bigint "
+                         "from indicator_value_history")
     pnl_max = psql("select coalesce(extract(epoch from max(as_of))*1000,0)::bigint "
                    "from strategy_pnl_snapshot")
     return {
@@ -67,8 +67,8 @@ def sample() -> dict:
         "ors_logged_in": len(subprocess.run(
             ["bash", "-c", "grep -l 'loggedIn=true' /var/lib/quantlink-fin/health/ors-*.health 2>/dev/null"],
             capture_output=True, text=True).stdout.split()),
-        "indicator_rows_5m": num("select count(*) from indicator_values "
-                                 "where ts > now() - interval '5 minutes'"),
+        "indicator_rows_5m": num("select count(*) from indicator_value_history "
+                                 "where event_as_of > now() - interval '5 minutes'"),
         "indicator_max_ms": int(float(indicator_max or 0)),
         "pnl_snapshot_max_ms": int(float(pnl_max or 0)),
         "orders_today": num("select count(*) from orders where created_at::date = current_date"),

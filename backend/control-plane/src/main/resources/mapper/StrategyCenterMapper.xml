@@ -540,15 +540,6 @@
 
     <!-- V2 has no strategy-private indicators. A config reference never owns
          an indicator; bindings live in strategy_indicator_binding. -->
-    <select id="indicatorOwner" resultType="string">
-        SELECT NULL::text WHERE FALSE
-    </select>
-
-    <select id="indicatorOwners" resultType="java.util.Map">
-        SELECT id, NULL::text AS strategy_id
-        FROM (SELECT unnest(ARRAY[]::text[]) AS id) x
-    </select>
-
     <update id="updateStrategyConfig">
         UPDATE strategies SET config_json = #{configJson}::jsonb WHERE id = #{strategyId}
     </update>

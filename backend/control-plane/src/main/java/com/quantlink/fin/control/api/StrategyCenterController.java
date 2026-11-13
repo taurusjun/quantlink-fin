@@ -403,7 +403,6 @@ public class StrategyCenterController {
         }
         try {
             StrategyConfigValidator.validate(string(source.get("strategy_type")), fullConfig);
-            StrategyIndicatorOwnership.validate(mapper, id, fullConfig);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }

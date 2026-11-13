@@ -135,10 +135,6 @@ public interface StrategyCenterMapper {
     int setCurrentVersion(@Param("strategyId") String strategyId,
                           @Param("version") String version);
 
-    String indicatorOwner(@Param("id") String id);
-
-    List<Map<String, Object>> indicatorOwners(@Param("ids") List<String> ids);
-
     int copyIndicatorBindings(@Param("sourceStrategyId") String sourceStrategyId,
                               @Param("newStrategyId") String newStrategyId);
 

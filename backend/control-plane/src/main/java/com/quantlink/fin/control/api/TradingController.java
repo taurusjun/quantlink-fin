@@ -158,7 +158,6 @@ public class TradingController {
         String config = request.configJson() == null ? "{}" : request.configJson();
         try {
             StrategyConfigValidator.validate(request.strategyType(), config);
-            StrategyIndicatorOwnership.validate(strategyCenter, request.name(), config);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
@@ -204,7 +203,6 @@ public class TradingController {
             ? String.valueOf(existing.get("strategy_type")) : request.strategyType();
         try {
             StrategyConfigValidator.validate(type, config);
-            StrategyIndicatorOwnership.validate(strategyCenter, id, config);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
