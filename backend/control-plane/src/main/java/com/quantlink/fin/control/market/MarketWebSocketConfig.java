@@ -16,7 +16,7 @@ public class MarketWebSocketConfig implements WebSocketConfigurer {
 
     public MarketWebSocketConfig(MarketWebSocketHandler handler,
                                   WsAuthInterceptor authInterceptor,
-                                  @Value("${qf.ws.allowed-origins:https://101.43.54.190:8443,https://localhost:*,http://localhost:*,https://127.0.0.1:*,http://127.0.0.1:*}") String allowedOrigins) {
+                                  @Value("${qf.ws.allowed-origins:https://101.43.54.190:8443,https://fin.megaresearch.cn:8443,https://api.megaresearch.cn:8443,https://*.megaresearch.cn:*,https://localhost:*,http://localhost:*,https://127.0.0.1:*,http://127.0.0.1:*}") String allowedOrigins) {
         this.handler = handler;
         this.authInterceptor = authInterceptor;
         this.allowedOrigins = allowedOrigins.split(",");

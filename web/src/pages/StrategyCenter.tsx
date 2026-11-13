@@ -448,6 +448,12 @@ export default function StrategyCenter() {
   const [detailInitialTab, setDetailInitialTab] = useState(0)
   const deepLinkOpened = useRef('')
   const [detail, setDetail] = useState<StrategyDetail | null>(null)
+  const [deployOpen, setDeployOpen] = useState(false)
+  const [deployStrategy, setDeployStrategy] = useState<Strategy | null>(null)
+  const [deployOrs, setDeployOrs] = useState('')
+  const [deployContexts, setDeployContexts] = useState<Array<{ ors_id: string; agent_id: string; account_id?: string; venue_id?: string; status: string }>>([])
+  const [deployBusy, setDeployBusy] = useState(false)
+  const [deployError, setDeployError] = useState('')
   const [detailLoading, setDetailLoading] = useState(false)
   const [accountDetail, setAccountDetail] = useState<AccountDetail | null>(null)
   const [accountLoading, setAccountLoading] = useState(false)
@@ -794,6 +800,51 @@ export default function StrategyCenter() {
     }
   }
 
+  const openDeploy = async (strategy: Strategy) => {
+    setDeployStrategy(strategy)
+    setDeployError('')
+    setDeployOpen(true)
+    try {
+      const rows = await apiGet<Array<{ ors_id: string; agent_id: string; account_id?: string; venue_id?: string; status: string }>>('/api/v1/execution/contexts')
+      const running = rows.filter((row) => row.status === 'RUNNING')
+      setDeployContexts(running)
+      setDeployOrs(running[0]?.ors_id ?? '')
+    } catch (ex) {
+      setDeployContexts([])
+      setDeployError(ex instanceof Error ? ex.message : '执行上下文加载失败')
+    }
+  }
+
+  const submitDeploy = async () => {
+    if (!deployStrategy || !deployOrs) return
+    const selected = deployContexts.find((row) => row.ors_id === deployOrs)
+    if (!selected) return
+    setDeployBusy(true)
+    setDeployError('')
+    try {
+      const version = deployStrategy.currentVersion ?? deployStrategy.version ?? 'v0.1.0'
+      await apiPost(`/api/v1/agents/${encodeURIComponent(selected.agent_id)}/strategies`, {
+        strategyId: deployStrategy.id,
+        version,
+        orsId: selected.ors_id,
+        processKey: deployStrategy.id.toLowerCase(),
+      })
+      await apiPost('/api/v1/strategy-deployments', {
+        strategyId: deployStrategy.id,
+        version,
+        mode: String(deployStrategy.environment ?? 'SHADOW').toUpperCase() === 'LIVE' ? 'LIVE' : 'SHADOW',
+        orsId: selected.ors_id,
+      })
+      setDeployOpen(false)
+      await openStrategy(deployStrategy.id)
+      load()
+    } catch (ex) {
+      setDeployError(ex instanceof Error ? ex.message : '部署失败')
+    } finally {
+      setDeployBusy(false)
+    }
+  }
+
   const stopStrategy = async (id: string) => {
     setBusy(true)
     try {
@@ -1137,6 +1188,7 @@ export default function StrategyCenter() {
             initialTab={detailInitialTab}
             onEdit={() => openEdit(detail.strategy)}
             onCopy={() => openCopy(detail.strategy)}
+            onDeploy={() => void openDeploy(detail.strategy)}
             onEmergency={() => stopStrategy(detail.strategy.id)}
             onRefresh={() => openStrategy(detail.strategy.id)}
             onDeleted={() => {
@@ -1146,6 +1198,35 @@ export default function StrategyCenter() {
             busy={busy} />}
         </Box>
       </Drawer>
+
+      <Dialog open={deployOpen} onClose={() => !deployBusy && setDeployOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>部署策略</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Alert severity="info">
+              {deployStrategy?.name} · {deployStrategy?.id}。部署后状态为“未激活”，不会自动下单；确认后再激活。
+            </Alert>
+            {deployError && <Alert severity="error">{deployError}</Alert>}
+            <TextField select label="目标 ORS" value={deployOrs}
+              helperText="选择 ORS 即可；账户、柜台和 Agent 自动确定"
+              onChange={(event) => setDeployOrs(event.target.value)} fullWidth>
+              {deployContexts.map((row) => (
+                <MenuItem key={row.ors_id} value={row.ors_id}>
+                  {row.ors_id} · {row.venue_id ?? '-'} · {row.account_id ?? '-'}
+                </MenuItem>
+              ))}
+            </TextField>
+            {!deployContexts.length && <Typography variant="caption" color="text.secondary">
+              没有 RUNNING 的 ORS；请先到执行拓扑启动 ORS。
+            </Typography>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeployOpen(false)} disabled={deployBusy}>取消</Button>
+          <Button variant="contained" onClick={() => void submitDeploy()}
+            disabled={deployBusy || !deployOrs}>部署</Button>
+        </DialogActions>
+      </Dialog>
 
       <Drawer anchor="right" open={Boolean(accountDetail) || accountLoading}
         onClose={() => setAccountDetail(null)}
@@ -1358,10 +1439,11 @@ function Summary({ label, value, tone }: { label: string; value: string | number
   )
 }
 
-function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, onDeleted, busy, initialTab = 0 }: {
+function StrategyDetailPanel({ detail, onEdit, onCopy, onDeploy, onEmergency, onRefresh, onDeleted, busy, initialTab = 0 }: {
   detail: StrategyDetail
   onEdit: () => void
   onCopy: () => void
+  onDeploy: () => void
   onEmergency: () => Promise<void> | void
   onRefresh: () => void
   onDeleted: () => void
@@ -1559,6 +1641,8 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
           <Button size="small" variant="outlined" disabled={busy || actionBusy}
             onClick={(event) => setActionMenu(event.currentTarget)}>更多</Button>
           <Menu anchorEl={actionMenu} open={Boolean(actionMenu)} onClose={() => setActionMenu(null)}>
+            <MenuItem disabled={Boolean(strategy.deploymentId)}
+              onClick={() => { setActionMenu(null); onDeploy() }}>部署策略</MenuItem>
             <MenuItem disabled={!strategy.deploymentId || deploymentActive}
               onClick={() => askDanger({
                 title: '激活策略', action: '激活（desired → ACTIVE）', confirmLabel: '激活',

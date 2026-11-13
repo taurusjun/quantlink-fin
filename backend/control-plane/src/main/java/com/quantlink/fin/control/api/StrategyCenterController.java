@@ -517,6 +517,10 @@ public class StrategyCenterController {
         out.put("deploymentState", hasDeployment ? row.get("deployment_state") : null);
         out.put("runtimeInstanceId", row.get("runtime_instance_id"));
         out.put("runtimeInstanceStatus", row.get("runtime_instance_status"));
+        out.put("runtimeLastHeartbeat", row.get("runtime_last_heartbeat"));
+        out.put("deploymentRequestedBy", row.get("deployment_requested_by"));
+        out.put("deploymentUpdatedAt", row.get("deployment_updated_at"));
+        out.put("deploymentError", row.get("deployment_error"));
         out.put("environment", row.get("deployment_mode") == null
             ? "SHADOW" : String.valueOf(row.get("deployment_mode")));
         out.put("deploymentId", row.get("deployment_id"));

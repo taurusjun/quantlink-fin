@@ -310,6 +310,20 @@ export default function StrategyWizard() {
             strategyType: type,
             configJson,
           })
+          if (selected) {
+            await apiPost(`/api/v1/agents/${encodeURIComponent(selected.agent_id)}/strategies`, {
+              strategyId,
+              version: sourceStrategy?.currentVersion ?? sourceStrategy?.version ?? 'v0.1.0',
+              orsId: selected.ors_id,
+              processKey: strategyId.toLowerCase(),
+            })
+            await apiPost('/api/v1/strategy-deployments', {
+              strategyId,
+              version: sourceStrategy?.currentVersion ?? sourceStrategy?.version ?? 'v0.1.0',
+              mode: String(sourceStrategy?.environment ?? mode).toUpperCase() === 'LIVE' ? 'LIVE' : 'SHADOW',
+              orsId: selected.ors_id,
+            })
+          }
         }
         navigate('/strategy-center')
         return
@@ -489,10 +503,12 @@ export default function StrategyWizard() {
           )}
           {step === 4 && (
             <Stack spacing={2}>
-              {isEdit ? (
+              {isEdit && sourceStrategy?.deploymentId ? (
                 <Alert severity="info">编辑模式保持柜台/账户与部署目标不变；保存后会生成新版本并自动更新部署（运行中会重启）。需要换柜台请使用“复制策略”。</Alert>
               ) : (
-                <TextField select label="账户与柜台" value={orsId} onChange={(e) => setOrsId(e.target.value)}>
+                <TextField select label="目标 ORS" value={orsId}
+                  helperText="账户、柜台和 Agent 由 ORS 自动确定，不需要重复选择"
+                  onChange={(e) => setOrsId(e.target.value)}>
                   <MenuItem value="">暂不部署</MenuItem>
                   {contexts.map((context) => (
                     <MenuItem key={context.ors_id} value={context.ors_id}>
@@ -502,9 +518,9 @@ export default function StrategyWizard() {
                 </TextField>
               )}
               <Alert severity="info">
-                {isEdit
+                {isEdit && sourceStrategy?.deploymentId
                   ? '保存后仅更新策略配置，不重新绑定柜台。'
-                  : '创建后部署为 INACTIVE；到策略中心/详情点击「激活」才会开始运行。SimLocal 已从可选柜台移除。'}
+                  : '保存后部署为 INACTIVE；到策略中心/详情点击「激活」才会开始运行。SimLocal 已从可选柜台移除。'}
               </Alert>
               <Typography variant="body2">名称：{name || '-'}</Typography>
               <Typography variant="body2">类型：{type}</Typography>
