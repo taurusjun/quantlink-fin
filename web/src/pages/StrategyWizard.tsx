@@ -504,7 +504,8 @@ export default function StrategyWizard() {
           {step === 4 && (
             <Stack spacing={2}>
               {isEdit && sourceStrategy?.deploymentId ? (
-                <Alert severity="info">编辑模式保持柜台/账户与部署目标不变；保存后会生成新版本并自动更新部署（运行中会重启）。需要换柜台请使用“复制策略”。</Alert>
+                <TextField label="目标 ORS" value={sourceStrategy?.orsId ?? orsId} disabled fullWidth
+                  helperText="已部署策略的 ORS 不可变更；需要更换柜台请使用“复制策略”" />
               ) : (
                 <TextField select label="目标 ORS" value={orsId}
                   helperText="账户、柜台和 Agent 由 ORS 自动确定，不需要重复选择"
