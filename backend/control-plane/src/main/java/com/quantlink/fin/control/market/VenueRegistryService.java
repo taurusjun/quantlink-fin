@@ -12,7 +12,7 @@ import java.util.Set;
 
 /** Production view of venue descriptors backed by venue_configs + ORS rows. */
 @Service
-public class VenueRegistryService {
+public class VenueRegistryService implements VenuePorts.VenueRegistryPort {
     private final JdbcTemplate jdbc;
 
     public VenueRegistryService(JdbcTemplate jdbc) {
@@ -52,6 +52,14 @@ public class VenueRegistryService {
         return out;
     }
 
+    @Override
+    public List<VenuePorts.VenueDescriptor> list(VenuePorts.Capability capability) {
+        return list().stream()
+            .filter(descriptor -> descriptor.capabilities().contains(capability))
+            .toList();
+    }
+
+    @Override
     public VenuePorts.VenueDescriptor require(String venueId) {
         return new VenuePorts.InMemoryRegistry(list()).require(venueId);
     }

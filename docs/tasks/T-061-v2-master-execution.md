@@ -433,3 +433,5 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
   主循环应用，不再只依赖 5 秒 `Portfolio` 同步。
 - 状态：V-D 仍为 **PARTIAL**。DB-backed VenueRegistry、完整 VenueAccountPort
   position/session 流、真实 adapter conformance 和 runner StrategyEventLoop 尚未完成。
+- `VenueRegistryService` 直接实现 `VenuePorts.VenueRegistryPort`（DB-backed + capability filter）。
+- 新增 `ControlPlaneVenueAccountPort`：提供 account/position snapshot，明确仅用于 bootstrap/reconciliation；position/session 实时流仍未接。
