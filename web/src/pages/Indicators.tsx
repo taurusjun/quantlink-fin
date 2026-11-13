@@ -57,6 +57,7 @@ type IndicatorVersion = {
 
 type Indicator = {
   id: string
+  counterparty_id?: string
   name: string
   indicator_type: string
   symbol: string
@@ -158,6 +159,7 @@ function isStale(ts: string | null) {
 const EMPTY = {
   id: '',
   name: '',
+  counterpartyId: 'SIMVENUE',
   type: 'OPT_ATM_IV',
   symbol: 'au2612',
   strategyId: '',
@@ -256,6 +258,7 @@ export default function Indicators() {
     setForm({
       id: row.id,
       name: row.name,
+      counterpartyId: row.counterparty_id ?? row.symbol ?? 'SIMNOW',
       type: row.indicator_type,
       symbol: row.symbol,
       strategyId: row.strategy_id ?? '',
@@ -263,7 +266,7 @@ export default function Indicators() {
       unit: row.unit,
       warning: row.warning_threshold === null ? '' : String(row.warning_threshold),
       critical: row.critical_threshold === null ? '' : String(row.critical_threshold),
-      window: '20',
+      window: '13',
     })
     setOpen(true)
   }
@@ -271,22 +274,16 @@ export default function Indicators() {
   const save = async () => {
     setError('')
     const payload = {
-      id: form.id,
-      name: form.name,
-      indicatorType: form.type,
-      symbol: form.symbol,
-      strategyId: form.strategyId || null,
+      counterpartyId: form.counterpartyId,
+      exchange: 'SHFE',
+      instrumentId: form.symbol,
       timeframe: form.timeframe,
-      paramsJson: JSON.stringify({ window: Number(form.window) || 20 }),
-      unit: form.unit,
-      color: '#f5a623',
-      warningThreshold: form.warning === '' ? null : Number(form.warning),
-      criticalThreshold: form.critical === '' ? null : Number(form.critical),
-      enabled: true,
+      period: Number(form.window) || 13,
+      displayName: form.name,
     }
     try {
       if (editing) {
-        await apiPut(`/api/v1/indicators/${editing}`, payload)
+        await apiPut(`/api/v1/indicators/${editing}`, { displayName: form.name })
         setNotice(`已更新 ${form.name}`)
       } else {
         await apiPost('/api/v1/indicators', payload)
@@ -511,6 +508,13 @@ export default function Indicators() {
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField size="small" label="指标 ID" value={form.id}
               disabled={Boolean(editing)} onChange={(e) => setForm({ ...form, id: e.target.value })} />
+            <TextField size="small" select label="柜台" value={form.counterpartyId}
+              disabled={Boolean(editing)}
+              onChange={(e) => setForm({ ...form, counterpartyId: e.target.value })}>
+              {['SIMNOW', 'SIMSHENGLI', 'SIMVENUE'].map((venue) => (
+                <MenuItem key={venue} value={venue}>{venue}</MenuItem>
+              ))}
+            </TextField>
             <TextField size="small" label="显示名称" value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })} />
             <TextField size="small" select label="指标类型" value={form.type}

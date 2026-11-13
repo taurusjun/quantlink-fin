@@ -540,6 +540,14 @@
 
     <!-- V2 has no strategy-private indicators. A config reference never owns
          an indicator; bindings live in strategy_indicator_binding. -->
+    <insert id="copyIndicatorBindings">
+        INSERT INTO strategy_indicator_binding (strategy_id, indicator_id, created_by)
+        SELECT #{newStrategyId}, indicator_id, 'fork'
+        FROM strategy_indicator_binding
+        WHERE strategy_id = #{sourceStrategyId} AND deployment_id IS NULL
+        ON CONFLICT DO NOTHING
+    </insert>
+
     <update id="updateStrategyConfig">
         UPDATE strategies SET config_json = #{configJson}::jsonb WHERE id = #{strategyId}
     </update>

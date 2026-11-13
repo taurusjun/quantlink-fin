@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost, apiPut } from '../api/client'
-import { cloneIndicatorsForStrategy } from '../utils/indicatorCopies'
 import CommonConfigFields, {
   commonConfigToValues,
   commonValuesToPayload,
@@ -231,6 +230,14 @@ export default function StrategyWizard() {
       : current.filter((item) => item !== id))
   }
 
+  const bindIndicatorSelection = async (strategyId: string) => {
+    for (const indicatorId of selectedIndicators) {
+      await apiPost(`/api/v1/indicators/${encodeURIComponent(indicatorId)}/bind`, {
+        strategyId,
+      })
+    }
+  }
+
   const create = async () => {
     if (!name.trim()) return
     if (sourceId && !sourceLoaded) {
@@ -241,17 +248,9 @@ export default function StrategyWizard() {
     setError('')
     try {
       const strategyId = editId || systemStrategyId(name)
-      const indicatorSymbol = type === 'futures_pair'
-        ? `${underlying.trim()}/${leg2.trim()}` : underlying.trim()
       if (isEdit) {
-        const ownedIndicators = await cloneIndicatorsForStrategy({
-          strategyId,
-          sourceIds: selectedIndicators,
-          indicators,
-          namePrefix: name.trim(),
-          symbol: indicatorSymbol,
-          idSuffix: String(Date.now()),
-        })
+        const ownedIndicators = selectedIndicators
+        await bindIndicatorSelection(strategyId)
         const configJson = JSON.stringify({
           ...config,
           displayName: name.trim(),
@@ -330,13 +329,8 @@ export default function StrategyWizard() {
           indicators: [],
         }),
       })
-      const ownedIndicators = await cloneIndicatorsForStrategy({
-        strategyId,
-        sourceIds: selectedIndicators,
-        indicators,
-        namePrefix: name.trim(),
-        symbol: indicatorSymbol,
-      })
+      const ownedIndicators = selectedIndicators
+      await bindIndicatorSelection(strategyId)
       // The create API uses `name` as the stable strategy ID. Set the
       // trader-facing display name and owned indicator ids separately.
       await apiPut(`/api/v1/strategies/${encodeURIComponent(strategyId)}`, {

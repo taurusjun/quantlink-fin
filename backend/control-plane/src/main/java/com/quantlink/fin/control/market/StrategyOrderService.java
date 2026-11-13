@@ -9,6 +9,7 @@ import com.quantlink.fin.control.execution.ExecutionOffsetPolicy;
 import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
+import com.quantlink.fin.control.indicator.IndicatorGateService;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.slf4j.MDC;
@@ -60,6 +61,7 @@ public class StrategyOrderService {
     private final StrategyPositionService strategyPositions;
     private final TradingCalendarService tradingCalendar;
     private final ReconciliationGateService reconciliationGate;
+    private final IndicatorGateService indicatorGate;
     private final AccountAccessService accountAccess;
     private final boolean requireAccountLimits;
 
@@ -74,6 +76,7 @@ public class StrategyOrderService {
                                 StrategyPositionService strategyPositions,
                                 TradingCalendarService tradingCalendar,
                                 ReconciliationGateService reconciliationGate,
+                                IndicatorGateService indicatorGate,
                                 AccountAccessService accountAccess,
                                 @org.springframework.beans.factory.annotation.Value(
                                     "${qf.risk.require-account-limits:true}")
@@ -89,6 +92,7 @@ public class StrategyOrderService {
         this.strategyPositions = strategyPositions;
         this.tradingCalendar = tradingCalendar;
         this.reconciliationGate = reconciliationGate;
+        this.indicatorGate = indicatorGate;
         this.accountAccess = accountAccess;
         this.requireAccountLimits = requireAccountLimits;
     }
@@ -165,6 +169,12 @@ public class StrategyOrderService {
             if (!gate.passed()) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "对账未通过，禁止开仓：" + gate.reason());
+            }
+            IndicatorGateService.Decision indicator =
+                indicatorGate.canOpen(request.strategyId(), System.currentTimeMillis());
+            if (!indicator.allowed()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "指标 gate 未通过，禁止开仓：" + indicator.reason());
             }
         }
         if (!resolution.allowed()) {

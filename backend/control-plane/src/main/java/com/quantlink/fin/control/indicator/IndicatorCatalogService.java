@@ -112,12 +112,71 @@ public class IndicatorCatalogService {
     }
 
     public List<Map<String, Object>> list(String counterpartyId) {
+        return queryList("WHERE i.counterparty_id=? ORDER BY i.indicator_id", counterpartyId);
+    }
+
+    public List<Map<String, Object>> listAll() {
+        return queryList("ORDER BY i.counterparty_id, i.indicator_id");
+    }
+
+    private List<Map<String, Object>> queryList(String suffix, Object... args) {
         return jdbc.queryForList("""
-            SELECT indicator_id, counterparty_id, operator_code, operator_version, timeframe,
-                   display_name, enabled, retired_at, spec_hash, spec_json::text AS spec_json,
-                   created_at
-            FROM indicator WHERE counterparty_id=? ORDER BY indicator_id
-            """, counterpartyId);
+            SELECT i.indicator_id, i.indicator_id AS id, i.counterparty_id,
+                   i.operator_code, i.operator_version, i.timeframe,
+                   i.display_name, i.display_name AS name,
+                   i.operator_code AS indicator_type,
+                   COALESCE(i.inputs_json->>'instrumentId', i.counterparty_id) AS symbol,
+                   i.enabled, i.retired_at, i.spec_hash, i.spec_json::text AS spec_json,
+                   i.spec_json::text AS params_json,
+                   '' AS unit, '' AS color, NULL::numeric AS warning_threshold,
+                   NULL::numeric AS critical_threshold,
+                   l.value, l.status, l.reason AS message,
+                   l.event_as_of AS value_ts, i.created_at
+            FROM indicator i
+            LEFT JOIN indicator_latest l ON l.indicator_id=i.indicator_id
+            """ + suffix, args);
+    }
+
+    public Map<String, Object> get(String indicatorId) {
+        List<Map<String, Object>> rows = queryList("WHERE i.indicator_id=?", indicatorId);
+        if (rows.isEmpty()) throw new IllegalArgumentException("unknown indicator: " + indicatorId);
+        return rows.get(0);
+    }
+
+    public List<Map<String, Object>> history(String indicatorId, int limit) {
+        return jdbc.queryForList("""
+            SELECT event_as_of AS ts, seq AS version, value, status, reason AS message
+            FROM indicator_value_history
+            WHERE indicator_id=?
+            ORDER BY event_as_of DESC, seq DESC LIMIT ?
+            """, indicatorId, Math.max(1, Math.min(limit, 1000)));
+    }
+
+    @Transactional
+    public Map<String, Object> bind(String strategyId, String indicatorId, Long deploymentId) {
+        Map<String, Object> indicator = jdbc.query("""
+            SELECT counterparty_id FROM indicator WHERE indicator_id=?
+            """, rs -> rs.next() ? Map.of("counterparty_id", rs.getString(1)) : null,
+            indicatorId);
+        if (indicator == null) throw new IllegalArgumentException("unknown indicator");
+        Map<String, Object> strategy = jdbc.query("""
+            SELECT bound_counterparty_id, bound_account_id FROM strategies WHERE id=?
+            """, rs -> rs.next() ? Map.of(
+                "counterparty", String.valueOf(rs.getString(1)),
+                "account", String.valueOf(rs.getString(2))) : null, strategyId);
+        if (strategy == null) throw new IllegalArgumentException("unknown strategy");
+        String counterparty = String.valueOf(strategy.get("counterparty"));
+        if (counterparty != null && !counterparty.isBlank() && !"null".equals(counterparty)
+            && !counterparty.equals(indicator.get("counterparty_id"))) {
+            throw new IllegalStateException("indicator counterparty does not match strategy");
+        }
+        jdbc.update("""
+            INSERT INTO strategy_indicator_binding
+              (strategy_id, indicator_id, deployment_id, created_by)
+            VALUES (?,?,?, 'api')
+            ON CONFLICT DO NOTHING
+            """, strategyId, indicatorId, deploymentId);
+        return Map.of("strategyId", strategyId, "indicatorId", indicatorId, "bound", true);
     }
 
     public List<Map<String, Object>> delta(String counterpartyId, long fromVersion) {
@@ -183,6 +242,10 @@ public class IndicatorCatalogService {
             throw new IllegalArgumentException("engineId/requestId are required");
         }
         String status = request.status();
+        if (status == null || !java.util.Set.of("APPLIED", "READY",
+            "REJECTED_RETRYABLE", "REJECTED_FINAL").contains(status)) {
+            throw new IllegalArgumentException("unsupported ACK status: " + status);
+        }
         String errorCode = request.errorCode() == null ? "" : request.errorCode();
         String errorDetail = request.errorDetail() == null ? "" : request.errorDetail();
         // P1-7: an engine that applied a different operator set must never be
@@ -221,6 +284,17 @@ public class IndicatorCatalogService {
             || "READY".equals(status))) {
             jdbc.update("""
                 UPDATE indicator_catalog_outbox SET status='APPLIED', applied_at=now()
+                WHERE id=? AND status IN ('PENDING','PUBLISHED','FAILED')
+                """, request.deltaId());
+        } else if (request.deltaId() != null && "REJECTED_RETRYABLE".equals(status)) {
+            jdbc.update("""
+                UPDATE indicator_catalog_outbox
+                SET status='PENDING', attempts=attempts+1
+                WHERE id=? AND status IN ('PENDING','PUBLISHED','FAILED')
+                """, request.deltaId());
+        } else if (request.deltaId() != null && "REJECTED_FINAL".equals(status)) {
+            jdbc.update("""
+                UPDATE indicator_catalog_outbox SET status='FAILED'
                 WHERE id=? AND status IN ('PENDING','PUBLISHED','FAILED')
                 """, request.deltaId());
         }

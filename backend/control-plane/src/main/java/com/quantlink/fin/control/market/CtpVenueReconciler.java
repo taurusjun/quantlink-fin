@@ -157,6 +157,13 @@ public class CtpVenueReconciler {
                 }
             }
             venue = filteredVenue;
+            List<Map<String, Object>> filteredLocal = new java.util.ArrayList<>();
+            for (Map<String, Object> row : local) {
+                if (!baselineSet.contains(String.valueOf(row.get("trade_id")).trim())) {
+                    filteredLocal.add(row);
+                }
+            }
+            local = filteredLocal;
         }
         String localDay = ctpDay;
         // Night-session CTP trades carry the next trading day while the local

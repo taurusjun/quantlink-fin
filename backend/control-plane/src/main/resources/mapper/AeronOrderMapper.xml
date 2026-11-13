@@ -43,7 +43,7 @@
                #{price}, #{qty}, 0, 'NEW', 'strategy', #{venue}, #{strategyId},
                #{requestId}, #{orsId}, #{routeId}, #{fencingToken}, #{deploymentId},
                #{deploymentGeneration}, #{orderEpoch}, #{tradingDay}::date,
-               CASE WHEN #{strategyId} IS NULL
+               CASE WHEN CAST(#{strategyId} AS text) IS NULL
                     THEN manual.book_id ELSE strategy_book.book_id END,
                a.venue_id, i.exchange, 'SHADOW'
         FROM accounts a

@@ -58,8 +58,10 @@ public class IndicatorCatalogController {
     }
 
     @GetMapping
-    public List<Map<String, Object>> list(@RequestParam String counterpartyId) {
-        return service.list(counterpartyId);
+    public List<Map<String, Object>> list(
+            @RequestParam(required = false) String counterpartyId) {
+        return counterpartyId == null || counterpartyId.isBlank()
+            ? service.listAll() : service.list(counterpartyId);
     }
 
     @GetMapping("/catalog/{counterpartyId}")
@@ -71,6 +73,39 @@ public class IndicatorCatalogController {
     public List<Map<String, Object>> delta(@PathVariable String counterpartyId,
                                            @RequestParam(defaultValue = "0") long fromVersion) {
         return service.delta(counterpartyId, Math.max(0, fromVersion));
+    }
+
+    @GetMapping("/{indicatorId}")
+    public Map<String, Object> get(@PathVariable String indicatorId) {
+        try {
+            return service.get(indicatorId);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage());
+        }
+    }
+
+    @GetMapping("/{indicatorId}/history")
+    public List<Map<String, Object>> history(@PathVariable String indicatorId,
+                                             @RequestParam(defaultValue = "120") int limit) {
+        return service.history(indicatorId, limit);
+    }
+
+    @GetMapping("/{indicatorId}/versions")
+    public List<Map<String, Object>> versions(@PathVariable String indicatorId) {
+        service.get(indicatorId);
+        return List.of();
+    }
+
+    @PutMapping("/{indicatorId}")
+    public Map<String, Object> update(@PathVariable String indicatorId,
+                                      @RequestBody Map<String, Object> body) {
+        Object displayName = body.get("displayName") != null
+            ? body.get("displayName") : body.get("name");
+        try {
+            return service.rename(indicatorId, displayName == null ? null : String.valueOf(displayName));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage());
+        }
     }
 
     @PatchMapping("/{indicatorId}")
@@ -204,6 +239,20 @@ public class IndicatorCatalogController {
                 body.fencingToken() == null ? 0 : body.fencingToken(), body.status());
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
+    @PostMapping("/{indicatorId}/bind")
+    public Map<String, Object> bind(@PathVariable String indicatorId,
+                                    @RequestBody Map<String, Object> body) {
+        try {
+            Object deployment = body.get("deploymentId");
+            Long deploymentId = deployment instanceof Number n ? n.longValue() : null;
+            return service.bind(String.valueOf(body.get("strategyId")), indicatorId, deploymentId);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        } catch (IllegalStateException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage());
         }
     }
 

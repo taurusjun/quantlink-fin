@@ -100,30 +100,24 @@ try {
   result.checks.pairConfigSaved = pairSaved.body.leg1 === 'ag2612'
     && pairSaved.body.leg2 === 'ag2706'
 
-  const indicatorSpecs = [
-    ['PAIR_SPREAD', '价差', ''],
-    ['PAIR_ZSCORE', '价差 Z-Score', ''],
-    ['PAIR_HEDGE_LATENCY', '对冲延迟', 'ms'],
-  ]
-  for (const [type, name, unit] of indicatorSpecs) {
-    const indicator = await api('/api/v1/indicators', {
-      method: 'POST',
-      body: JSON.stringify({
-        id: `${strategyId}-${type}`,
-        name: `${strategyId} · ${name}`,
-        indicatorType: type,
-        symbol: 'ag2612/ag2706',
-        strategyId,
-        timeframe: '1m',
-        paramsJson: '{"window":20}',
-        unit,
-        warningThreshold: type === 'PAIR_ZSCORE' ? 2 : 0,
-        criticalThreshold: type === 'PAIR_ZSCORE' ? 3 : 0,
-        enabled: true,
-      }),
-    })
-    assert.equal(indicator.status, 200, `indicator ${type}: ${indicator.status} ${indicator.text}`)
-  }
+  const indicator = await api('/api/v1/indicators', {
+    method: 'POST',
+    body: JSON.stringify({
+      counterpartyId: 'SIMVENUE',
+      exchange: 'SHFE',
+      instrumentId: 'ag2612',
+      timeframe: '1m',
+      period: 13,
+      displayName: `${strategyId} EMA13`,
+    }),
+  })
+  assert.equal(indicator.status, 200, `indicator: ${indicator.status} ${indicator.text}`)
+  const indicatorId = indicator.body.indicatorId
+  const bind = await api(`/api/v1/indicators/${encodeURIComponent(indicatorId)}/bind`, {
+    method: 'POST',
+    body: JSON.stringify({ strategyId }),
+  })
+  assert.equal(bind.status, 200, `bind: ${bind.status} ${bind.text}`)
 
   const detail = await api(`/api/v1/strategy-center/strategies/${encodeURIComponent(strategyId)}`)
   assert.equal(detail.status, 200, `detail: ${detail.status} ${detail.text}`)
@@ -131,10 +125,10 @@ try {
     && String(detail.body.strategy.target).includes('ag2706')
   result.checks.detailHasPairConfig = detail.body.pairConfig?.leg1 === 'ag2612'
     && detail.body.pairConfig?.leg2 === 'ag2706'
-  result.checks.detailHasIndicators = detail.body.indicators?.length === 3
+  result.checks.detailHasIndicators = detail.body.indicators?.length === 1
   assert.equal(result.checks.targetShowsBothLegs, true, 'target must show both legs')
   assert.equal(result.checks.detailHasPairConfig, true, 'detail must include pairConfig')
-  assert.equal(result.checks.detailHasIndicators, true, 'detail must include 3 indicators')
+  assert.equal(result.checks.detailHasIndicators, true, 'detail must include bound indicator')
 
   const bound = await api('/api/v1/agents/agent-simvenue-01/strategies', {
     method: 'POST',
@@ -201,7 +195,7 @@ try {
   assert.equal(copyDetail.status, 200, `copy detail: ${copyDetail.status} ${copyDetail.text}`)
   result.checks.copyHasPairConfig = copyDetail.body.pairConfig?.leg1 === 'ag2612'
     && copyDetail.body.pairConfig?.leg2 === 'ag2706'
-  result.checks.copyHasIndicators = copyDetail.body.indicators?.length === 3
+  result.checks.copyHasIndicators = copyDetail.body.indicators?.length === 1
   result.checks.copyHasNoPositions = copyDetail.body.positions?.length === 0
   result.checks.copyIsUnbound = !copyDetail.body.strategy.accountId
     && !copyDetail.body.strategy.agentId && !copyDetail.body.strategy.orsId
