@@ -253,6 +253,13 @@ public final class AeronOrderGateway implements OrderGateway {
             throw new IllegalStateException("order publication is disconnected; rejecting order");
         }
         ensureRisk(intent);
+        if ("OPEN".equalsIgnoreCase(intent.offset())) {
+            Map<String, Object> gate = client.indicatorGate(strategyId);
+            if (!Boolean.TRUE.equals(gate.get("allowed"))) {
+                throw new IllegalStateException("indicator gate rejected open: "
+                    + String.valueOf(gate.get("reason")));
+            }
+        }
         for (LocalOrder existing : orders.values()) {
             if (!isTerminal(existing.status())
                 && !"CANCEL_REQUESTED".equals(existing.status())

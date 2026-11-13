@@ -1,6 +1,7 @@
 package com.quantlink.fin.control.api;
 
 import com.quantlink.fin.control.indicator.IndicatorCatalogService;
+import com.quantlink.fin.control.indicator.IndicatorGateService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -36,9 +37,12 @@ public class IndicatorCatalogController {
     }
 
     private final IndicatorCatalogService service;
+    private final IndicatorGateService gate;
 
-    public IndicatorCatalogController(IndicatorCatalogService service) {
+    public IndicatorCatalogController(IndicatorCatalogService service,
+                                      IndicatorGateService gate) {
         this.service = service;
+        this.gate = gate;
     }
 
     @PostMapping
@@ -73,6 +77,11 @@ public class IndicatorCatalogController {
     public List<Map<String, Object>> delta(@PathVariable String counterpartyId,
                                            @RequestParam(defaultValue = "0") long fromVersion) {
         return service.delta(counterpartyId, Math.max(0, fromVersion));
+    }
+
+    @GetMapping("/gate")
+    public IndicatorGateService.Decision gate(@RequestParam String strategyId) {
+        return gate.canOpen(strategyId, System.currentTimeMillis());
     }
 
     @GetMapping("/engines")

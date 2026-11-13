@@ -215,6 +215,17 @@ public final class ControlPlaneClient {
         }
     }
 
+    public Map<String, Object> indicatorGate(String strategyId)
+            throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/indicators/gate?strategyId="
+            + encode(strategyId));
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("indicator gate HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS2);
+    }
+
     public Map<String, Object> riskSnapshot() throws IOException, InterruptedException {
         HttpResponse<String> response = get("/api/v1/strategy-runtime/risk?strategyId="
             + encode(config.strategyId()));

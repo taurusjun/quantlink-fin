@@ -413,3 +413,4 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - 手工平仓账本补种修复已提交/部署，待 2026-11-16 开盘真实平仓复测。
 - readonly-smoke 24/24 通过；t030-pair 全绿。
 - 24h soak 起点 2026-11-13 16:25:30 CST（engine PID 463150），目标 2026-11-14 16:25:30。
+- P4 已覆盖控制面 `/strategy/orders` 与 runtime-runner `AeronOrderGateway` 两条开仓路径。
