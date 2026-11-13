@@ -812,7 +812,7 @@ public final class AeronOrderGateway implements OrderGateway {
         }
         rememberTrade(tradeId);
         LocalOrder order = orders.get(trade.clientOrderId());
-        String strategyKey = trade.strategyKey();
+        String strategyKey = trade.strategyKey() == null ? null : trade.strategyKey().trim();
         if (strategyKey != null && !strategyKey.isBlank()
             && !strategyId.equals(strategyKey)) {
             return;
