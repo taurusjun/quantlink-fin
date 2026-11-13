@@ -2,6 +2,7 @@ package com.quantlink.fin.control.indicator;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import org.springframework.dao.DataAccessException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,12 +23,15 @@ public class IndicatorCatalogService {
 
     private final JdbcTemplate jdbc;
     private final TokenEpochHwm hwm;
+    private final MarketDataBroadcaster broadcaster;
 
     public IndicatorCatalogService(JdbcTemplate jdbc,
                                    @Value("${qf.indicator.hwm-file:/var/lib/quantlink-fin/indicator-token-epoch.hwm}")
-                                   String hwmFile) {
+                                   String hwmFile,
+                                   MarketDataBroadcaster broadcaster) {
         this.jdbc = jdbc;
         this.hwm = new TokenEpochHwm(java.nio.file.Path.of(hwmFile));
+        this.broadcaster = broadcaster;
     }
 
     public record CreateRequest(String counterpartyId, String exchange, String instrumentId,

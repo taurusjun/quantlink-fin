@@ -1424,10 +1424,18 @@ function StrategyDetailPanel({ detail, onEdit, onCopy, onEmergency, onRefresh, o
   useEffect(() => {
     // WS is the primary path. This snapshot refresh is a fallback for a
     // disconnected/slow feed and also makes stale data visible faster.
-    const timer = window.setInterval(() => {
+    const refresh = () => {
       if (!document.hidden) refreshRef.current()
-    }, 10_000)
-    return () => window.clearInterval(timer)
+    }
+    const timer = window.setInterval(refresh, 10_000)
+    const onVisible = () => refresh()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
   }, [])
   const live = String(strategy.environment ?? 'SHADOW').toUpperCase() === 'LIVE'
   const liveAck = (action: () => void, label: string) => {
