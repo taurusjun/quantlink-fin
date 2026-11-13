@@ -36,6 +36,7 @@ import {
   Typography,
 } from '@mui/material'
 import RefreshIcon from '@mui/icons-material/Refresh'
+import CloseIcon from '@mui/icons-material/Close'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import StarIcon from '@mui/icons-material/Star'
 import StarBorderIcon from '@mui/icons-material/StarBorder'
@@ -1113,6 +1114,15 @@ export default function StrategyCenter() {
       <Drawer anchor="right" open={Boolean(detail) || detailLoading}
         onClose={() => setDetail(null)}
         PaperProps={{ sx: { width: { xs: '100%', md: 'calc(100vw - 16px)' }, maxWidth: '100vw', p: 0, top: 48, height: 'calc(100% - 48px)' } }}>
+        <Box sx={{
+          position: 'sticky', top: 0, zIndex: 3, display: 'flex',
+          justifyContent: 'flex-end', alignItems: 'center', px: 2, py: 1,
+          bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider',
+        }}>
+          <Button variant="outlined" size="small" startIcon={<CloseIcon />}
+            aria-label="关闭策略详情"
+            onClick={() => setDetail(null)}>关闭</Button>
+        </Box>
         <Box sx={{ p: 2.5 }}>
           {detailLoading && !detail && <PageSkeleton />}
           {detail && <StrategyDetailPanel key={detail.strategy.id} detail={detail}
