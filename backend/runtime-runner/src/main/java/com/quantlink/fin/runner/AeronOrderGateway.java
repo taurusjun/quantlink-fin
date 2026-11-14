@@ -306,7 +306,7 @@ public final class AeronOrderGateway implements OrderGateway {
     }
 
     @Override
-    public Long submit(OrderIntent intent) throws Exception {
+    public synchronized Long submit(OrderIntent intent) throws Exception {
         if (!orderPublication.isConnected()) {
             throw new IllegalStateException("order publication is disconnected; rejecting order");
         }
@@ -373,7 +373,7 @@ public final class AeronOrderGateway implements OrderGateway {
     }
 
     @Override
-    public boolean cancel(long clientOrderId) {
+    public synchronized boolean cancel(long clientOrderId) {
         LocalOrder order = orders.get(clientOrderId);
         if (order == null) {
             return false;
