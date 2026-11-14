@@ -21,7 +21,7 @@ public class VenueStreamGuard {
     private static final Logger log = LoggerFactory.getLogger(VenueStreamGuard.class);
     private static final String[] STREAM_COLUMNS = {
         "md_stream", "order_stream", "cancel_stream", "update_stream",
-        "trade_stream", "position_stream", "account_stream",
+        "trade_stream", "position_stream", "account_stream", "session_stream",
         "order_snapshot_stream", "trade_snapshot_stream"
     };
 

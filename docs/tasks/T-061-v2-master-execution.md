@@ -476,3 +476,6 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
   `ControlPlaneVenueAccountPort` 改读 account/venue 位置真值（positions），不再读
   strategy ledger 投影；缺 serverTime/位置列表返回 stale，不使用 Instant.now 伪造。
   仍待：requestSeq、registry 默认值清理、真实 account position stream。
+- M0a-1 groundwork：新增 `ors_instances.session_channel/session_stream`（4100/4110/4120
+  测试分配）、`VenueSessionCodec`、`AeronVenueSessionPort`。CTP adapter 发布点尚未接，
+  需要 `--session-stream/--ors-id` 参数和部署窗口；tradingDay 仍未进入 TradeEnvelope。

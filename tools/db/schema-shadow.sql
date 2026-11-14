@@ -271,6 +271,8 @@ CREATE TABLE IF NOT EXISTS ors_instances (
     md_stream       INTEGER,
     position_channel TEXT NOT NULL DEFAULT 'aeron:ipc',
     position_stream  INTEGER NOT NULL DEFAULT 0,
+    session_channel  TEXT NOT NULL DEFAULT 'aeron:ipc',
+    session_stream   INTEGER NOT NULL DEFAULT 0,
     account_stream   INTEGER NOT NULL DEFAULT 2007,
     order_snapshot_stream INTEGER NOT NULL DEFAULT 2008,
     trade_snapshot_stream INTEGER NOT NULL DEFAULT 2009,

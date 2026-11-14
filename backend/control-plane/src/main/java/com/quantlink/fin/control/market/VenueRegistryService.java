@@ -23,7 +23,7 @@ public class VenueRegistryService implements VenuePorts.VenueRegistryPort {
         List<Map<String, Object>> rows = jdbc.queryForList("""
             SELECT v.id, v.venue_type, v.enabled, o.ors_id, o.adapter_kind,
                    o.md_stream, o.order_stream, o.cancel_stream, o.update_stream,
-                   o.trade_stream, o.position_stream, o.account_stream,
+                   o.trade_stream, o.position_stream, o.session_stream, o.account_stream,
                    o.order_snapshot_stream, o.trade_snapshot_stream
             FROM venue_configs v
             LEFT JOIN ors_instances o ON o.venue_id=v.id
@@ -47,6 +47,7 @@ public class VenueRegistryService implements VenuePorts.VenueRegistryPort {
             if (positive(row.get("update_stream"))) caps.add(VenuePorts.Capability.ORDER);
             if (positive(row.get("trade_stream"))) caps.add(VenuePorts.Capability.TRADE);
             if (positive(row.get("position_stream"))) caps.add(VenuePorts.Capability.POSITION);
+            if (positive(row.get("session_stream"))) caps.add(VenuePorts.Capability.HEALTH);
             if (positive(row.get("account_stream"))) caps.add(VenuePorts.Capability.ACCOUNT);
             if (positive(row.get("order_snapshot_stream"))) caps.add(VenuePorts.Capability.ORDER_SNAPSHOT);
             if (positive(row.get("trade_snapshot_stream"))) caps.add(VenuePorts.Capability.TRADE_SNAPSHOT);
