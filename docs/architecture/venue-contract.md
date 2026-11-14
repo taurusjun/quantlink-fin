@@ -140,7 +140,8 @@ environment       id=23
 ```text
 exchangeOrderId id=2  语义 = venueOrderId，不得填 instrumentId
 counterpartyId id=16  语义 = venueId
-sequence id=11        作用域 = per clientOrderId，单调
+sequence id=11        作用域 = (venueId, sourceSessionId, sourcePublicationEpoch)
+                      的 stream-global 单调序号；不得用它推断 per-order gap
 ```
 
 新增：

@@ -225,6 +225,11 @@ tradeId/fee
 
 `venueOrderId` 来自 CTP OrderSysID，不用 instrumentId 代替。
 
+`OrderUpdateV2.sequence` 的作用域是 `(venueId, sourceSessionId,
+sourcePublicationEpoch)` 的 stream-global 单调序号；它不是 per-clientOrder
+序号，consumer 不得用它推断单个订单的 gap。per-order 完整性必须依赖
+`status/filledQty/tradeId` 与 venue 快照对账。
+
 ### 5.3 Account/Position
 
 Position 保留现有 V2 字段：

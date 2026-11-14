@@ -42,6 +42,9 @@ public final class AeronVenueExecutionPort
                 @Override
                 public void onOrderUpdate(OrderUpdateEnvelope update) {
                     if (!accept(update)) return;
+                    // sequence is stream-global; this per-order check only
+                    // rejects a regression for the same order and never infers
+                    // a per-order gap.
                     if (update.sequence() > 0) {
                         Long previous = lastOrderSequence.putIfAbsent(
                             update.clientOrderId(), update.sequence());

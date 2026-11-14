@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.aeron.FatalExecutionException;
 import com.quantlink.fin.aeron.OrderUpdateEnvelope;
 import com.quantlink.fin.aeron.TradeEnvelope;
 import com.quantlink.fin.aeron.VenueExecutionCodec;
@@ -45,6 +46,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /**
  * Direct Aeron order path.
@@ -106,6 +108,8 @@ public final class AeronOrderGateway implements OrderGateway {
     private final Map<String, LocalPosition> positions = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<ExecutionListener> executionListeners =
         new CopyOnWriteArrayList<>();
+    private volatile Consumer<Throwable> fatalHandler = error -> {
+    };
     private final Map<String, InstrumentRule> instruments = new ConcurrentHashMap<>();
     private final Map<String, List<SessionWindow>> sessions = new ConcurrentHashMap<>();
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
@@ -270,10 +274,18 @@ public final class AeronOrderGateway implements OrderGateway {
         return () -> executionListeners.remove(listener);
     }
 
+    /** Fatal execution loss must stop the runner; it must not be swallowed. */
+    public void setFatalHandler(Consumer<Throwable> handler) {
+        if (handler != null) fatalHandler = handler;
+    }
+
     private void notifyOrderUpdate(OrderUpdateEnvelope update) {
         for (ExecutionListener listener : executionListeners) {
             try {
                 listener.onOrderUpdate(update);
+            } catch (FatalExecutionException ex) {
+                fatalHandler.accept(ex);
+                return;
             } catch (RuntimeException ex) {
                 log.error("[order] execution listener failed on order update", ex);
             }
@@ -284,6 +296,9 @@ public final class AeronOrderGateway implements OrderGateway {
         for (ExecutionListener listener : executionListeners) {
             try {
                 listener.onTrade(trade);
+            } catch (FatalExecutionException ex) {
+                fatalHandler.accept(ex);
+                return;
             } catch (RuntimeException ex) {
                 log.error("[order] execution listener failed on trade", ex);
             }

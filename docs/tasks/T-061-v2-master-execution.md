@@ -462,3 +462,7 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - runner 双重记账止血：`refreshPositions` 只做初始 bootstrap；已有非零仓位后不再
   用 gateway 快照覆盖 Portfolio。Fill 事件仍是唯一增量来源。
 - 新增 CTP trade dedup key：`venueId|tradingDay|tradeId`，避免跨日 TradeID 误杀。
+- 执行链路 fatal：新增 `FatalExecutionException` + gateway fatal handler；runner 收到
+  listener fatal 直接 halt(70)，不再吞异常继续跑。
+- wire 语义收口：`OrderUpdateV2.sequence` 明确为 stream-global；Port 的 per-order
+  filter 只拒绝同订单回退，不推断 per-order gap。

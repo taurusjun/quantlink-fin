@@ -95,6 +95,10 @@ public final class RuntimeRunnerMain {
         ConcurrentLinkedQueue<TradeEnvelope> liveFills = new ConcurrentLinkedQueue<>();
         AeronVenueExecutionPort executionPort = null;
         if (orderGateway instanceof AeronOrderGateway aeronGateway) {
+            aeronGateway.setFatalHandler(error -> {
+                log.error("[runner] fatal execution event; halting to protect position book", error);
+                Runtime.getRuntime().halt(70);
+            });
             String venueId = config.get("counterpartyId", "");
             String accountId = config.get("accountId", "");
             if (!venueId.isBlank() && !accountId.isBlank()) {
