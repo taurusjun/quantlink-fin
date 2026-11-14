@@ -469,3 +469,6 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - hot reload：版本切换前先撤旧 generation 的 working orders，再替换策略，避免新策略继承幽灵挂单。
 - risk-thread reconcile：控制面 openOrders 缺失只记录 drift，不再从本地 working book 删除，
   避免延迟快照把真实 pending exposure 清零。
+- 2026-11-14 CTP adapter 验证：把 `ctp_aeron_bridge.h` 临时同步到 190
+  `/opt/quantlink-fin-src`，用 `tools/build_ctp_aeron.sh` 编译成功（仅 SBE
+  生成代码的 memcpy 警告）；未部署，源文件已恢复。
