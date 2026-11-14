@@ -459,3 +459,6 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
   由主进程 fail-stop + 重启对账。
 - 仍未完成：CTP order sequence 的 wire 契约（当前全局递增）、真实 MD snapshot 恢复、
   runner 唯一账本与 pending 敞口、live conformance。
+- runner 双重记账止血：`refreshPositions` 只做初始 bootstrap；已有非零仓位后不再
+  用 gateway 快照覆盖 Portfolio。Fill 事件仍是唯一增量来源。
+- 新增 CTP trade dedup key：`venueId|tradingDay|tradeId`，避免跨日 TradeID 误杀。

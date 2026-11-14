@@ -405,14 +405,21 @@ public final class RuntimeRunnerMain {
     }
 
     private static void refreshPositions(Portfolio portfolio, OrderGateway orderGateway) {
+        // Bootstrap only. Once the event path has applied a fill, the
+        // gateway/venue snapshot must not overwrite the decision ledger:
+        // doing so would double-apply a fill that is also queued in liveFills.
+        boolean hasOpenPosition = portfolio.snapshot().values().stream()
+            .anyMatch(position -> position.netQty() != 0);
+        if (hasOpenPosition) {
+            return;
+        }
         try {
             List<ControlPlaneClient.Position> positions = orderGateway.positions();
-            portfolio.clearPositions();
             for (ControlPlaneClient.Position position : positions) {
                 portfolio.replacePosition(position.instrumentId(), position.netQty(), position.avgPrice());
             }
         } catch (Exception ex) {
-            log.error("[runner] position refresh failed", ex);
+            log.error("[runner] position bootstrap failed", ex);
         }
     }
 
