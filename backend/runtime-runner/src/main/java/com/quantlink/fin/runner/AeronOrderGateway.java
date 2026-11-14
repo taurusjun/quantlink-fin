@@ -855,10 +855,11 @@ public final class AeronOrderGateway implements OrderGateway {
         TradeV2Decoder trade = new TradeV2Decoder()
             .wrapAndApplyHeader(data, offset, new MessageHeaderDecoder());
         String tradeId = trade.tradeId();
-        if (tradeId != null && !tradeId.isBlank() && !seenTrades.add(tradeId)) {
+        String dedupKey = tradeDedupKey(trade, tradeId);
+        if (tradeId != null && !tradeId.isBlank() && !seenTrades.add(dedupKey)) {
             return;
         }
-        rememberTrade(tradeId);
+        rememberTrade(dedupKey);
         try {
             notifyTrade(VenueExecutionCodec.toTradeEnvelope(trade));
         } catch (RuntimeException ex) {
@@ -886,6 +887,16 @@ public final class AeronOrderGateway implements OrderGateway {
                 Math.min(current.qty(), current.filledQty() + qty),
                 current.status(), current.requestId(), current.createdAtMillis()));
         }
+    }
+
+    /**
+     * CTP TradeID is unique per trading day, not globally. Scope the dedup key
+     * by venue and trading day so a new session cannot suppress a real fill.
+     */
+    private static String tradeDedupKey(TradeV2Decoder trade, String tradeId) {
+        long millis = trade.timestamp() / 1_000_000L;
+        String day = Instant.ofEpochMilli(millis).atZone(ZONE).toLocalDate().toString();
+        return trade.counterpartyId() + "|" + day + "|" + tradeId;
     }
 
     private void applyPosition(String instrumentId, boolean buy, int qty, double price) {

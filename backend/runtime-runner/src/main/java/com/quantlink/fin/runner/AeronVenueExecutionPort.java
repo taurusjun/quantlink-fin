@@ -9,7 +9,9 @@ import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
 
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -25,6 +27,7 @@ public final class AeronVenueExecutionPort
     private final String accountId;
     private final CopyOnWriteArrayList<Registration> registrations =
         new CopyOnWriteArrayList<>();
+    private final Map<Long, Long> lastOrderSequence = new ConcurrentHashMap<>();
     private final AutoCloseable listenerRegistration;
 
     private record Registration(VenuePorts.ExecutionSink sink) {
@@ -39,6 +42,14 @@ public final class AeronVenueExecutionPort
                 @Override
                 public void onOrderUpdate(OrderUpdateEnvelope update) {
                     if (!accept(update)) return;
+                    if (update.sequence() > 0) {
+                        Long previous = lastOrderSequence.putIfAbsent(
+                            update.clientOrderId(), update.sequence());
+                        if (previous != null) {
+                            if (update.sequence() <= previous) return;
+                            lastOrderSequence.put(update.clientOrderId(), update.sequence());
+                        }
+                    }
                     for (Registration registration : registrations) {
                         registration.sink().onOrderUpdate(update);
                     }
@@ -70,9 +81,14 @@ public final class AeronVenueExecutionPort
         }
         try {
             gateway.submit(toIntent(request));
-            return new VenuePorts.OrderSubmission(request.requestId(), true);
+            return new VenuePorts.OrderSubmission(request.requestId(), true, "", false);
         } catch (Exception ex) {
-            return new VenuePorts.OrderSubmission(request.requestId(), false);
+            String reason = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+            boolean retryable = reason.contains("backpressure")
+                || reason.contains("not connected")
+                || reason.contains("disconnected")
+                || reason.contains("timeout");
+            return new VenuePorts.OrderSubmission(request.requestId(), false, reason, retryable);
         }
     }
 
@@ -82,8 +98,9 @@ public final class AeronVenueExecutionPort
         if (!accountId.equals(request.accountId())) {
             throw new IllegalArgumentException("account mismatch: " + request.accountId());
         }
-        return new VenuePorts.CancelSubmission(request.requestId(),
-            gateway.cancel(request.clientOrderId()));
+        boolean accepted = gateway.cancel(request.clientOrderId());
+        return new VenuePorts.CancelSubmission(request.requestId(), accepted,
+            accepted ? "" : "cancel publication rejected", !accepted);
     }
 
     @Override

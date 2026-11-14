@@ -402,6 +402,9 @@ private:
         std::lock_guard<std::mutex> lock(outboundMutex_);
         if (outbound_.size() >= kMaxOutbound) {
             outboundDropped_.fetch_add(1, std::memory_order_relaxed);
+            fatal_.store(true, std::memory_order_relaxed);
+            std::cerr << "[ctp-aeron] FATAL outbound queue full ("
+                      << kMaxOutbound << "); ordering process shutdown" << std::endl;
             return;
         }
         std::vector<std::uint8_t> copy(static_cast<std::size_t>(length));
@@ -422,10 +425,13 @@ private:
             }
             if (result != aeron::BACK_PRESSURED && result != aeron::NOT_CONNECTED
                 && result != aeron::ADMIN_ACTION) {
-                // Publication closed; keeping the item would wedge the queue.
-                outbound_.pop_front();
+                // Publication closed. Do not silently discard execution state:
+                // fail-stop so supervision can restart and reconcile snapshots.
                 outboundDropped_.fetch_add(1, std::memory_order_relaxed);
-                continue;
+                fatal_.store(true, std::memory_order_relaxed);
+                std::cerr << "[ctp-aeron] FATAL execution publication closed; "
+                             "ordering process shutdown" << std::endl;
+                return;
             }
             break;
         }

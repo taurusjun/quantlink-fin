@@ -26,6 +26,16 @@ public final class VenueContractGuards {
     public static final class SequenceTracker {
         private final Map<SeqKey, Long> last = new ConcurrentHashMap<>();
 
+        /**
+         * Establish a baseline for a key after a snapshot/restart. This is the
+         * only supported way to accept a first observed sequence other than 1.
+         */
+        public SequenceDecision baseline(SeqKey key, long seq) {
+            if (seq <= 0) throw new IllegalArgumentException("seq must start at 1");
+            last.put(key, seq);
+            return SequenceDecision.ACCEPT;
+        }
+
         public SequenceDecision observe(SeqKey key, long seq) {
             if (seq <= 0) throw new IllegalArgumentException("seq must start at 1");
             Long previous = last.putIfAbsent(key, seq);

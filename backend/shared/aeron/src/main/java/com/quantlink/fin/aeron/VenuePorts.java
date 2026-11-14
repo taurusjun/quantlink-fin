@@ -44,31 +44,133 @@ public final class VenuePorts {
         }
     }
 
-    public record OrderSubmission(String requestId, boolean acceptedForPublication) {
+    public record OrderSubmission(String requestId, boolean acceptedForPublication,
+                                  String reason, boolean retryable) {
+        public OrderSubmission {
+            requestId = requestId == null ? "" : requestId;
+            reason = reason == null ? "" : reason;
+        }
+
+        public OrderSubmission(String requestId, boolean acceptedForPublication) {
+            this(requestId, acceptedForPublication, "", false);
+        }
     }
 
-    public record CancelSubmission(String requestId, boolean acceptedForPublication) {
+    public record CancelSubmission(String requestId, boolean acceptedForPublication,
+                                   String reason, boolean retryable) {
+        public CancelSubmission {
+            requestId = requestId == null ? "" : requestId;
+            reason = reason == null ? "" : reason;
+        }
+
+        public CancelSubmission(String requestId, boolean acceptedForPublication) {
+            this(requestId, acceptedForPublication, "", false);
+        }
     }
 
-    public record Snapshot<T>(T value, Instant asOf, boolean stale) {
+    public record Snapshot<T>(T value, Instant asOf, boolean stale, long staleAfterMs,
+                              String tradingDay, String snapshotId, String source) {
+        public Snapshot {
+            if (asOf == null) asOf = Instant.EPOCH;
+            tradingDay = tradingDay == null ? "" : tradingDay;
+            snapshotId = snapshotId == null ? "" : snapshotId;
+            source = source == null ? "" : source;
+            staleAfterMs = Math.max(0, staleAfterMs);
+        }
+
+        /** Compatibility constructor; callers must still set stale explicitly. */
+        public Snapshot(T value, Instant asOf, boolean stale) {
+            this(value, asOf, stale, 0, "", "", "");
+        }
     }
 
-    public record AccountSnapshot(String accountId, double balance, double available, Instant asOf) {
+    public record AccountSnapshot(String venueId, String accountId, double balance,
+                                  double available, String tradingDay, String snapshotId,
+                                  String source, Instant asOf) {
+        public AccountSnapshot {
+            venueId = venueId == null ? "" : venueId;
+            accountId = accountId == null ? "" : accountId;
+            tradingDay = tradingDay == null ? "" : tradingDay;
+            snapshotId = snapshotId == null ? "" : snapshotId;
+            source = source == null ? "" : source;
+            if (asOf == null) asOf = Instant.EPOCH;
+        }
+
+        public AccountSnapshot(String accountId, double balance, double available, Instant asOf) {
+            this("", accountId, balance, available, "", "", "", asOf);
+        }
     }
 
-    public record PositionSnapshot(String accountId, String instrumentId, long longQty,
-                                   long shortQty, double avgPrice) {
+    public record PositionSnapshot(String venueId, String exchange, String accountId,
+                                   String instrumentId, long longQty, long shortQty,
+                                   long todayLong, long todayShort, long yesterdayLong,
+                                   long yesterdayShort, double avgPrice, double longAvgPrice,
+                                   double shortAvgPrice, double settlementPrice,
+                                   String environment, String snapshotId, String source,
+                                   Instant asOf) {
+        public PositionSnapshot {
+            venueId = venueId == null ? "" : venueId;
+            exchange = exchange == null ? "" : exchange;
+            accountId = accountId == null ? "" : accountId;
+            instrumentId = instrumentId == null ? "" : instrumentId;
+            environment = environment == null ? "" : environment;
+            snapshotId = snapshotId == null ? "" : snapshotId;
+            source = source == null ? "" : source;
+            if (asOf == null) asOf = Instant.EPOCH;
+        }
+
+        /** Compatibility constructor; venue/session metadata is filled by the port. */
+        public PositionSnapshot(String accountId, String instrumentId, long longQty,
+                                long shortQty, double avgPrice) {
+            this("", "", accountId, instrumentId, longQty, shortQty, 0, 0, 0, 0,
+                avgPrice, 0, 0, 0, "", "", "", Instant.EPOCH);
+        }
+
+        public long netQty() {
+            return longQty - shortQty;
+        }
     }
 
     public record VenueSession(String venueId, String accountId, String orsId,
                                long sourceSessionId, long publicationEpoch,
-                               long fencingToken, String state, Instant asOf) {
+                               long fencingToken, String tradingDay, String loginState,
+                               String settlementState, long leaseExpiryMillis,
+                               String adapterSessionId, String state, String reason,
+                               Instant asOf) {
+        public VenueSession {
+            venueId = venueId == null ? "" : venueId;
+            accountId = accountId == null ? "" : accountId;
+            orsId = orsId == null ? "" : orsId;
+            tradingDay = tradingDay == null ? "" : tradingDay;
+            loginState = loginState == null ? "" : loginState;
+            settlementState = settlementState == null ? "" : settlementState;
+            adapterSessionId = adapterSessionId == null ? "" : adapterSessionId;
+            state = state == null ? "" : state;
+            reason = reason == null ? "" : reason;
+            if (asOf == null) asOf = Instant.EPOCH;
+        }
+
+        public VenueSession(String venueId, String accountId, String orsId,
+                            long sourceSessionId, long publicationEpoch,
+                            long fencingToken, String state, Instant asOf) {
+            this(venueId, accountId, orsId, sourceSessionId, publicationEpoch, fencingToken,
+                "", "", "", 0, "", state, "", asOf);
+        }
     }
 
     public interface VenueRegistryPort {
         VenueDescriptor require(String venueId);
 
         List<VenueDescriptor> list(Capability capability);
+    }
+
+    public record MarketDataGap(String venueId, long sourceSessionId,
+                                long sourcePublicationEpoch, String exchange,
+                                String instrumentId, long expectedSeq, long actualSeq) {
+    }
+
+    public record MarketDataHealth(boolean connected, long lastEventMillis,
+                                   long gapCount, long duplicateCount, boolean stale) {
     }
 
     public interface VenueMarketDataPort {
@@ -83,6 +185,21 @@ public final class VenuePorts {
 
         default AutoCloseable subscribe(String venueId, Consumer<MarketDataEnvelope> sink) {
             return subscribe(venueId, "*", sink);
+        }
+
+        /**
+         * Optional gap notification. An implementation must stop delivering
+         * the affected instrument after a gap until an explicit snapshot/reset
+         * is applied; it must not silently continue.
+         */
+        default AutoCloseable subscribe(String venueId, String instrumentId,
+                                        Consumer<MarketDataEnvelope> sink,
+                                        Consumer<MarketDataGap> gapSink) {
+            return subscribe(venueId, instrumentId, sink);
+        }
+
+        default MarketDataHealth health(String venueId) {
+            return new MarketDataHealth(false, 0, 0, 0, true);
         }
     }
 

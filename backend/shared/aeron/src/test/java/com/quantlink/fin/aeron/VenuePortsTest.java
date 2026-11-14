@@ -88,6 +88,23 @@ class VenuePortsTest {
     }
 
     @Test
+    void fullPositionSnapshotCarriesTodayYesterdayAndSource() {
+        Instant asOf = Instant.parse("2026-11-14T01:00:00Z");
+        VenuePorts.PositionSnapshot position = new VenuePorts.PositionSnapshot(
+            "SIMNOW", "SHFE", "TEST-001", "au2612", 3, 1, 2, 0, 1, 1,
+            918.4, 918.2, 919.0, 917.8, "SHADOW", "snap-1", "CTP", asOf);
+        assertEquals(2, position.netQty());
+        assertEquals(2, position.todayLong());
+        assertEquals(1, position.yesterdayShort());
+        assertEquals("CTP", position.source());
+        VenuePorts.Snapshot<VenuePorts.PositionSnapshot> snapshot =
+            new VenuePorts.Snapshot<>(position, asOf, false, 15_000,
+                "2026-11-14", "snap-1", "CTP");
+        assertEquals(15_000, snapshot.staleAfterMs());
+        assertEquals("2026-11-14", snapshot.tradingDay());
+    }
+
+    @Test
     void healthPortExposesSessionAndFencing() {
         VenuePorts.VenueHealthPort port = (venueId, accountId, orsId) ->
             new VenuePorts.VenueSession(venueId, accountId, orsId, 77, 3, 1001,

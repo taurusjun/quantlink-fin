@@ -442,3 +442,20 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
   `:backend:sim-venue:test`、`:backend:replay-gateway:test` 全部通过；
   CTP order/trade 录制帧、Aeron venue market-data port、SimVenue/Replay 现有 conformance 均绿。
 - 仍待 live 验收：真实 CTP MD 录制帧、跨进程 SimVenue/Replay envelope 抓包、24h soak。
+
+## 9. 2026-11-14 Ports P0 修复（第一批）
+
+- `Snapshot` 增加 `staleAfterMs/tradingDay/snapshotId/source`；`PositionSnapshot`
+  补齐 today/yesterday、long/short avg、settlement、venue/exchange/environment/source/asOf；
+  `VenueSession` 补齐 login/settlement/lease/adapterSession/reason。
+- `ControlPlaneVenueAccountPort` 不再用 `Instant.now()` 伪造 asOf；位置时间取
+  `strategy_positions.updated_at`，缺字段/超时返回 stale。
+- `AeronVenueMarketDataPort` 增加 gap/health；gap 后阻塞该 key，必须 `resetGap`
+  才能恢复；首个 seq 作为基线，避免重启必然 WARMUP。
+- `AeronMarketData` 删除 Aeron 路径的 HTTP fallback，禁止双源。
+- `AeronVenueExecutionPort` 返回结构化 submit/cancel 结果（reason/retryable），
+  并按 clientOrderId 做 monotonic sequence 过滤。
+- CTP adapter outbound 满/执行 publication closed 不再静默丢：置 fatal 并记录，
+  由主进程 fail-stop + 重启对账。
+- 仍未完成：CTP order sequence 的 wire 契约（当前全局递增）、真实 MD snapshot 恢复、
+  runner 唯一账本与 pending 敞口、live conformance。
