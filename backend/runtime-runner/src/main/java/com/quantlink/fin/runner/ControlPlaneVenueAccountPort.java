@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Snapshot-only VenueAccountPort backed by the control plane. It preserves the
- * source timestamps and exposes stale explicitly; it never fabricates "now" as
- * the venue snapshot time.
+ * Snapshot-only VenueAccountPort backed by the account/venue projection
+ * (positions table), not the strategy-ledger projection. It is intended for
+ * bootstrap/reconciliation and drain; it is never a hot-path source.
  */
 public final class ControlPlaneVenueAccountPort implements VenuePorts.VenueAccountPort {
     private static final long DEFAULT_STALE_AFTER_MS = 15_000;
@@ -30,28 +30,30 @@ public final class ControlPlaneVenueAccountPort implements VenuePorts.VenueAccou
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public VenuePorts.Snapshot<VenuePorts.AccountSnapshot> account(String requestVenue,
                                                                    String requestAccount) {
         requireIdentity(requestVenue, requestAccount);
         try {
-            Map<String, Object> snapshot = client.riskSnapshot();
-            Object available = snapshot.get("available");
-            Instant asOf = instant(snapshot.get("serverTime"), Instant.now());
-            boolean stale = available == null;
+            Map<String, Object> response = client.accountSnapshot(accountId);
+            Object accountValue = response.get("account");
+            if (!(accountValue instanceof Map<?, ?> account)) {
+                return staleAccount();
+            }
+            Instant asOf = instant(response.get("serverTime"), Instant.EPOCH);
+            boolean stale = asOf.equals(Instant.EPOCH)
+                || Instant.now().minusMillis(DEFAULT_STALE_AFTER_MS).isAfter(asOf);
+            String tradingDay = tradingDay(response);
             VenuePorts.AccountSnapshot value = new VenuePorts.AccountSnapshot(
-                venueId, accountId, 0,
-                available instanceof Number number ? number.doubleValue() : 0,
-                string(snapshot.get("tradingDayLabel")),
-                string(snapshot.get("serverTime")),
-                "CONTROL_PLANE", asOf);
+                venueId, accountId,
+                doubleValue(account.get("balance")),
+                doubleValue(account.get("available")),
+                tradingDay,
+                String.valueOf(asOf.toEpochMilli()),
+                "ACCOUNT_POSITION", asOf);
             return new VenuePorts.Snapshot<>(value, asOf, stale, DEFAULT_STALE_AFTER_MS,
-                value.tradingDay(), value.snapshotId(), "CONTROL_PLANE");
+                tradingDay, value.snapshotId(), "ACCOUNT_POSITION");
         } catch (Exception ex) {
-            Instant asOf = Instant.now();
-            return new VenuePorts.Snapshot<>(
-                new VenuePorts.AccountSnapshot(venueId, accountId, 0, 0, "", "", "CONTROL_PLANE",
-                    asOf), asOf, true, DEFAULT_STALE_AFTER_MS, "", "", "CONTROL_PLANE");
+            return staleAccount();
         }
     }
 
@@ -60,53 +62,61 @@ public final class ControlPlaneVenueAccountPort implements VenuePorts.VenueAccou
         String requestVenue, String requestAccount) {
         requireIdentity(requestVenue, requestAccount);
         try {
-            Map<String, Object> snapshot = client.riskSnapshot();
-            Object raw = snapshot.get("positions");
+            Map<String, Object> response = client.accountSnapshot(accountId);
+            Object raw = response.get("positions");
             if (!(raw instanceof List<?> rows)) {
-                return stalePositions(instant(snapshot.get("serverTime"), Instant.now()));
+                return stalePositions();
             }
-            Instant now = Instant.now();
-            Instant latest = Instant.EPOCH;
-            boolean stale = false;
+            Instant asOf = instant(response.get("serverTime"), Instant.EPOCH);
+            boolean stale = asOf.equals(Instant.EPOCH)
+                || Instant.now().minusMillis(DEFAULT_STALE_AFTER_MS).isAfter(asOf);
+            String tradingDay = tradingDay(response);
             List<VenuePorts.PositionSnapshot> out = new ArrayList<>();
             for (Object item : rows) {
                 if (!(item instanceof Map<?, ?> row)) continue;
-                Instant asOf = instant(row.get("updated_at"), Instant.EPOCH);
-                if (asOf.isAfter(latest)) latest = asOf;
-                if (asOf.equals(Instant.EPOCH)
-                    || now.minusMillis(DEFAULT_STALE_AFTER_MS).isAfter(asOf)) {
-                    stale = true;
-                }
+                Instant positionAsOf = instant(row.get("updated_at"), Instant.EPOCH);
                 out.add(new VenuePorts.PositionSnapshot(
-                    string(row.get("counterparty_id")).isBlank() ? venueId
-                        : string(row.get("counterparty_id")),
+                    venueId,
                     string(row.get("exchange")),
                     string(row.get("account_id")).isBlank() ? accountId
                         : string(row.get("account_id")),
                     string(row.get("instrument_id")),
                     longValue(row.get("long_qty")), longValue(row.get("short_qty")),
                     longValue(row.get("today_long")), longValue(row.get("today_short")),
-                    longValue(row.get("yesterday_long")), longValue(row.get("yesterday_short")),
-                    doubleValue(row.get("avg_price")), doubleValue(row.get("long_avg_price")),
+                    longValue(row.get("yesterday_long")),
+                    longValue(row.get("yesterday_short")),
+                    doubleValue(row.get("avg_price")),
+                    doubleValue(row.get("long_avg_price")),
                     doubleValue(row.get("short_avg_price")),
-                    doubleValue(row.get("settlement_price")),
-                    string(row.get("environment")), string(row.get("snapshot_id")),
-                    string(row.get("source")).isBlank() ? "STRATEGY_LEDGER"
-                        : string(row.get("source")),
-                    asOf));
+                    0, "SHADOW", "", "ACCOUNT_POSITION", positionAsOf));
             }
-            if (latest.equals(Instant.EPOCH)) latest = instant(snapshot.get("serverTime"), now);
-            return new VenuePorts.Snapshot<>(List.copyOf(out), latest, stale,
-                DEFAULT_STALE_AFTER_MS, string(snapshot.get("tradingDayLabel")),
-                String.valueOf(latest.toEpochMilli()), "STRATEGY_LEDGER");
+            return new VenuePorts.Snapshot<>(List.copyOf(out), asOf, stale,
+                DEFAULT_STALE_AFTER_MS, tradingDay,
+                String.valueOf(asOf.toEpochMilli()), "ACCOUNT_POSITION");
         } catch (Exception ex) {
-            return stalePositions(Instant.now());
+            return stalePositions();
         }
     }
 
-    private VenuePorts.Snapshot<List<VenuePorts.PositionSnapshot>> stalePositions(Instant asOf) {
-        return new VenuePorts.Snapshot<>(List.of(), asOf, true, DEFAULT_STALE_AFTER_MS,
-            "", "", "STRATEGY_LEDGER");
+    private VenuePorts.Snapshot<VenuePorts.AccountSnapshot> staleAccount() {
+        Instant asOf = Instant.EPOCH;
+        VenuePorts.AccountSnapshot value = new VenuePorts.AccountSnapshot(
+            venueId, accountId, 0, 0, "", "", "ACCOUNT_POSITION", asOf);
+        return new VenuePorts.Snapshot<>(value, asOf, true, DEFAULT_STALE_AFTER_MS,
+            "", "", "ACCOUNT_POSITION");
+    }
+
+    private VenuePorts.Snapshot<List<VenuePorts.PositionSnapshot>> stalePositions() {
+        return new VenuePorts.Snapshot<>(List.of(), Instant.EPOCH, true,
+            DEFAULT_STALE_AFTER_MS, "", "", "ACCOUNT_POSITION");
+    }
+
+    private static String tradingDay(Map<String, Object> response) {
+        Object pnl = response.get("accountPnl");
+        if (pnl instanceof Map<?, ?> map && map.get("trading_day") != null) {
+            return String.valueOf(map.get("trading_day"));
+        }
+        return "";
     }
 
     private void requireIdentity(String requestVenue, String requestAccount) {

@@ -282,6 +282,7 @@ public class StrategyCenterController {
         result.put("unassigned", rows(mapper.listUnassigned(List.of(id))));
         result.put("accountPnl", accountPnl);
         result.put("pnlAttribution", attribution);
+        result.put("serverTime", System.currentTimeMillis());
         result.put("summary", Map.of(
             "accountNet", accountNet,
             "strategyNet", strategyNet,

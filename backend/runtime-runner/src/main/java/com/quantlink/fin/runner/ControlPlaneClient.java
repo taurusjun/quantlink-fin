@@ -121,6 +121,21 @@ public final class ControlPlaneClient {
             .toList();
     }
 
+    /**
+     * Account/venue truth snapshot (account positions, not the strategy-ledger
+     * projection). Used for bootstrap/reconciliation and drain flat checks.
+     */
+    public Map<String, Object> accountSnapshot(String accountId)
+            throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/strategy-center/accounts/"
+            + encode(accountId));
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("account snapshot HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS2);
+    }
+
     public Map<String, Object> submit(OrderIntent intent) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("strategyId", intent.strategyId());

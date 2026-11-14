@@ -313,6 +313,7 @@
         SELECT p.account_id, p.instrument_id, i.exchange, i.multiplier,
                p.long_qty, p.short_qty, p.today_long, p.today_short,
                p.yesterday_long, p.yesterday_short, p.avg_price,
+               p.long_avg_price, p.short_avg_price, p.updated_at,
                (p.long_qty - p.short_qty) AS account_net,
                COALESCE((
                    SELECT sum(sp.long_qty - sp.short_qty)

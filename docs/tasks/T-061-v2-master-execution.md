@@ -472,3 +472,7 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - 2026-11-14 CTP adapter 验证：把 `ctp_aeron_bridge.h` 临时同步到 190
   `/opt/quantlink-fin-src`，用 `tools/build_ctp_aeron.sh` 编译成功（仅 SBE
   生成代码的 memcpy 警告）；未部署，源文件已恢复。
+- M0a 进展：新增 `/strategy-center/accounts/{id}` 的 `serverTime` 与 `updated_at` 透出；
+  `ControlPlaneVenueAccountPort` 改读 account/venue 位置真值（positions），不再读
+  strategy ledger 投影；缺 serverTime/位置列表返回 stale，不使用 Instant.now 伪造。
+  仍待：requestSeq、registry 默认值清理、真实 account position stream。
