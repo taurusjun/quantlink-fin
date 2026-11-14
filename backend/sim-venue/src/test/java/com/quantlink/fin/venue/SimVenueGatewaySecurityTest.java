@@ -41,7 +41,7 @@ class SimVenueGatewaySecurityTest {
                 "SIMVENUE-SECURITY", "TEST-ACCOUNT", "AGENT-1", 7,
                 channel, 4120, channel, 4121,
                 channel, 4122, channel, 4123,
-                channel, 1001, 2014, 2018,
+                channel, 1001, 2014, 2018, 4120,
                 temp.resolve("snapshot.json"), temp.resolve("journal.jsonl"),
                 temp.resolve("health.json"));
 

@@ -55,6 +55,7 @@ public final class SimVenueGateway implements AutoCloseable {
         int mdStream,
         int positionStream,
         int accountStream,
+        int sessionStream,
         Path snapshotFile,
         Path journalFile,
         Path healthFile
@@ -70,9 +71,12 @@ public final class SimVenueGateway implements AutoCloseable {
     private final Publication orderUpdates;
     private final Publication trades;
     private final Publication positionSnapshots;
+    private final Publication sessionSnapshots;
     private final AccountSnapshotPublisher accountSnapshots;
     private long lastAccountSnapshotAt;
     private long lastPositionSnapshotAt;
+    private long lastSessionSnapshotAt;
+    private final long publicationEpoch = System.currentTimeMillis();
     private final UnsafeBuffer buffer = new UnsafeBuffer(new byte[8192]);
     private final BusySpinIdleStrategy idle = new BusySpinIdleStrategy();
     private static final int RECENT_ORDER_LIMIT = 10_000;
@@ -117,6 +121,8 @@ public final class SimVenueGateway implements AutoCloseable {
         this.accountSnapshots = new AccountSnapshotPublisher(aeron, AeronStreams.CHANNEL,
             config.accountStream() > 0 ? config.accountStream()
                 : AeronStreams.SIMVENUE_ACCOUNT_SNAPSHOT);
+        this.sessionSnapshots = aeron.addPublication(AeronStreams.CHANNEL,
+            config.sessionStream() > 0 ? config.sessionStream() : 4120);
         seedRecentOrders();
     }
 
@@ -157,6 +163,7 @@ public final class SimVenueGateway implements AutoCloseable {
         writeHealth();
         publishAccountSnapshot();
         publishPositionSnapshot();
+        publishSessionSnapshot();
         return work + orders[0] + cancels[0];
     }
 
@@ -211,6 +218,43 @@ public final class SimVenueGateway implements AutoCloseable {
             .snapshotId(snapshotId)
             .source(com.quantlink.fin.sbe.DataSource.SIM);
         positionSnapshots.offer(buffer, 0, end.encodedLength());
+    }
+
+    private void publishSessionSnapshot() {
+        long now = System.currentTimeMillis();
+        if (now - lastSessionSnapshotAt < 1000) return;
+        lastSessionSnapshotAt = now;
+        long nowNanos = now * 1_000_000L;
+        com.quantlink.fin.sbe.VenueSessionEncoder encoder =
+            new com.quantlink.fin.sbe.VenueSessionEncoder()
+                .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
+                .counterpartyId(config.venueId())
+                .accountId(config.accountId())
+                .orsId(config.agentId() == null || config.agentId().isBlank()
+                    ? config.venueId() : config.agentId())
+                .sourceSessionId(Math.max(1, config.fencingToken()))
+                .sourcePublicationEpoch(publicationEpoch)
+                .fencingToken(config.fencingToken())
+                .tradingDay(java.time.LocalDate.now()
+                    .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE))
+                .loginState(com.quantlink.fin.sbe.GatewayState.UP)
+                .settlementState(com.quantlink.fin.sbe.SettlementState.NONE)
+                .leaseExpiry(0)
+                .adapterSessionId("sim-venue-" + config.accountId())
+                .state(com.quantlink.fin.sbe.VenueSessionState.READY)
+                .reason("")
+                .timestamp(nowNanos);
+        var seqs = encoder.lastSeqByStreamCount(6);
+        seqs.next().streamId(config.orderStream()).lastSeq(updateSequence.get() / 1_000_000L);
+        seqs.next().streamId(config.updateStream()).lastSeq(updateSequence.get());
+        seqs.next().streamId(config.tradeStream()).lastSeq(tradesFilled);
+        seqs.next().streamId(config.positionStream()).lastSeq(0);
+        seqs.next().streamId(config.accountStream()).lastSeq(0);
+        seqs.next().streamId(config.sessionStream()).lastSeq(0);
+        long result = sessionSnapshots.offer(buffer, 0, encoder.encodedLength());
+        if (result < 0) {
+            log.warn("[sim-venue] session snapshot offer failed: {}", result);
+        }
     }
 
     private void publishAccountSnapshot() {

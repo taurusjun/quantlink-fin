@@ -28,6 +28,7 @@ ExecStart=/opt/quantlink-fin/sim-venue/bin/sim-venue \
   --md-stream ${QF_SIM_VENUE_MD_STREAM} \
   --position-stream ${QF_SIM_VENUE_POSITION_STREAM} \
   --account-stream ${QF_SIM_VENUE_ACCOUNT_STREAM} \
+  --session-stream ${QF_SIM_VENUE_SESSION_STREAM} \
   --snapshot-file ${QF_SIM_VENUE_STATE_DIR}/snapshot.json \
   --journal-file ${QF_SIM_VENUE_STATE_DIR}/journal.jsonl \
   --health-file ${QF_SIM_VENUE_STATE_DIR}/health.json

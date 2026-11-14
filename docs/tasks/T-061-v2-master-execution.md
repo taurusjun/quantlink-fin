@@ -479,3 +479,6 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - M0a-1 groundwork：新增 `ors_instances.session_channel/session_stream`（4100/4110/4120
   测试分配）、`VenueSessionCodec`、`AeronVenueSessionPort`。CTP adapter 发布点尚未接，
   需要 `--session-stream/--ors-id` 参数和部署窗口；tradingDay 仍未进入 TradeEnvelope。
+- 2026-11-14 VenueSession 验证：SimVenue 新增 `--session-stream 4120` 并在 4120 成功发布
+  `SIMVENUE / tradingDay=20261114 / READY / 6 streams`；CTP adapter 因非交易时段登录失败，
+  已回滚旧二进制，待交易时段再验证。session_stream migration 已应用到 190 shadow。
