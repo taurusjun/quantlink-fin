@@ -466,3 +466,4 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
   listener fatal 直接 halt(70)，不再吞异常继续跑。
 - wire 语义收口：`OrderUpdateV2.sequence` 明确为 stream-global；Port 的 per-order
   filter 只拒绝同订单回退，不推断 per-order gap。
+- hot reload：版本切换前先撤旧 generation 的 working orders，再替换策略，避免新策略继承幽灵挂单。

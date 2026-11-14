@@ -231,6 +231,10 @@ public final class RuntimeRunnerMain {
                             controlPlane.reportHotState(runtimeInstanceId, next.strategyId(),
                                 loadedVersion.get(), next.version(), next.fingerprint(), "PENDING");
                             Strategy replacement = StrategyFactory.create(next);
+                            // Build first, then cancel the old generation's working
+                            // orders before swapping; otherwise the new strategy can
+                            // inherit ghost exposure.
+                            cancelWorkingOrders(orderGateway);
                             // Build first, then swap under the engine lock. The old
                             // strategy is stopped and the new one starts in memory.
                             engine.replaceStrategies(List.of(replacement));
@@ -392,6 +396,15 @@ public final class RuntimeRunnerMain {
             log.error("[runner] drain timeout strategy=" + config.strategyId());
         } catch (Exception ex) {
             log.error("[runner] drain failed", ex);
+        }
+    }
+
+    private static void cancelWorkingOrders(OrderGateway gateway) {
+        for (Map<String, Object> order : gateway.openOrders()) {
+            Object id = order.get("client_order_id");
+            if (id instanceof Number number && number.longValue() > 0) {
+                gateway.cancel(number.longValue());
+            }
         }
     }
 
