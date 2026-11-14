@@ -480,6 +480,12 @@ public:
         return state_.load();
     }
 
+    std::string tradingDay() const override {
+        if (trader_ == nullptr) return "";
+        const char* day = trader_->GetTradingDay();
+        return day == nullptr ? "" : std::string(day);
+    }
+
     void setReportHandler(ReportHandler handler) override {
         orderHandler_ = std::move(handler);
     }

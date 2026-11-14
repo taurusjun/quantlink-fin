@@ -33,6 +33,10 @@
 #include "quantlink_fin_sbe/OrderUpdateV2.h"
 #include "quantlink_fin_sbe/PositionSnapshotV2.h"
 #include "quantlink_fin_sbe/TradeV2.h"
+#include "quantlink_fin_sbe/VenueSession.h"
+#include "quantlink_fin_sbe/GatewayState.h"
+#include "quantlink_fin_sbe/SettlementState.h"
+#include "quantlink_fin_sbe/VenueSessionState.h"
 
 namespace qf {
 
@@ -64,13 +68,19 @@ public:
                    std::string positionChannel = "aeron:ipc",
                    std::string accountChannel = "aeron:ipc",
                    std::string orderSnapshotChannel = "aeron:ipc",
-                   std::string tradeSnapshotChannel = "aeron:ipc")
+                   std::string tradeSnapshotChannel = "aeron:ipc",
+                   int sessionStream = 4100,
+                   std::string sessionChannel = "aeron:ipc",
+                   std::string orsId = "")
         : session_(session), agentId_(std::move(agentId)),
           boundAccount_(std::move(boundAccount)),
           venueId_(std::move(venueId)), environment_(std::move(environment)),
           publicationEpoch_(epochNanos()),
-          expectedFencingToken_(expectedFencingToken) {
+          expectedFencingToken_(expectedFencingToken), orsId_(std::move(orsId)) {
         loadOrderSequence();
+        if (orsId_.empty()) orsId_ = agentId_;
+        mdStream_ = mdStream; orderStream_ = orderStream; updateStream_ = updateStream;
+        tradeStream_ = tradeStream; positionStream_ = positionStream; accountStream_ = accountStream;
         aeron::Context context;
         context.aeronDir(dir);
         context.preTouchMappedMemory(true);
@@ -94,6 +104,7 @@ public:
             aeron_->addPublication(orderSnapshotChannel, orderSnapshotStream));
         tradeSnapshotPub_ = findPublication(
             aeron_->addPublication(tradeSnapshotChannel, tradeSnapshotStream));
+        sessionPub_ = findPublication(aeron_->addPublication(sessionChannel, sessionStream));
 
         session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
         session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
@@ -102,7 +113,9 @@ public:
                   << " accountStream=" << accountStream
                   << " positionStream=" << positionStream
                   << " orderSnapshotStream=" << orderSnapshotStream
-                  << " tradeSnapshotStream=" << tradeSnapshotStream << std::endl;
+                  << " tradeSnapshotStream=" << tradeSnapshotStream
+                  << " sessionStream=" << sessionStream << std::endl;
+        publishSession();
     }
 
     void publishPositions(const std::string& accountId, const std::vector<PositionSnapshot>& positions) {
@@ -255,6 +268,7 @@ public:
 
     void poll() {
         drainOutbound();
+        publishSessionIfDue();
         flushSequenceIfDirty();
         session_.flushOrderMetaIfDirty();
         reportDrops();
@@ -353,6 +367,68 @@ public:
     }
 
     bool fatal() const { return fatal_.load(std::memory_order_relaxed); }
+
+    void publishSession() {
+        if (!sessionPub_) return;
+        const std::string day = session_.tradingDay();
+        if (day.empty()) {
+            return; // session not READY or CTP has not assigned a trading day
+        }
+        alignas(64) char storage[65536];
+        std::memset(storage, 0, sizeof(storage));
+        aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        quantlink_fin_sbe::VenueSession message;
+        message.wrapAndApplyHeader(storage, 0, sizeof(storage))
+            .putCounterpartyId(venueId_)
+            .putAccountId(boundAccount_)
+            .putOrsId(orsId_.empty() ? agentId_ : orsId_)
+            .sourceSessionId(currentSourceSessionId())
+            .sourcePublicationEpoch(publicationEpoch_)
+            .fencingToken(static_cast<std::uint64_t>(expectedFencingToken_))
+            .putTradingDay(day)
+            .loginState(loginState())
+            .settlementState(quantlink_fin_sbe::SettlementState::NONE)
+            .leaseExpiry(0)
+            .putAdapterSessionId(std::to_string(currentSourceSessionId()))
+            .state(venueSessionState())
+            .putReason("")
+            .timestamp(epochNanos());
+        auto &seqs = message.lastSeqByStreamCount(6);
+        seqs.next().streamId(static_cast<std::uint64_t>(mdStream_)).lastSeq(0);
+        seqs.next().streamId(static_cast<std::uint64_t>(orderStream_))
+            .lastSeq(orderEventSequence_.load(std::memory_order_relaxed));
+        seqs.next().streamId(static_cast<std::uint64_t>(updateStream_))
+            .lastSeq(orderEventSequence_.load(std::memory_order_relaxed));
+        seqs.next().streamId(static_cast<std::uint64_t>(tradeStream_)).lastSeq(0);
+        seqs.next().streamId(static_cast<std::uint64_t>(positionStream_)).lastSeq(0);
+        seqs.next().streamId(static_cast<std::uint64_t>(accountStream_)).lastSeq(0);
+        offer(*sessionPub_, buffer, message.encodedLength() + 8);
+        lastSessionPublish_ = std::chrono::steady_clock::now();
+    }
+
+    void publishSessionIfDue() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastSessionPublish_ < std::chrono::seconds(5)) return;
+        publishSession();
+    }
+
+    quantlink_fin_sbe::GatewayState::Value loginState() const {
+        switch (session_.state()) {
+            case SessionState::READY: return quantlink_fin_sbe::GatewayState::UP;
+            case SessionState::AUTHENTICATED: return quantlink_fin_sbe::GatewayState::UP;
+            case SessionState::CONNECTING: return quantlink_fin_sbe::GatewayState::CONNECTING;
+            default: return quantlink_fin_sbe::GatewayState::DOWN;
+        }
+    }
+
+    quantlink_fin_sbe::VenueSessionState::Value venueSessionState() const {
+        switch (session_.state()) {
+            case SessionState::READY: return quantlink_fin_sbe::VenueSessionState::READY;
+            case SessionState::AUTHENTICATED:
+            case SessionState::CONNECTING: return quantlink_fin_sbe::VenueSessionState::STARTING;
+            default: return quantlink_fin_sbe::VenueSessionState::LOST;
+        }
+    }
 
     void close() {
         if (closing_.exchange(true, std::memory_order_acq_rel)) return;
@@ -628,12 +704,21 @@ private:
     std::shared_ptr<aeron::Publication> accountPub_;
     std::shared_ptr<aeron::Publication> orderSnapshotPub_;
     std::shared_ptr<aeron::Publication> tradeSnapshotPub_;
+    std::shared_ptr<aeron::Publication> sessionPub_;
     std::shared_ptr<aeron::Subscription> orderSub_;
     std::shared_ptr<aeron::Subscription> cancelSub_;
     std::string agentId_;
     std::string boundAccount_;
     std::string venueId_;
     std::string environment_;
+    std::string orsId_;
+    int mdStream_{};
+    int orderStream_{};
+    int updateStream_{};
+    int tradeStream_{};
+    int positionStream_{};
+    int accountStream_{};
+    std::chrono::steady_clock::time_point lastSessionPublish_{};
     std::uint64_t publicationEpoch_{0};
     std::mutex mdSeqMutex_;
     std::map<std::string, std::uint64_t> mdSeqByInstrument_;

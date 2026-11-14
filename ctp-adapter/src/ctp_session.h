@@ -206,6 +206,11 @@ public:
     virtual std::vector<TradeSnapshot> queryTrades() {
         return {};
     }
+    /**
+     * Venue trading day, from the CTP trader API after login. Empty means the
+     * session is not ready to attribute fills/dedup.
+     */
+    virtual std::string tradingDay() const { return ""; }
     virtual SessionState state() const = 0;
 
     /** CTP FrontID/SessionID or a synthetic value; used as sourceSessionId. */

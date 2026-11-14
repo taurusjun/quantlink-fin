@@ -80,7 +80,7 @@ bool containsTime(const std::string& times, const std::string& hhmm) {
 void usage() {
     std::cout << "usage: qf-ctp-adapter --config <ors_server.cfg> [--simulate] "
                  "[--instrument au2612] [--instrument ag2612] "
-                 "[--venue-id SIMNOW] [--md-stream 1100]\n";
+                 "[--venue-id SIMNOW] [--md-stream 1100] [--session-stream 4100] [--ors-id ...]\n";
 }
 
 }  // namespace
@@ -105,6 +105,8 @@ int main(int argc, char** argv) {
     int accountStream = 2007;
     int orderSnapshotStream = 2008;
     int tradeSnapshotStream = 2009;
+    int sessionStream = 4100;
+    std::string orsId;
     std::string venueId;
     std::string environment = "SHADOW";
     std::string mdChannel = "aeron:ipc";
@@ -194,6 +196,10 @@ int main(int argc, char** argv) {
             orderSnapshotStream = std::atoi(argv[++i]);
         } else if (arg == "--trade-snapshot-stream" && i + 1 < argc) {
             tradeSnapshotStream = std::atoi(argv[++i]);
+        } else if (arg == "--session-stream" && i + 1 < argc) {
+            sessionStream = std::atoi(argv[++i]);
+        } else if (arg == "--ors-id" && i + 1 < argc) {
+            orsId = argv[++i];
         } else if (arg == "--position-interval" && i + 1 < argc) {
             positionIntervalSeconds = std::atoi(argv[++i]);
         } else if (arg == "--md-query-interval" && i + 1 < argc) {
@@ -380,7 +386,8 @@ int main(int argc, char** argv) {
                 orderSnapshotStream, tradeSnapshotStream,
                 venueId, environment,
                 mdChannel, orderChannel, cancelChannel, updateChannel, tradeChannel,
-                positionChannel, accountChannel, orderSnapshotChannel, tradeSnapshotChannel);
+                positionChannel, accountChannel, orderSnapshotChannel, tradeSnapshotChannel,
+                sessionStream, "aeron:ipc", orsId);
             if (!skipMd && !instruments.empty()) {
                 // Seed the control plane with the venue's last depth snapshot after
                 // a restart/close; live OnRtnDepthMarketData updates follow.
