@@ -1095,13 +1095,20 @@ public final class AeronOrderGateway implements OrderGateway {
                 active.add(longValue(row.get("client_order_id"), 0));
             }
             long now = System.currentTimeMillis();
-            orders.entrySet().removeIf(entry -> {
+            // The control plane can lag or miss a snapshot. Never delete a
+            // local working order merely because it is absent remotely: doing
+            // so hides real pending exposure. Report drift only; terminal
+            // state must come from the venue/order events.
+            for (Map.Entry<Long, LocalOrder> entry : orders.entrySet()) {
                 LocalOrder order = entry.getValue();
-                return !isTerminal(order.status())
+                if (!isTerminal(order.status())
                     && !"CANCEL_REQUESTED".equals(order.status())
                     && now - order.createdAtMillis() > 10_000
-                    && !active.contains(order.id());
-            });
+                    && !active.contains(order.id())) {
+                    log.warn("[order] open-order drift clientOrderId=" + order.id()
+                        + " status=" + order.status() + " (local book kept)");
+                }
+            }
         } catch (Exception ex) {
             log.error("[order] open-order reconcile failed", ex);
         }
