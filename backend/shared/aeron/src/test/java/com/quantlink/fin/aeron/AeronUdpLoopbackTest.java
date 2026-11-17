@@ -26,10 +26,12 @@ class AeronUdpLoopbackTest {
         try (MediaDriver driverA = MediaDriver.launchEmbedded(new MediaDriver.Context()
                 .aeronDirectoryName(dirA.toString())
                 .dirDeleteOnStart(true)
+                .dirDeleteOnShutdown(true)
                 .threadingMode(ThreadingMode.DEDICATED));
              MediaDriver driverB = MediaDriver.launchEmbedded(new MediaDriver.Context()
                 .aeronDirectoryName(dirB.toString())
                 .dirDeleteOnStart(true)
+                .dirDeleteOnShutdown(true)
                 .threadingMode(ThreadingMode.DEDICATED));
              Aeron a = Aeron.connect(new Aeron.Context().aeronDirectoryName(dirA.toString()));
              Aeron b = Aeron.connect(new Aeron.Context().aeronDirectoryName(dirB.toString()));

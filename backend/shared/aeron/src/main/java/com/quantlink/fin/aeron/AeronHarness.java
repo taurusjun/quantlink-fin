@@ -12,6 +12,7 @@ public final class AeronHarness implements AutoCloseable {
     public AeronHarness() {
         this.driver = MediaDriver.launchEmbedded(new MediaDriver.Context()
             .dirDeleteOnStart(true)
+                .dirDeleteOnShutdown(true)
             .threadingMode(ThreadingMode.DEDICATED));
         this.aeron = Aeron.connect(new Aeron.Context()
             .aeronDirectoryName(driver.aeronDirectoryName())

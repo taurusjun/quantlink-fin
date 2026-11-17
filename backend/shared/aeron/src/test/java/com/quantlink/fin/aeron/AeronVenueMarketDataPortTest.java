@@ -25,6 +25,7 @@ class AeronVenueMarketDataPortTest {
         try (MediaDriver driver = MediaDriver.launchEmbedded(new MediaDriver.Context()
                 .aeronDirectoryName(temp.resolve("driver").toString())
                 .dirDeleteOnStart(true)
+                .dirDeleteOnShutdown(true)
                 .threadingMode(ThreadingMode.DEDICATED));
              Aeron aeron = Aeron.connect(new Aeron.Context()
                  .aeronDirectoryName(temp.resolve("driver").toString()));
