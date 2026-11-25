@@ -67,7 +67,7 @@ public final class ExecutionOffsetPolicy {
         if (qty <= totalCloseable) {
             return new Resolution("CLOSE", false,
                 "单笔不拆单：需要 " + qty + "，今 " + todayCloseable + "，昨 " + yesterdayCloseable
-                    + "；请启用 SPLIT 或分两笔平仓");
+                    + "；请分两笔平仓");
         }
         return new Resolution("CLOSE", false,
             "今昨合计可平不足：需要 " + qty + "，今 " + todayCloseable + "，昨 " + yesterdayCloseable);
