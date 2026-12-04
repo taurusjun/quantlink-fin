@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-CTP_HOME="${CTP_HOME:-/opt/finrobot/ors/third_party/ctp/linux}"
+CTP_HOME="${CTP_HOME:-$ROOT/third_party/ctp/linux}"
 if [ ! -f "$CTP_HOME/include/ThostFtdcTraderApi.h" ]; then
   echo "CTP headers not found under $CTP_HOME" >&2
   exit 1

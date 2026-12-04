@@ -23,16 +23,18 @@ PRODUCTION_MODE = 1
 ## 当前状态
 
 - `--simulate`：非交易时间/CI 用；先运行 `bash tools/build_aeron_cpp.sh`，不需要 CTP SDK。
-- 实盘 CTP：需要 Linux + CTP SDK；SDK 不在仓库内。
+- 实盘 CTP：需要 Linux；Linux x86-64 SDK v6.7.11 已随仓库放在 `third_party/ctp/linux`。
 
 ## 实盘编译（Linux）
 
-只编 CTP（不带 Aeron bridge）：
+CTP live 兼容脚本（实际依赖 Aeron，产物 `qf-ctp-live`）：
 
 ```bash
-CTP_HOME=/path/to/ctp bash tools/build_ctp_live.sh
+bash tools/build_ctp_live.sh
 .tools/bin/qf-ctp-live --config ~/.quantlink-fin/ors_server.cfg
 ```
+
+需要覆盖 SDK 路径时显式设置 `CTP_HOME`。
 
 带 Aeron bridge 的完整构建见下文“Aeron 直连订单（P0）”。
 
@@ -70,5 +72,5 @@ strategyKey
 
 ```bash
 bash tools/build_aeron_cpp.sh
-CTP_HOME=/path/to/ctp bash tools/build_ctp_aeron.sh
+bash tools/build_ctp_aeron.sh
 ```

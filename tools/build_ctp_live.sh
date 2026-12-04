@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
-# Build the CTP adapter with the Linux CTP SDK.
-# Usage: CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux bash tools/build_ctp_live.sh
+# Build the CTP live adapter.
+# Compatibility wrapper: main.cpp always includes the Aeron bridge, so the
+# actual build is tools/build_ctp_aeron.sh; this script keeps the qf-ctp-live
+# output name used by tools/ctp_live_smoke.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-CTP_HOME="${CTP_HOME:-/opt/finrobot/ors/third_party/ctp/linux}"
-if [ ! -f "$CTP_HOME/include/ThostFtdcTraderApi.h" ]; then
-  echo "CTP headers not found under $CTP_HOME" >&2
-  exit 1
-fi
-mkdir -p .tools/bin
-g++ -std=c++17 -O2 -pthread -DQF_WITH_CTP \
-  -I ctp-adapter/src \
-  -I "$CTP_HOME/include" \
-  ctp-adapter/src/main.cpp \
-  -o .tools/bin/qf-ctp-live \
-  -L "$CTP_HOME/lib" -lthosttraderapi_se -lthostmduserapi_se \
-  -Wl,-rpath,"$CTP_HOME/lib"
+
+bash tools/build_ctp_aeron.sh
+cp .tools/bin/qf-ctp-aeron .tools/bin/qf-ctp-live
 echo "built .tools/bin/qf-ctp-live"

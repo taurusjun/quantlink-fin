@@ -4,7 +4,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-CTP_HOME="${CTP_HOME:-/opt/finrobot/ors/third_party/ctp/linux}"
+CTP_HOME="${CTP_HOME:-$ROOT/third_party/ctp/linux}"
 CONFIG="${QF_CTP_CONFIG:-$HOME/.quantlink-fin/ors_server.cfg}"
 if [ ! -f "$CONFIG" ]; then
   echo "CTP config not found: $CONFIG" >&2

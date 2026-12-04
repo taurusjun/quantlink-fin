@@ -2,7 +2,7 @@
 # Build the CTP adapter with the Aeron/SBE bridge on Linux.
 #
 # Required:
-#   CTP_HOME  CTP SDK root (headers + lib)
+#   CTP_HOME  CTP SDK root (headers + lib); defaults to third_party/ctp/linux
 #
 # Optional (defaults to the repo-local build from tools/build_aeron_cpp.sh):
 #   AERON_SRC     Aeron source tree
@@ -10,12 +10,12 @@
 #
 # Example:
 #   bash tools/build_aeron_cpp.sh
-#   CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux bash tools/build_ctp_aeron.sh
+#   bash tools/build_ctp_aeron.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-CTP_HOME="${CTP_HOME:-/opt/finrobot/ors/third_party/ctp/linux}"
+CTP_HOME="${CTP_HOME:-$ROOT/third_party/ctp/linux}"
 AERON_SRC="${AERON_SRC:-$ROOT/.tools/aeron-src}"
 AERON_RUNTIME="${AERON_RUNTIME:-$AERON_SRC/build}"
 
