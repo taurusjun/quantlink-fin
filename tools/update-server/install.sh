@@ -15,7 +15,7 @@ fi
 
 install -m 0644 "$(dirname "$0")/nginx.conf" /etc/nginx/conf.d/quantlink-fin-update.conf
 nginx -t
-systemctl reload nginx
+nginx -s reload
 chcon -Rt httpd_sys_content_t "$ROOT" 2>/dev/null || true
 firewall-cmd --permanent --add-port=8443/tcp >/dev/null 2>&1 || true
 firewall-cmd --reload >/dev/null 2>&1 || true

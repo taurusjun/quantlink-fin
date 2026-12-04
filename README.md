@@ -27,7 +27,7 @@
 | Web | React + TypeScript + MUI |
 | Desktop | Electron 45 + React + MUI |
 | 图表 | ECharts + lightweight-charts |
-| 部署 | systemd（Runtime）+ Docker Compose（控制面） |
+| 部署 | 非 systemd 长驻进程 + cron 定时；控制面 Docker Compose |
 
 ## 仓库结构
 
@@ -45,7 +45,7 @@ quantlink-fin/
 ├── desktop/            # Electron + React + MUI
 ├── packages/           # 前端共享包
 ├── abi/                # 协议/ABI 文档
-├── deploy/             # systemd/docker/update-server
+├── deploy/             # 部署约束/cron/docker/update-server
 ├── docs/               # 方案/任务/测试/UI
 ├── tests/              # 测试夹具、种子数据、视觉基线
 └── tools/              # 开发/运维脚本
@@ -60,6 +60,7 @@ quantlink-fin/
 5. 每个里程碑必须可验证、可视化验证。
 6. 允许测试造数，测试使用独立影子库。
 7. 所有配置/部署/手工交易可审计。
+8. 禁止使用 systemd；定时任务用 cron，说明见 `deploy/cron/README.md`。
 
 ## 文档索引
 

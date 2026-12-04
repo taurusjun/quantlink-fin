@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Market-open watch: samples the trading data every minute for one hour.
 
-Started by quantlink-fin-market-watch.timer at 08:30 on weekdays. Writes one
-JSON line per sample to /var/log/quantlink-fin/market-watch-<date>.jsonl and a
-short verdict to the matching .summary.txt.
+Run from cron on weekdays at 08:00. systemd is not used. Writes one JSON line
+per sample to /var/log/quantlink-fin/market-watch-<date>.jsonl and a short
+verdict to the matching .summary.txt.
 
 Read-only: it never writes to the trading database.
 """
@@ -61,7 +61,7 @@ def sample() -> dict:
     return {
         "ts": ts,
         "cp": cp_health(),
-        "agents_active": num("select 0"),  # replaced below by systemd check
+        "agents_active": num("select 0"),  # replaced below by process check
         "runners": len(subprocess.run(["pgrep", "-f", "RuntimeRunnerMain"],
                                       capture_output=True, text=True).stdout.split()),
         "ors_logged_in": len(subprocess.run(
@@ -87,11 +87,9 @@ def sample() -> dict:
 
 def agents_active() -> int:
     result = subprocess.run(
-        ["systemctl", "is-active", "quantlink-fin-runtime-agent-simnow.service",
-         "quantlink-fin-runtime-agent-shengli.service",
-         "quantlink-fin-runtime-agent-simvenue.service"],
+        ["pgrep", "-af", "/opt/quantlink-fin/runtime-agent/bin/runtime-agent"],
         capture_output=True, text=True)
-    return sum(1 for line in result.stdout.splitlines() if line.strip() == "active")
+    return len([line for line in result.stdout.splitlines() if line.strip()])
 
 
 def main() -> int:

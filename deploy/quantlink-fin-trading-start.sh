@@ -1,20 +1,39 @@
 #!/bin/bash
-# Restart CTP RuntimeAgents only on a trading day, using the control-plane
+# Start CTP RuntimeAgents only on a trading day, using the control-plane
 # trading calendar (same trading_days.txt as quantlink-trading).
+#
+# systemd is prohibited. Set QF_AGENT_START_CMD to a non-systemd launcher that
+# accepts one argument: "simnow" or "shengli". Example cron line:
+#   QF_AGENT_START_CMD=/opt/quantlink-fin/bin/start-runtime-agent \
+#     /opt/quantlink-fin/deploy/quantlink-fin-trading-start.sh
 set -u
 STATUS="$(curl -sk -u test_admin:test --max-time 10 \
   http://127.0.0.1:18081/api/v1/calendar/status 2>/dev/null || true)"
+
+start_agent() {
+  local agent="$1"
+  if [ -z "${QF_AGENT_START_CMD:-}" ]; then
+    logger -t quantlink-fin-trading-start \
+      "systemd disabled; QF_AGENT_START_CMD not set; skip $agent"
+    return 1
+  fi
+  logger -t quantlink-fin-trading-start \
+    "starting $agent via $QF_AGENT_START_CMD"
+  "$QF_AGENT_START_CMD" "$agent"
+}
+
 if echo "$STATUS" | grep -q '"todayTradingDay":true'; then
   HOUR="$(date +%H)"
   # SimShengli is day-only (PRODUCTION_MODE=0, 仅日盘); restarting it at night
   # burns three failed CTP logins and leaves the ORS HALTED. SimNow supports
-  # night, so the 20:45 timer only needs to restart SimNow.
+  # night, so the 20:45 run only needs to start SimNow.
   if [ "$HOUR" -ge 18 ] || [ "$HOUR" -lt 3 ]; then
     logger -t quantlink-fin-trading-start "night session: starting SimNow agent"
-    systemctl restart quantlink-fin-runtime-agent-simnow
+    start_agent simnow
   else
     logger -t quantlink-fin-trading-start "day session: starting CTP agents"
-    systemctl restart quantlink-fin-runtime-agent-simnow quantlink-fin-runtime-agent-shengli
+    start_agent simnow
+    start_agent shengli
   fi
 else
   logger -t quantlink-fin-trading-start "non-trading day, skip CTP agent start"

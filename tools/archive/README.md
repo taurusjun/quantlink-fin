@@ -1,5 +1,8 @@
 # Aeron Archive 执行事件持久化
 
+> systemd 禁止使用。文中的 `.service` 名称仅作历史参考，不要安装；启动方式见
+> `deploy/README.md`，定时任务见 `deploy/cron/README.md`。
+
 ## 组件
 
 ```text
