@@ -3,7 +3,6 @@
 #include "ctp_session.h"
 
 #include <Aeron.h>
-#include <concurrent/BusySpinIdleStrategy.h>
 
 #include <algorithm>
 #include <chrono>
@@ -454,7 +453,11 @@ private:
     std::shared_ptr<aeron::Publication> findPublication(std::int64_t id) {
         std::shared_ptr<aeron::Publication> publication;
         while (!(publication = aeron_->findPublication(id))) {
-            std::this_thread::yield();
+            if (fatal_.load(std::memory_order_relaxed)) {
+                throw std::runtime_error("Aeron media driver unavailable while finding publication");
+            }
+            // Avoid busy-spinning while the media driver creates the publication.
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
         }
         return publication;
     }
@@ -462,7 +465,11 @@ private:
     std::shared_ptr<aeron::Subscription> findSubscription(std::int64_t id) {
         std::shared_ptr<aeron::Subscription> subscription;
         while (!(subscription = aeron_->findSubscription(id))) {
-            std::this_thread::yield();
+            if (fatal_.load(std::memory_order_relaxed)) {
+                throw std::runtime_error("Aeron media driver unavailable while finding subscription");
+            }
+            // Avoid busy-spinning while the media driver creates the subscription.
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
         }
         // A subscription is usable before the first publisher connects. Not
         // waiting here lets ORS come up before strategy runners are started.

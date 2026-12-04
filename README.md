@@ -86,6 +86,39 @@ quantlink-fin/
 - SSO/Keycloak（先本地账号 + RBAC）
 - Apple 公证/Windows 代码签名（测试阶段手动放行）
 
+## 构建依赖与自包含边界
+
+仓库内已提交：Java 多模块源码、C++ `ctp-adapter` 源码、`abi/sbe` schema、生成的 Java/C++ SBE 代码、Gradle wrapper。
+
+不随仓库提交，必须由构建机提供：
+
+- **CTP SDK**：`CTP_HOME` 指向包含 `include/ThostFtdcTraderApi.h` 和 `lib/libthost*_se.so` 的目录。SDK 是外部专有依赖，不提交。
+- **Aeron C++ 1.54.0**：运行 `bash tools/build_aeron_cpp.sh`，产物在 `.tools/aeron-src/build`。`.tools/` 被 gitignore。
+- **Java 依赖**：从 Maven Central 解析；首次构建需要网络或本地 Gradle 缓存。
+- **运行配置/密钥**：`ors_server.cfg` 等放在仓库外。
+
+C++ 模拟构建（不需要 CTP SDK，但需要先构建 Aeron）：
+
+```bash
+bash tools/build_aeron_cpp.sh
+bash tools/run_ctp_sim.sh
+```
+
+C++ 实盘 CTP + Aeron（Linux）：
+
+```bash
+bash tools/build_aeron_cpp.sh
+CTP_HOME=/path/to/ctp bash tools/build_ctp_aeron.sh
+```
+
+只编 CTP、不带 Aeron bridge：
+
+```bash
+CTP_HOME=/path/to/ctp bash tools/build_ctp_live.sh
+```
+
+说明：C++ 部分只是 CTP Adapter；ORS Core 在 `backend/ors-core`，是 Java 实现。`tools/gen_sbe.sh` 需要 `.tools/sbe-all-1.35.6.jar`，只在重新生成 SBE 代码时需要；正常构建使用仓库里已提交的生成代码。
+
 ## 开发约定
 
 - 文档先于代码。

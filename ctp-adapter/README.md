@@ -22,17 +22,19 @@ PRODUCTION_MODE = 1
 
 ## 当前状态
 
-- `--simulate`：非交易时间/CI 用，加载配置并完成登录/订阅/下单/查询模拟。
-- 实盘 CTP：需要 Linux + CTP SDK，后续接入 `CtpSession` 实现。
+- `--simulate`：非交易时间/CI 用；先运行 `bash tools/build_aeron_cpp.sh`，不需要 CTP SDK。
+- 实盘 CTP：需要 Linux + CTP SDK；SDK 不在仓库内。
 
 ## 实盘编译（Linux）
 
+只编 CTP（不带 Aeron bridge）：
+
 ```bash
-CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux bash tools/build_ctp_live.sh
+CTP_HOME=/path/to/ctp bash tools/build_ctp_live.sh
 .tools/bin/qf-ctp-live --config ~/.quantlink-fin/ors_server.cfg
 ```
 
-非交易时间请加 `--simulate`。
+带 Aeron bridge 的完整构建见下文“Aeron 直连订单（P0）”。
 
 ## 运行
 
@@ -67,8 +69,6 @@ strategyKey
 构建（Linux，带 Aeron C++ 头文件和 libaeron）：
 
 ```bash
-CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux \
-AERON_SRC=/opt/quantlink-fin/aeron-src \
-AERON_RUNTIME=/opt/quantlink-fin/aeron-runtime \
-bash tools/build_ctp_aeron.sh
+bash tools/build_aeron_cpp.sh
+CTP_HOME=/path/to/ctp bash tools/build_ctp_aeron.sh
 ```

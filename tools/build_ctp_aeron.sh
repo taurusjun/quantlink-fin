@@ -3,21 +3,21 @@
 #
 # Required:
 #   CTP_HOME  CTP SDK root (headers + lib)
-#   AERON_SRC Aeron source tree (the one used by tools/build_aeron_cpp.sh)
+#
+# Optional (defaults to the repo-local build from tools/build_aeron_cpp.sh):
+#   AERON_SRC     Aeron source tree
 #   AERON_RUNTIME root containing lib/libaeron.so
 #
 # Example:
-#   CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux \
-#   AERON_SRC=/opt/quantlink-fin/aeron-src \
-#   AERON_RUNTIME=/opt/quantlink-fin/aeron-runtime \
-#   bash tools/build_ctp_aeron.sh
+#   bash tools/build_aeron_cpp.sh
+#   CTP_HOME=/opt/finrobot/ors/third_party/ctp/linux bash tools/build_ctp_aeron.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 CTP_HOME="${CTP_HOME:-/opt/finrobot/ors/third_party/ctp/linux}"
-AERON_SRC="${AERON_SRC:-/opt/quantlink-fin/aeron-src}"
-AERON_RUNTIME="${AERON_RUNTIME:-/opt/quantlink-fin/aeron-runtime}"
+AERON_SRC="${AERON_SRC:-$ROOT/.tools/aeron-src}"
+AERON_RUNTIME="${AERON_RUNTIME:-$AERON_SRC/build}"
 
 if [ ! -f "$CTP_HOME/include/ThostFtdcTraderApi.h" ]; then
   echo "CTP headers not found under $CTP_HOME" >&2
@@ -29,6 +29,7 @@ if [ ! -d "$AERON_SRC/aeron-client/src/main/cpp_wrapper" ]; then
 fi
 if [ ! -f "$AERON_RUNTIME/lib/libaeron.so" ]; then
   echo "libaeron.so not found under $AERON_RUNTIME" >&2
+  echo "run: bash tools/build_aeron_cpp.sh or set AERON_RUNTIME" >&2
   exit 1
 fi
 
