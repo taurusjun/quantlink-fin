@@ -8,7 +8,7 @@ Type=simple
 User=quantlink
 Group=quantlink
 Environment="JAVA_OPTS=--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-exports=java.base/sun.nio.ch=ALL-UNNAMED -Dqf.agent.id=agent-shengli-01 -Dqf.agent.logDir=/var/log/quantlink-fin/agent-shengli"
-Environment=LD_LIBRARY_PATH=/opt/quantlink-fin/aeron-runtime/lib:/opt/finrobot/ors/third_party/ctp/linux/lib
+Environment=LD_LIBRARY_PATH=/opt/quantlink-fin/aeron-runtime/lib:/opt/quantlink-fin/third_party/ctp/linux/lib
 Environment=LC_ALL=zh_CN.GB18030
 ExecStart=/opt/quantlink-fin/runtime-agent/bin/runtime-agent --config /etc/quantlink-fin/runtime-agent-shengli.properties
 Restart=always
