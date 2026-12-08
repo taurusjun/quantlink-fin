@@ -87,6 +87,12 @@ public final class TradingSessions {
             .min(LocalDate::compareTo).orElse(null);
     }
 
+    /** The last trading day before {@code day}; {@code day} itself when the calendar has none. */
+    public LocalDate previousTradingDay(LocalDate day) {
+        return tradingDays.stream().filter(candidate -> candidate.isBefore(day))
+            .max(LocalDate::compareTo).orElse(day);
+    }
+
     private static boolean weekend(LocalDate day) {
         return day.getDayOfWeek() == DayOfWeek.SATURDAY || day.getDayOfWeek() == DayOfWeek.SUNDAY;
     }

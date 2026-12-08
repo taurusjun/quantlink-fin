@@ -60,10 +60,16 @@ public final class OptionPanelMain {
         boolean publish(String json);
     }
 
-    /** Settings of the process; credentials only ever come from the environment. */
+    /**
+     * Settings of the process; credentials only ever come from the environment.
+     *
+     * @param months the months to show, as product+month ({@code ag2702}); empty
+     *               means the nearest not-yet-expired month of every product
+     */
     public record Settings(String redisHost, int redisPort, int redisTimeoutMillis,
                            String quoteCenterUrl, String quoteCenterUser, String quoteCenterPassword,
-                           List<String> products, double rate, long feedLossMs, long publishIntervalMs) {
+                           List<String> products, List<String> months, double rate, long feedLossMs,
+                           long publishIntervalMs) {
 
         public static Settings fromEnvironment() {
             Map<String, String> env = System.getenv();
@@ -71,6 +77,11 @@ public final class OptionPanelMain {
             for (String product : text(env, "QF_PANEL_PRODUCTS", "ag,au,al").split(",")) {
                 String trimmed = product.trim().toLowerCase(java.util.Locale.ROOT);
                 if (!trimmed.isEmpty()) products.add(trimmed);
+            }
+            List<String> months = new ArrayList<>();
+            for (String month : text(env, "QF_PANEL_MONTHS", "").split(",")) {
+                String trimmed = month.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!trimmed.isEmpty()) months.add(trimmed);
             }
             return new Settings(
                 text(env, "QF_REDIS_HOST", ""),
@@ -80,6 +91,7 @@ public final class OptionPanelMain {
                 text(env, "QF_MD_USER", ""),
                 text(env, "QF_MD_PWD", ""),
                 List.copyOf(products),
+                List.copyOf(months),
                 Double.parseDouble(text(env, "QF_PANEL_RATE", "0.02")),
                 Long.parseLong(text(env, "QF_PANEL_FEED_LOSS_MS", "5000")),
                 Long.parseLong(text(env, "QF_PANEL_PUBLISH_MS", "1000")));
@@ -283,11 +295,22 @@ public final class OptionPanelMain {
         }
     }
 
-    /** Reads everything the configured products quote, futures and options of every month. */
+    /**
+     * Reads everything the configured products quote, futures and options of
+     * every month. A fixed list of months narrows the read to those contracts
+     * instead of the whole product.
+     */
     private Map<String, String> discover(RedisSnapshotClient redis) throws IOException {
+        List<String> patterns = new ArrayList<>();
+        if (!settings.months().isEmpty()) {
+            // an explicitly requested month is read on its own, never guessed
+            patterns.addAll(settings.months());
+        } else {
+            for (String product : settings.products()) patterns.add(product);
+        }
         List<String> keys = new ArrayList<>();
-        for (String product : settings.products()) {
-            for (String key : redis.keys(product + "*")) {
+        for (String pattern : patterns) {
+            for (String key : redis.keys(pattern + "*")) {
                 if (FUTURES.matcher(key).matches() || OPTION.matcher(key).matches()) keys.add(key);
             }
         }
@@ -308,7 +331,8 @@ public final class OptionPanelMain {
      */
     private List<Chain> chains(Map<String, String> records) throws IOException, InterruptedException {
         List<Chain> out = new ArrayList<>();
-        for (ChainSpec draft : chainSpecs(records, LocalDate.now(ZONE), this::expiryDate)) {
+        for (ChainSpec draft : chainSpecs(records, LocalDate.now(ZONE), this::expiryDate,
+                settings.months())) {
             List<TradingSessions.Phase> phases = controlPlane.phases(draft.spec().underlyingId());
             if (phases.isEmpty()) throw new IOException("no trading phases for " + draft.spec().underlyingId());
             OptionPanelEngine.ChainSpec spec = new OptionPanelEngine.ChainSpec(
@@ -338,12 +362,24 @@ public final class OptionPanelMain {
      */
     static List<ChainSpec> chainSpecs(Map<String, String> records, LocalDate today, ExpiryLookup expiryOf)
             throws IOException, InterruptedException {
+        return chainSpecs(records, today, expiryOf, List.of());
+    }
+
+    /**
+     * The chain of every product, or of the requested months when {@code wanted}
+     * is not empty. A requested month is shown as asked even when a nearer month
+     * still has live options: the caller picked it on purpose.
+     */
+    static List<ChainSpec> chainSpecs(Map<String, String> records, LocalDate today, ExpiryLookup expiryOf,
+                                      List<String> wanted) throws IOException, InterruptedException {
         Map<String, java.util.TreeSet<Integer>> months = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : records.entrySet()) {
             Matcher matcher = FUTURES.matcher(entry.getKey());
             if (!matcher.matches() || !isQuote(entry.getKey(), entry.getValue())) continue;
-            months.computeIfAbsent(matcher.group(1), product -> new java.util.TreeSet<>())
-                .add(Integer.parseInt(matcher.group(2)));
+            String product = matcher.group(1);
+            int month = Integer.parseInt(matcher.group(2));
+            if (!wanted.isEmpty() && !wanted.contains(product + month)) continue;
+            months.computeIfAbsent(product, key -> new java.util.TreeSet<>()).add(month);
         }
         List<ChainSpec> out = new ArrayList<>();
         for (Map.Entry<String, java.util.TreeSet<Integer>> entry : months.entrySet()) {
@@ -367,7 +403,8 @@ public final class OptionPanelMain {
                 }
                 out.add(new ChainSpec(new OptionPanelEngine.ChainSpec(underlyingId, terms, expiry,
                     List.of(), 0), expiry));
-                break;
+                // a fixed list keeps every month asked for; otherwise only the nearest live one
+                if (wanted.isEmpty()) break;
             }
         }
         return out;

@@ -379,22 +379,53 @@ class OptionPanelEngineTest {
     }
 
     @Test
-    void theFirstStateOfAChainMustBeOfTheTradingDayItIsNow() {
-        // started before the open on the 8th; Redis still holds the closing states of the 7th
+    void beforeTheNightSessionOpensTheClosingStateIsKeptNotThrownAway() {
+        // 20:15: the night session has not started, the cache still holds today's close
+        long evening = ZonedDateTime.of(2026, 12, 8, 20, 15, 0, 0, ZONE).toInstant().toEpochMilli();
+        OptionPanelEngine engine = engine(evening);
+        engine.onBootstrap(snapshot(evening - 5 * 3_600_000L), 3, evening);
+        Map<String, Object> chain = chain(engine.snapshot(evening));
+        // the book is the last known one, so the panel is not blank all evening
+        assertEquals(4, options(chain).size());
+        assertEquals(10937.0, ((Map<String, Object>) chain.get("futures")).get("bid"));
+        assertEquals(20261208, chain.get("tradingDay"));
+        // and the night session is not yet producing ticks, so no feed-loss alarm
+        assertEquals(false, chain.get("expectedTicks"));
+        assertTrue(alarmCodes(chain).isEmpty());
+    }
+
+    @Test
+    void theLastClosingStateIsShownBeforeTheSessionOpens() {
+        // started at 08:40 on the 8th; Redis still holds the closing states of the 7th.
+        // Those are the last known book, so the panel shows them instead of staying blank.
         long morning = ZonedDateTime.of(2026, 12, 8, 8, 40, 0, 0, ZONE).toInstant().toEpochMilli();
         OptionPanelEngine engine = engine(morning);
         Map<String, OptionQuote> yesterday = new LinkedHashMap<>();
-        yesterday.put("ag2702", new OptionQuote(10900, 6, 10901, 1, 0, 100, 50, 0, 0, morning - 16 * 3_600_000L,
-            20261207, 0));
+        yesterday.put("ag2702", new OptionQuote(10900, 6, 10901, 1, 0, 100, 50, 0, 0,
+            morning - 16 * 3_600_000L, 20261207, 0));
         yesterday.put("ag2702C11000", new OptionQuote(800, 2, 805, 3, 0, 100, 50, 0, 0,
             morning - 16 * 3_600_000L, 20261207, 0));
         engine.onBootstrap(yesterday, 2, morning);
-        assertNull(engine.quote("ag2702"));
-        assertTrue(options(chain(engine.snapshot(morning))).isEmpty());
+        assertEquals(10900.0, engine.quote("ag2702").bid());
+        assertEquals(1, options(chain(engine.snapshot(morning))).size());
 
-        // the first tick of the new day opens the chain
+        // the first tick of the new day replaces the closing state
         engine.onQuote("ag2702", quote(10910, 6, 10911, 1, morning + 1), false, morning + 1);
         assertEquals(10910.0, engine.quote("ag2702").bid());
+        assertEquals(20261208, chain(engine.snapshot(morning + 1)).get("tradingDay"));
+    }
+
+    @Test
+    void aStateOlderThanThePreviousTradingDayIsStillRefused() {
+        // a record from a week ago is a leftover, not the last known book
+        long morning = ZonedDateTime.of(2026, 12, 8, 8, 40, 0, 0, ZONE).toInstant().toEpochMilli();
+        OptionPanelEngine engine = engine(morning);
+        Map<String, OptionQuote> stale = new LinkedHashMap<>();
+        stale.put("ag2702", new OptionQuote(10900, 6, 10901, 1, 0, 100, 50, 0, 0,
+            morning - 7 * 86_400_000L, 20261201, 0));
+        engine.onBootstrap(stale, 2, morning);
+        assertNull(engine.quote("ag2702"));
+        assertTrue(options(chain(engine.snapshot(morning))).isEmpty());
     }
 
     @Test
