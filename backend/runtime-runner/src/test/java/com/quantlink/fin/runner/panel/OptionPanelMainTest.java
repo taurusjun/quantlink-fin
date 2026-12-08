@@ -168,6 +168,53 @@ class OptionPanelMainTest {
     }
 
     @Test
+    void aRequestedMonthIsShownInsteadOfTheNearestOne() throws Exception {
+        Map<String, String> snapshot = snapshot(
+            "ag2701", future(),
+            "ag2701C11000", call("800.0000", "805.0000"),
+            "ag2702", record("20261208", "10920.0000", "10924.0000", 6, 1),
+            "ag2702C11000", call("820.0000", "825.0000"));
+        // without a request the nearest live month wins, which is ag2701
+        List<OptionPanelMain.ChainSpec> nearest = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> month == 2701 ? LocalDate.of(2026, 12, 25)
+                : LocalDate.of(2027, 1, 25));
+        assertEquals("ag2701", nearest.get(0).spec().underlyingId());
+        // an explicit request is honoured even though ag2701 is nearer
+        List<OptionPanelMain.ChainSpec> asked = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> month == 2701 ? LocalDate.of(2026, 12, 25)
+                : LocalDate.of(2027, 1, 25), List.of("ag2702"));
+        assertEquals(1, asked.size());
+        assertEquals("ag2702", asked.get(0).spec().underlyingId());
+        assertEquals(Set.of("ag2702C11000"), asked.get(0).spec().terms().keySet());
+    }
+
+    @Test
+    void severalRequestedMonthsAreAllShown() throws Exception {
+        Map<String, String> snapshot = snapshot(
+            "ag2701", future(),
+            "ag2701C11000", call("800.0000", "805.0000"),
+            "ag2702", record("20261208", "10920.0000", "10924.0000", 6, 1),
+            "ag2702C11000", call("820.0000", "825.0000"));
+        List<OptionPanelMain.ChainSpec> asked = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> month == 2701 ? LocalDate.of(2026, 12, 25)
+                : LocalDate.of(2027, 1, 25), List.of("ag2701", "ag2702"));
+        assertEquals(2, asked.size());
+        assertEquals(List.of("ag2701", "ag2702"),
+            asked.stream().map(chain -> chain.spec().underlyingId()).toList());
+    }
+
+    @Test
+    void aRequestedMonthWithoutOptionsIsNotAChain() throws Exception {
+        Map<String, String> snapshot = snapshot(
+            "ag2701", future(),
+            "ag2701C11000", call("800.0000", "805.0000"),
+            "ag2702", record("20261208", "10920.0000", "10924.0000", 6, 1));
+        List<OptionPanelMain.ChainSpec> asked = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> LocalDate.of(2027, 1, 25), List.of("ag2702"));
+        assertTrue(asked.isEmpty());
+    }
+
+    @Test
     void theExpiryIsTheFifthToLastTradingDayOfTheMonthBefore() throws Exception {
         StubControlPlane controlPlane = new StubControlPlane();
         OptionPanelMain process = new OptionPanelMain(settings(), controlPlane);
@@ -186,7 +233,7 @@ class OptionPanelMainTest {
 
     private static OptionPanelMain.Settings settings() {
         return new OptionPanelMain.Settings("127.0.0.1", 1, 1_000, "", "", "",
-            List.of("ag"), 0.02, 5_000, 1_000);
+            List.of("ag"), List.of(), 0.02, 5_000, 1_000);
     }
 
     /** Answers the calendar with January 2027 and the session phases with a day session. */

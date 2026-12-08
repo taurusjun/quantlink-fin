@@ -362,11 +362,19 @@ public final class OptionPanelEngine {
 
     private void apply(Chain chain, String instrumentId, OptionQuote quote, Source source, long nowMs) {
         if (chain.book == null) {
-            // the first state of the chain must be of the trading day it is now
+            // The chain opens on the state of the trading day it is now, and on
+            // the previous day's closing state while the night session has not
+            // started yet: at 20:15 the quote cache still holds today's close,
+            // which is the last known book, not a leftover to throw away. An
+            // older day is a leftover.
             LocalDate today = chain.sessions.tradingDayOf(at(nowMs));
-            if (today != null && OptionQuote.toDay(today) != quote.tradingDay()) {
-                if (source == Source.SNAPSHOT) account(chain, instrumentId, false, false);
-                return;
+            if (today != null) {
+                int current = OptionQuote.toDay(today);
+                int previous = OptionQuote.toDay(chain.sessions.previousTradingDay(today));
+                if (quote.tradingDay() != current && quote.tradingDay() != previous) {
+                    if (source == Source.SNAPSHOT) account(chain, instrumentId, false, false);
+                    return;
+                }
             }
             openBook(chain, quote, nowMs);
         } else if (quote.tradingDay() > OptionQuote.toDay(chain.book.tradingDay())) {
