@@ -61,6 +61,34 @@
 - 更新服务器 190:8443 已开放，外部可访问
 - SQLite 离线缓存 + 断线禁单
 
+### 波动率交易台（T-062）
+
+- 后端：`carry_vol` 策略类型、`CarryCurveModel`（曲线 / Band / 上下限 / 机会 / 草稿预览）、
+  `CarryVolRunner`（行情→快照、上报、热加载、可选自动报价）
+- 控制面：状态接收与 WS 转发、IV 采样、总览/详情投影、草稿 / 发布 / 恢复、票据复核与下单、
+  `CarryBandTask` 定时任务
+- 数据库：`migrate-t062-vol-desk.sql` + `tests/seed/vol-desk-seed.sql`（AG/CU/AL 期权链）
+- SimVenue：`--md-option-chain` 期权链行情
+- 前端：`/vol-desk`、`/vol-desk/:strategyId/:expiry`（独立浅色布局，ECharts 曲面图）
+- 验证：后端 44 个新单测、前端两视口 10 项 Playwright、本地 SimVenue 端到端成交回报
+- 文档：`docs/architecture/28-波动率交易台设计.md`、`docs/tasks/T-062-波动率交易台.md`、
+  `docs/runbooks/vol-desk-e2e.md`、`docs/workflow/06-业务流程梳理.md`
+
+### 期权行情面板（T-063）
+
+- 运行侧：`OptionPanelMain` 独立进程——Redis 一次首屏，之后只信行情服务逐笔推送；
+  期货 mid 变化重算整链，期权买/卖价变化只重算该张，手数/成交量变化不重算
+- 运行侧：`OptionQuoteBook`（乱序 / 跨日 / 首笔当日校验）、`OptionPanelModel`（买卖 IV 分别反解，
+  不过滤不拟合）、`OptionExpiry`（上期所倒数第 5 个交易日）、`TradingSessions`（多时段 + 夜盘 + 节假日）
+- 告警只告警不降级：`FEED_DISCONNECTED` / `REDIS_BOOTSTRAP_FAILED` / `FUTURES_FEED_LOST`
+- 控制面：`POST /api/v1/option-panel/state` 存表 + 转发 `/ws/market`；`GET /api/v1/option-panel[/{chainId}]` 首屏
+- 数据库：`migrate-t063-option-panel.sql`（`option_panel_state`）
+- 前端：`/option-panel`、`/option-panel/:chainId`（Call/Put 按行权价对齐、买卖 IV、盘口龄、告警）
+- 验证：panel 单测 85 个（运行侧 31 + 接入 54）、控制面 6 个；2026-12-08 盘中实测
+  ag/au/al 2701 三条链，ag2701 238 张期权，ATM IV 57.4%–59.9%，断流告警正确
+- 自查工具：`tools/market-data/option_panel_check.py`
+- 文档：`docs/architecture/29-实时期权行情面板与异步曲面设计.md`、`deploy/panel.env.example`
+
 ### Web / Electron
 
 - React + MUI：登录、驾驶舱、期权链、订单、手工交易、策略、监控

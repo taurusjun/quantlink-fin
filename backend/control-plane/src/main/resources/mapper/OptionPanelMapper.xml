@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.OptionPanelMapper">
+
+    <insert id="upsert">
+        INSERT INTO option_panel_state
+            (chain_id, underlying_id, trading_day, expiry_date, version, published_at,
+             received_at, snapshot, contract_count)
+        VALUES (#{chainId}, #{underlyingId}, #{tradingDay}, #{expiryDate}::date, #{version},
+                #{publishedAt}, now(), #{snapshot}::jsonb, #{contractCount})
+        ON CONFLICT (chain_id) DO UPDATE SET
+            underlying_id = EXCLUDED.underlying_id,
+            trading_day = EXCLUDED.trading_day,
+            expiry_date = EXCLUDED.expiry_date,
+            version = EXCLUDED.version,
+            published_at = EXCLUDED.published_at,
+            received_at = now(),
+            snapshot = EXCLUDED.snapshot,
+            contract_count = EXCLUDED.contract_count
+    </insert>
+
+    <select id="listChains" resultType="java.util.Map">
+        SELECT chain_id, underlying_id, trading_day,
+               to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date,
+               version, published_at, received_at, contract_count,
+               extract(milliseconds from (now() - published_at)) AS age_ms
+        FROM option_panel_state
+        ORDER BY underlying_id
+    </select>
+
+    <select id="findChain" resultType="java.util.Map">
+        SELECT chain_id, underlying_id, trading_day,
+               to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date,
+               version, published_at, received_at,
+               extract(milliseconds from (now() - published_at)) AS age_ms,
+               snapshot::text AS snapshot
+        FROM option_panel_state
+        WHERE chain_id = #{chainId}
+    </select>
+</mapper>

@@ -26,9 +26,30 @@ import Runbook from './pages/Runbook'
 import Scheduler from './pages/Scheduler'
 import SnapshotHistory from './pages/SnapshotHistory'
 import Venues from './pages/Venues'
+import VolDeskLayout from './vol-desk/VolDeskLayout'
+import VolDeskOverview from './vol-desk/VolDeskOverview'
+import VolDeskExpiry from './vol-desk/VolDeskExpiry'
+import { CarryStateProvider } from './vol-desk/useCarryState'
+import OptionPanelLayout from './option-panel/OptionPanelLayout'
+import OptionPanelOverview from './option-panel/OptionPanelOverview'
+import OptionPanelChain from './option-panel/OptionPanelChain'
 
 function ProtectedShell() {
   return isAuthenticated() ? <AppShell /> : <Navigate to="/login" replace />
+}
+
+/** The desk has its own chrome, but uses the same authentication and socket. */
+function ProtectedDesk() {
+  return isAuthenticated() ? (
+    <CarryStateProvider>
+      <VolDeskLayout />
+    </CarryStateProvider>
+  ) : <Navigate to="/login" replace />
+}
+
+/** The option panel has its own chrome and state; the socket is the global one. */
+function ProtectedOptionPanel() {
+  return isAuthenticated() ? <OptionPanelLayout /> : <Navigate to="/login" replace />
 }
 
 export default function App() {
@@ -37,6 +58,14 @@ export default function App() {
       <MarketDataProvider>
         <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/vol-desk" element={<ProtectedDesk />}>
+        <Route index element={<VolDeskOverview />} />
+        <Route path=":strategyId/:expiry" element={<VolDeskExpiry />} />
+      </Route>
+      <Route path="/option-panel" element={<ProtectedOptionPanel />}>
+        <Route index element={<OptionPanelOverview />} />
+        <Route path=":chainId" element={<OptionPanelChain />} />
+      </Route>
       <Route element={<ProtectedShell />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/accounting" element={<Accounting />} />

@@ -11,7 +11,9 @@ for name in \
   t046-strategy-center-v2-safe \
   t050-trade-dlq \
   t051-book-id-unify \
-  t053-position-ledger; do
+  t053-position-ledger \
+  t062-vol-desk \
+  t063-option-panel; do
   psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" \
     -f "$ROOT/tools/db/migrate-$name.sql" >/dev/null
 done

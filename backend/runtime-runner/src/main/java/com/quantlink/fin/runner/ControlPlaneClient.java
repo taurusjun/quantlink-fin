@@ -210,6 +210,39 @@ public final class ControlPlaneClient {
         return mapper.readValue(response.body(), ROWS);
     }
 
+    /** The trading calendar of one month, used to date an option's expiry. */
+    public Map<String, Object> calendarMonth(int year, int month) throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/calendar/month?year=" + year + "&month=" + month);
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("calendar month HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS2);
+    }
+
+    /** Intraday phases of an instrument, as the calendar's session clock reports them. */
+    public List<Map<String, Object>> sessionClock(String instrumentId)
+            throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/calendar/session-clock?instrumentId="
+            + encode(instrumentId));
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("session clock HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        Map<String, Object> body = mapper.readValue(response.body(), ROWS2);
+        Object sessions = body.get("sessions");
+        if (!(sessions instanceof List<?> rows)) return List.of();
+        List<Map<String, Object>> out = new ArrayList<>(rows.size());
+        for (Object row : rows) {
+            if (row instanceof Map<?, ?> map) {
+                Map<String, Object> view = new LinkedHashMap<>();
+                map.forEach((key, value) -> view.put(String.valueOf(key), value));
+                out.add(view);
+            }
+        }
+        return out;
+    }
+
     public void runnerMetrics(Map<String, Object> metrics) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("strategyId", config.strategyId());
@@ -274,6 +307,37 @@ public final class ControlPlaneClient {
             return Map.of();
         }
         return mapper.readValue(response.body(), ROWS2);
+    }
+
+    /** Drafts and bands the carry runner needs; read on the state thread only. */
+    public Map<String, Object> carryRuntimeConfig() throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/strategy-runtime/carry?strategyId="
+            + encode(config.strategyId()));
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("carry runtime config HTTP " + response.statusCode()
+                + ": " + response.body());
+        }
+        return mapper.readValue(response.body(), ROWS2);
+    }
+
+    /** Publishes the carry desk snapshot; monitoring must never affect trading. */
+    public void publishCarryState(String json) {
+        try {
+            post("/api/v1/strategy/carry-state", json);
+        } catch (Exception ex) {
+            log.error("[carry] state publish failed: {}", ex.toString());
+        }
+    }
+
+    /** Publishes one option-panel chain snapshot; a failed post loses one update, not the panel. */
+    public boolean publishOptionPanel(String json) {
+        try {
+            HttpResponse<String> response = post("/api/v1/option-panel/state", json);
+            return response.statusCode() >= 200 && response.statusCode() < 300;
+        } catch (Exception ex) {
+            log.error("[panel] state publish failed: {}", ex.toString());
+            return false;
+        }
     }
 
     public List<Map<String, Object>> openOrders(String strategyId) throws IOException, InterruptedException {

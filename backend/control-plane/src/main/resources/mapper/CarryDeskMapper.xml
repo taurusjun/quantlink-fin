@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.CarryDeskMapper">
+
+    <insert id="upsertState">
+        INSERT INTO carry_strategy_state (strategy_id, ors_id, version, state_json, updated_at)
+        VALUES (#{strategyId}, #{orsId}, #{version}, #{stateJson}::jsonb, now())
+        ON CONFLICT (strategy_id) DO UPDATE SET
+            ors_id = EXCLUDED.ors_id,
+            version = EXCLUDED.version,
+            state_json = EXCLUDED.state_json,
+            updated_at = now()
+    </insert>
+
+    <sql id="stateColumns">
+        strategy_id, ors_id, version, state_json::text AS state_json, updated_at
+    </sql>
+
+    <select id="findState" resultType="java.util.Map">
+        SELECT <include refid="stateColumns"/>
+        FROM carry_strategy_state WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="listStates" resultType="java.util.Map">
+        SELECT <include refid="stateColumns"/> FROM carry_strategy_state
+    </select>
+
+    <insert id="upsertDraft">
+        INSERT INTO carry_param_drafts
+            (strategy_id, expiry, draft_json, draft_hash, updated_by, updated_at)
+        VALUES (#{strategyId}, #{expiry}, #{draftJson}::jsonb, #{draftHash}, #{updatedBy}, now())
+        ON CONFLICT (strategy_id, expiry) DO UPDATE SET
+            draft_json = EXCLUDED.draft_json,
+            draft_hash = EXCLUDED.draft_hash,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = now()
+    </insert>
+
+    <delete id="deleteDraft">
+        DELETE FROM carry_param_drafts
+        WHERE strategy_id = #{strategyId} AND expiry = #{expiry}
+    </delete>
+
+    <select id="listDrafts" resultType="java.util.Map">
+        SELECT strategy_id, expiry, draft_json::text AS draft_json, draft_hash, updated_by, updated_at
+        FROM carry_param_drafts WHERE strategy_id = #{strategyId}
+        ORDER BY expiry
+    </select>
+
+    <!-- One cumulative row per strategy / expiry / trading day. -->
+    <insert id="upsertSample">
+        INSERT INTO carry_iv_samples
+            (strategy_id, expiry, trade_date, product, atm_vol_sum, atm_vol_min, atm_vol_max,
+             skew_sum, sample_count, last_sample_at)
+        VALUES (#{strategyId}, #{expiry}, #{tradeDate}::date, #{product},
+                #{atmVol}, #{atmVol}, #{atmVol}, #{skew}, 1, now())
+        ON CONFLICT (strategy_id, expiry, trade_date) DO UPDATE SET
+            product = EXCLUDED.product,
+            atm_vol_sum = carry_iv_samples.atm_vol_sum + EXCLUDED.atm_vol_sum,
+            atm_vol_min = least(carry_iv_samples.atm_vol_min, EXCLUDED.atm_vol_min),
+            atm_vol_max = greatest(carry_iv_samples.atm_vol_max, EXCLUDED.atm_vol_max),
+            skew_sum = carry_iv_samples.skew_sum + EXCLUDED.skew_sum,
+            sample_count = carry_iv_samples.sample_count + 1,
+            last_sample_at = now()
+    </insert>
+
+    <select id="listSampleMeans" resultType="java.util.Map">
+        SELECT strategy_id, product, expiry, trade_date,
+               atm_vol_sum / GREATEST(sample_count, 1) AS day_mean,
+               skew_sum / GREATEST(sample_count, 1) AS day_skew
+        FROM carry_iv_samples
+        WHERE sample_count &gt; 0 AND trade_date &gt;= CURRENT_DATE - 35
+        ORDER BY product, expiry, trade_date
+    </select>
+
+    <insert id="upsertBand">
+        INSERT INTO carry_vol_bands
+            (product, expiry, as_of, half_width_vol_pt, wing_half_width_vol_pt,
+             low_vol, high_vol, sample_days, updated_at)
+        VALUES (#{product}, #{expiry}, #{asOf}::date, #{halfWidthVolPt}, #{wingHalfWidthVolPt},
+                #{lowVol}, #{highVol}, #{sampleDays}, now())
+        ON CONFLICT (product, expiry) DO UPDATE SET
+            as_of = EXCLUDED.as_of,
+            half_width_vol_pt = EXCLUDED.half_width_vol_pt,
+            wing_half_width_vol_pt = EXCLUDED.wing_half_width_vol_pt,
+            low_vol = EXCLUDED.low_vol,
+            high_vol = EXCLUDED.high_vol,
+            sample_days = EXCLUDED.sample_days,
+            updated_at = now()
+    </insert>
+
+    <select id="listBands" resultType="java.util.Map">
+        SELECT product, expiry, to_char(as_of, 'YYYY-MM-DD') AS "asOf",
+               half_width_vol_pt, wing_half_width_vol_pt, sample_days
+        FROM carry_vol_bands
+    </select>
+
+    <!-- Strategy orders plus the account's manual-book orders on the same contracts. -->
+    <select id="deskOrders" resultType="java.util.Map">
+        SELECT client_order_id, instrument_id, side, offset_flag, price, qty, filled_qty,
+               status, source, error_msg, created_at,
+               CASE WHEN strategy_id IS NULL THEN 'MANUAL' ELSE 'STRATEGY' END AS owner
+        FROM orders
+        WHERE account_id = #{accountId}
+          AND (strategy_id = #{strategyId} OR strategy_id IS NULL)
+          AND instrument_id IN
+          <foreach collection="instrumentIds" item="instrumentId" open="(" separator="," close=")">
+              #{instrumentId}
+          </foreach>
+        ORDER BY created_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="deskTrades" resultType="java.util.Map">
+        SELECT trade_id, client_order_id, instrument_id, side, price, qty, fee, created_at
+        FROM trades
+        WHERE account_id = #{accountId}
+          AND instrument_id IN
+          <foreach collection="instrumentIds" item="instrumentId" open="(" separator="," close=")">
+              #{instrumentId}
+          </foreach>
+        ORDER BY created_at DESC
+        LIMIT #{limit}
+    </select>
+</mapper>
