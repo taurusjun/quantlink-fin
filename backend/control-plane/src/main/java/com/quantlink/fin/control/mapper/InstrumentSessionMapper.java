@@ -12,6 +12,9 @@ public interface InstrumentSessionMapper {
 
     String findExchange(@Param("instrumentId") String instrumentId);
 
+    /** The exchange of any listed contract of {@code product}, for a contract not listed itself. */
+    String findExchangeByProduct(@Param("product") String product);
+
     int deleteForInstrument(@Param("instrumentId") String instrumentId);
 
     int insertSession(@Param("instrumentId") String instrumentId,

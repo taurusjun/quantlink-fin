@@ -35,15 +35,39 @@ public class InstrumentSessionService {
         if (!rows.isEmpty()) {
             return rows;
         }
-        return defaults(mapper.findExchange(instrumentId));
+        return defaults(exchangeOf(instrumentId));
     }
 
     /**
      * Intraday phases in the order a trader sees them. DAY/NIGHT outer windows
      * remain editable; the intraday auction/break/lunch structure is canonical.
      */
-    public List<Phase> phases(String instrumentId) {
+    /**
+     * The exchange a contract trades on.
+     *
+     * <p>A contract can be quoted before the instrument master lists it — the
+     * option panel subscribes whatever the quote cache holds. Falling back to
+     * another contract of the same product keeps the session clock correct for
+     * such a contract; without it the contract would look like it has no night
+     * session and every night would be reported as closed.</p>
+     */
+    private String exchangeOf(String instrumentId) {
         String exchange = mapper.findExchange(instrumentId);
+        if (exchange != null) return exchange;
+        String product = productOf(instrumentId);
+        return product == null ? null : mapper.findExchangeByProduct(product);
+    }
+
+    /** The product code of an instrument id: the letters before the month. */
+    static String productOf(String instrumentId) {
+        if (instrumentId == null) return null;
+        int end = 0;
+        while (end < instrumentId.length() && Character.isLetter(instrumentId.charAt(end))) end++;
+        return end == 0 ? null : instrumentId.substring(0, end).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    public List<Phase> phases(String instrumentId) {
+        String exchange = exchangeOf(instrumentId);
         List<Phase> out = new ArrayList<>();
         for (Map<String, Object> row : sessions(instrumentId)) {
             String type = String.valueOf(row.get("session_type"));

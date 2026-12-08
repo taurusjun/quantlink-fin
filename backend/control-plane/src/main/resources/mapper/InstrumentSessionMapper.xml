@@ -16,6 +16,19 @@
         SELECT exchange FROM instruments WHERE id = #{instrumentId}
     </select>
 
+    <!--
+      The exchange of a product whose own contract is not in the instrument
+      table yet. The option panel subscribes contracts it discovers from the
+      quote cache, which can run ahead of the instrument master; without this
+      fallback such a contract would look like it has no night session.
+    -->
+    <select id="findExchangeByProduct" resultType="string">
+        SELECT exchange FROM instruments
+        WHERE product = #{product}
+        ORDER BY active DESC, expiry DESC NULLS LAST
+        LIMIT 1
+    </select>
+
     <delete id="deleteForInstrument">
         DELETE FROM instrument_trading_sessions WHERE instrument_id = #{instrumentId}
     </delete>
