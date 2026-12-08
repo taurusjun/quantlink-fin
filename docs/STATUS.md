@@ -61,6 +61,19 @@
 - 更新服务器 190:8443 已开放，外部可访问
 - SQLite 离线缓存 + 断线禁单
 
+### 波动率交易台（T-062）
+
+- 后端：`carry_vol` 策略类型、`CarryCurveModel`（曲线 / Band / 上下限 / 机会 / 草稿预览）、
+  `CarryVolRunner`（行情→快照、上报、热加载、可选自动报价）
+- 控制面：状态接收与 WS 转发、IV 采样、总览/详情投影、草稿 / 发布 / 恢复、票据复核与下单、
+  `CarryBandTask` 定时任务
+- 数据库：`migrate-t062-vol-desk.sql` + `tests/seed/vol-desk-seed.sql`（AG/CU/AL 期权链）
+- SimVenue：`--md-option-chain` 期权链行情
+- 前端：`/vol-desk`、`/vol-desk/:strategyId/:expiry`（独立浅色布局，ECharts 曲面图）
+- 验证：后端 44 个新单测、前端两视口 10 项 Playwright、本地 SimVenue 端到端成交回报
+- 文档：`docs/architecture/28-波动率交易台设计.md`、`docs/tasks/T-062-波动率交易台.md`、
+  `docs/runbooks/vol-desk-e2e.md`、`docs/workflow/06-业务流程梳理.md`
+
 ### Web / Electron
 
 - React + MUI：登录、驾驶舱、期权链、订单、手工交易、策略、监控
