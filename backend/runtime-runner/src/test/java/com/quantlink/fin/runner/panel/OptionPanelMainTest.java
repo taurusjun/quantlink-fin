@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -165,6 +166,104 @@ class OptionPanelMainTest {
         assertEquals("ag2701", first.get(0).spec().underlyingId());
         assertEquals("ag2702", second.get(0).spec().underlyingId());
         assertEquals(LocalDate.of(2027, 1, 25), second.get(0).expiry());
+    }
+
+    @Test
+    void aProductPrefixDoesNotPullInOtherProducts() throws Exception {
+        // 'p' must not take pb, pg or pp; the pattern is only a coarse filter
+        Map<String, String> snapshot = snapshot(
+            "p2701", record("20261208", "8000.0000", "8001.0000", 6, 1),
+            "p2701C8000", call("100.0000", "105.0000"),
+            "pb2701", record("20261208", "17000.0000", "17001.0000", 6, 1),
+            "pb2701C17000", call("200.0000", "205.0000"),
+            "pg2701", record("20261208", "5000.0000", "5001.0000", 6, 1),
+            "pg2701C5000", call("300.0000", "305.0000"));
+        List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> LocalDate.of(2027, 1, 25));
+        // two chains on their own product, and p takes only its own options
+        for (OptionPanelMain.ChainSpec chain : chains) {
+            String underlying = chain.spec().underlyingId();
+            Set<String> terms = chain.spec().terms().keySet();
+            assertTrue(terms.stream().allMatch(t -> t.startsWith(underlying)),
+                underlying + " took another product's options: " + terms);
+        }
+    }
+
+    @Test
+    void aDashedOptionKeyIsReadAndKept() throws Exception {
+        // DCE and GFEX spell options with dashes: i2511-C-620, lc2605-P-186000
+        Map<String, String> snapshot = snapshot(
+            "i2511", record("20261208", "800.0000", "801.0000", 6, 1),
+            "i2511-C-620", call("30.0000", "35.0000"),
+            "i2511-P-620", call("20.0000", "25.0000"),
+            "i2511-C-630", call("25.0000", "30.0000"));
+        List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> LocalDate.of(2026, 12, 25));
+        assertEquals(1, chains.size());
+        assertEquals("i2511", chains.get(0).spec().underlyingId());
+        assertEquals(Set.of("i2511-C-620", "i2511-P-620", "i2511-C-630"),
+            chains.get(0).spec().terms().keySet());
+        // the dashed key keeps its exact spelling as the instrument id
+        assertEquals(620, chains.get(0).spec().terms().get("i2511-C-620").strike());
+        assertTrue(chains.get(0).spec().terms().get("i2511-C-620").call());
+        assertFalse(chains.get(0).spec().terms().get("i2511-P-620").call());
+    }
+
+    @Test
+    void aSpreadKeyIsNotAnOption() throws Exception {
+        // 'SPD SR511&SR607' is a spread combination, not a tradable option
+        Map<String, String> snapshot = snapshot(
+            "i2511", record("20261208", "800.0000", "801.0000", 6, 1),
+            "i2511-C-620", call("30.0000", "35.0000"),
+            "SPD SR511&SR607", record("20261208", "10.0000", "11.0000", 1, 1));
+        List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> LocalDate.of(2026, 12, 25));
+        assertEquals(1, chains.size());
+        assertEquals(Set.of("i2511-C-620"), chains.get(0).spec().terms().keySet());
+    }
+
+    @Test
+    void theThreeSpellingsAllParseToTheSameMonth() {
+        assertEquals(2702, OptionPanelMain.monthOf("2702"));
+        assertEquals(2701, OptionPanelMain.monthOf("701"));
+        assertEquals(2511, OptionPanelMain.monthOf("2511"));
+        assertEquals(2605, OptionPanelMain.monthOf("605"));
+    }
+
+    @Test
+    void aZhengzhouProductKeepsItsUpperCaseKeys() throws Exception {
+        // CZCE quotes upper case; the product is configured lower case
+        Map<String, String> snapshot = snapshot(
+            "MA701", record("20261208", "2400.0000", "2401.0000", 6, 1),
+            "MA701C2400", call("50.0000", "55.0000"),
+            "MA701P2400", call("40.0000", "45.0000"));
+        List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> LocalDate.of(2027, 1, 25), List.of("ma2701"));
+        assertEquals(1, chains.size());
+        // the chain and its contracts keep the exchange spelling
+        assertEquals("MA701", chains.get(0).spec().underlyingId());
+        assertEquals(Set.of("MA701C2400", "MA701P2400"), chains.get(0).spec().terms().keySet());
+    }
+
+    @Test
+    void twoProductsThatDifferOnlyInCaseAreSeparateChains() throws Exception {
+        // 'p' (DCE palm oil, lower case) and a hypothetical 'P' must not merge
+        Map<String, String> snapshot = snapshot(
+            "p2701", record("20261208", "8000.0000", "8001.0000", 6, 1),
+            "p2701C8000", call("100.0000", "105.0000"),
+            "P2701", record("20261208", "9000.0000", "9001.0000", 6, 1),
+            "P2701C9000", call("200.0000", "205.0000"));
+        List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
+            snapshot, TODAY, month -> LocalDate.of(2027, 1, 25));
+        // each chain keeps exactly its own options, never the other spelling's
+        assertFalse(chains.isEmpty());
+        for (OptionPanelMain.ChainSpec chain : chains) {
+            String underlying = chain.spec().underlyingId();
+            Set<String> expected = underlying.equals("p2701")
+                ? Set.of("p2701C8000") : Set.of("P2701C9000");
+            assertEquals(expected, chain.spec().terms().keySet(),
+                underlying + " must not take the other spelling's options");
+        }
     }
 
     @Test

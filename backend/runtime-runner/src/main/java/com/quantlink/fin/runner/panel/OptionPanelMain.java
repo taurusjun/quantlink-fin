@@ -19,6 +19,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,8 +43,40 @@ import java.util.regex.Pattern;
  */
 public final class OptionPanelMain {
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
-    private static final Pattern FUTURES = Pattern.compile("^([A-Za-z]+)(\\d{4})$");
-    private static final Pattern OPTION = Pattern.compile("^([A-Za-z]+)(\\d{4})([CP])(\\d+(?:\\.\\d+)?)$");
+
+    /**
+     * A futures key. The month has three digits on CZCE ({@code MA701}) and four
+     * on every other exchange ({@code ag2702}); both are the year-month pair, so
+     * the matcher accepts either and the rest of the code works on the four
+     * digit form returned by {@link #monthOf}.
+     */
+    private static final Pattern FUTURES = Pattern.compile("^([A-Za-z]+)(\\d{3,4})$");
+
+    /**
+     * An option key. The exchanges spell these three ways, all of which occur in
+     * the quote cache:
+     *
+     * <pre>
+     *   ag2702C11000     SHFE, INE, CZCE: month and side joined to the strike
+     *   i2511-C-620      DCE and GFEX: dashes around the side letter
+     *   MA701C2400       CZCE: three digit month
+     * </pre>
+     *
+     * The dashes are optional on each side, the month is three or four digits,
+     * and the side letter is matched either case, so one pattern reads them all.
+     * A key that does not match is not an option and is ignored.
+     */
+    private static final Pattern OPTION =
+        Pattern.compile("^([A-Za-z]+)(\\d{3,4})-?([CP])-?(\\d+(?:\\.\\d+)?)$");
+
+    /**
+     * The year-month of a contract as {@code yymm}, from a three or four digit
+     * code. A three digit code has a single digit year: CZCE {@code MA701} is
+     * January 2027, so {@code 701} becomes {@code 2701}.
+     */
+    static int monthOf(String digits) {
+        return digits.length() == 3 ? 2000 + Integer.parseInt(digits) : Integer.parseInt(digits);
+    }
     private static final ObjectMapper JSON = new ObjectMapper();
     /** How often the front months are re-read; contracts roll once a month. */
     private static final long CHAIN_CHECK_MS = 60_000;
@@ -299,6 +332,17 @@ public final class OptionPanelMain {
      * Reads everything the configured products quote, futures and options of
      * every month. A fixed list of months narrows the read to those contracts
      * instead of the whole product.
+     *
+     * <p>Product codes are lower case in configuration, but the exchanges are
+     * not consistent: SHFE, INE, DCE and GFEX quote lower case ({@code ag2702})
+     * while CZCE quotes upper case ({@code MA701}). Both spellings are scanned
+     * for every product, so a CZCE product is found by its configured name.</p>
+     *
+     * <p>The pattern is only a coarse filter: {@code p*} also matches {@code pb},
+     * {@code pg} and five other products, and {@code a*} matches six. Every key
+     * is therefore checked against the configured product exactly, or the chain
+     * would silently mix unrelated products and read tens of thousands of keys
+     * it does not want.</p>
      */
     private Map<String, String> discover(RedisSnapshotClient redis) throws IOException {
         List<String> patterns = new ArrayList<>();
@@ -306,11 +350,15 @@ public final class OptionPanelMain {
             // an explicitly requested month is read on its own, never guessed
             patterns.addAll(settings.months());
         } else {
-            for (String product : settings.products()) patterns.add(product);
+            for (String product : settings.products()) {
+                patterns.add(product);
+                patterns.add(product.toUpperCase(java.util.Locale.ROOT));
+            }
         }
         List<String> keys = new ArrayList<>();
         for (String pattern : patterns) {
             for (String key : redis.keys(pattern + "*")) {
+                if (!isWanted(key)) continue;
                 if (FUTURES.matcher(key).matches() || OPTION.matcher(key).matches()) keys.add(key);
             }
         }
@@ -324,17 +372,57 @@ public final class OptionPanelMain {
     }
 
     /**
+     * True when a key belongs to a configured product or a requested month.
+     * The product part is compared exactly, so {@code pb2701} is not taken for
+     * the configured {@code p}, and {@code ag2701} is not taken for {@code a}.
+     */
+    private boolean isWanted(String key) {
+        Matcher futures = FUTURES.matcher(key);
+        Matcher option = OPTION.matcher(key);
+        Matcher matcher = futures.matches() ? futures : option.matches() ? option : null;
+        if (matcher == null) return false;
+        String product = matcher.group(1).toLowerCase(java.util.Locale.ROOT);
+        if (!settings.months().isEmpty()) {
+            return settings.months().contains(product + monthOf(matcher.group(2)))
+                || settings.months().contains(matcher.group(1) + matcher.group(2));
+        }
+        return settings.products().contains(product);
+    }
+
+    /**
      * One chain per product: the nearest month whose options have not expired
      * and which quotes both futures and options in the snapshot. A month whose
      * options expired still has quotes in the cache, so it cannot be trusted to
      * be the front month.
      */
     private List<Chain> chains(Map<String, String> records) throws IOException, InterruptedException {
+        // One calendar lookup per month, not one per contract group: a 20 product
+        // sweep covers hundreds of months and each lookup is an HTTP round trip.
+        Map<Integer, LocalDate> expiries = new HashMap<>();
+        ExpiryLookup cached = month -> expiries.computeIfAbsent(month, key -> {
+            try {
+                return expiryDate(key);
+            } catch (IOException | InterruptedException ex) {
+                throw new ExpiryUnavailable(key, ex);
+            }
+        });
+        List<ChainSpec> drafts;
+        try {
+            drafts = chainSpecs(records, LocalDate.now(ZONE), cached, settings.months());
+        } catch (ExpiryUnavailable ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw interrupted;
+            }
+            throw (IOException) cause;
+        }
         List<Chain> out = new ArrayList<>();
-        for (ChainSpec draft : chainSpecs(records, LocalDate.now(ZONE), this::expiryDate,
-                settings.months())) {
+        for (ChainSpec draft : drafts) {
             List<TradingSessions.Phase> phases = controlPlane.phases(draft.spec().underlyingId());
-            if (phases.isEmpty()) throw new IOException("no trading phases for " + draft.spec().underlyingId());
+            if (phases.isEmpty()) {
+                throw new IOException("no trading phases for " + draft.spec().underlyingId());
+            }
             OptionPanelEngine.ChainSpec spec = new OptionPanelEngine.ChainSpec(
                 draft.spec().underlyingId(), draft.spec().terms(), draft.expiry(), phases,
                 settings.feedLossMs());
@@ -372,42 +460,64 @@ public final class OptionPanelMain {
      */
     static List<ChainSpec> chainSpecs(Map<String, String> records, LocalDate today, ExpiryLookup expiryOf,
                                       List<String> wanted) throws IOException, InterruptedException {
-        Map<String, java.util.TreeSet<Integer>> months = new LinkedHashMap<>();
+        // One pass over the snapshot builds everything: which futures exist, their
+        // years-months, and the options of each contract. A pass per month over
+        // every record would be quadratic, and a 20 product sweep holds thousands
+        // of contracts.
+        Map<String, java.util.TreeMap<Integer, String>> months = new LinkedHashMap<>();
+        // underlying key -> its options, filled as the same pass walks the records
+        Map<String, Map<String, OptionPanelModel.Terms>> termsByUnderlying = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : records.entrySet()) {
-            Matcher matcher = FUTURES.matcher(entry.getKey());
-            if (!matcher.matches() || !isQuote(entry.getKey(), entry.getValue())) continue;
-            String product = matcher.group(1);
-            int month = Integer.parseInt(matcher.group(2));
-            if (!wanted.isEmpty() && !wanted.contains(product + month)) continue;
-            months.computeIfAbsent(product, key -> new java.util.TreeSet<>()).add(month);
+            String key = entry.getKey();
+            OptionQuote quote = RedisRecordParser.parse(key, entry.getValue()).quote();
+            if (quote == null) continue;
+            Matcher option = OPTION.matcher(key);
+            if (option.matches()) {
+                // The underlying is the product and month of the key itself: ag2702C11000
+                // -> ag2702, i2511-C-620 -> i2511, MA701C2400 -> MA701. Keeping the
+                // exact spelling means p2701 never takes P2701's options.
+                String underlyingId = underlyingOf(option);
+                termsByUnderlying
+                    .computeIfAbsent(underlyingId, id -> new LinkedHashMap<>())
+                    .put(key, new OptionPanelModel.Terms(key,
+                        "C".equalsIgnoreCase(option.group(3)), Double.parseDouble(option.group(4))));
+                continue;
+            }
+            Matcher futures = FUTURES.matcher(key);
+            if (!futures.matches()) continue;
+            // products are grouped case-insensitively: CZCE quotes MA701, others ag2702
+            String product = futures.group(1).toLowerCase(java.util.Locale.ROOT);
+            months.computeIfAbsent(product, id -> new java.util.TreeMap<>())
+                .put(monthOf(futures.group(2)), key);
         }
         List<ChainSpec> out = new ArrayList<>();
-        for (Map.Entry<String, java.util.TreeSet<Integer>> entry : months.entrySet()) {
+        for (Map.Entry<String, java.util.TreeMap<Integer, String>> entry : months.entrySet()) {
             String product = entry.getKey();
-            for (int month : entry.getValue()) {
-                String underlyingId = product + month;
-                Map<String, OptionPanelModel.Terms> terms = new LinkedHashMap<>();
-                for (Map.Entry<String, String> record : records.entrySet()) {
-                    Matcher matcher = OPTION.matcher(record.getKey());
-                    if (!matcher.matches() || !isQuote(record.getKey(), record.getValue())) continue;
-                    if (!matcher.group(1).equals(product)
-                        || Integer.parseInt(matcher.group(2)) != month) continue;
-                    terms.put(record.getKey(), new OptionPanelModel.Terms(record.getKey(),
-                        "C".equals(matcher.group(3)), Double.parseDouble(matcher.group(4))));
-                }
+            for (Map.Entry<Integer, String> monthEntry : entry.getValue().entrySet()) {
+                int month = monthEntry.getKey();
+                // the chain is named after the real contract, keeping the exchange's case
+                String underlyingId = monthEntry.getValue();
+                if (!wanted.isEmpty() && !wanted.contains(product + month)) continue;
+                Map<String, OptionPanelModel.Terms> terms =
+                    termsByUnderlying.getOrDefault(underlyingId, Map.of());
                 if (terms.isEmpty()) continue;
                 LocalDate expiry = expiryOf.expiry(month);
                 if (expiry.isBefore(today)) {
                     System.out.println("[panel] " + underlyingId + " options expired " + expiry);
                     continue;
                 }
-                out.add(new ChainSpec(new OptionPanelEngine.ChainSpec(underlyingId, terms, expiry,
-                    List.of(), 0), expiry));
+                out.add(new ChainSpec(new OptionPanelEngine.ChainSpec(underlyingId,
+                    new LinkedHashMap<>(terms), expiry, List.of(), 0), expiry));
                 // a fixed list keeps every month asked for; otherwise only the nearest live one
                 if (wanted.isEmpty()) break;
             }
         }
         return out;
+    }
+
+    /** The underlying contract of an option key: its product and month, as spelled. */
+    private static String underlyingOf(Matcher option) {
+        return option.group(1) + option.group(2);
     }
 
     private record Chain(OptionPanelEngine.ChainSpec spec) {
@@ -438,6 +548,17 @@ public final class OptionPanelMain {
             days.addAll(controlPlane.tradingDays(expiryMonth.getYear(), expiryMonth.getMonthValue()));
         }
         return days;
+    }
+
+    /**
+     * The calendar could not date an option expiry. {@link com.quantlink.fin.runtime.panel.OptionExpiry}
+     * declares no checked exception, so the failure is carried out of the
+     * lookup and unwrapped at the call site.
+     */
+    private static final class ExpiryUnavailable extends RuntimeException {
+        ExpiryUnavailable(int month, Exception cause) {
+            super("no option expiry for month " + month, cause);
+        }
     }
 
     /** The quotes of a snapshot, by instrument id. */
