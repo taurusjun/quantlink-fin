@@ -30,6 +30,9 @@ import VolDeskLayout from './vol-desk/VolDeskLayout'
 import VolDeskOverview from './vol-desk/VolDeskOverview'
 import VolDeskExpiry from './vol-desk/VolDeskExpiry'
 import { CarryStateProvider } from './vol-desk/useCarryState'
+import OptionPanelLayout from './option-panel/OptionPanelLayout'
+import OptionPanelOverview from './option-panel/OptionPanelOverview'
+import OptionPanelChain from './option-panel/OptionPanelChain'
 
 function ProtectedShell() {
   return isAuthenticated() ? <AppShell /> : <Navigate to="/login" replace />
@@ -44,6 +47,11 @@ function ProtectedDesk() {
   ) : <Navigate to="/login" replace />
 }
 
+/** The option panel has its own chrome and state; the socket is the global one. */
+function ProtectedOptionPanel() {
+  return isAuthenticated() ? <OptionPanelLayout /> : <Navigate to="/login" replace />
+}
+
 export default function App() {
   return (
     <ConfirmProvider>
@@ -53,6 +61,10 @@ export default function App() {
       <Route path="/vol-desk" element={<ProtectedDesk />}>
         <Route index element={<VolDeskOverview />} />
         <Route path=":strategyId/:expiry" element={<VolDeskExpiry />} />
+      </Route>
+      <Route path="/option-panel" element={<ProtectedOptionPanel />}>
+        <Route index element={<OptionPanelOverview />} />
+        <Route path=":chainId" element={<OptionPanelChain />} />
       </Route>
       <Route element={<ProtectedShell />}>
         <Route path="/" element={<Dashboard />} />

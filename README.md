@@ -74,6 +74,7 @@ quantlink-fin/
 | `docs/testing/02-测试策略.md` | 测试分层、影子库、造数、截图比对 |
 | `docs/ui/03-视觉验收规范.md` | 前端截图基线规范 |
 | `docs/architecture/28-波动率交易台设计.md` | 波动率交易台（carry_vol）数据契约与边界 |
+| `docs/architecture/29-实时期权行情面板与异步曲面设计.md` | 实时期权行情面板：原始报价 + 买卖 IV，Redis 首屏 + 逐笔推送（拟合另立模块） |
 | `docs/workflow/04-Git工作流.md` | 任务完成 commit & push 规则 |
 | `docs/workflow/05-国内镜像与网络.md` | pnpm/Playwright/Electron 国内镜像 |
 | `docs/tasks/README.md` | 任务索引与状态 |

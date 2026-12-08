@@ -65,6 +65,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/indicators', label: '指标中心', icon: <InsightsIcon fontSize="small" /> },
       { to: '/options', label: '期权链', icon: <CandlestickChartIcon fontSize="small" /> },
+      { to: '/option-panel', label: '期权行情面板', icon: <InsightsIcon fontSize="small" /> },
     ],
   },
   {

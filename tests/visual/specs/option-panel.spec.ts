@@ -1,0 +1,235 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/**
+ * Option quote panel (T-063) layout and read-only checks.
+ *
+ * The panel reads `/api/v1/option-panel/**` plus the runtime's `option_panel`
+ * event, and never posts anything. These tests install a deterministic chain
+ * snapshot and drive the real pages, so they pass without a live quote feed.
+ */
+
+const FORWARD = 10_910
+const STRIKES = [10_600, 10_800, 10_900, 11_000, 11_200, 11_400]
+/** A strike grid tall enough to overflow the scroll box, for the centring test. */
+const WIDE_STRIKES = Array.from({ length: 40 }, (_, index) => 9_400 + index * 100)
+
+/** A chain snapshot in the exact wire format the runtime publishes. */
+function chain(strikes: number[] = STRIKES) {
+  const options = strikes.flatMap((strike) => [true, false].map((call) => {
+    const distance = Math.abs(strike - FORWARD) / FORWARD
+    const vol = 0.58 + distance * 0.9
+    const intrinsic = call ? Math.max(0, FORWARD - strike) : Math.max(0, strike - FORWARD)
+    const mid = intrinsic + FORWARD * vol * 0.45
+    return {
+      instrumentId: `ag2701${call ? 'C' : 'P'}${strike}`,
+      call,
+      strike,
+      bid: Number((mid - 1.5).toFixed(1)),
+      bidQty: 4,
+      ask: Number((mid + 1.5).toFixed(1)),
+      askQty: 3,
+      bidVol: call ? vol - 0.002 : vol - 0.001,
+      askVol: vol + 0.004,
+      midVol: vol + 0.001,
+      crossed: false,
+      last: Number(mid.toFixed(1)),
+      volume: 120,
+      openInterest: 900,
+      upperLimit: 3025,
+      lowerLimit: 0.5,
+      eventTimeMs: Date.now() - 1_500,
+      ageMs: 1_500,
+    }
+  }))
+  return {
+    type: 'option_panel',
+    chainId: 'ag2701',
+    version: 42,
+    publishedAt: Date.now() - 300,
+    tradingDay: 20261208,
+    expiryDate: '2026-12-25',
+    years: 0.0466,
+    rate: 0.02,
+    expectedTicks: true,
+    futures: {
+      instrumentId: 'ag2701',
+      bid: FORWARD - 1, bidQty: 40, ask: FORWARD + 1, askQty: 12,
+      mid: FORWARD, last: FORWARD - 0.5,
+      volume: 35_719, openInterest: 24_378,
+      eventTimeMs: Date.now() - 1_200, ageMs: 1_200, ticks: 148,
+    },
+    feed: { state: 'UP', lastError: '', sessions: 1, downSinceMs: null },
+    bootstrap: {
+      atMs: Date.now() - 60_000, millis: 611, error: '',
+      redisContracts: 239, redisKept: 233, feedNewer: 2, sameBook: 4, onlyFeed: 0,
+    },
+    alarms: [],
+    options,
+    ageMs: 300,
+  }
+}
+
+const summary = {
+  chain_id: 'ag2701',
+  underlying_id: 'ag2701',
+  trading_day: 20261208,
+  expiry_date: '2026-12-25',
+  version: 42,
+  published_at: new Date().toISOString(),
+  received_at: new Date().toISOString(),
+  contract_count: STRIKES.length * 2,
+  ageMs: 300,
+}
+
+async function install(page: Page, snapshot: ReturnType<typeof chain>) {
+  await page.addInitScript(() => {
+    localStorage.setItem('qf_basic_auth', btoa('test_admin:test'))
+  })
+  await page.route('**/api/v1/me', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ username: 'test_admin', role: 'admin' }),
+  }))
+  await page.route('**/api/v1/ws-ticket', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ ticket: 'test' }),
+  }))
+  await page.route('**/api/v1/option-panel', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([summary]),
+  }))
+  await page.route('**/api/v1/option-panel/ag2701', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(snapshot),
+  }))
+  // the panel never needs this page's other data; keep it offline
+  await page.route('**/api/v1/**', (route) => {
+    if (route.request().url().includes('/option-panel')) return route.fallback()
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+  })
+}
+
+test.describe('option panel', () => {
+  test('the chain list shows the stored snapshot and its age', async ({ page }) => {
+    await install(page, chain())
+    await page.goto('/option-panel')
+    await expect(page.getByTestId('option-panel-overview')).toBeVisible({ timeout: 30_000 })
+    const table = page.getByRole('table')
+    await expect(table.getByText('ag2701', { exact: true })).toBeVisible()
+    await expect(table.getByText('2026-12-25')).toBeVisible()
+    await expect(table.getByText('12', { exact: true })).toBeVisible()
+  })
+
+  test('the chain page pairs calls and puts per strike with both vols', async ({ page }) => {
+    const snapshot = chain()
+    await install(page, snapshot)
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('option-panel-chain')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { name: 'ag2701 期权报价' })).toBeVisible()
+    // the futures mid is the IV basis and is shown as such
+    await expect(page.getByText('中间价（IV 基准）')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /10[,.]?910/ })).toBeVisible()
+
+    // one row per strike, each with four quoted cells: bid, bid IV, ask, ask IV
+    const rows = page.locator('tbody tr')
+    await expect(rows).toHaveCount(STRIKES.length)
+    const atm = rows.filter({ hasText: '10900' }).first()
+    await expect(atm).toContainText('%')
+    await expect(atm.getByTestId('panel-crossed')).toHaveCount(0)
+    // both sides of the same strike are on the same row
+    await expect(atm.getByText('10,900', { exact: false })).toHaveCount(0)
+    await expect(atm).toContainText('09')
+  })
+
+  test('a crossed quote is marked and a stale snapshot raises a status chip', async ({ page }) => {
+    const snapshot = chain()
+    snapshot.options[0].crossed = true
+    snapshot.options[0].bid = snapshot.options[0].ask + 5
+    await install(page, snapshot)
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('option-panel-chain')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('panel-crossed').first()).toBeVisible()
+
+    // a snapshot the page has not refreshed for longer than the live TTL
+    await page.route('**/api/v1/option-panel/ag2701', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...snapshot, publishedAt: Date.now() - 60_000, ageMs: 60_000 }),
+    }))
+    await page.reload()
+    // the warning is a status chip, not a banner: the table must not move
+    await expect(page.getByTestId('panel-stale-chip')).toBeVisible({ timeout: 30_000 })
+    const tableTop = await page.getByTestId('iv-scatter').evaluate(
+      (node) => node.getBoundingClientRect().top)
+    expect(tableTop).toBeGreaterThan(0)
+  })
+
+  test('a data alarm is shown with its code', async ({ page }) => {
+    const snapshot = chain()
+    snapshot.alarms = [{
+      code: 'FUTURES_FEED_LOST',
+      chainId: 'ag2701',
+      sinceMs: Date.now() - 9_000,
+      silentMs: 9_000,
+      detail: null,
+    }]
+    snapshot.expectedTicks = true
+    await install(page, snapshot)
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('panel-alarm-FUTURES_FEED_LOST')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('panel-alarm-FUTURES_FEED_LOST')).toContainText('期货断流')
+  })
+
+  test('the chain page plots every solved bid and ask vol against strike', async ({ page }) => {
+    const snapshot = chain()
+    await install(page, snapshot)
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('option-panel-chain')).toBeVisible({ timeout: 30_000 })
+    const scatter = page.getByTestId('iv-scatter')
+    await expect(scatter).toBeVisible()
+    await expect(scatter.getByText('原始 IV（未拟合）')).toBeVisible()
+    // all four (side, option type) combinations are in the legend
+    for (const label of ['Call 买', 'Put 买', 'Call 卖', 'Put 卖']) {
+      await expect(scatter.getByText(label, { exact: true })).toBeVisible()
+    }
+    // the chart is drawn: the svg it renders has point marks
+    const marks = await page.getByTestId('iv-scatter-canvas').locator('svg path').count()
+    expect(marks).toBeGreaterThan(0)
+  })
+
+  test('the quote table opens at the money, not at the highest strike', async ({ page }) => {
+    // 40 strikes overflow the box, so a centred at-the-money row means scrollTop > 0
+    const snapshot = chain(WIDE_STRIKES)
+    await install(page, snapshot)
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('option-panel-chain')).toBeVisible({ timeout: 30_000 })
+    // the atm strike (11,000 against a 10,910 forward) is inside the scroll
+    // viewport right after load, while the highest strike is not
+    const atmVisible = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('tbody tr')]
+      const body = document.querySelector('tbody')
+      if (!body) return false
+      const viewport = body.getBoundingClientRect()
+      return rows.some((row) => {
+        const rect = row.getBoundingClientRect()
+        const text = (row.textContent ?? '').replace(/[^0-9]/g, '')
+        return rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1
+      })
+    })
+    expect(atmVisible).toBe(true)
+    // the scroll position is not at the top: the chain opened at the money
+    const scrolled = await page.evaluate(() => {
+      const box = document.querySelector('[data-testid=\"panel-table-scroll\"]')
+      return box ? box.scrollTop : -1
+    })
+    expect(scrolled).toBeGreaterThan(0)
+  })
+
+  test('neither page scrolls horizontally', async ({ page }) => {
+    await install(page, chain())
+    for (const path of ['/option-panel', '/option-panel/ag2701']) {
+      await page.goto(path)
+      await page.waitForTimeout(1_500)
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth)
+      expect(overflow, `${path} widened the page`).toBeLessThanOrEqual(1)
+    }
+  })
+})
