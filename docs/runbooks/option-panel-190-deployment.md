@@ -31,6 +31,7 @@ quote-center WS `11201`，都是内网地址）。因此 190 必须改用**自�
 | Aeron 流 | — | `QF_PANEL_AERON_STREAM=1001`（`AeronStreams.MARKET_DATA`） |
 | 控制面地址 | `http://127.0.0.1:8080` | `http://127.0.0.1:18081`（190 上的端口） |
 | 数据库 | 便携 PG `127.0.0.1:55432/qf_panel_e2e` | 190 本机 PG，库名按 190 实际 |
+| 到期日来源 | 日历推算（非 SHFE 不准） | **`QF_PANEL_INSTRUMENT_MASTER`** 指向 `tbinstrument_info` 导出 |
 
 **一句话**：把「远程 Redis + WebSocket」整组配置换成「本地 Aeron 目录 + 流号」，
 其余（品种清单、利率、发布间隔、控制面地址）保持同名字段、换值即可。
@@ -54,6 +55,11 @@ QF_PANEL_AERON_VENUE=SIMSHENGLI
 QF_CONTROL_PLANE_URL=http://127.0.0.1:18081
 QF_CONTROL_PLANE_USER=
 QF_CONTROL_PLANE_PASSWORD=
+
+# --- 到期日：交易所合约主数据导出 ---
+# dbtrade.tbinstrument_info 的导出（CSV 或竖线分隔）。面板从里面读 expire_date，
+# 因为各交易所到期规则不同，单一日历规则只对上期所成立。
+QF_PANEL_INSTRUMENT_MASTER=/var/lib/quantlink-fin/instrument_master.csv
 
 # --- 展示范围 ---
 QF_PANEL_PRODUCTS=ag,au,al,cu,sn,ru,sc,ma,ta,sa,fg,cf,sr,i,jm,m,p,y,eg,lc
@@ -179,14 +185,20 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
 
 ## 7. 部署前的已知问题
 
-1. **到期日按 SHFE 规则推算，对非 SHFE 品种不准。**
-   `OptionExpiry.shfe()` 用「交割月前一月倒数第 5 个交易日」，只对上期所成立。
-   实测 `lc2701`（广期所）实际到期 `2026-12-07`，推算成 `2026-12-25`；
-   `au2701` 页面显示 `2027-01-25`，主数据是 `2026-12-25`。
-   各交易所规则不同（GFEX/CFFEX/DCE/CZCE 都不同），权威来源是
-   `tbinstrument_info.expire_date`。**上线前建议接入主数据，不要用推算值做选月。**
-   当前用「行情新鲜度」兜底（某月落后同产品最新月超过 1 天就跳过），
-   能避开已停摆的月份，但到期日字段本身仍不准确。
+1. **到期日：已改为读主数据，但 190 上必须提供导出文件。**
+   各交易所的期权到期规则完全不同，按单一规则推算会错：实测 SHFE 规则
+   把郑商所 2701 算晚 2 周、大商所算晚 9 天，并把已到期的 `lc2701` 当作有效月份。
+   权威值是 `tbinstrument_info.expire_date`。
+
+   面板通过 `QF_PANEL_INSTRUMENT_MASTER` 读这个导出（CSV/竖线分隔均可），
+   需要的列：`instrument_id`、`expire_date`，以及 `product_id`。
+   **未配置或读不到时回退到日历规则**，此时非 SHFE 品种的到期日仍然不准。
+   190 上要专门放一份并定期更新（dbtrade 在内网 `10.192.113.140:5435`，
+   190 直连不到，需由同步任务推过去）。
+
+   实测接入后（20 品种）：`au2701` 由错误的 `2027-01-25` 修正为 `2026-12-25`；
+   郑商所全部为 `2026-12-11`；大商所为 `2026-12-16`；`sc2701` 为 `2026-12-15`；
+   `lc` 正确选到 `lc2702`（`2027-01-08`）。
 
 2. **190 的 `instruments` 表可能不全**（见 §3.2），会导致 Aeron 模式建链漏品种。
 

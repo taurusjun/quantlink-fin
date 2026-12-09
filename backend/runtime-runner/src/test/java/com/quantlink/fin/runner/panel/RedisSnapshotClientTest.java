@@ -124,6 +124,12 @@ class RedisSnapshotClientTest {
             redis.reply = "*1\r\n$3\r\nabc\r\n";
             assertEquals(List.of("abc"), client.mget(List.of("ag2702")).values());
             client.close();
+            // close() writes QUIT and returns; the server thread reads it a moment
+            // later, so the count is waited for rather than asserted at once
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (redis.commands.size() < 3 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
             assertEquals(3, redis.commands.size());
             assertEquals("*2\r\n$4\r\nMGET\r\n$6\r\nag2702\r\n", redis.commands.get(1));
             assertEquals("*1\r\n$4\r\nQUIT\r\n", redis.commands.get(2));

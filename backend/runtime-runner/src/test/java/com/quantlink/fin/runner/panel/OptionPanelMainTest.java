@@ -40,7 +40,7 @@ class OptionPanelMainTest {
     }
 
     /** Dates an expiry from the January calendar; every other month is unknown. */
-    private static LocalDate januaryOnly(int deliveryMonth) throws IOException {
+    private static LocalDate januaryOnly(String product, int deliveryMonth) throws IOException {
         if (deliveryMonth != 2702) throw new IOException("no calendar for " + deliveryMonth);
         return com.quantlink.fin.runtime.panel.OptionExpiry.shfe(
             java.time.YearMonth.of(2027, 2), JANUARY_2027);
@@ -115,7 +115,7 @@ class OptionPanelMainTest {
             "ag2701", future(),
             "ag2701C11000", call("800.0000", "805.0000"),
             "ag2702", future(),
-            "ag2702C11000", call("800.0000", "805.0000")), today, month -> {
+            "ag2702C11000", call("800.0000", "805.0000")), today, (product, month) -> {
                 // ag2701 expires 2026-12-25, ag2702 on 2027-01-25
                 return month == 2701 ? LocalDate.of(2026, 12, 25) : LocalDate.of(2027, 1, 25);
             });
@@ -128,7 +128,7 @@ class OptionPanelMainTest {
             "ag2702", future(),
             "ag2702C11000", call("800.0000", "805.0000"),
             "ag2703", future(),
-            "ag2703C11000", call("900.0000", "905.0000")), TODAY, month -> {
+            "ag2703C11000", call("900.0000", "905.0000")), TODAY, (product, month) -> {
                 if (month == 2702) return LocalDate.of(2027, 1, 25);
                 return LocalDate.of(2027, 2, 22);
             });
@@ -142,7 +142,7 @@ class OptionPanelMainTest {
             "ag2702", future(),
             "ag2702C11000", call("800.0000", "805.0000"),
             "au2702", record("20261208", "500.00", "500.10", 3, 2),
-            "au2702C500", call("10.0000", "12.0000")), TODAY, month -> LocalDate.of(2027, 1, 25));
+            "au2702C500", call("10.0000", "12.0000")), TODAY, (product, month) -> LocalDate.of(2027, 1, 25));
         assertEquals(List.of("ag2702", "au2702"),
             chains.stream().map(chain -> chain.spec().underlyingId()).toList());
         assertEquals(Set.of("ag2702C11000"), chains.get(0).spec().terms().keySet());
@@ -159,9 +159,9 @@ class OptionPanelMainTest {
         // two days across the expiry of ag2701's options, which is on the 25th of December
         LocalDate before = LocalDate.of(2026, 12, 24);
         LocalDate after = LocalDate.of(2026, 12, 28);
-        List<OptionPanelMain.ChainSpec> first = OptionPanelMain.chainSpecs(snapshot, before, month ->
+        List<OptionPanelMain.ChainSpec> first = OptionPanelMain.chainSpecs(snapshot, before, (product, month) ->
             month == 2701 ? LocalDate.of(2026, 12, 25) : LocalDate.of(2027, 1, 25));
-        List<OptionPanelMain.ChainSpec> second = OptionPanelMain.chainSpecs(snapshot, after, month ->
+        List<OptionPanelMain.ChainSpec> second = OptionPanelMain.chainSpecs(snapshot, after, (product, month) ->
             month == 2701 ? LocalDate.of(2026, 12, 25) : LocalDate.of(2027, 1, 25));
         assertEquals("ag2701", first.get(0).spec().underlyingId());
         assertEquals("ag2702", second.get(0).spec().underlyingId());
@@ -179,7 +179,7 @@ class OptionPanelMainTest {
             "pg2701", record("20261208", "5000.0000", "5001.0000", 6, 1),
             "pg2701C5000", call("300.0000", "305.0000"));
         List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> LocalDate.of(2027, 1, 25));
+            snapshot, TODAY, (product, month) -> LocalDate.of(2027, 1, 25));
         // two chains on their own product, and p takes only its own options
         for (OptionPanelMain.ChainSpec chain : chains) {
             String underlying = chain.spec().underlyingId();
@@ -198,7 +198,7 @@ class OptionPanelMainTest {
             "i2511-P-620", call("20.0000", "25.0000"),
             "i2511-C-630", call("25.0000", "30.0000"));
         List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> LocalDate.of(2026, 12, 25));
+            snapshot, TODAY, (product, month) -> LocalDate.of(2026, 12, 25));
         assertEquals(1, chains.size());
         assertEquals("i2511", chains.get(0).spec().underlyingId());
         assertEquals(Set.of("i2511-C-620", "i2511-P-620", "i2511-C-630"),
@@ -217,7 +217,7 @@ class OptionPanelMainTest {
             "i2511-C-620", call("30.0000", "35.0000"),
             "SPD SR511&SR607", record("20261208", "10.0000", "11.0000", 1, 1));
         List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> LocalDate.of(2026, 12, 25));
+            snapshot, TODAY, (product, month) -> LocalDate.of(2026, 12, 25));
         assertEquals(1, chains.size());
         assertEquals(Set.of("i2511-C-620"), chains.get(0).spec().terms().keySet());
     }
@@ -234,7 +234,7 @@ class OptionPanelMainTest {
     void theQuoteSourceIsChosenByConfiguration() {
         // a host with its own CTP adapter needs neither a cache nor the remote feed
         OptionPanelMain.Settings aeron = new OptionPanelMain.Settings("", 0, 0,
-            "", "", "", "/var/lib/quantlink-fin/aeron", "aeron:ipc", 1001, "SIMVENUE",
+            "", "", "", "/var/lib/quantlink-fin/aeron", "aeron:ipc", 1001, "SIMVENUE", "",
             List.of("ag"), List.of(), 0.02, 5_000, 1_000);
         assertTrue(aeron.hasAeron());
         assertFalse(aeron.hasRedis());
@@ -254,7 +254,7 @@ class OptionPanelMainTest {
             "MA701C2400", call("50.0000", "55.0000"),
             "MA701P2400", call("40.0000", "45.0000"));
         List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> LocalDate.of(2027, 1, 25), List.of("ma2701"));
+            snapshot, TODAY, (product, month) -> LocalDate.of(2027, 1, 25), List.of("ma2701"));
         assertEquals(1, chains.size());
         // the chain and its contracts keep the exchange spelling
         assertEquals("MA701", chains.get(0).spec().underlyingId());
@@ -270,7 +270,7 @@ class OptionPanelMainTest {
             "P2701", record("20261208", "9000.0000", "9001.0000", 6, 1),
             "P2701C9000", call("200.0000", "205.0000"));
         List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> LocalDate.of(2027, 1, 25));
+            snapshot, TODAY, (product, month) -> LocalDate.of(2027, 1, 25));
         // each chain keeps exactly its own options, never the other spelling's
         assertFalse(chains.isEmpty());
         for (OptionPanelMain.ChainSpec chain : chains) {
@@ -291,12 +291,12 @@ class OptionPanelMainTest {
             "ag2702C11000", call("820.0000", "825.0000"));
         // without a request the nearest live month wins, which is ag2701
         List<OptionPanelMain.ChainSpec> nearest = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> month == 2701 ? LocalDate.of(2026, 12, 25)
+            snapshot, TODAY, (product, month) -> month == 2701 ? LocalDate.of(2026, 12, 25)
                 : LocalDate.of(2027, 1, 25));
         assertEquals("ag2701", nearest.get(0).spec().underlyingId());
         // an explicit request is honoured even though ag2701 is nearer
         List<OptionPanelMain.ChainSpec> asked = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> month == 2701 ? LocalDate.of(2026, 12, 25)
+            snapshot, TODAY, (product, month) -> month == 2701 ? LocalDate.of(2026, 12, 25)
                 : LocalDate.of(2027, 1, 25), List.of("ag2702"));
         assertEquals(1, asked.size());
         assertEquals("ag2702", asked.get(0).spec().underlyingId());
@@ -311,7 +311,7 @@ class OptionPanelMainTest {
             "ag2702", record("20261208", "10920.0000", "10924.0000", 6, 1),
             "ag2702C11000", call("820.0000", "825.0000"));
         List<OptionPanelMain.ChainSpec> asked = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> month == 2701 ? LocalDate.of(2026, 12, 25)
+            snapshot, TODAY, (product, month) -> month == 2701 ? LocalDate.of(2026, 12, 25)
                 : LocalDate.of(2027, 1, 25), List.of("ag2701", "ag2702"));
         assertEquals(2, asked.size());
         assertEquals(List.of("ag2701", "ag2702"),
@@ -325,7 +325,7 @@ class OptionPanelMainTest {
             "ag2701C11000", call("800.0000", "805.0000"),
             "ag2702", record("20261208", "10920.0000", "10924.0000", 6, 1));
         List<OptionPanelMain.ChainSpec> asked = OptionPanelMain.chainSpecs(
-            snapshot, TODAY, month -> LocalDate.of(2027, 1, 25), List.of("ag2702"));
+            snapshot, TODAY, (product, month) -> LocalDate.of(2027, 1, 25), List.of("ag2702"));
         assertTrue(asked.isEmpty());
     }
 
@@ -333,7 +333,7 @@ class OptionPanelMainTest {
     void theExpiryIsTheFifthToLastTradingDayOfTheMonthBefore() throws Exception {
         StubControlPlane controlPlane = new StubControlPlane();
         OptionPanelMain process = new OptionPanelMain(settings(), controlPlane);
-        assertEquals(LocalDate.of(2027, 1, 25), process.expiryDate(2702));
+        assertEquals(LocalDate.of(2027, 1, 25), process.expiryDate("ag", 2702));
         assertTrue(controlPlane.calendarRequests.contains("2027-1"));
     }
 
@@ -348,7 +348,7 @@ class OptionPanelMainTest {
 
     private static OptionPanelMain.Settings settings() {
         return new OptionPanelMain.Settings("127.0.0.1", 1, 1_000, "", "", "",
-            "", "aeron:ipc", 1001, "",
+            "", "aeron:ipc", 1001, "", "",
             List.of("ag"), List.of(), 0.02, 5_000, 1_000);
     }
 
