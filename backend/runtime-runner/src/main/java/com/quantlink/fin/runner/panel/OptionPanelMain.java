@@ -19,6 +19,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -97,6 +98,13 @@ public final class OptionPanelMain {
         /** Intraday phases of an instrument's trading sessions. */
         List<TradingSessions.Phase> phases(String instrumentId) throws IOException, InterruptedException;
 
+        /**
+         * The instrument master, as the management plane stores it. Only used
+         * when a local adapter feeds the panel, where there is no quote cache to
+         * discover contracts from.
+         */
+        List<Map<String, Object>> instruments() throws IOException, InterruptedException;
+
         /** Stores one chain snapshot and forwards it; false when it did not arrive. */
         boolean publish(String json);
     }
@@ -109,6 +117,7 @@ public final class OptionPanelMain {
      */
     public record Settings(String redisHost, int redisPort, int redisTimeoutMillis,
                            String quoteCenterUrl, String quoteCenterUser, String quoteCenterPassword,
+                           String aeronDir, String aeronChannel, int aeronStream, String aeronVenue,
                            List<String> products, List<String> months, double rate, long feedLossMs,
                            long publishIntervalMs) {
 
@@ -131,6 +140,10 @@ public final class OptionPanelMain {
                 text(env, "QF_MD_URL", ""),
                 text(env, "QF_MD_USER", ""),
                 text(env, "QF_MD_PWD", ""),
+                text(env, "QF_PANEL_AERON_DIR", ""),
+                text(env, "QF_PANEL_AERON_CHANNEL", "aeron:ipc"),
+                Integer.parseInt(text(env, "QF_PANEL_AERON_STREAM", "1001")),
+                text(env, "QF_PANEL_AERON_VENUE", ""),
                 List.copyOf(products),
                 List.copyOf(months),
                 Double.parseDouble(text(env, "QF_PANEL_RATE", "0.02")),
@@ -147,6 +160,12 @@ public final class OptionPanelMain {
             return !redisHost.isBlank();
         }
 
+        /** True when the local CTP adapter's Aeron stream is the quote source. */
+        public boolean hasAeron() {
+            return !aeronDir.isBlank();
+        }
+
+        /** True when the remote quote center is the quote source. */
         public boolean hasFeed() {
             return !quoteCenterUrl.isBlank() && !quoteCenterUser.isBlank()
                 && !quoteCenterPassword.isBlank();
@@ -163,11 +182,18 @@ public final class OptionPanelMain {
 
     public static void main(String[] args) throws Exception {
         Settings settings = Settings.fromEnvironment();
-        if (!settings.hasRedis()) {
-            throw new IllegalStateException("QF_REDIS_HOST is required: the first screen comes from Redis");
-        }
-        if (!settings.hasFeed()) {
-            throw new IllegalStateException("QF_MD_URL, QF_MD_USER and QF_MD_PWD are required");
+        // Exactly one quote source. A host with its own CTP adapter reads that
+        // adapter over Aeron and needs neither a quote cache nor the remote feed;
+        // any other host reads the cache once and then follows the quote center.
+        if (!settings.hasAeron()) {
+            if (!settings.hasRedis()) {
+                throw new IllegalStateException(
+                    "either QF_PANEL_AERON_DIR or QF_REDIS_HOST is required: the panel needs a quote source");
+            }
+            if (!settings.hasFeed()) {
+                throw new IllegalStateException(
+                    "QF_MD_URL, QF_MD_USER and QF_MD_PWD are required when the quote center feeds the panel");
+            }
         }
         Map<String, String> env = System.getenv();
         String baseUrl = env.getOrDefault("QF_CONTROL_PLANE_URL", "http://127.0.0.1:8080");
@@ -178,9 +204,13 @@ public final class OptionPanelMain {
 
     /** Reads the chains and starts publishing; runs until the process is stopped. */
     void run() throws Exception {
-        RedisSnapshotClient redis = new RedisSnapshotClient(settings.redisHost(), settings.redisPort(),
-            settings.redisTimeoutMillis());
-        Runtime.getRuntime().addShutdownHook(new Thread(redis::close, "qf-panel-redis"));
+        // An Aeron host has no quote cache: the adapter's stream fills the books.
+        RedisSnapshotClient redis = settings.hasAeron() ? null
+            : new RedisSnapshotClient(settings.redisHost(), settings.redisPort(),
+                settings.redisTimeoutMillis());
+        if (redis != null) {
+            Runtime.getRuntime().addShutdownHook(new Thread(redis::close, "qf-panel-redis"));
+        }
         Pipeline pipeline = build(redis);
         long nextChainCheck = System.currentTimeMillis() + CHAIN_CHECK_MS;
         try {
@@ -218,26 +248,32 @@ public final class OptionPanelMain {
      */
     private final class Pipeline {
         final OptionPanelEngine engine;
+        /** The quote-center session, or null when a local adapter feeds the panel. */
         final QuoteCenterFeed feed;
+        /** The local CTP adapter's stream, or null when the quote center does. */
+        final AeronPanelFeed aeron;
         final List<Chain> chains;
         final List<String> contracts;
         final Set<LocalDate> tradingDays;
 
-        Pipeline(OptionPanelEngine engine, QuoteCenterFeed feed, List<Chain> chains,
-                 List<String> contracts, Set<LocalDate> tradingDays) {
+        Pipeline(OptionPanelEngine engine, QuoteCenterFeed feed, AeronPanelFeed aeron,
+                 List<Chain> chains, List<String> contracts, Set<LocalDate> tradingDays) {
             this.engine = engine;
             this.feed = feed;
+            this.aeron = aeron;
             this.chains = chains;
             this.contracts = contracts;
             this.tradingDays = tradingDays;
         }
 
         void publishFeedState(long nowMs) {
+            if (feed == null) return;      // an Aeron subscriber has no session to report
             engine.onFeed(feed.state(), feed.lastError(), feed.sessions(), nowMs);
         }
 
         /** Re-reads every subscribed contract after a chain rolled to a new trading day. */
         void topUp(RedisSnapshotClient redis, long nowMs) {
+            if (redis == null) return;     // no cache on an Aeron host; the stream refills the books
             try {
                 RedisSnapshotClient.Snapshot snapshot = redis.mget(contracts);
                 Map<String, String> records = new LinkedHashMap<>();
@@ -253,30 +289,147 @@ public final class OptionPanelMain {
         }
 
         void close() {
-            feed.close();
+            if (feed != null) feed.close();
+            if (aeron != null) aeron.close();
         }
     }
 
-    /** Reads the snapshot and opens a pipeline for the chains it contains. */
+    /**
+     * Opens a pipeline for the chains the panel should show.
+     *
+     * <p>Two quote sources, chosen by configuration. A host that runs its own
+     * CTP adapter reads that adapter's Aeron stream and needs no external
+     * service; every other host reads the quote cache once and then follows the
+     * quote center. The chains themselves come from whichever source can name
+     * them: the instrument master for Aeron, the cache otherwise.</p>
+     */
     private Pipeline build(RedisSnapshotClient redis) throws IOException, InterruptedException {
         long nowMs = System.currentTimeMillis();
+        if (settings.hasAeron()) return buildFromAeron(nowMs);
+        return buildFromQuoteCenter(redis, nowMs);
+    }
+
+    /** The local CTP adapter's stream is the quote source; the master names the chains. */
+    private Pipeline buildFromAeron(long nowMs) throws IOException, InterruptedException {
+        List<Chain> chains = chainsFromMaster();
+        Set<LocalDate> tradingDays = tradingDays(chains);
+        OptionPanelEngine engine = new OptionPanelEngine(
+            chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs);
+        AeronPanelFeed feed = new AeronPanelFeed(settings.aeronDir(), settings.aeronChannel(),
+            settings.aeronStream(), settings.aeronVenue(),
+            (instrumentId, quote) -> engine.onQuote(instrumentId, quote, false,
+                System.currentTimeMillis()));
+        // an Aeron subscriber has no session to report; the connection is the host itself
+        engine.onFeed(QuoteCenterFeed.State.UP, "", 1, nowMs);
+        return new Pipeline(engine, null, feed, chains, contractsOf(chains), tradingDays);
+    }
+
+    /** The quote cache gives the first screen, the quote center the updates. */
+    private Pipeline buildFromQuoteCenter(RedisSnapshotClient redis, long nowMs)
+            throws IOException, InterruptedException {
         long started = System.nanoTime();
         Map<String, String> records = discover(redis);
         long bootstrapMillis = (System.nanoTime() - started) / 1_000_000;
         List<Chain> chains = chains(records);
+        Set<LocalDate> tradingDays = tradingDays(chains);
+        OptionPanelEngine engine = new OptionPanelEngine(
+            chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs);
+        engine.onBootstrap(quotes(records), bootstrapMillis, nowMs);
+        List<String> contracts = contractsOf(chains);
+        QuoteCenterFeed feed = new QuoteCenterFeed(settings.quoteCenterUrl(), settings.quoteCenterUser(),
+            settings.quoteCenterPassword(), new Listener(engine));
+        feed.start(contracts);
+        return new Pipeline(engine, feed, null, chains, contracts, tradingDays);
+    }
+
+    private static List<String> contractsOf(List<Chain> chains) {
         List<String> contracts = new ArrayList<>();
         for (Chain chain : chains) {
             contracts.add(chain.spec().underlyingId());
             contracts.addAll(chain.spec().terms().keySet());
         }
-        Set<LocalDate> tradingDays = tradingDays(chains);
-        OptionPanelEngine engine = new OptionPanelEngine(
-            chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs);
-        engine.onBootstrap(quotes(records), bootstrapMillis, nowMs);
-        QuoteCenterFeed feed = new QuoteCenterFeed(settings.quoteCenterUrl(), settings.quoteCenterUser(),
-            settings.quoteCenterPassword(), new Listener(engine));
-        feed.start(contracts);
-        return new Pipeline(engine, feed, chains, contracts, tradingDays);
+        return contracts;
+    }
+
+    /**
+     * The chains the instrument master knows about. Used when the panel reads a
+     * local adapter, where there is no quote cache to discover contracts from.
+     * Only instruments of the configured products are considered.
+     */
+    private List<Chain> chainsFromMaster() throws IOException, InterruptedException {
+        List<Map<String, Object>> instruments = controlPlane.instruments();
+        Map<String, Set<Integer>> products = new LinkedHashMap<>();
+        Map<String, Map<String, OptionPanelModel.Terms>> termsByUnderlying = new LinkedHashMap<>();
+        for (Map<String, Object> row : instruments) {
+            String id = String.valueOf(row.get("id"));
+            String product = String.valueOf(row.get("product")).toLowerCase(java.util.Locale.ROOT);
+            if (!settings.products().contains(product)) continue;
+            Matcher option = OPTION.matcher(id);
+            if (option.matches()) {
+                Map<String, Object> strike = row;
+                OptionPanelModel.Terms terms = new OptionPanelModel.Terms(id,
+                    "C".equalsIgnoreCase(option.group(3)), number(strike.get("strike")));
+                if (!(terms.strike() > 0)) continue;
+                termsByUnderlying.computeIfAbsent(underlyingOf(option), key -> new LinkedHashMap<>())
+                    .put(id, terms);
+                continue;
+            }
+            Matcher futures = FUTURES.matcher(id);
+            if (futures.matches()) {
+                products.computeIfAbsent(product, key -> new java.util.TreeSet<>())
+                    .add(monthOf(futures.group(2)));
+            }
+        }
+        List<Chain> out = new ArrayList<>();
+        LocalDate today = LocalDate.now(ZONE);
+        for (Map.Entry<String, Set<Integer>> entry : products.entrySet()) {
+            // the nearest month the master still lists options for
+            List<Integer> months = new ArrayList<>(entry.getValue());
+            Collections.sort(months);
+            Chain built = chainFromMaster(entry.getKey(), months, termsByUnderlying, today);
+            if (built != null) out.add(built);
+        }
+        if (out.isEmpty()) {
+            throw new IOException("no chain in the instrument master for " + settings.products());
+        }
+        return out;
+    }
+
+    private Chain chainFromMaster(String product, List<Integer> months,
+                                  Map<String, Map<String, OptionPanelModel.Terms>> terms,
+                                  LocalDate today) throws IOException, InterruptedException {
+        for (int month : months) {
+            String underlyingId = product + month;
+            // the master may spell the product in the exchange's case
+            Map<String, OptionPanelModel.Terms> found = null;
+            for (Map.Entry<String, Map<String, OptionPanelModel.Terms>> entry : terms.entrySet()) {
+                if (entry.getKey().equalsIgnoreCase(underlyingId)) {
+                    found = entry.getValue();
+                    underlyingId = entry.getKey();
+                    break;
+                }
+            }
+            if (found == null || found.isEmpty()) continue;
+            LocalDate expiry = expiryDate(month);
+            if (expiry.isBefore(today)) continue;
+            List<TradingSessions.Phase> phases = controlPlane.phases(underlyingId);
+            if (phases.isEmpty()) continue;
+            OptionPanelEngine.ChainSpec spec = new OptionPanelEngine.ChainSpec(
+                underlyingId, new LinkedHashMap<>(found), expiry, phases, settings.feedLossMs());
+            System.out.println("[panel] chain " + underlyingId + " options " + found.size()
+                + " expiry " + expiry + " phases " + phases.size() + " (instrument master)");
+            return new Chain(spec);
+        }
+        return null;
+    }
+
+    private static double number(Object value) {
+        if (value instanceof Number number) return number.doubleValue();
+        try {
+            return value == null ? 0 : Double.parseDouble(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
     }
 
     /**
@@ -660,6 +813,23 @@ public final class OptionPanelMain {
                 LocalTime start = LocalTime.parse(phase.path("start").asText(""));
                 LocalTime end = LocalTime.parse(phase.path("end").asText(""));
                 out.add(new TradingSessions.Phase(type, start, end, phase.path("tradable").asBoolean(true)));
+            }
+            return out;
+        }
+
+        @Override
+        public List<Map<String, Object>> instruments() throws IOException, InterruptedException {
+            JsonNode body = JSON.readTree(get("/api/v1/instruments"));
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (JsonNode row : body) {
+                Map<String, Object> view = new LinkedHashMap<>();
+                for (String field : List.of("id", "exchange", "product", "instrument_type",
+                    "underlying_id", "expiry", "strike", "call_put", "active")) {
+                    JsonNode value = row.path(field);
+                    if (value.isMissingNode() || value.isNull()) continue;
+                    view.put(field, value.isNumber() ? value.numberValue() : value.asText());
+                }
+                out.add(view);
             }
             return out;
         }

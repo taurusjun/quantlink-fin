@@ -231,6 +231,22 @@ class OptionPanelMainTest {
     }
 
     @Test
+    void theQuoteSourceIsChosenByConfiguration() {
+        // a host with its own CTP adapter needs neither a cache nor the remote feed
+        OptionPanelMain.Settings aeron = new OptionPanelMain.Settings("", 0, 0,
+            "", "", "", "/var/lib/quantlink-fin/aeron", "aeron:ipc", 1001, "SIMVENUE",
+            List.of("ag"), List.of(), 0.02, 5_000, 1_000);
+        assertTrue(aeron.hasAeron());
+        assertFalse(aeron.hasRedis());
+        assertFalse(aeron.hasFeed());
+
+        // every other host reads the cache and follows the quote center
+        OptionPanelMain.Settings quoteCenter = settings();
+        assertFalse(quoteCenter.hasAeron());
+        assertTrue(quoteCenter.hasRedis());
+    }
+
+    @Test
     void aZhengzhouProductKeepsItsUpperCaseKeys() throws Exception {
         // CZCE quotes upper case; the product is configured lower case
         Map<String, String> snapshot = snapshot(
@@ -332,6 +348,7 @@ class OptionPanelMainTest {
 
     private static OptionPanelMain.Settings settings() {
         return new OptionPanelMain.Settings("127.0.0.1", 1, 1_000, "", "", "",
+            "", "aeron:ipc", 1001, "",
             List.of("ag"), List.of(), 0.02, 5_000, 1_000);
     }
 
@@ -349,6 +366,11 @@ class OptionPanelMainTest {
         @Override
         public List<TradingSessions.Phase> phases(String instrumentId) {
             return List.of(new TradingSessions.Phase("DAY_PM", LocalTime.of(13, 30), LocalTime.of(15, 0), true));
+        }
+
+        @Override
+        public List<Map<String, Object>> instruments() {
+            return List.of();
         }
 
         @Override
