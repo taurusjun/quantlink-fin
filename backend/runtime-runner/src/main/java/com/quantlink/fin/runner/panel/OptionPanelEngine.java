@@ -360,21 +360,23 @@ public final class OptionPanelEngine {
         return out;
     }
 
+    /**
+     * How old a record may be and still be shown. A contract whose book last
+     * moved a day or two ago is not a leftover — some months barely trade, and
+     * GFEX's options in particular sat two days behind their futures. Each row
+     * carries its own age, so the page says how stale it is; dropping it would
+     * hide a real quote behind a blank cell.
+     *
+     * <p>Older than this is a leftover of an expired month, not the market.</p>
+     */
+    private static final long SHOW_MAX_AGE_MS = 3L * 86_400_000L;
+
     private void apply(Chain chain, String instrumentId, OptionQuote quote, Source source, long nowMs) {
         if (chain.book == null) {
-            // The chain opens on the state of the trading day it is now, and on
-            // the previous day's closing state while the night session has not
-            // started yet: at 20:15 the quote cache still holds today's close,
-            // which is the last known book, not a leftover to throw away. An
-            // older day is a leftover.
-            LocalDate today = chain.sessions.tradingDayOf(at(nowMs));
-            if (today != null) {
-                int current = OptionQuote.toDay(today);
-                int previous = OptionQuote.toDay(chain.sessions.previousTradingDay(today));
-                if (quote.tradingDay() != current && quote.tradingDay() != previous) {
-                    if (source == Source.SNAPSHOT) account(chain, instrumentId, false, false);
-                    return;
-                }
+            // Nothing older than the window above is the market now.
+            if (quote.eventTimeMs() > 0 && nowMs - quote.eventTimeMs() >= SHOW_MAX_AGE_MS) {
+                if (source == Source.SNAPSHOT) account(chain, instrumentId, false, false);
+                return;
             }
             openBook(chain, quote, nowMs);
         } else if (quote.tradingDay() > OptionQuote.toDay(chain.book.tradingDay())) {

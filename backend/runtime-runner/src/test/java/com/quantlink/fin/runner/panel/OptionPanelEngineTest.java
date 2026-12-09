@@ -367,14 +367,19 @@ class OptionPanelEngineTest {
     }
 
     @Test
-    void aStateOfAnEarlierTradingDayIsNeverApplied() {
+    void aQuoteFromAnEarlierDayIsShownWithItsOwnDay() {
+        // a thinly traded contract can sit a day behind its futures; its book is
+        // still the last known one, so it is shown rather than blanked
         OptionPanelEngine engine = engine(T0);
         engine.onBootstrap(snapshot(T0), 4, T0);
 
-        OptionQuote leftover = new OptionQuote(700, 9, 705, 9, 0, 0, 0, 0, 0, T0 + 5_000, 20261207, 0);
-        engine.onQuote("ag2702C11100", leftover, false, T0 + 5_000);
+        OptionQuote yesterday = new OptionQuote(700, 9, 705, 9, 0, 0, 0, 0, 0,
+            T0 + 5_000, 20261207, 0);
+        engine.onQuote("ag2702C11100", yesterday, false, T0 + 5_000);
         assertEquals(700.0, engine.quote("ag2702C11100").bid());
-        assertEquals(2, engine.quote("ag2702C11100").bidQty());
+        assertEquals(9, engine.quote("ag2702C11100").bidQty());
+        assertEquals(20261207, engine.quote("ag2702C11100").tradingDay());
+        // the prices are unchanged, so nothing is revalued: only the day moved
         assertEquals(4, engine.solvedRows());
     }
 
@@ -449,8 +454,9 @@ class OptionPanelEngineTest {
         records.put("ag2702P11000", quote(40, 5, 42, 5, night));          // still the old day
         engine.onBootstrap(records, 2, night + 20);
         Map<String, Object> chain = chain(engine.snapshot(night + 20));
-        assertEquals(List.of("ag2702C11000"), options(chain).stream()
-            .map(row -> row.get("instrumentId")).toList());
+        // the new day's option opens the book; the older-day one is kept, dated
+        assertEquals(Set.of("ag2702C11000", "ag2702P11000"),
+            Set.copyOf(options(chain).stream().map(row -> row.get("instrumentId")).toList()));
         assertNotNull(option(chain, "ag2702C11000").get("bidVol"));
     }
 

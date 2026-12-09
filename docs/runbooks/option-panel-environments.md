@@ -128,6 +128,10 @@ QF_PG_USER=postgres QF_PG_PASSWORD="" QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
 
 ## 5. 前端能否只放到 190、公网按域名访问？
 
+> **190 的完整部署配置见 `docs/runbooks/option-panel-190-deployment.md`。**
+> 190 连不到本机行情源，必须改用 190 自己的 CTP adapter 经 Aeron 供数；
+> 那一份文档列出了每一项要替换的配置。本节只讨论前端上公网的结构性约束。
+
 **可以，而且这正是现有架构的设计。** 但必须满足两个前提，且有一个必须解决的点。
 
 ### 5.1 为什么可行
@@ -153,9 +157,10 @@ QF_PG_USER=postgres QF_PG_PASSWORD="" QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
 OptionPanelMain（运行侧）--POST--> 控制面 --> 存表 --> /ws/market --> 浏览器
 ```
 
-这意味着：**运行侧进程必须能连到行情源**。而行情源 `10.21.77.240` 是内网地址。
-如果 190（公网 `101.43.54.190`）连不到这个内网 Redis 和行情服务，
-就必须让本机 pc117 继续跑 `OptionPanelMain`，通过公网把快照 POST 到 190 的控制面。
+这意味着：**运行侧进程必须能拿到行情**。本机用的是内网 `10.21.77.240`，
+190 连不到它；**190 已改为读本地 `ctp-adapter` 的 Aeron 流**（见
+`option-panel-190-deployment.md` §2），所以 190 不需要访问 `10.21.77.240`，
+也不必让 pc117 远程 POST 快照。
 
 这条链路可行，但要确认两件事：
 
