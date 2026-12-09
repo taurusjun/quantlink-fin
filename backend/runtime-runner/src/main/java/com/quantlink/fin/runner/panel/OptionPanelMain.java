@@ -12,6 +12,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -118,8 +119,8 @@ public final class OptionPanelMain {
     public record Settings(String redisHost, int redisPort, int redisTimeoutMillis,
                            String quoteCenterUrl, String quoteCenterUser, String quoteCenterPassword,
                            String aeronDir, String aeronChannel, int aeronStream, String aeronVenue,
-                           List<String> products, List<String> months, double rate, long feedLossMs,
-                           long publishIntervalMs) {
+                           String instrumentMaster, List<String> products, List<String> months,
+                           double rate, long feedLossMs, long publishIntervalMs) {
 
         public static Settings fromEnvironment() {
             Map<String, String> env = System.getenv();
@@ -144,6 +145,7 @@ public final class OptionPanelMain {
                 text(env, "QF_PANEL_AERON_CHANNEL", "aeron:ipc"),
                 Integer.parseInt(text(env, "QF_PANEL_AERON_STREAM", "1001")),
                 text(env, "QF_PANEL_AERON_VENUE", ""),
+                text(env, "QF_PANEL_INSTRUMENT_MASTER", ""),
                 List.copyOf(products),
                 List.copyOf(months),
                 Double.parseDouble(text(env, "QF_PANEL_RATE", "0.02")),
@@ -160,6 +162,11 @@ public final class OptionPanelMain {
             return !redisHost.isBlank();
         }
 
+        /** True when an instrument-master export is configured for expiry dates. */
+        public boolean hasInstrumentMaster() {
+            return !instrumentMaster.isBlank();
+        }
+
         /** True when the local CTP adapter's Aeron stream is the quote source. */
         public boolean hasAeron() {
             return !aeronDir.isBlank();
@@ -174,10 +181,29 @@ public final class OptionPanelMain {
 
     private final Settings settings;
     private final ControlPlane controlPlane;
+    /** The venue's own expiry dates, or null when no export is configured. */
+    private final InstrumentMaster master;
 
     public OptionPanelMain(Settings settings, ControlPlane controlPlane) {
         this.settings = settings;
         this.controlPlane = controlPlane;
+        this.master = loadMaster(settings);
+    }
+
+    /** Reads the expiry master once, or returns null when none is configured. */
+    private static InstrumentMaster loadMaster(Settings settings) {
+        if (!settings.hasInstrumentMaster()) return null;
+        try {
+            InstrumentMaster loaded = InstrumentMaster.load(Path.of(settings.instrumentMaster()));
+            System.out.println("[panel] instrument master " + settings.instrumentMaster()
+                + " covers " + loaded.products() + " products");
+            return loaded;
+        } catch (Exception ex) {
+            // Without it the panel still runs on the calendar rule; say so once.
+            System.out.println("[panel] instrument master unreadable (" + describe(ex)
+                + "); expiry falls back to the calendar rule");
+            return null;
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -410,7 +436,7 @@ public final class OptionPanelMain {
                 }
             }
             if (found == null || found.isEmpty()) continue;
-            LocalDate expiry = expiryDate(month);
+            LocalDate expiry = expiryDate(product, month);
             if (expiry.isBefore(today)) continue;
             List<TradingSessions.Phase> phases = controlPlane.phases(underlyingId);
             if (phases.isEmpty()) continue;
@@ -559,12 +585,14 @@ public final class OptionPanelMain {
     private List<Chain> chains(Map<String, String> records) throws IOException, InterruptedException {
         // One calendar lookup per month, not one per contract group: a 20 product
         // sweep covers hundreds of months and each lookup is an HTTP round trip.
-        Map<Integer, LocalDate> expiries = new HashMap<>();
-        ExpiryLookup cached = month -> expiries.computeIfAbsent(month, key -> {
+        // keyed on product and month: two products can share a month number with
+        // different expiry dates
+        Map<String, LocalDate> expiries = new HashMap<>();
+        ExpiryLookup cached = (product, month) -> expiries.computeIfAbsent(product + month, key -> {
             try {
-                return expiryDate(key);
+                return expiryDate(product, month);
             } catch (IOException | InterruptedException ex) {
-                throw new ExpiryUnavailable(key, ex);
+                throw new ExpiryUnavailable(month, ex);
             }
         });
         List<ChainSpec> drafts;
@@ -598,9 +626,9 @@ public final class OptionPanelMain {
         return out;
     }
 
-    /** Dates an option expiry from a delivery month, as the process does with the calendar. */
+    /** Dates an option expiry, from the product and delivery month. */
     interface ExpiryLookup {
-        LocalDate expiry(int deliveryMonth) throws IOException, InterruptedException;
+        LocalDate expiry(String product, int deliveryMonth) throws IOException, InterruptedException;
     }
 
     /**
@@ -684,7 +712,7 @@ public final class OptionPanelMain {
                         + ", the market moved to " + freshest + "; skipped");
                     continue;
                 }
-                LocalDate expiry = expiryOf.expiry(month);
+                LocalDate expiry = expiryOf.expiry(product, month);
                 if (expiry.isBefore(today)) {
                     System.out.println("[panel] " + underlyingId + " options expired " + expiry);
                     continue;
@@ -717,7 +745,19 @@ public final class OptionPanelMain {
     }
 
     /** Expiry of the options of a delivery month: fifth-to-last trading day of the month before. */
-    LocalDate expiryDate(int deliveryMonth) throws IOException, InterruptedException {
+    /**
+     * The last trading day of a month's options.
+     *
+     * <p>The master states it when available, because each exchange expires its
+     * options differently and the SHFE rule below is wrong for the others: on
+     * the real data it put CZCE's January options two weeks late and DCE's nine
+     * days late. The calendar rule stays as the fallback for a month the master
+     * does not list.</p>
+     */
+    LocalDate expiryDate(String product, int deliveryMonth) throws IOException, InterruptedException {
+        if (master != null && master.has(product, deliveryMonth)) {
+            return master.expiry(product, deliveryMonth);
+        }
         YearMonth delivery = YearMonth.of(2000 + deliveryMonth / 100, deliveryMonth % 100);
         YearMonth month = delivery.minusMonths(1);
         return com.quantlink.fin.runtime.panel.OptionExpiry.shfe(delivery,
