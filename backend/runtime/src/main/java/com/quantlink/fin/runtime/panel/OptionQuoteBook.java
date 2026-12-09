@@ -94,15 +94,21 @@ public final class OptionQuoteBook {
     /**
      * Applies a quoted state to a contract.
      *
-     * <p>A state from another trading day than the book's is refused: it is a
-     * leftover of an earlier day, not the market now. A state that is not
-     * newer than the stored one (same or earlier exchange time) is refused
-     * too, so an out-of-order delivery cannot move the book backwards.</p>
+     * <p>A state newer than the book's trading day is refused here: that is the
+     * roll to a new session, and the caller opens a new book for it. A state
+     * from an <em>earlier</em> day is accepted, because a contract that barely
+     * trades can sit a day behind while its futures have already rolled — GFEX
+     * options did exactly that. Each stored quote keeps its own trading day, so
+     * the panel shows how old it is instead of hiding it.</p>
+     *
+     * <p>A state that is not newer than the stored one (same or earlier exchange
+     * time) is refused, so an out-of-order delivery cannot move the book
+     * backwards.</p>
      */
     public Result apply(String instrumentId, OptionQuote next) {
         Objects.requireNonNull(instrumentId, "instrumentId");
         Objects.requireNonNull(next, "quote");
-        if (next.isOtherTradingDay(tradingDay)) {
+        if (next.tradingDay() > OptionQuote.toDay(tradingDay)) {
             return new Result(Change.OTHER_DAY, quotes.get(instrumentId), null);
         }
         OptionQuote previous = quotes.get(instrumentId);

@@ -78,11 +78,26 @@ class OptionQuoteBookTest {
     }
 
     @Test
-    void stateOfAnotherTradingDayIsRefused() {
+    void aStateFromAnEarlierDayIsKeptWithItsOwnDay() {
+        // A thinly traded contract can sit a day behind its futures: GFEX options
+        // did. Its book is still the last known one, so it is kept, dated.
         OptionQuoteBook book = OptionQuoteBook.empty("ag2702", DAY);
-        OptionQuote friday = new OptionQuote(800, 2, 805, 3, 0, 0, 0, 0, 0,
-            1_000, 20261204, 0);
-        OptionQuoteBook.Result result = book.apply("ag2702C11000", friday);
+        OptionQuote yesterday = new OptionQuote(800, 2, 805, 3, 0, 0, 0, 0, 0,
+            1_000, 20261207, 0);
+        OptionQuoteBook.Result result = book.apply("ag2702C11000", yesterday);
+        assertEquals(OptionQuoteBook.Change.NEW, result.change());
+        assertEquals(20261207, book.quote("ag2702C11000").tradingDay());
+        // the book itself still stands for its own trading day
+        assertEquals(DAY, book.tradingDay());
+    }
+
+    @Test
+    void aStateFromALaterDayRollsTheBookRatherThanBeingApplied() {
+        // the roll is the caller's decision: it opens a new book for the new day
+        OptionQuoteBook book = OptionQuoteBook.empty("ag2702", DAY);
+        OptionQuote tomorrow = new OptionQuote(800, 2, 805, 3, 0, 0, 0, 0, 0,
+            1_000, 20261209, 0);
+        OptionQuoteBook.Result result = book.apply("ag2702C11000", tomorrow);
         assertEquals(OptionQuoteBook.Change.OTHER_DAY, result.change());
         assertNull(book.quote("ag2702C11000"));
     }

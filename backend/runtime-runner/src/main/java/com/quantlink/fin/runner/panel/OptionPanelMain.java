@@ -80,6 +80,14 @@ public final class OptionPanelMain {
     private static final ObjectMapper JSON = new ObjectMapper();
     /** How often the front months are re-read; contracts roll once a month. */
     private static final long CHAIN_CHECK_MS = 60_000;
+    /**
+     * How far behind its product's freshest month an option month may be and
+     * still be shown. One calendar day allows the month that closed yesterday
+     * while its futures already rolled into the night session; anything older
+     * has been abandoned by the market, which is what lc2701 was while lc2702
+     * traded.
+     */
+    private static final long ABANDONED_AFTER_DAYS = 1;
 
     /** What the process reads from the management plane and publishes to it. */
     public interface ControlPlane {
@@ -467,6 +475,10 @@ public final class OptionPanelMain {
         Map<String, java.util.TreeMap<Integer, String>> months = new LinkedHashMap<>();
         // underlying key -> its options, filled as the same pass walks the records
         Map<String, Map<String, OptionPanelModel.Terms>> termsByUnderlying = new LinkedHashMap<>();
+        // underlying key -> the newest exchange time among its option quotes. A
+        // month whose book stopped days ago is not the month the market trades;
+        // lc2701 sat two days behind while lc2702 was live.
+        Map<String, Long> freshestByUnderlying = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : records.entrySet()) {
             String key = entry.getKey();
             OptionQuote quote = RedisRecordParser.parse(key, entry.getValue()).quote();
@@ -481,6 +493,7 @@ public final class OptionPanelMain {
                     .computeIfAbsent(underlyingId, id -> new LinkedHashMap<>())
                     .put(key, new OptionPanelModel.Terms(key,
                         "C".equalsIgnoreCase(option.group(3)), Double.parseDouble(option.group(4))));
+                freshestByUnderlying.merge(underlyingId, quote.eventTimeMs(), Math::max);
                 continue;
             }
             Matcher futures = FUTURES.matcher(key);
@@ -493,6 +506,16 @@ public final class OptionPanelMain {
         List<ChainSpec> out = new ArrayList<>();
         for (Map.Entry<String, java.util.TreeMap<Integer, String>> entry : months.entrySet()) {
             String product = entry.getKey();
+            // Which months are still being quoted. A month whose book stopped far
+            // behind its product's freshest month has been abandoned: lc2701 sat
+            // two days back while lc2702 traded. The calendar still gives it an
+            // expiry, so the calendar alone would keep showing a dead chain.
+            LocalDate freshest = null;
+            for (String underlyingId : entry.getValue().values()) {
+                Long stamp = freshestByUnderlying.get(underlyingId);
+                LocalDate day = quotedDay(stamp);
+                if (day != null && (freshest == null || day.isAfter(freshest))) freshest = day;
+            }
             for (Map.Entry<Integer, String> monthEntry : entry.getValue().entrySet()) {
                 int month = monthEntry.getKey();
                 // the chain is named after the real contract, keeping the exchange's case
@@ -501,6 +524,13 @@ public final class OptionPanelMain {
                 Map<String, OptionPanelModel.Terms> terms =
                     termsByUnderlying.getOrDefault(underlyingId, Map.of());
                 if (terms.isEmpty()) continue;
+                LocalDate quotedOn = quotedDay(freshestByUnderlying.get(underlyingId));
+                if (freshest != null && quotedOn != null
+                    && quotedOn.isBefore(freshest.minusDays(ABANDONED_AFTER_DAYS))) {
+                    System.out.println("[panel] " + underlyingId + " last quoted " + quotedOn
+                        + ", the market moved to " + freshest + "; skipped");
+                    continue;
+                }
                 LocalDate expiry = expiryOf.expiry(month);
                 if (expiry.isBefore(today)) {
                     System.out.println("[panel] " + underlyingId + " options expired " + expiry);
@@ -513,6 +543,12 @@ public final class OptionPanelMain {
             }
         }
         return out;
+    }
+
+    /** The calendar day of an exchange timestamp, or null when there is none. */
+    private static LocalDate quotedDay(Long eventTimeMs) {
+        return eventTimeMs == null || eventTimeMs <= 0 ? null
+            : java.time.Instant.ofEpochMilli(eventTimeMs).atZone(ZONE).toLocalDate();
     }
 
     /** The underlying contract of an option key: its product and month, as spelled. */
