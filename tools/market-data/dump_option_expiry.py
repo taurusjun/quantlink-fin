@@ -65,10 +65,23 @@ def connect():
 # One row per product and month. The warehouse spells the product in capitals
 # and the month as six digits; the panel wants the four digit form.
 #
-# MAX, not MIN: CZCE lists weekly options beside the monthly one under the same
-# month, and the weeklies expire earlier. The panel's chains are the monthly
-# contracts, so the month expires on its latest date. CF2701 is the case that
-# showed this: MIN gave 2026-11-11 (a weekly), MAX gives 2026-12-11 (the monthly).
+# The MS filter is not cosmetic. CZCE lists a combination series beside the
+# standard options under the same month — CF701MSC13600 against CF701C13600 —
+# and the combination expires a whole month earlier:
+#
+#     CF 202701   combination 2026-11-11   standard 2026-12-11
+#     CF 202703   combination 2027-01-13   standard 2027-02-11
+#     OI, RM, SR  the same pattern
+#
+# The panel trades the standard series (its contract regex does not even match
+# a combination code), so the combination's date must not be picked up. Taking
+# min() or max() instead of filtering would be a coincidence, not a rule: min
+# lands on the combination, and max only happens to work because the
+# combination is always the earlier one.
+#
+# An INNER JOIN style restriction would be cleaner still, but the warehouse has
+# no flag for it: the combination rows carry the same product_class and
+# options_type as the standard ones, so only the code shape tells them apart.
 QUERY = """
     SELECT upper(product) AS product,
            month,
@@ -77,6 +90,7 @@ QUERY = """
     WHERE product IS NOT NULL
       AND month IS NOT NULL
       AND last_trade_date IS NOT NULL
+      AND option_code !~* '[0-9]+MS[CP][0-9]'
     GROUP BY upper(product), month
 """
 
