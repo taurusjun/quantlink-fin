@@ -52,9 +52,32 @@ MA2701,2026-12-11,MA
 lc2702,2027-01-08,lc
 ```
 
-**为什么取 `max(last_trade_date)`**：郑商所同一个月下面同时挂周期权和月期权，
-周权比月权早到期。`CF2701` 就是例子：取最小值得到 `2026-11-11`（一个周权），
-取最大值才是月期的 `2026-12-11`。面板展示的是月合约，所以取最大值。
+**为什么必须排除 `MS` 组合**：郑商所在同一个月下面，除了标准期权，还挂着
+**组合/系列合约**（`CF701MSC13600`，`option_sccode` 是 `CFO701MS.CZC`），
+它的到期日**比标准期权早整一个月**：
+
+| 品种月份 | 组合（`MS`） | 标准期权 |
+|---|---|---|
+| CF 202701 | 2026-11-11 | **2026-12-11** |
+| CF 202703 | 2027-01-13 | **2027-02-11** |
+| OI / RM 202701 | 2026-11-11 | **2026-12-11** |
+| SR 全部月份 | 都早一个月 | |
+
+只有 **CF / OI / RM / SR 四个品种**有这种情况，共 652 个组合合约。其余交易所
+（SHFE / INE / DCE / GFEX / CFFEX）的期权代码中间没有这个 `MS` 段。
+
+面板的正则本来就匹配不到组合代码（`CF701MSC13600` 在月份和 C/P 之间有 `MS`），
+所以面板展示的只会是标准期权——到期日也必须取标准期权的。
+
+**不能用 min/max 来代替过滤**。取 `min` 会落到组合上；取 `max` 只是碰巧对，
+因为组合总是较早的那个。这是巧合不是规则，所以脚本里是显式过滤：
+
+```sql
+AND option_code !~* '[0-9]+MS[CP][0-9]'
+```
+
+数据仓库里**没有**能区分它们的标记字段（组合行的 `product_class`、`options_type`
+和标准期权完全相同），只有代码形状能分辨。
 
 ### 2.3 凭据
 
@@ -150,13 +173,14 @@ conn = psycopg2.connect(host="10.192.113.140", port=5435, dbname="dbtrade",
                         user="trader", password="<从凭据文件读>")
 cur = conn.cursor()
 cur.execute("""
-    select distinct on (product_id, instrument_id)
-           instrument_id, expire_date, product_id
+    select instrument_id, expire_date, product_id
     from tbinstrument_info
     where trading_day = (select max(trading_day) from tbinstrument_info)
       and expire_date is not null
       and (product_class = '2' or options_type in ('1','2'))
-    order by product_id, instrument_id
+      -- 必须排除郑商所的 MS 组合合约：它比标准期权早整一个月到期，
+      -- 且 product_class / options_type 与标准期权完全相同，只有代码形状能分辨
+      and instrument_id !~* '[0-9]+MS[CP][0-9]'
 """)
 w = csv.writer(sys.stdout)
 w.writerow(["instrument_id", "expire_date", "product_id"])
@@ -219,7 +243,8 @@ grep -E "^(AG2701|AU2701|LC2702|MA2701|CF2701)," /tmp/m.csv
 #   AU2701,2026-12-25
 #   LC2702,2027-01-08
 #   MA2701,2026-12-11
-#   CF2701,2026-12-11   ← 不是 2026-11-11（那是周权）
+#   CF2701,2026-12-11   ← 不是 2026-11-11（那是 MS 组合合约）
+#   CF2703,2027-02-11   ← 不是 2027-01-13（同样是组合）
 ```
 
 面板启动后核对日志里的到期日：
