@@ -7,20 +7,21 @@
 
 ---
 
-## 1. 两条路径对比
+## 1. 三条路径对比
 
-| | **A. Wind 表 → CSV（推荐）** | **B. tbinstrument_info（dbtrade）** |
-|---|---|---|
-| 数据落点 | RDS `wind_option_description` | 内网 `dbtrade.tbinstrument_info` |
-| 已自动同步？ | **是，每工作日 19:03** | 否，手工导出 |
-| 新增定时任务 | **1 个**（pc117 导出 CSV） | **2 个**（5.7 导出 + pc117 导入） |
-| 依赖 5.7 | 否 | **是**（dbtrade 只能从 5.7 访问） |
-| 要改别的仓库 | 否 | 是（导出脚本 + 导入脚本两处） |
-| 覆盖品种 | 73 | 全市场 |
-| 到期日字段 | `last_trade_date` | `expire_date` |
-| 实测一致性 | 与 B 完全一致 | — |
+| | **A. Wind 表经 MCP（推荐）** | B. Wind 表直连数据库 | C. tbinstrument_info（dbtrade） |
+|---|---|---|---|
+| 数据落点 | RDS `wind_option_description` | 同上 | 内网 `dbtrade.tbinstrument_info` |
+| 访问方式 | **MCP `run_readonly_sql`** | 直连 PG | 内网 PG |
+| 要新申请账号 | **不要**（复用 `~/.quantlink` 里的 MCP 凭据） | 要一个 RDS 只读账号 | 要（且只能从 5.7 连） |
+| 已自动同步？ | **是，每工作日 19:03** | 是 | 否，手工导出 |
+| 新增定时任务 | **1 个**（pc117 导出 CSV） | 1 个 | **2 个**（5.7 导出 + pc117 导入） |
+| 依赖 5.7 | 否 | 否 | **是** |
+| 要改别的仓库 | 否 | 否 | 是（两处脚本） |
+| 覆盖品种 | 73 | 73 | 全市场 |
 
-**结论：走 A。** Wind 数据已经在 RDS 里且每天自动更新，面板只需要多做一步「导出成 CSV」。
+**结论：走 A。** 不需要任何新账号：MCP 凭据已经在 `~/.quantlink/credentials.env` 里，
+而且 MCP 服务端本身就把调用限制成只读 SQL + 表白名单。
 
 ---
 
@@ -79,25 +80,37 @@ AND option_code !~* '[0-9]+MS[CP][0-9]'
 数据仓库里**没有**能区分它们的标记字段（组合行的 `product_class`、`options_type`
 和标准期权完全相同），只有代码形状能分辨。
 
-### 2.3 凭据
+### 2.3 凭据：用已有的 MCP，不新开账号
 
-脚本从环境变量读，不读文件内的凭据：
+脚本有两条取数通道，按环境变量自动选择：
 
-| 变量 | 说明 |
-|---|---|
-| `QF_INSTRUMENT_DB_URL` | `postgresql://pgm-....pg.rds.aliyuncs.com:5432/appdb` |
-| `QF_INSTRUMENT_DB_USER` | 建议新增只读账号 |
-| `QF_INSTRUMENT_DB_PASSWORD` | |
+| 通道 | 需要的变量 | 说明 |
+|---|---|---|
+| **A. MCP over HTTP**（首选） | `QUANTLINK_MCP_URL`、`QUANTLINK_MCP_BASIC` | **已在 `~/.quantlink/credentials.env` 里，无需新账号** |
+| B. 直连数据库 | `QF_INSTRUMENT_DB_URL`、`_USER`、`_PASSWORD` | 需要时再申请只读账号 |
 
-放在仓库外的 `~/.quantlink/credentials.env`（该文件已是本项目凭据的惯例位置），
-`quantlink-fin` 里只有变量名。**不要把值写进仓库。**
+`QUANTLINK_MCP_BASIC` 是**已经 base64 编码**的 `user:pass`，直接放进
+`Authorization: Basic` 头即可，不要二次编码。
+
+MCP 通道的实测流程（脚本内部完成，这里供排查参考）：
+
+```text
+POST <QUANTLINK_MCP_URL>
+  1. initialize                    → 响应头 mcp-session-id
+  2. notifications/initialized      （无响应体）
+  3. tools/call run_readonly_sql    → JSON，含 total 与 rows
+```
+
+**MCP 服务端会给每条查询自动加 `LIMIT 1000`。** 脚本因此把窗口限制在 180 天
+（775 行），并在返回行数触顶时**报错而不是写出被截断的文件**。
 
 ```bash
-# ~/.quantlink/credentials.env 追加（值由运维填）
-QF_INSTRUMENT_DB_URL=postgresql://<rds-host>:5432/appdb
-QF_INSTRUMENT_DB_USER=<readonly-user>
-QF_INSTRUMENT_DB_PASSWORD=<password>
+# 凭据从 ~/.quantlink/credentials.env 载入后直接跑
+set -a; source ~/.quantlink/credentials.env; set +a
+python tools/market-data/dump_option_expiry.py --out /var/lib/quantlink-fin/instrument_master.csv
 ```
+
+`quantlink-fin` 仓库里**没有任何凭据值**，只有变量名。**不要把值写进仓库。**
 
 ### 2.4 定时任务（pc117，Windows 任务计划程序）
 
@@ -105,19 +118,21 @@ QF_INSTRUMENT_DB_PASSWORD=<password>
 
 ```bat
 schtasks /create /tn "option_expiry_dump" /f ^
-  /tr "\"C:\path\to\python.exe\" -u \"D:\quantlink-fin\tools\market-data\dump_option_expiry.py\" --out \"D:\quantlink-fin\var\instrument_master.csv\"" ^
+  /tr "\"D:\quantlink-fin\tools\market-data\run_expiry_dump.bat\"" ^
   /sc WEEKLY /d MON,TUE,WED,THU,FRI /st 19:15
 ```
+
+包装脚本 `tools/market-data/run_expiry_dump.bat` 自己从
+`~/.quantlink/credentials.env` 读凭据，所以计划任务里不出现任何密钥。
 
 先手动验证一次：
 
 ```bat
-set QF_INSTRUMENT_DB_URL=postgresql://...:5432/appdb
-set QF_INSTRUMENT_DB_USER=...
-set QF_INSTRUMENT_DB_PASSWORD=...
-python tools\market-data\dump_option_expiry.py --out D:\quantlink-fin\var\instrument_master.csv
-rem 期望输出：wrote 2983 expiry rows for 73 products to ...
+set QF_PANEL_INSTRUMENT_MASTER=D:\quantlink-fin\var\instrument_master.csv
+tools\market-data\run_expiry_dump.bat
+rem 期望输出：wrote 775 expiry rows for 73 products to ...
 ```
+
 
 ### 2.5 面板配置
 
