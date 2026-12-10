@@ -60,6 +60,7 @@ QF_CONTROL_PLANE_PASSWORD=
 # dbtrade.tbinstrument_info 的导出（CSV 或竖线分隔）。面板从里面读 expire_date，
 # 因为各交易所到期规则不同，单一日历规则只对上期所成立。
 QF_PANEL_INSTRUMENT_MASTER=/var/lib/quantlink-fin/instrument_master.csv
+# 该文件的生成方式见 docs/runbooks/option-panel-expiry-data.md
 
 # --- 展示范围 ---
 QF_PANEL_PRODUCTS=ag,au,al,cu,sn,ru,sc,ma,ta,sa,fg,cf,sr,i,jm,m,p,y,eg,lc
@@ -193,8 +194,9 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
    面板通过 `QF_PANEL_INSTRUMENT_MASTER` 读这个导出（CSV/竖线分隔均可），
    需要的列：`instrument_id`、`expire_date`，以及 `product_id`。
    **未配置或读不到时回退到日历规则**，此时非 SHFE 品种的到期日仍然不准。
-   190 上要专门放一份并定期更新（dbtrade 在内网 `10.192.113.140:5435`，
-   190 直连不到，需由同步任务推过去）。
+   190 上要专门放一份并定期更新。**具体的数据来源与定时任务配置见
+   `docs/runbooks/option-panel-expiry-data.md`**，两条路径（Wind 表 / dbtrade）
+   的取舍和 cron 写法都在那里。
 
    实测接入后（20 品种）：`au2701` 由错误的 `2027-01-25` 修正为 `2026-12-25`；
    郑商所全部为 `2026-12-11`；大商所为 `2026-12-16`；`sc2701` 为 `2026-12-15`；
