@@ -13,8 +13,40 @@ const STRIKES = [10_600, 10_800, 10_900, 11_000, 11_200, 11_400]
 /** A strike grid tall enough to overflow the scroll box, for the centring test. */
 const WIDE_STRIKES = Array.from({ length: 40 }, (_, index) => 9_400 + index * 100)
 
+/**
+ * A fitted curve in the runtime's wire format: eleven points from -10% to +10%
+ * of the forward, following a shallow smile. The instant curve sits a little
+ * below the skeleton, as a residual that pulls the wings down would.
+ */
+function fitCurve(normal = true) {
+  const ks = Array.from({ length: 11 }, (_, index) => -0.10 + index * 0.02)
+  const strikes = ks.map((k) => Number((FORWARD * Math.exp(k)).toFixed(4)))
+  const raw = ks.map((k) => 0.58 + 0.9 * Math.abs(k) + 6 * k * k)
+  const instant = normal ? raw.map((vol, index) => vol + 0.004 * Math.sin(index)) : [...raw]
+  return {
+    atMs: Date.now() - 2_000,
+    fitted: true,
+    normal,
+    residualOff: !normal,
+    alpha: 1,
+    pointsInDomain: 10,
+    pointsAtm: 6,
+    liquidPoints: normal ? 12 : 4,
+    liquidLeft: normal ? 6 : 1,
+    liquidRight: normal ? 6 : 1,
+    medianSpread: normal ? 0.0018 : 0.012,
+    spreadCap: 0.0035,
+    forward: FORWARD,
+    tau: 0.0466,
+    k: ks,
+    strikes,
+    raw,
+    instant,
+  }
+}
+
 /** A chain snapshot in the exact wire format the runtime publishes. */
-function chain(strikes: number[] = STRIKES) {
+function chain(strikes: number[] = STRIKES, fitted = true) {
   const options = strikes.flatMap((strike) => [true, false].map((call) => {
     const distance = Math.abs(strike - FORWARD) / FORWARD
     const vol = 0.58 + distance * 0.9
@@ -65,6 +97,7 @@ function chain(strikes: number[] = STRIKES) {
     },
     alarms: [],
     options,
+    fit: fitCurve(fitted),
     ageMs: 300,
   }
 }
@@ -115,6 +148,41 @@ test.describe('option panel', () => {
     await expect(table.getByText('ag2701', { exact: true })).toBeVisible()
     await expect(table.getByText('2026-12-25')).toBeVisible()
     await expect(table.getByText('12', { exact: true })).toBeVisible()
+  })
+
+  test('a normal frame draws both curves and says the residual is full', async ({ page }) => {
+    await install(page, chain())
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('iv-scatter')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('iv-fit-chip')).toHaveText('即时C · 全额残差')
+    // the legend names both lines, so the two curves are told apart
+    await expect(page.getByText('骨架 SVI', { exact: true })).toBeVisible()
+    await expect(page.getByText('即时C', { exact: true })).toBeVisible()
+    // and both are actually painted: the skeleton dashed grey, the instant teal
+    const strokes = await page.getByTestId('iv-scatter').evaluate((host) => {
+      const out: Record<string, number> = {}
+      for (const path of Array.from(host.querySelectorAll('svg path'))) {
+        const stroke = (path.getAttribute('stroke') ?? '').toLowerCase()
+        if (stroke) out[stroke] = (out[stroke] ?? 0) + 1
+      }
+      return out
+    })
+    expect(strokes['#0f766e']).toBeGreaterThan(0)
+    expect(strokes['#5d6b80']).toBeGreaterThan(1)
+  })
+
+  test('a frame without liquidity says so and shows the skeleton alone', async ({ page }) => {
+    await install(page, chain(STRIKES, false))
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('iv-scatter')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('iv-fit-chip')).toHaveText('流动性不足 · 仅骨架')
+    // the gated frame publishes the skeleton as its instant curve; only the
+    // skeleton legend remains and no teal line is drawn
+    await expect(page.getByText('即时C', { exact: true })).toHaveCount(0)
+    const teal = await page.getByTestId('iv-scatter').evaluate((host) =>
+      Array.from(host.querySelectorAll('svg path'))
+        .filter((path) => (path.getAttribute('stroke') ?? '').toLowerCase() === '#0f766e').length)
+    expect(teal).toBe(0)
   })
 
   test('the chain page pairs calls and puts per strike with both vols', async ({ page }) => {
@@ -184,7 +252,8 @@ test.describe('option panel', () => {
     await expect(page.getByTestId('option-panel-chain')).toBeVisible({ timeout: 30_000 })
     const scatter = page.getByTestId('iv-scatter')
     await expect(scatter).toBeVisible()
-    await expect(scatter.getByText('原始 IV（未拟合）')).toBeVisible()
+    // with a curve published the caption says so; the points are still raw
+    await expect(scatter.getByText('原始 IV 与拟合曲线')).toBeVisible()
     // all four (side, option type) combinations are in the legend
     for (const label of ['Call 买', 'Put 买', 'Call 卖', 'Put 卖']) {
       await expect(scatter.getByText(label, { exact: true })).toBeVisible()

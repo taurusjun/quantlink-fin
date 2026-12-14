@@ -29,4 +29,8 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // the one-day replay needs a multi-megabyte export; without the variable
+    // the test skips itself, so an ordinary build stays self-contained
+    systemProperty("panel.replay",
+        providers.environmentVariable("QF_PANEL_REPLAY").orElse("").get())
 }

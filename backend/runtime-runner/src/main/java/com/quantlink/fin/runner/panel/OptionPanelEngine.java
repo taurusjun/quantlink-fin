@@ -1,5 +1,11 @@
 package com.quantlink.fin.runner.panel;
 
+import com.quantlink.fin.runtime.panel.fit.FitConfig;
+import com.quantlink.fin.runtime.panel.fit.InstantCurve;
+import com.quantlink.fin.runtime.panel.fit.SmilePoint;
+import com.quantlink.fin.runtime.panel.fit.SmilePoints;
+import com.quantlink.fin.runtime.panel.fit.SviFit;
+
 import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.panel.OptionQuoteBook;
@@ -9,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -46,7 +53,6 @@ public final class OptionPanelEngine {
     public enum Source { REDIS, SNAPSHOT, LIVE }
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
-    private static final long YEAR_MS = 365L * 86_400_000L;
 
     /**
      * One chain.
@@ -71,6 +77,15 @@ public final class OptionPanelEngine {
     private final Map<String, Chain> byInstrument = new HashMap<>();
     private final Set<LocalDate> tradingDays;
     private final long startedAt;
+    private final long fitIntervalMs;
+    /**
+     * Fitting is CPU work under the ingest lock, so a publish cycle only spends
+     * a bounded slice on it: the rest of the chains are picked up next cycle,
+     * which costs at most a couple of seconds on a twenty product screen.
+     */
+    private static final int MAX_FITS_PER_SNAPSHOT = 4;
+    /** A curve every three seconds is faster than a market maker changes shape. */
+    static final long DEFAULT_FIT_INTERVAL_MS = 3_000;
 
     private long version;
     private boolean dirty = true;
@@ -88,8 +103,20 @@ public final class OptionPanelEngine {
 
     public OptionPanelEngine(List<ChainSpec> specs, double rate, Set<LocalDate> tradingDays,
                              long startedAt) {
+        this(specs, rate, tradingDays, startedAt, DEFAULT_FIT_INTERVAL_MS);
+    }
+
+    /**
+     * @param fitIntervalMs how often one chain's curve may be refitted; the fit
+     *                      is deliberately slower than the quote stream, because
+     *                      twenty chains refitted on every tick would trade CPU
+     *                      for a curve nobody can read
+     */
+    public OptionPanelEngine(List<ChainSpec> specs, double rate, Set<LocalDate> tradingDays,
+                             long startedAt, long fitIntervalMs) {
         this.model = new OptionPanelModel(rate);
         this.rate = rate;
+        this.fitIntervalMs = Math.max(0, fitIntervalMs);
         this.tradingDays = Set.copyOf(tradingDays);
         this.startedAt = startedAt;
         for (ChainSpec spec : specs) {
@@ -121,6 +148,11 @@ public final class OptionPanelEngine {
         /** Local clock of the last futures message of the feed. */
         long lastReceiveAt = Long.MIN_VALUE;
         long lostSince;
+        /** When a price last changed; a curve is only refitted for a changed chain. */
+        long quotesChangedAt;
+        long lastFitAt;
+        InstantCurve.Result fit;
+        SviFit.Svi fitPrevious;
         // How the quote center's cached states compared with the Redis snapshot
         int kept;
         int newer;
@@ -228,11 +260,90 @@ public final class OptionPanelEngine {
             version++;
             dirty = false;
         }
+        refitDue(nowMs);
         ZonedDateTime now = at(nowMs);
         List<Map<String, Object>> out = new ArrayList<>(chains.size());
         for (Chain chain : chains.values()) {
             out.add(chainMap(chain, nowMs, now, alarms));
         }
+        return out;
+    }
+
+    /** Refits the chains whose quotes moved and whose turn has come, within this cycle's budget. */
+    private void refitDue(long nowMs) {
+        int budget = MAX_FITS_PER_SNAPSHOT;
+        for (Chain chain : chains.values()) {
+            if (budget == 0) return;
+            if (chain.book == null || chain.years <= 0) continue;
+            if (chain.quotesChangedAt <= chain.lastFitAt) continue;
+            if (chain.lastFitAt != 0 && nowMs - chain.lastFitAt < fitIntervalMs) continue;
+            budget--;
+            fit(chain, nowMs);
+        }
+    }
+
+    /**
+     * Fits one chain from the rows already valued, so the curve passes through
+     * the same vols the table and the scatter show.
+     */
+    private void fit(Chain chain, long nowMs) {
+        double forward = forward(chain);
+        double tau = chain.years;
+        if (!(forward > 0) || !(tau > 0)) return;
+        List<SmilePoints.VolQuote> quotes = new ArrayList<>(chain.rows.size());
+        for (OptionPanelModel.Row row : chain.rows.values()) {
+            quotes.add(new SmilePoints.VolQuote(row.call(), row.strike(),
+                row.bidVol() == null ? Double.NaN : row.bidVol(),
+                row.askVol() == null ? Double.NaN : row.askVol(),
+                forward));
+        }
+        List<SmilePoint> points = SmilePoints.fromVols(quotes, tau, forward, FitConfig.DEFAULT);
+        InstantCurve.Result result = InstantCurve.of(points, tau, chain.fitPrevious);
+        chain.fit = result;
+        chain.lastFitAt = nowMs;
+        // the warm start follows every fitted frame, normal or not, exactly as
+        // the reference does: only the centre (not implemented yet) is gated
+        if (result.fitted() && result.skeleton() != null) chain.fitPrevious = result.skeleton();
+    }
+
+    /**
+     * The curve block of one chain. {@code raw} is the SVI skeleton, {@code
+     * instant} the single-frame curve; the two are equal when {@code
+     * residualOff} is true. {@code strikes} is published alongside so the page
+     * does not have to redo {@code forward * exp(k)}.
+     */
+    private static Map<String, Object> fitMap(Chain chain) {
+        InstantCurve.Result fit = chain.fit;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("atMs", chain.lastFitAt == 0 ? null : chain.lastFitAt);
+        if (fit == null) {
+            out.put("fitted", false);
+            return out;
+        }
+        out.put("fitted", fit.fitted());
+        out.put("normal", fit.normal());
+        out.put("residualOff", fit.gatedOut());
+        out.put("alpha", round6(fit.alpha()));
+        out.put("pointsInDomain", fit.pointsInDomain());
+        out.put("pointsAtm", fit.pointsAtm());
+        out.put("liquidPoints", fit.liquidPoints());
+        out.put("liquidLeft", fit.liquidLeft());
+        out.put("liquidRight", fit.liquidRight());
+        out.put("medianSpread", round6(fit.medianSpread()));
+        out.put("spreadCap", round6(fit.medianSpreadCap()));
+        if (fit.ks() == null) return out;
+        double forward = chain.book == null || chain.book.underlying() == null
+            ? Double.NaN : chain.book.underlying().mid();
+        out.put("forward", forward > 0 ? round6(forward) : null);
+        out.put("tau", round6(chain.years));
+        double[] strikes = new double[fit.ks().length];
+        for (int i = 0; i < strikes.length; i++) {
+            strikes[i] = forward > 0 ? round6(forward * Math.exp(fit.ks()[i])) : Double.NaN;
+        }
+        out.put("k", fit.ks());
+        out.put("strikes", strikes);
+        out.put("raw", fit.raw());
+        out.put("instant", fit.instant());
         return out;
     }
 
@@ -300,6 +411,7 @@ public final class OptionPanelEngine {
             }
         }
         out.put("alarms", chainAlarms);
+        out.put("fit", fitMap(chain));
 
         List<Map<String, Object>> options = new ArrayList<>(chain.rows.size());
         for (OptionPanelModel.Terms term : chain.spec.terms().values()) {
@@ -372,17 +484,28 @@ public final class OptionPanelEngine {
     private static final long SHOW_MAX_AGE_MS = 3L * 86_400_000L;
 
     private void apply(Chain chain, String instrumentId, OptionQuote quote, Source source, long nowMs) {
+        // The quote cache and the quote center stamp every record with the
+        // exchange's trading day. The CTP adapter has no such field, so its
+        // frames carry day 0 and the session clock has to supply the day.
+        boolean feedCarriesDay = quote.tradingDay() > 0;
+        LocalDate sessionDay = chain.sessions.tradingDayOf(at(nowMs));
         if (chain.book == null) {
             // Nothing older than the window above is the market now.
             if (quote.eventTimeMs() > 0 && nowMs - quote.eventTimeMs() >= SHOW_MAX_AGE_MS) {
                 if (source == Source.SNAPSHOT) account(chain, instrumentId, false, false);
                 return;
             }
-            openBook(chain, quote, nowMs);
-        } else if (quote.tradingDay() > OptionQuote.toDay(chain.book.tradingDay())) {
+            openBook(chain, bookDay(quote, sessionDay, nowMs), nowMs);
+        } else if (feedCarriesDay && quote.tradingDay() > OptionQuote.toDay(chain.book.tradingDay())) {
             // the contracts rolled to a new trading day: a new session starts empty
             if (source != Source.REDIS) rebootstrapRequested = true;
-            openBook(chain, quote, nowMs);
+            openBook(chain, bookDay(quote, sessionDay, nowMs), nowMs);
+        } else if (!feedCarriesDay
+            && sessionDay != null && !sessionDay.equals(chain.book.tradingDay())) {
+            // A feed without a trading day can only roll on the clock. Without
+            // this a panel that runs through the night keeps yesterday's book,
+            // tau and trading day until it is restarted.
+            openBook(chain, sessionDay, nowMs);
         }
         OptionQuoteBook.Result result = chain.book.apply(instrumentId, quote);
         if (source == Source.REDIS) chain.fromRedis.add(instrumentId);
@@ -396,12 +519,16 @@ public final class OptionPanelEngine {
             if (source != Source.REDIS) chain.lastReceiveAt = nowMs;
             boolean forwardMoved = result.change() == OptionQuoteBook.Change.NEW
                 || Double.compare(result.before().mid(), stored.mid()) != 0;
-            if (forwardMoved) revalueChain(chain, nowMs);
+            if (forwardMoved) {
+                revalueChain(chain, nowMs);
+                chain.quotesChangedAt = nowMs;
+            }
         } else {
             OptionPanelModel.Terms term = chain.spec.terms().get(instrumentId);
             OptionPanelModel.Row row = chain.rows.get(instrumentId);
             if (result.pricesMoved() || row == null) {
                 revalueOption(chain, term, stored);
+                chain.quotesChangedAt = nowMs;
             } else {
                 chain.rows.put(instrumentId, OptionPanelModel.withState(row, stored));
             }
@@ -413,17 +540,31 @@ public final class OptionPanelEngine {
         dirty = true;
     }
 
-    private void openBook(Chain chain, OptionQuote first, long nowMs) {
-        chain.book = OptionQuoteBook.empty(chain.spec.underlyingId(),
-            LocalDate.of(first.tradingDay() / 10_000, first.tradingDay() / 100 % 100,
-                first.tradingDay() % 100));
+    /**
+     * The trading day a book opened now belongs to. A stamped quote says so
+     * itself; an unstamped one (the CTP adapter) is dated by the session clock,
+     * and outside any session by the wall clock, so the panel still shows a day
+     * instead of refusing the quote.
+     */
+    private static LocalDate bookDay(OptionQuote first, LocalDate sessionDay, long nowMs) {
+        if (first.tradingDay() > 0) return dateOf(first.tradingDay());
+        return sessionDay != null ? sessionDay : at(nowMs).toLocalDate();
+    }
+
+    private void openBook(Chain chain, LocalDate tradingDay, long nowMs) {
+        chain.book = OptionQuoteBook.empty(chain.spec.underlyingId(), tradingDay);
         chain.rows.clear();
-        chain.years = yearsUntil(chain.spec.expiryDate(), nowMs);
+        chain.years = productionTau(chain.spec.expiryDate(), tradingDay);
+        chain.fit = null;
+        chain.fitPrevious = null;
+        chain.lastFitAt = 0;
     }
 
     /** Every option against the new forward: the futures mid moved. */
     private void revalueChain(Chain chain, long nowMs) {
-        chain.years = yearsUntil(chain.spec.expiryDate(), nowMs);
+        if (chain.book != null) {
+            chain.years = productionTau(chain.spec.expiryDate(), chain.book.tradingDay());
+        }
         double forward = forward(chain);
         for (OptionPanelModel.Terms term : chain.spec.terms().values()) {
             OptionQuote quote = chain.book.quote(term.instrumentId());
@@ -460,10 +601,24 @@ public final class OptionPanelEngine {
         }
     }
 
-    /** Years from now to 15:00 of the expiry date; 0 once the options have expired. */
-    static double yearsUntil(LocalDate expiryDate, long nowMs) {
-        long expiryMs = expiryDate.atTime(15, 0).atZone(ZONE).toInstant().toEpochMilli();
-        return expiryMs <= nowMs ? 0 : Math.max((expiryMs - nowMs) / (double) YEAR_MS, 60_000.0 / YEAR_MS);
+    /**
+     * Years to expiry in the trading system's convention:
+     * {@code (expiry - tradingDay + 1) / 365}, whole calendar days.
+     *
+     * <p>Not the wall clock. The quoting engine counts days, so a panel that
+     * shrank tau minute by minute through the session would show implied vols
+     * drifting against the ones the strategy sees. On the expiry date itself
+     * this is one day, and a date already past is zero.</p>
+     */
+    /** A trading day as the venue spells it, {@code 20261211}, as a date. */
+    static LocalDate dateOf(int tradingDay) {
+        return LocalDate.of(tradingDay / 10_000, tradingDay / 100 % 100, tradingDay % 100);
+    }
+
+    static double productionTau(LocalDate expiryDate, LocalDate tradingDay) {
+        if (tradingDay == null) return 0;
+        long days = ChronoUnit.DAYS.between(tradingDay, expiryDate) + 1;
+        return days <= 0 ? 0 : days / 365.0;
     }
 
     private static ZonedDateTime at(long nowMs) {

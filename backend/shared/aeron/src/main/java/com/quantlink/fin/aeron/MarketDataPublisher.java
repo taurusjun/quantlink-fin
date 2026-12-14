@@ -19,6 +19,30 @@ public final class MarketDataPublisher implements AutoCloseable {
         this.publication = aeron.addPublication(channel, streamId);
     }
 
+    /**
+     * Waits until the publication has a subscriber, up to {@code timeoutMs}.
+     *
+     * <p>A short-lived producer — a replay, a smoke test — otherwise publishes
+     * its whole file in the few milliseconds before the image is formed, and
+     * every offer comes back {@code NOT_CONNECTED} and is dropped. The long
+     * running feeds never see this because they publish for minutes.</p>
+     *
+     * @return true when connected, false on timeout
+     */
+    public boolean awaitConnected(long timeoutMs) {
+        long deadline = System.nanoTime() + timeoutMs * 1_000_000L;
+        while (System.nanoTime() < deadline) {
+            if (publication.isConnected()) return true;
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return publication.isConnected();
+            }
+        }
+        return publication.isConnected();
+    }
+
     /** Last offer result (negative Aeron code when the sample was dropped). */
     public long lastResult() {
         return lastResult;

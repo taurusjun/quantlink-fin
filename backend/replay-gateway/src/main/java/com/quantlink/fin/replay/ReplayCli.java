@@ -105,6 +105,12 @@ public final class ReplayCli {
              ReplayAeronPublisher publisher = new ReplayAeronPublisher(aeron, channel, stream,
                  venueId, exchange, engineId, 1, 1, replayEpoch, replaySession,
                  recordingId, environment)) {
+            // Without a connected image every offer returns NOT_CONNECTED and is
+            // dropped, which turns a short replay into silence.
+            if (!publisher.awaitSubscriber(5_000)) {
+                System.err.println("[replay] no subscriber on stream " + stream
+                    + "; ticks will be dropped");
+            }
             ReplayStats stats = run(file, symbols, prefixes, limit, startNanos, endNanos,
                 speed, sample, tick -> publisher.publish(tick,
                     rebase ? System.currentTimeMillis() * 1_000_000L

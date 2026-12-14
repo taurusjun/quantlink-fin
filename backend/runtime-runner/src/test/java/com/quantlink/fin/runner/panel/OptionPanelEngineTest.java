@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner.panel;
 
+import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.panel.TradingSessions;
@@ -485,11 +486,181 @@ class OptionPanelEngineTest {
             () -> new OptionPanelEngine(specs, 0.02, Set.of(LocalDate.of(2026, 12, 8)), T0));
     }
 
+
+    /**
+     * A chain quoted around one smile: each leg spans {@code halfSpreadVol} of
+     * vol on either side, so the IV spread of the frame is set directly instead
+     * of falling out of a premium percentage.
+     */
+    private static Map<String, OptionQuote> smiledQuotes(double halfSpreadVol, long atMs) {
+        Map<String, OptionQuote> records = new LinkedHashMap<>();
+        double forward = 11000;
+        // the same tau the engine will solve with, so the quotes really are one smile
+        double years = OptionPanelEngine.productionTau(LocalDate.of(2027, 1, 25),
+            LocalDate.of(2026, 12, 8));
+        records.put("ag2702", quote(forward - 1, 6, forward, 1, atMs));
+        for (int strike = 10600; strike <= 11400; strike += 50) {
+            double k = Math.log(strike / forward);
+            double vol = 0.20 + 0.6 * k * k;
+            for (boolean call : new boolean[]{true, false}) {
+                // a premium is monotone in vol, so pricing at vol +/- h gives a
+                // quote whose implied vols are exactly that band
+                double bid = OptionPricing.price(forward, strike, years, 0.02,
+                    Math.max(vol - halfSpreadVol, 0.01), call);
+                double ask = OptionPricing.price(forward, strike, years, 0.02,
+                    vol + halfSpreadVol, call);
+                String code = "ag2702" + (call ? "C" : "P") + strike;
+                records.put(code, quote(bid, 5, ask, 5, atMs));
+            }
+        }
+        return records;
+    }
+
+    private OptionPanelEngine smileEngine(long fitIntervalMs) {
+        List<Double> strikes = new java.util.ArrayList<>();
+        for (int strike = 10600; strike <= 11400; strike += 50) strikes.add((double) strike);
+        double[] array = new double[strikes.size()];
+        for (int i = 0; i < array.length; i++) array[i] = strikes.get(i);
+        Map<String, OptionPanelModel.Terms> terms = terms("ag2702", array);
+        OptionPanelEngine engine = new OptionPanelEngine(
+            List.of(new OptionPanelEngine.ChainSpec("ag2702", terms, LocalDate.of(2027, 1, 25),
+                SHFE_METAL, FEED_LOST_MS)),
+            0.02, Set.of(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2),
+                LocalDate.of(2026, 12, 3), LocalDate.of(2026, 12, 4), LocalDate.of(2026, 12, 7),
+                LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9)), T0, fitIntervalMs);
+        engine.onFeed(QuoteCenterFeed.State.UP, "", 1, T0);
+        return engine;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> fit(Map<String, Object> chain) {
+        return (Map<String, Object>) chain.get("fit");
+    }
+
     @Test
-    void yearsRunToThreeInTheAfternoonOfTheExpiryDate() {
-        long expiryEve = ZonedDateTime.of(2027, 1, 22, 15, 0, 0, 0, ZONE).toInstant().toEpochMilli();
-        assertEquals(3.0 / 365.0, OptionPanelEngine.yearsUntil(LocalDate.of(2027, 1, 25), expiryEve), 1e-12);
-        long expiryClose = ZonedDateTime.of(2027, 1, 25, 15, 0, 0, 0, ZONE).toInstant().toEpochMilli();
-        assertEquals(0.0, OptionPanelEngine.yearsUntil(LocalDate.of(2027, 1, 25), expiryClose));
+    void aLiquidFramePublishesBothCurves() {
+        OptionPanelEngine engine = smileEngine(0);
+        engine.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        Map<String, Object> fit = fit(chain(engine.snapshot(T0)));
+
+        assertEquals(true, fit.get("fitted"));
+        assertEquals(true, fit.get("normal"));
+        assertEquals(false, fit.get("residualOff"));
+        assertTrue((Integer) fit.get("liquidPoints") >= 10);
+        assertEquals(161, ((double[]) fit.get("k")).length);
+        assertEquals(((double[]) fit.get("k")).length, ((double[]) fit.get("raw")).length);
+        assertEquals(((double[]) fit.get("k")).length, ((double[]) fit.get("instant")).length);
+        assertEquals(((double[]) fit.get("k")).length, ((double[]) fit.get("strikes")).length);
+        double alpha = (Double) fit.get("alpha");
+        assertTrue(alpha > 0 && alpha <= 1, "alpha should be a shrink factor, was " + alpha);
+
+        // the published strikes follow the grid through the forward
+        double[] strikes = (double[]) fit.get("strikes");
+        double[] raw = (double[]) fit.get("raw");
+        for (int i = 0; i < strikes.length; i++) {
+            assertTrue(Double.isFinite(strikes[i]), "strike " + i);
+            assertTrue(raw[i] > 0.05 && raw[i] < 1.0, "vol " + i + " = " + raw[i]);
+        }
+        // the skeleton should recover the smile the quotes were priced from
+        int atTheMoney = 0;
+        double worst = 0;
+        for (int i = 0; i < strikes.length; i++) {
+            if (Math.abs(Math.log(strikes[i] / 11000)) > 0.03) continue;
+            atTheMoney++;
+            worst = Math.max(worst, Math.abs(raw[i] - 0.20));
+        }
+        assertTrue(atTheMoney >= 5);
+        assertTrue(worst < 0.02, "skeleton off by " + worst + " vol near the money");
+    }
+
+    @Test
+    void aWideFrameFallsBackToTheSkeletonAlone() {
+        OptionPanelEngine engine = smileEngine(0);
+        // every quote is 30% wide: the frame is not a market, so no residual
+        engine.onBootstrap(smiledQuotes(0.02, T0), 5, T0);
+        Map<String, Object> fit = fit(chain(engine.snapshot(T0)));
+
+        assertEquals(true, fit.get("fitted"));
+        assertEquals(false, fit.get("normal"));
+        assertEquals(true, fit.get("residualOff"));
+        assertEquals(1.0, fit.get("alpha"));
+        double[] raw = (double[]) fit.get("raw");
+        double[] instant = (double[]) fit.get("instant");
+        for (int i = 0; i < raw.length; i++) {
+            assertEquals(raw[i], instant[i], 1e-12, "gated curve must be the skeleton at " + i);
+        }
+    }
+
+    @Test
+    void theCurveIsNotRefittedFasterThanItsInterval() {
+        OptionPanelEngine engine = smileEngine(60_000);
+        engine.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        Map<String, Object> first = fit(chain(engine.snapshot(T0)));
+        assertEquals(T0, first.get("atMs"));
+
+        // new quotes arrive, but the interval has not elapsed
+        engine.onQuote("ag2702", quote(10999, 6, 11000, 1, T0 + 1_000), false, T0 + 1_000);
+        engine.onQuote("ag2702C11000", quote(400, 5, 402, 5, T0 + 1_000), false, T0 + 1_000);
+        assertEquals(T0, fit(chain(engine.snapshot(T0 + 1_000))).get("atMs"));
+
+        // the pending change is picked up once the interval has elapsed
+        assertEquals(T0 + 60_000, fit(chain(engine.snapshot(T0 + 60_000))).get("atMs"));
+        // and an unchanged chain is left alone from then on
+        assertEquals(T0 + 60_000, fit(chain(engine.snapshot(T0 + 120_000))).get("atMs"));
+    }
+
+
+    /** A quote the CTP adapter would send: the exchange time, but no trading day. */
+    private static OptionQuote unstamped(double bid, double ask, long eventMs) {
+        return new OptionQuote(bid, 5, ask, 5, 0, 100, 50, 0, 0, eventMs, 0, 0);
+    }
+
+    @Test
+    void aFeedWithoutATradingDayIsDatedByTheSessionClock() {
+        OptionPanelEngine engine = engine(T0);
+        long at = T0 + 1_000;
+        // the futures first, then one strike: exactly the adapter's order
+        engine.onQuote("ag2702", unstamped(10937, 10938, at), false, at);
+        engine.onQuote("ag2702C11000", unstamped(800, 805, at), false, at);
+
+        Map<String, Object> chain = chain(engine.snapshot(at + 100));
+        // 2026-12-08 is the session day, not epoch day 0 and not a crash
+        assertEquals(20261208, chain.get("tradingDay"));
+        assertEquals(1, options(chain).size());
+        assertTrue(chain.get("years") instanceof Number);
+        assertTrue(((Number) chain.get("years")).doubleValue() > 0);
+    }
+
+    @Test
+    void theBookRollsWhenTheSessionClockEntersTheNight() {
+        // the evening of the 8th belongs to the 9th: that is the trading day the
+        // night session feeds, and a young book has to follow it
+        OptionPanelEngine engine = new OptionPanelEngine(
+            List.of(new OptionPanelEngine.ChainSpec("ag2702", terms("ag2702", 10900, 11000, 11100),
+                LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS)),
+            0.02, Set.of(LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9),
+                LocalDate.of(2026, 12, 10)), T0);
+        engine.onFeed(QuoteCenterFeed.State.UP, "", 1, T0);
+        engine.onQuote("ag2702", unstamped(10937, 10938, T0), false, T0);
+        assertEquals(20261208, chain(engine.snapshot(T0)).get("tradingDay"));
+
+        long night = ZonedDateTime.of(2026, 12, 8, 21, 5, 0, 0, ZONE).toInstant().toEpochMilli();
+        engine.onQuote("ag2702", unstamped(10940, 10941, night), false, night);
+        Map<String, Object> rolled = chain(engine.snapshot(night + 100));
+        assertEquals(20261209, rolled.get("tradingDay"));
+        // the day's option rows are gone with the old book; the futures tick that
+        // opened the new one is all that is there
+        assertEquals(0, options(rolled).size());
+        assertTrue(((Number) rolled.get("years")).doubleValue() > 0);
+    }
+
+    @Test
+    void yearsAreCountedInWholeDaysLikeTheQuotingEngine() {
+        assertEquals(4.0 / 365.0,
+            OptionPanelEngine.productionTau(LocalDate.of(2027, 1, 25), LocalDate.of(2027, 1, 22)), 1e-12);
+        assertEquals(1.0 / 365.0,
+            OptionPanelEngine.productionTau(LocalDate.of(2027, 1, 25), LocalDate.of(2027, 1, 25)), 1e-12);
+        assertEquals(0.0, OptionPanelEngine.productionTau(LocalDate.of(2027, 1, 25),
+            LocalDate.of(2027, 1, 26)));
     }
 }

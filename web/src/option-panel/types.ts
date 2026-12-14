@@ -69,6 +69,38 @@ export type PanelBootstrap = {
   onlyFeed: number
 }
 
+/**
+ * The fitted curve of one chain, as the runtime publishes it.
+ *
+ * <p>{@code raw} is the SVI skeleton, {@code instant} the single-frame curve
+ * with the spline residual on top. They are equal when {@code residualOff} is
+ * set: a frame whose quotes are too wide or too few to support a residual is
+ * drawn as its skeleton alone, which is exactly what the market supports.</p>
+ */
+export type PanelFit = {
+  atMs: number | null
+  fitted: boolean
+  /** True when the frame passed the liquidity gate, so the residual is applied. */
+  normal: boolean
+  residualOff: boolean
+  /** Shrink factor on the residual; below 1 when it had to be pulled back for convexity. */
+  alpha: number
+  pointsInDomain: number
+  pointsAtm: number
+  liquidPoints: number
+  liquidLeft: number
+  liquidRight: number
+  medianSpread: number
+  spreadCap: number
+  forward: number | null
+  tau: number
+  /** Log-moneyness of the grid; {@code strikes} is the same grid through the forward. */
+  k: number[]
+  strikes: number[]
+  raw: number[] | null
+  instant: number[] | null
+}
+
 /** One chain as the runner publishes it. */
 export type OptionPanelChain = {
   type: 'option_panel'
@@ -85,6 +117,8 @@ export type OptionPanelChain = {
   bootstrap: PanelBootstrap
   alarms: PanelAlarm[]
   options: OptionQuoteRow[]
+  /** Absent on snapshots stored before the curve existed. */
+  fit?: PanelFit | null
   /** Set by the control plane on the forwarded event. */
   ageMs?: number
 }

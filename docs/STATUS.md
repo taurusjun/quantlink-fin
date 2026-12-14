@@ -86,8 +86,17 @@
 - 前端：`/option-panel`、`/option-panel/:chainId`（Call/Put 按行权价对齐、买卖 IV、盘口龄、告警）
 - 验证：panel 单测 85 个（运行侧 31 + 接入 54）、控制面 6 个；2026-12-08 盘中实测
   ag/au/al 2701 三条链，ag2701 238 张期权，ATM IV 57.4%–59.9%，断流告警正确
-- 自查工具：`tools/market-data/option_panel_check.py`
-- 文档：`docs/architecture/29-实时期权行情面板与异步曲面设计.md`、`deploy/panel.env.example`
+- 运行侧：即时C 曲线 `com.quantlink.fin.runtime.panel.fit`——SVI 骨架 + C² 样条残差，
+  按 `frame_normal`（流动性点≥10、左右翼各≥3、`|k|≤0.05`≥5、价差中位≤35bp·√(τ0/τ)）
+  决定是否施加残差；每 `QF_PANEL_FIT_MS` 只重算变动过的链
+- 验证：黄金样本 12 帧（al2610 0825/0917）曲线逐点 <0.005 vol；整日回放
+  141,427 条报价、901 次拟合、82% 正常帧、ATM 骨架 0.103–0.118；2026-12-14
+  实盘三条链（ag/au/al 2702）曲线随逐笔重算，au2702 过闸（27 个流动性点、
+  中位价差 20bp），ag/al 按口径被拦并给出原因
+- 自查工具：`tools/market-data/option_panel_check.py`、`export_panel_replay.py`、
+  `gen_instant_c_golden.py`
+- 文档：`docs/architecture/29-实时期权行情面板与异步曲面设计.md`、
+  `docs/architecture/30-即时C曲线拟合.md`、`deploy/panel.env.example`
 
 ### Web / Electron
 
