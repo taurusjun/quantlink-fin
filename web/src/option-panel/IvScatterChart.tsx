@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as echarts from 'echarts'
 import { Box, Chip, Stack, Typography } from '@mui/material'
 import { deskPalette } from '../vol-desk/theme'
-import type { OptionQuoteRow } from './types'
+import type { OptionQuoteRow, PanelFit } from './types'
 
 /**
  * Four colours, one per (side, option type). The book side decides warm or
@@ -33,9 +33,10 @@ function colorOf(call: boolean, side: 'bid' | 'ask') {
  * a series can be sparse. Circles are the bid side, triangles the ask side, so
  * the vertical gap between the two is the spread in vol points.</p>
  */
-export default function IvScatterChart({ rows, forward, height = 320 }: {
+export default function IvScatterChart({ rows, forward, fit = null, height = 320 }: {
   rows: OptionQuoteRow[]
   forward: number | null
+  fit?: PanelFit | null
   height?: number
 }) {
   const host = useRef<HTMLDivElement | null>(null)
@@ -46,7 +47,8 @@ export default function IvScatterChart({ rows, forward, height = 320 }: {
   const [fullRange, setFullRange] = useState(false)
 
   const points = useMemo(() => collect(rows), [rows])
-  const option = useMemo(() => buildOption(points, forward, fullRange), [points, forward, fullRange])
+  const option = useMemo(
+    () => buildOption(points, forward, fullRange, fit), [points, forward, fullRange, fit])
   const hidden = useMemo(
     () => countOutside(points, option.strikes, option.vols), [points, option.strikes, option.vols])
 
@@ -71,11 +73,18 @@ export default function IvScatterChart({ rows, forward, height = 320 }: {
       <Stack direction="row" alignItems="center" justifyContent="space-between"
         spacing={1} useFlexGap sx={{ mb: 1, flexWrap: 'wrap' }}>
         <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
-          <Typography variant="caption" color="text.secondary">原始 IV（未拟合）</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {fit?.fitted ? '原始 IV 与拟合曲线' : '原始 IV（未拟合）'}
+          </Typography>
           <LegendDot color={BID_CALL} label="Call 买" />
           <LegendDot color={BID_PUT} label="Put 买" />
           <LegendDot color={ASK_CALL} label="Call 卖" />
           <LegendDot color={ASK_PUT} label="Put 卖" />
+          {fit?.fitted && <>
+            <LegendLine color={SKELETON_COLOR} dashed label="骨架 SVI" />
+            {!fit.residualOff && <LegendLine color={INSTANT_COLOR} label="即时C" />}
+          </>}
+          <FitChip fit={fit} />
         </Stack>
         <Chip size="small" variant={fullRange ? 'filled' : 'outlined'}
           data-testid="iv-scatter-range"
@@ -85,6 +94,71 @@ export default function IvScatterChart({ rows, forward, height = 320 }: {
       </Stack>
       <Box ref={host} data-testid="iv-scatter-canvas" style={{ width: '100%', height }} />
     </Box>
+  )
+}
+
+/**
+ * The two curves share a colour family with nothing else on the chart: the
+ * skeleton is the dashed grey line the instants sit on, the instant curve is
+ * the solid teal one. When the frame fails the gate the two coincide and only
+ * the instant is drawn, because drawing one line twice says nothing.
+ */
+const SKELETON_COLOR = deskPalette.textSecondary
+const INSTANT_COLOR = deskPalette.curve
+
+/**
+ * Why a frame did not earn its residual. The gate has four conditions and the
+ * counts alone do not say which one bit; on a live screen that is the
+ * difference between "the market is thin" and "this product's spreads are
+ * simply wider than the gate was calibrated for".
+ */
+function gateMisses(fit: PanelFit): string[] {
+  const misses: string[] = []
+  if (fit.liquidPoints < 10) misses.push(`流动性点 ${fit.liquidPoints}/10`)
+  if (fit.liquidLeft < 3 || fit.liquidRight < 3) {
+    misses.push(`左右翼 ${fit.liquidLeft}/${fit.liquidRight}，各需 3`)
+  }
+  if (fit.pointsAtm < 5) misses.push(`平值附近 ${fit.pointsAtm}/5`)
+  if (fit.medianSpread > fit.spreadCap) {
+    misses.push(`价差中位 ${bp(fit.medianSpread)} > 门 ${bp(fit.spreadCap)}`)
+  }
+  return misses
+}
+
+function bp(vol: number) {
+  return `${(vol * 10000).toFixed(0)}bp`
+}
+
+function FitChip({ fit }: { fit: PanelFit | null }) {
+  if (!fit || fit.atMs == null) return null
+  const [label, color] = !fit.fitted
+    ? ['未拟合：点不足', 'default']
+    : fit.residualOff
+      ? ['流动性不足 · 仅骨架', 'warning']
+      : fit.alpha < 1
+        ? [`即时C · 凸性收缩 α=${fit.alpha.toFixed(2)}`, 'info']
+        : ['即时C · 全额残差', 'success']
+  const misses = fit.residualOff && fit.fitted ? gateMisses(fit) : []
+  const detail = `流动性点 ${fit.liquidPoints}（左 ${fit.liquidLeft} / 右 ${fit.liquidRight}）`
+    + ` · 域内 ${fit.pointsInDomain} · 价差中位 ${bp(fit.medianSpread)} / 门 ${bp(fit.spreadCap)}`
+  return (
+    <Chip size="small" color={color as 'default' | 'warning' | 'info' | 'success'}
+      variant="outlined" data-testid="iv-fit-chip" label={label}
+      title={misses.length === 0 ? detail : `${detail}
+未通过：${misses.join('；')}`} />
+  )
+}
+
+function LegendLine({ color, label, dashed = false }: {
+  color: string
+  label: string
+  dashed?: boolean
+}) {
+  return (
+    <Stack direction="row" spacing={0.5} alignItems="center">
+      <Box sx={{ width: 14, height: 0, borderTop: `2px ${dashed ? 'dashed' : 'solid'} ${color}` }} />
+      <Typography variant="caption">{label}</Typography>
+    </Stack>
   )
 }
 
@@ -185,7 +259,75 @@ function percent(vol: number) {
   return Math.round(vol * 10000) / 100
 }
 
-function buildOption(points: Point[], forward: number | null, full: boolean) {
+/**
+ * The fitted curves clipped to the visible strike window.
+ *
+ * <p>{@code from(...)} publishes the grid through the forward, so the series
+ * line up with the scatter without redoing {@code forward * exp(k)} here. A
+ * gated frame publishes the skeleton as its instant curve, so only one line is
+ * drawn then — the two would be identical.</p>
+ */
+function curveSeries(fit: PanelFit | null, window: [number, number]) {
+  if (!fit?.fitted || !fit.strikes || !fit.instant) return []
+  const inside = (strike: number) => strike >= window[0] && strike <= window[1]
+  const instant = fit.strikes
+    .map((strike, index) => [strike, percent(fit.instant![index])] as [number, number])
+    .filter(([strike]) => inside(strike))
+  if (fit.residualOff) {
+    // Gated frames publish the skeleton as their instant curve. Drawing it as
+    // the instant line would claim a residual that the data did not support, so
+    // it is drawn in the skeleton's own style.
+    return [{
+      name: '骨架 SVI',
+      type: 'line',
+      symbol: 'none',
+      silent: true,
+      lineStyle: { color: SKELETON_COLOR, type: 'dashed', width: 2, opacity: 0.9 },
+      data: instant,
+    }]
+  }
+  const series: Record<string, unknown>[] = []
+  if (fit.raw) {
+    series.push({
+      name: '骨架 SVI',
+      type: 'line',
+      symbol: 'none',
+      silent: true,
+      lineStyle: { color: SKELETON_COLOR, type: 'dashed', width: 1.2, opacity: 0.7 },
+      data: fit.strikes
+        .map((strike, index) => [strike, percent(fit.raw![index])] as [number, number])
+        .filter(([strike]) => inside(strike)),
+    })
+  }
+  // A light halo under the curve: at the money the scatter is a solid band of
+  // points and a 2px line disappears into it, which would make the curve look
+  // like it only exists on the sparse wings. The halo is the same hue as the
+  // curve so the pair reads as one thick line rather than a white band.
+  series.push({
+    name: '即时C',
+    type: 'line',
+    symbol: 'none',
+    silent: true,
+    z: 2,
+    lineStyle: { color: '#d3e9e5', width: 5, opacity: 1 },
+    data: instant,
+    tooltip: { show: false },
+  })
+  series.push({
+    name: '即时C',
+    type: 'line',
+    symbol: 'none',
+    smooth: false,
+    z: 3,
+    lineStyle: { color: INSTANT_COLOR, width: 3 },
+    itemStyle: { color: INSTANT_COLOR },
+    data: instant,
+  })
+  return series
+}
+
+function buildOption(points: Point[], forward: number | null, full: boolean,
+                     fit: PanelFit | null = null) {
   const strikes = strikeWindow(points, forward, full)
   const vols = volRange(points, strikes, full)
   const option = {
@@ -228,6 +370,7 @@ function buildOption(points: Point[], forward: number | null, full: boolean) {
         seriesOf(points, true, 'ask'),
         seriesOf(points, false, 'bid'),
         seriesOf(points, false, 'ask'),
+        ...curveSeries(fit, strikes),
         {
           // the futures mid the vols were solved against
           name: forward == null ? '' : '期货中间价',

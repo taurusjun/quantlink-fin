@@ -25,11 +25,16 @@ docs/evidence/**/tmp/
 *.diff.png
 *.actual.png
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Local toolchain (not committed)
 .tools/
 
 # Runtime data
 data/
+var/
 logs/
 *.log
 *.pid

@@ -16,7 +16,7 @@
 ├── 行情服务 WebSocket    ws://10.21.77.240:11201   逐笔推送
 ├── OptionPanelMain      运行侧进程：算价格与 IV，发布快照
 └── 控制面 :8080          存快照、转发 /ws/market、提供首屏查询
-        └── PostgreSQL   127.0.0.1:55432/qf_panel_e2e（测试库）
+        └── PostgreSQL   127.0.0.1:55432/quantlink_fin_shadow（测试库）
 ```
 
 面板需要三个外部依赖，缺一个都跑不起来：
@@ -44,9 +44,10 @@
 | `QF_MD_USER` | （凭据，不写文档） | |
 | `QF_MD_PWD` | （凭据，不写文档） | |
 | `QF_PANEL_PRODUCTS` | `ag,au,al` | 品种；取各自最近未到期月份 |
-| `QF_PANEL_RATE` | `0.02` | IV 反解的无风险利率 |
+| `QF_PANEL_RATE` | `0` | IV 反解的无风险利率；期货期权按远期定价，与报价引擎一致取 0 |
 | `QF_PANEL_FEED_LOSS_MS` | `5000` | 期货断流告警阈值 |
 | `QF_PANEL_PUBLISH_MS` | `1000` | 每链发布间隔 |
+| `QF_PANEL_FIT_MS` | `3000` | 单条链的最小拟合间隔；行情没变的链不重算 |
 
 凭据放在 `/etc/quantlink-fin/panel.env`（`root:quantlink 0640`），模板见 `deploy/panel.env.example`。
 
@@ -57,23 +58,24 @@
 
 ## 3. 当前测试数据库
 
-本机验证用的是**便携 PostgreSQL，不是 190**。
+本机验证用的是**便携 PostgreSQL，不是 190**。它和 190 的库**没有任何同步关系**：
+两边是独立环境，面板只是把快照发布到 `QF_CONTROL_PLANE_URL` 指向的那一个控制面。
+快照每秒被覆盖、没有历史价值，所以也没有“同步”的必要——本机库随时可以丢弃重建。
 
 | 项 | 值 |
 |---|---|
 | 二进制 | `%LOCALAPPDATA%/Temp/qf-pg`（PostgreSQL 16） |
 | 端口 | `55432`，仅 `127.0.0.1` |
-| 数据库 | `qf_panel_e2e`（本次新建，独立于既有 `quantlink_fin_shadow`） |
+| 数据库 | `quantlink_fin_shadow`（全量迁移；`qf_panel_e2e` 仍在，但缺 `indicator_lease` 等表，控制面后台任务会持续报错，不要用） |
 | 用户 | `postgres`，本地 trust，无密码 |
-| JDBC | `jdbc:postgresql://127.0.0.1:55432/qf_panel_e2e` |
+| JDBC | `jdbc:postgresql://127.0.0.1:55432/quantlink_fin_shadow` |
 
 建库与迁移：
 
 ```bash
 J=$(find ~/.gradle/caches -name 'postgresql-42.7.4.jar' | head -1)
-URL=jdbc:postgresql://127.0.0.1:55432/qf_panel_e2e
+URL=jdbc:postgresql://127.0.0.1:55432/quantlink_fin_shadow
 java tools/db/RunSql.java "$J" jdbc:postgresql://127.0.0.1:55432/postgres postgres - \
-  "create:qf_panel_e2e"
 java tools/db/RunSql.java "$J" "$URL" postgres - tools/db/schema-shadow.sql
 java tools/db/RunSql.java "$J" "$URL" postgres - \
   tests/seed/shadow-seed.sql \
@@ -84,13 +86,19 @@ java tools/db/RunSql.java "$J" "$URL" postgres - \
   tools/db/migrate-t063-option-panel.sql
 ```
 
-> `quantlink_fin_shadow` 这个库里已经有旧 schema，直接再跑 `schema-shadow.sql` 会因
-> 索引已存在而失败。所以本次另建 `qf_panel_e2e`，没有删改任何既有库。
+> 2026-12-14 重建了便携集群：旧数据目录在 12-11 关机时损坏（`global/6100` 缺失），
+> 目录保留为 `%LOCALAPPDATA%\Temp\qf-pg\data.broken-20261214`。新的
+> `quantlink_fin_shadow` 是全新库，`schema-shadow.sql` 可以整份重放。
+> `qf_panel_e2e` 是重建前建的，迁移不全，已弃用。
+
+> 完整 `shadow-seed.sql` 在 `migrate-t051-book-id-unify` 之后会因
+> `orders.book_id` 非空约束失败；本机只需要登录账号，所以只单独插了 `users`
+> 三行（`test_admin/test_trader/test_risk`），其余种子数据不需要。
 
 控制面启动（连测试库）：
 
 ```bash
-QF_PG_URL=jdbc:postgresql://127.0.0.1:55432/qf_panel_e2e \
+QF_PG_URL=jdbc:postgresql://127.0.0.1:55432/quantlink_fin_shadow \
 QF_PG_USER=postgres QF_PG_PASSWORD="" QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
   java -jar backend/control-plane/build/libs/control-plane-0.1.0-SNAPSHOT.jar
 ```
@@ -207,7 +215,7 @@ OptionPanelMain（运行侧）--POST--> 控制面 --> 存表 --> /ws/market --> 
   -o "-p 55432 -c listen_addresses=127.0.0.1" -l "$LOCALAPPDATA/Temp/qf-pg/pg.log" start -w
 
 # 2. 控制面（连测试库）
-QF_PG_URL=jdbc:postgresql://127.0.0.1:55432/qf_panel_e2e QF_PG_USER=postgres \
+QF_PG_URL=jdbc:postgresql://127.0.0.1:55432/quantlink_fin_shadow QF_PG_USER=postgres \
 QF_PG_PASSWORD="" QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
   java -jar backend/control-plane/build/libs/control-plane-0.1.0-SNAPSHOT.jar
 

@@ -40,7 +40,7 @@ export default function OptionPanelLayout() {
               </Typography>
               <Chip size="small" variant="outlined"
                 sx={{ color: 'rgba(255,255,255,0.85)', borderColor: 'rgba(255,255,255,0.35)' }}
-                label="原始报价 · 未拟合" />
+                label="原始报价 · 即时C" />
               <Box sx={{ flex: 1 }} />
               <Button size="small" component={RouterLink} to="/" color="inherit">
                 返回交易终端
@@ -53,7 +53,8 @@ export default function OptionPanelLayout() {
           <Box sx={{ borderTop: `1px solid ${deskPalette.border}`, py: 2, mt: 3 }}>
             <Container maxWidth={false} sx={{ maxWidth: 1560 }}>
               <Typography variant="caption" color="text.secondary">
-                本页只展示原始盘口和由期货中间价反解的 IV，不做曲线拟合、不过滤离群报价。
+                散点是原始盘口和由期货中间价反解的 IV，一条不剔除；曲线是当帧的即时C
+                （SVI 骨架 + C² 样条残差），流动性不足的帧退回骨架并标注。
                 数据由运行侧计算（Redis 首屏 + 逐笔推送），控制面只存储与转发。
               </Typography>
             </Container>

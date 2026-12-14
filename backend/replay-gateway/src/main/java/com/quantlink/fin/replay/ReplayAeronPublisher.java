@@ -53,6 +53,11 @@ public final class ReplayAeronPublisher implements AutoCloseable {
         this.environment = environment;
     }
 
+    /** Waits for a subscriber so a short replay is not dropped on the floor. */
+    public boolean awaitSubscriber(long timeoutMs) {
+        return publisher.awaitConnected(timeoutMs);
+    }
+
     public void publish(ReplayTick tick) {
         publish(tick, tick.timestampNanos());
     }

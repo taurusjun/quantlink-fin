@@ -27,6 +27,9 @@ CRON_TZ=Asia/Shanghai
 45 8 * * 1-5 QF_AGENT_START_CMD=/opt/quantlink-fin/bin/start-runtime-agent /opt/quantlink-fin/deploy/quantlink-fin-trading-start.sh
 45 20 * * 1-5 QF_AGENT_START_CMD=/opt/quantlink-fin/bin/start-runtime-agent /opt/quantlink-fin/deploy/quantlink-fin-trading-start.sh
 
+# 期权行情面板：每 2 分钟确认进程在跑（常驻进程，重启会丢暖启动状态）
+*/2 * * * * /opt/quantlink-fin/deploy/option-panel-keepalive.sh >> /var/log/quantlink-fin/option-panel-keepalive.log 2>&1
+
 # Archive monitor：每 5 分钟
 */5 * * * * /opt/quantlink-fin/tools/archive/archive_monitor.sh >> /var/log/quantlink-fin/archive_monitor.log 2>&1
 ```

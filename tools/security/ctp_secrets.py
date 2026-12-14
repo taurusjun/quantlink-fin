@@ -141,6 +141,16 @@ def cmd_set(args: argparse.Namespace) -> None:
         account["investorId"] = args.investor_id
     if args.broker_id is not None:
         account["brokerId"] = args.broker_id
+    if args.front_trader is not None:
+        account["frontTrader"] = args.front_trader
+    if args.front_market is not None:
+        account["frontMarket"] = args.front_market
+    if getattr(args, "password_stdin", False):
+        # one line from stdin: keeps the secret out of argv and shell history
+        password = sys.stdin.readline().rstrip("\r\n")
+        if not password:
+            fail("empty password on stdin")
+        account["password"] = password
     encrypt(Path(args.file), key, data)
     print(f"updated {args.account}")
 
@@ -223,6 +233,11 @@ def build_parser() -> argparse.ArgumentParser:
     set_cmd.add_argument("--auth-code")
     set_cmd.add_argument("--investor-id")
     set_cmd.add_argument("--broker-id")
+    set_cmd.add_argument("--front-trader", help="trader front, e.g. tcp://host:port")
+    set_cmd.add_argument("--front-market",
+                         help="market-data front(s); CTP takes several separated by ';'")
+    set_cmd.add_argument("--password-stdin", action="store_true",
+                         help="read the password from stdin instead of --password")
     set_cmd.set_defaults(func=cmd_set)
 
     ls = sub.add_parser("list")

@@ -28,7 +28,7 @@ quote-center WS `11201`，都是内网地址）。因此 190 必须改用**自�
 | 合约发现 | Redis `SCAN` 按品种前缀 | **改读控制面 `/api/v1/instruments`** |
 | Aeron 目录 | — | `QF_PANEL_AERON_DIR=/var/lib/quantlink-fin/aeron` |
 | Aeron 通道 | — | `QF_PANEL_AERON_CHANNEL=aeron:ipc`（同机才用 ipc） |
-| Aeron 流 | — | `QF_PANEL_AERON_STREAM=1001`（`AeronStreams.MARKET_DATA`） |
+| Aeron 流 | — | **与 agent 的 `--md-stream` 一致**：SIMSHENGLI `1110`、SIMNOW `1100`（`1001` 是 SimVenue 的流，不是 CTP 的） |
 | 控制面地址 | `http://127.0.0.1:8080` | `http://127.0.0.1:18081`（190 上的端口） |
 | 数据库 | 便携 PG `127.0.0.1:55432/qf_panel_e2e` | 190 本机 PG，库名按 190 实际 |
 | 到期日来源 | 日历推算（非 SHFE 不准） | **`QF_PANEL_INSTRUMENT_MASTER`** 指向 `tbinstrument_info` 导出 |
@@ -47,8 +47,10 @@ quote-center WS `11201`，都是内网地址）。因此 190 必须改用**自�
 # 有这一项，面板就完全不读 Redis 也不连 quote-center
 QF_PANEL_AERON_DIR=/var/lib/quantlink-fin/aeron
 QF_PANEL_AERON_CHANNEL=aeron:ipc
-QF_PANEL_AERON_STREAM=1001
-# 只收这个 venue 的行情；留空收全部。190 的 CTP 是 SIMSHENGLI 或 SIMNOW
+# 流号必须等于 agent 启动参数里的 --md-stream（见 runtime-agent-*.properties）
+#   SIMSHENGLI：1110    SIMNOW：1100
+QF_PANEL_AERON_STREAM=1110
+# venue 必须等于 agent 的 --venue-id；留空收全部
 QF_PANEL_AERON_VENUE=SIMSHENGLI
 
 # --- 控制面：190 自己的 18081 ---
@@ -63,12 +65,15 @@ QF_PANEL_INSTRUMENT_MASTER=/var/lib/quantlink-fin/instrument_master.csv
 # 该文件的生成方式见 docs/runbooks/option-panel-expiry-data.md
 
 # --- 展示范围 ---
-QF_PANEL_PRODUCTS=ag,au,al,cu,sn,ru,sc,ma,ta,sa,fg,cf,sr,i,jm,m,p,y,eg,lc
+# 只能列 adapter 实际订阅过的品种：Aeron 流里没有的品种会是一条空链
+QF_PANEL_PRODUCTS=ag,au
 # 留空 = 每个品种自动取最近未到期的月份
 QF_PANEL_MONTHS=
-QF_PANEL_RATE=0.02
+QF_PANEL_RATE=0
 QF_PANEL_FEED_LOSS_MS=5000
 QF_PANEL_PUBLISH_MS=1000
+# 单链最小拟合间隔
+QF_PANEL_FIT_MS=3000
 ```
 
 **注意**：`QF_REDIS_HOST`、`QF_MD_URL`、`QF_MD_USER`、`QF_MD_PWD` 在 190 上**不要设置**。
@@ -84,16 +89,25 @@ QF_PANEL_PUBLISH_MS=1000
 
 ```text
 ctp-adapter（SIMSHENGLI 或 SIMNOW）
-  └─ 发布 SBE MarketDataV2 到 Aeron stream 1001（AeronStreams.MARKET_DATA）
+  └─ 发布 SBE MarketDataV2 到自己的 --md-stream（SIMSHENGLI 1110 / SIMNOW 1100）
 ```
 
-启动参数里的行情流号必须与 `QF_PANEL_AERON_STREAM` 一致（默认 1001）。
-检查：
+启动参数里的行情流号必须与 `QF_PANEL_AERON_STREAM` 一致。检查：
 
 ```bash
-# Aeron 目录里有 driver 在跑，且 1001 流有数据
 ls /var/lib/quantlink-fin/aeron/*.cnc
 ```
+
+**adapter 只订阅启动参数 `--instrument` 里列出的合约。** 只列了期货时，面板
+能建出链但没有任何期权行，页面就是一张空表。面板要看的月份，期货和全部期权
+都必须出现在这个列表里：
+
+```text
+--instrument ag2702 --instrument ag2702C10400 --instrument ag2702P10400 ...
+```
+
+几百个期权合约不要手写，按合约清单生成（与面板建链用的是同一份清单）。
+`ag2612` 这种旧的近月合约在换月后要去掉，否则 adapter 会继续订阅已经到期的代码。
 
 SimShengli 的 CTP 配置见 `AGENTS.md`：`PRODUCTION_MODE=0`、日盘时段、
 gateway 配置 `/etc/quantlink-fin/ctp/ors_server_shengli.cfg`。
@@ -116,7 +130,58 @@ where instrument_type = 'OPTION' group by product order by 1;
 每个要显示的品种都应有期权行。若没有，需要先同步合约主数据
 （`dbtrade.tbinstrument_info` 或 CTP `ReqQryInstrument` 的落库任务）。
 
-### 3.3 交易日历
+### 3.3 CTP 账号与行情前置变更
+
+账号与前置只存 190 的加密凭据库（`/etc/quantlink-fin/secrets`），仓库与本文件
+都不写具体值。改值用 `tools/security/ctp_secrets.py` 的 `set`，不需要临时明文 cfg：
+
+```bash
+S=/opt/quantlink-fin/tools/security/ctp_secrets.py
+K="--key /etc/quantlink-fin/secrets/ctp.key --file /etc/quantlink-fin/secrets/ctp.enc"
+
+# 改行情前置（CTP 多个行情前置用分号分隔）
+$S $K set --account TEST-SHENGLI --investor-id <InvestorID>     --front-market 'tcp://222.71.253.5:33213;tcp://112.64.226.101:33213'
+
+# 改密码：从 stdin 读，不进 argv，也不进 shell 历史
+read -rsp 'password: ' P; printf '%s
+' "$P" | $S $K set --account TEST-SHENGLI --password-stdin
+
+# 核对（只显示 investor/broker/有无密码/前置地址，不打印密码）
+$S $K list
+```
+
+注意两点：
+
+1. **同一个账号不要在 190 上起第二个 `qf-ctp-aeron`。** CTP 交易登录同一
+   InvestorID 会互踢，现有 ORS 会被踢下线。面板现在的设计是**直接读 agent
+   已经发布的行情流**，不新增任何 CTP 登录——这也是 `1 account = 1 agent =
+   1 ORS` 的要求。
+2. 如果新账号要作为**交易账号**（不只是行情），`BrokerID` 和交易前置必须
+   一起核对，这次只改了行情前置和密码。
+
+### 3.4 发布频率与数据库写入量
+
+面板每秒把整条链的快照（含 161 点曲线）POST 给控制面，控制面原样 upsert 到
+`option_panel_state.snapshot`。2026-12-14 实测单条快照大小：
+
+| 链 | 合约数 | JSON |
+|---|---:|---:|
+| ag2702 | 314 | 106KB |
+| au2702 | 162 | 62KB |
+| al2702 | 140 | 55KB |
+
+20 个品种、每秒一次 ≈ **2MB/s**，一天约 **170GB** 的行重写（含 WAL 与
+autovacuum 压力）。三五个品种没问题，20 个品种常驻前要先压下来，三个可选做法：
+
+1. `QF_PANEL_PUBLISH_MS=2000`：最省事，页面刷新变慢一半；
+2. 控制面**照旧每秒转发 WebSocket，但每 5 秒才落库一次**（管理面仍然只做
+   “存/转发”，不计算），首屏最多旧 5 秒；
+3. 曲线按 41 点发布（页面宽度只有 ~1400px，161 点已经过采样）：fit 块从
+   12KB 降到约 3KB。
+
+建议先做 2 或 3；只跑三个品种时现状即可。
+
+### 3.5 交易日历
 
 `/api/v1/calendar/month` 和 `/api/v1/calendar/session-clock` 决定期权到期日与
 交易时段。190 的 `trading_days.txt` 需覆盖到 2027 年（面板会算 `2701`/`2702` 的到期日）。
@@ -127,7 +192,7 @@ where instrument_type = 'OPTION' group by product order by 1;
 
 ```bash
 # 1. 控制面（18081）
-systemctl is-active 18081  # 不适用（190 禁用 systemd），按 190 现有方式确认
+# 190 禁用 systemd，按 190 现有方式确认进程与端口
 curl -s http://127.0.0.1:18081/api/v1/health
 
 # 2. ctp-adapter（已有，确认在跑且有 1001 流）
@@ -138,6 +203,15 @@ deploy/run-option-panel.sh /etc/quantlink-fin/panel.env
 # 4. 自查
 QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
   python tools/market-data/option_panel_check.py
+```
+
+面板进程必须常驻：它不是一次性的报表任务。断点重启会丢掉当天的暖启动状态，
+中枢（EMA）也只能从重启后的帧重新累积——本地“跑一段、停一段”的测试方式
+永远得不到一个可信的中枢。按项目约定不用 systemd，用 cron 每 2 分钟做一次
+存活拉起（脚本 `deploy/option-panel-keepalive.sh`）：
+
+```cron
+*/2 * * * * /opt/quantlink-fin/deploy/option-panel-keepalive.sh >> /var/log/quantlink-fin/option-panel-keepalive.log 2>&1
 ```
 
 面板启动日志（Aeron 模式）：
@@ -221,3 +295,106 @@ pkill -f OptionPanelMain
 ```
 
 不影响 CTP 交易链路，也不改动控制面数据（`option_panel_state` 表可留可删）。
+
+---
+
+## 8. 单机全栈：190 跑面板 + 控制面 + PG + 前端，243 只做跳板
+
+这是改动最小、链路最短的形态：190 上自有 CTP 行情、控制面、数据库和 nginx；
+243 不承载任何组件，只作为**运维入口**（RDP 进 243，再 ssh 到 190）。
+
+```text
+190
+├── ctp-adapter ──Aeron(ipc, 1110)──▶ OptionPanelMain ──HTTP──▶ control-plane :18081
+│                                                              └──▶ PostgreSQL
+└── nginx :8443（/opt/quantlink-fin/web + /api、/ws 反代 18081）
+243  ── ssh / 浏览器 ──▶ 190:8443
+```
+
+### 8.1 要成立的前提
+
+| 项 | 检查 |
+|---|---|
+| 243 → 190 的 SSH | 243 上有 190 的 key（或密码），能 `ssh root@190` |
+| 190 的 PG | 库里有 `option_panel_state`、`users`、`instruments` 等表 |
+| 190 的 JDK | 控制面与面板都要 Java 21+ |
+| 190 的 nginx | 已有 `deploy/nginx-quantlink-fin.conf`（8443 ssl，root `/opt/quantlink-fin/web`） |
+| adapter 订阅 | `--instrument` 含目标月份期货 + 全部期权 |
+
+### 8.2 部署顺序
+
+```bash
+# 在 pc117 上构建，然后只把产物送过去（190 不需要源码/构建环境）
+cd web && npx vite build
+scp -r web/dist/* root@190:/opt/quantlink-fin/web/     # 经 243 跳板时加 -J
+# 控制面 jar 与面板分发包同理
+scp backend/control-plane/build/libs/control-plane-0.1.0-SNAPSHOT.jar root@190:/opt/quantlink-fin/lib/
+rsync -a backend/runtime-runner/build/install/runtime-runner/ root@190:/opt/quantlink-fin/runtime-runner/
+
+# 190 上（ssh 进去）
+# 1) 控制面：/etc/quantlink-fin/control.env 指向本机库，cron 每 2 分钟存活拉起
+# 2) 面板：/etc/quantlink-fin/panel.env 用 Aeron 源，QF_CONTROL_PLANE_URL=http://127.0.0.1:18081
+# 3) nginx -t && nginx -s reload
+```
+
+面板与控制面的常驻都用 cron（项目禁用 systemd）：
+
+```cron
+*/2 * * * * /opt/quantlink-fin/deploy/option-panel-keepalive.sh >> /var/log/quantlink-fin/option-panel-keepalive.log 2>&1
+```
+
+控制面可以用同样的方式包一个 `run-control-plane` 守卫脚本。
+
+### 8.3 访问与调试
+
+- 243 的浏览器直接开 `https://190:8443`（自签证书需接受一次），或
+  `ssh -L 8443:127.0.0.1:8443 root@190` 后开 `https://127.0.0.1:8443`；
+- 日志：`ssh root@190 tail -f /var/log/quantlink-fin/option-panel.log`；
+- 调试前端代码时不需要每次传 dist：本机 `vite` 的代理目标可配，
+  `QF_WEB_API_TARGET=https://190:8443 pnpm dev` 即可把热更新直接打到 190 的接口
+  （`/ws` 默认由它推导，需要单独指定时用 `QF_WEB_WS_TARGET`）。
+
+### 8.4 注意
+
+- `8443` 目前很可能是公网可达的，而 `/ws/market` 是**全局总线**（含订单/持仓事件）。
+  在“只从 243/pc117 访问”的阶段，应把安全组收敛到这两个 IP；公网开放前必须先拆
+  出一个只推 `option_panel` 的 WS 端点（§5.1 的阻塞项）。
+- 面板与控制面同机，面板约占 0.9GB 内存；190 同时跑 ORS，注意余量。
+
+---
+
+## 9. JVM 模块的可移植性（Windows 开发 → Linux 生产）
+
+面板、拟合引擎、控制面都是纯 Java，**代码里没有任何平台相关调用**（2026-12-14 审计：
+无 `os.name`、无 `C:\`/`D:/` 硬编码、无 `schtasks`、无注册表/服务 API；线程用
+`Thread.ofPlatform()`，是 Java 21 的标准 API）。所以从 Windows 迁到 190 是
+**换配置、换路径，不换代码**。
+
+| 项 | Windows（现在） | 190（Linux） |
+|---|---|---|
+| 产物 | `runtime-runner/build/install/runtime-runner/`、`control-plane-*.jar` | 同一份产物，直接拷 |
+| 行情源 | `QF_REDIS_HOST` + `QF_MD_URL` | `QF_PANEL_AERON_DIR/STREAM/VENUE`（删掉 Redis/MD 变量） |
+| 控制面地址 | `http://127.0.0.1:8080` | `http://127.0.0.1:18081` |
+| 库 | 便携 PG `127.0.0.1:55432` | 190 本机 PG |
+| 到期日文件 | `D:/quantlink-fin/var/instrument_master.csv` | `/var/lib/quantlink-fin/instrument_master.csv` |
+| 常驻 | `schtasks` / 手工启动 | cron + `deploy/option-panel-keepalive.sh` |
+| 前端 | `vite dev` | `web/dist` → nginx `/opt/quantlink-fin/web` |
+
+唯一平台绑定的是 C++ 适配器 `qf-ctp-aeron`（CTP Linux SDK），它本来就在 190 上跑，
+不需要迁移。
+
+### 9.1 迁移前要确认的一件事：JDK 版本
+
+构建目标的 toolchain 是 **Java 25**（根 `build.gradle.kts`）。190 上如果只有
+JDK 21，需要装 25，或者把 toolchain 降到 21。代码里用到的最高特性是 Java 21
+（record、模式匹配 switch、`Thread.ofPlatform`），**没有发现 22–25 的新 API**，
+所以降级理论上可行，但需要实际编译验证一次，我没有在 190 上跑过。
+
+### 9.2 迁移后的验证顺序
+
+1. `./gradlew :backend:runtime:test :backend:runtime-runner:test --offline`（与平台无关，先在有 JDK 的机器上跑一遍）；
+2. 190 上先用 **Redis 之外的**最小配置启动：`QF_PANEL_AERON_DIR` 指向 adapter 的目录，
+   确认日志出现 `[panel] chain … (instrument master)`；
+3. 看 `option_panel_state` 是否有行、`fit.atMs` 是否推进；
+4. `tools/market-data/option_panel_check.py` 跑一次自查；
+5. 浏览器经 243 打开 `https://190:8443`，确认曲线与「即时C」状态 chip。

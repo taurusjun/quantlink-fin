@@ -120,7 +120,8 @@ public final class OptionPanelMain {
                            String quoteCenterUrl, String quoteCenterUser, String quoteCenterPassword,
                            String aeronDir, String aeronChannel, int aeronStream, String aeronVenue,
                            String instrumentMaster, List<String> products, List<String> months,
-                           double rate, long feedLossMs, long publishIntervalMs) {
+                           double rate, long feedLossMs, long publishIntervalMs,
+                           long fitIntervalMs) {
 
         public static Settings fromEnvironment() {
             Map<String, String> env = System.getenv();
@@ -148,9 +149,10 @@ public final class OptionPanelMain {
                 text(env, "QF_PANEL_INSTRUMENT_MASTER", ""),
                 List.copyOf(products),
                 List.copyOf(months),
-                Double.parseDouble(text(env, "QF_PANEL_RATE", "0.02")),
+                Double.parseDouble(text(env, "QF_PANEL_RATE", "0")),
                 Long.parseLong(text(env, "QF_PANEL_FEED_LOSS_MS", "5000")),
-                Long.parseLong(text(env, "QF_PANEL_PUBLISH_MS", "1000")));
+                Long.parseLong(text(env, "QF_PANEL_PUBLISH_MS", "1000")),
+                Long.parseLong(text(env, "QF_PANEL_FIT_MS", "3000")));
         }
 
         private static String text(Map<String, String> env, String key, String fallback) {
@@ -340,7 +342,8 @@ public final class OptionPanelMain {
         List<Chain> chains = chainsFromMaster();
         Set<LocalDate> tradingDays = tradingDays(chains);
         OptionPanelEngine engine = new OptionPanelEngine(
-            chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs);
+            chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs,
+            settings.fitIntervalMs());
         AeronPanelFeed feed = new AeronPanelFeed(settings.aeronDir(), settings.aeronChannel(),
             settings.aeronStream(), settings.aeronVenue(),
             (instrumentId, quote) -> engine.onQuote(instrumentId, quote, false,
@@ -359,7 +362,8 @@ public final class OptionPanelMain {
         List<Chain> chains = chains(records);
         Set<LocalDate> tradingDays = tradingDays(chains);
         OptionPanelEngine engine = new OptionPanelEngine(
-            chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs);
+            chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs,
+            settings.fitIntervalMs());
         engine.onBootstrap(quotes(records), bootstrapMillis, nowMs);
         List<String> contracts = contractsOf(chains);
         QuoteCenterFeed feed = new QuoteCenterFeed(settings.quoteCenterUrl(), settings.quoteCenterUser(),
@@ -466,8 +470,9 @@ public final class OptionPanelMain {
      */
     private Pipeline rollChainsIfNeeded(RedisSnapshotClient redis, Pipeline current) {
         try {
-            Map<String, String> records = discover(redis);
-            List<Chain> chains = chains(records);
+            // An Aeron host has no quote cache to discover contracts from; the
+            // chain list comes from the instrument master, same as at startup.
+            List<Chain> chains = redis == null ? chainsFromMaster() : chains(discover(redis));
             if (sameChains(chains, current.chains)) return current;
             Pipeline next = build(redis);
             System.out.println("[panel] chain set changed; now " + next.contracts.size()

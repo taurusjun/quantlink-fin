@@ -22,6 +22,8 @@ export const deskPalette = {
   warn: '#b7791f',
   warnSoft: '#fdf3e1',
   model: '#8a94a6',
+  /** The fitted surface; teal so it reads as neither a bid nor an ask. */
+  curve: '#0f766e',
 } as const
 
 export function buildDeskTheme(): Theme {
