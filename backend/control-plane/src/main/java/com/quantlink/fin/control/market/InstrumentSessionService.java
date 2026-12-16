@@ -7,6 +7,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Resolves day/night trading sessions and the intraday phases within them. */
@@ -63,7 +64,7 @@ public class InstrumentSessionService {
         if (instrumentId == null) return null;
         int end = 0;
         while (end < instrumentId.length() && Character.isLetter(instrumentId.charAt(end))) end++;
-        return end == 0 ? null : instrumentId.substring(0, end).toLowerCase(java.util.Locale.ROOT);
+        return end == 0 ? null : instrumentId.substring(0, end).toLowerCase(Locale.ROOT);
     }
 
     public List<Phase> phases(String instrumentId) {

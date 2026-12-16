@@ -1,5 +1,6 @@
 package com.quantlink.fin.runtime.panel.fit;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -64,9 +65,9 @@ public final class InstantCurve {
             marketHalfSpreads[marketCount] = 0.5 * point.spreadIv();
             marketCount++;
         }
-        marketKs = java.util.Arrays.copyOf(marketKs, marketCount);
-        marketIvs = java.util.Arrays.copyOf(marketIvs, marketCount);
-        marketHalfSpreads = java.util.Arrays.copyOf(marketHalfSpreads, marketCount);
+        marketKs = Arrays.copyOf(marketKs, marketCount);
+        marketIvs = Arrays.copyOf(marketIvs, marketCount);
+        marketHalfSpreads = Arrays.copyOf(marketHalfSpreads, marketCount);
 
         if (points.size() < MIN_POINTS) {
             return empty(false, 0, 0, 0, 0, 0, Double.NaN, Double.NaN,

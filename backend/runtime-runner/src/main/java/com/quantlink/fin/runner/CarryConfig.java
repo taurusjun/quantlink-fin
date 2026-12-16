@@ -9,6 +9,7 @@ import com.quantlink.fin.runtime.carry.CarryCurveModel.Override;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -89,7 +90,7 @@ record CarryConfig(String product, String productName, double rate, boolean auto
             throw new IllegalArgumentException("carry contracts of expiry " + expiry
                 + " must be an object keyed by instrument id");
         }
-        java.util.Map<String, Override> out = new java.util.LinkedHashMap<>();
+        Map<String, Override> out = new LinkedHashMap<>();
         Iterator<Map.Entry<String, JsonNode>> fields = contracts.fields();
         while (fields.hasNext()) {
             Map.Entry<String, JsonNode> entry = fields.next();

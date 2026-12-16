@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -178,7 +179,7 @@ public final class CarrySnapshotView {
     private static long epochMillis(Object value) {
         if (value instanceof Timestamp timestamp) return timestamp.getTime();
         if (value instanceof OffsetDateTime time) return time.toInstant().toEpochMilli();
-        if (value instanceof java.util.Date date) return date.getTime();
+        if (value instanceof Date date) return date.getTime();
         return 0;
     }
 

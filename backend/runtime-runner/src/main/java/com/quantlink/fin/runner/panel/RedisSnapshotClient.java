@@ -10,6 +10,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -57,7 +58,7 @@ public final class RedisSnapshotClient implements AutoCloseable {
             for (Object item : list) {
                 values.add(item == null ? null : (String) item);
             }
-            return new Snapshot(java.util.Collections.unmodifiableList(values),
+            return new Snapshot(Collections.unmodifiableList(values),
                 (System.nanoTime() - started) / 1_000_000);
         }
     }

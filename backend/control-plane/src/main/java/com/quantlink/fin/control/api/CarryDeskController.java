@@ -22,6 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -159,7 +162,7 @@ public class CarryDeskController {
         riskRows.sort(Comparator.comparing((Map<String, Object> row) -> text(row.get("product")))
             .thenComparingInt(row -> (int) CarrySnapshotView.number(row.get("expiry"))));
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("asOf", java.time.Instant.now().toString());
+        out.put("asOf", Instant.now().toString());
         out.put("products", products.size());
         out.put("productNames", productNames);
         out.put("expiries", rows.size());
@@ -194,7 +197,7 @@ public class CarryDeskController {
         }
         Map<String, Object> draft = draftView(draftRow(id, expiry));
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("asOf", java.time.Instant.now().toString());
+        out.put("asOf", Instant.now().toString());
         out.put("strategy", strategyView(strategy, snapshot));
         out.put("expiry", expiryState);
         out.put("stale", snapshot != null && snapshot.stale());
@@ -453,7 +456,7 @@ public class CarryDeskController {
         out.put("contracts", contractNodes(draft));
         out.put("updatedBy", text(row.get("updated_by")));
         Object updatedAt = row.get("updated_at");
-        out.put("updatedAt", updatedAt instanceof java.sql.Timestamp timestamp
+        out.put("updatedAt", updatedAt instanceof Timestamp timestamp
             ? timestamp.toInstant().toString() : updatedAt);
         return out;
     }
@@ -535,7 +538,7 @@ public class CarryDeskController {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                 .digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (java.security.NoSuchAlgorithmException ex) {
+        } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException(ex);
         }
     }

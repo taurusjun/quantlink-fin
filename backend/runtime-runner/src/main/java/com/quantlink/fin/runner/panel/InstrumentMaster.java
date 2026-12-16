@@ -6,9 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -71,7 +73,7 @@ public final class InstrumentMaster {
                 LocalDate date;
                 try {
                     date = LocalDate.parse(expiry);
-                } catch (java.time.format.DateTimeParseException ex) {
+                } catch (DateTimeParseException ex) {
                     continue;
                 }
                 String product = productAt >= 0 && cells.size() > productAt
@@ -95,7 +97,7 @@ public final class InstrumentMaster {
      * contract code starts with.
      */
     static String productOf(String productId, String instrumentId) {
-        String candidate = productId.toLowerCase(java.util.Locale.ROOT).split("_")[0];
+        String candidate = productId.toLowerCase(Locale.ROOT).split("_")[0];
         if (!candidate.isEmpty()) {
             // CZCE: MA C / MA P carry the side in the product id
             for (String suffix : List.of("c", "p")) {
@@ -107,7 +109,7 @@ public final class InstrumentMaster {
         }
         Matcher matcher = MONTH.matcher(instrumentId);
         if (!matcher.find()) return null;
-        return instrumentId.substring(0, matcher.start(1)).toLowerCase(java.util.Locale.ROOT);
+        return instrumentId.substring(0, matcher.start(1)).toLowerCase(Locale.ROOT);
     }
 
     /** The year-month of an option contract as {@code yymm}, or null when it has none. */

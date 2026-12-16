@@ -37,6 +37,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * Dedicated runner of the carry volatility desk ({@code carry_vol}).
@@ -280,7 +281,7 @@ public final class CarryVolRunner {
                 }
                 long sleepNanos = config.loopSleepNanos();
                 if (sleepNanos > 0) {
-                    java.util.concurrent.locks.LockSupport.parkNanos(sleepNanos);
+                    LockSupport.parkNanos(sleepNanos);
                 } else {
                     Thread.sleep(config.loopSleepMillis());
                 }
@@ -389,7 +390,7 @@ public final class CarryVolRunner {
         }
         state.put("expiries", List.copyOf(expiries));
         state.put("drafts", List.copyOf(previews));
-        return java.util.Collections.unmodifiableMap(state);
+        return Collections.unmodifiableMap(state);
     }
 
     private Input input(CarryConfig.Expiry expiry, long now, LocalDate today,
