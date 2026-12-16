@@ -2,18 +2,21 @@ package com.quantlink.fin.runner.panel;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.quantlink.fin.runtime.panel.OptionExpiry;
 import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.panel.TradingSessions;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
@@ -24,8 +27,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -127,12 +132,12 @@ public final class OptionPanelMain {
             Map<String, String> env = System.getenv();
             List<String> products = new ArrayList<>();
             for (String product : text(env, "QF_PANEL_PRODUCTS", "ag,au,al").split(",")) {
-                String trimmed = product.trim().toLowerCase(java.util.Locale.ROOT);
+                String trimmed = product.trim().toLowerCase(Locale.ROOT);
                 if (!trimmed.isEmpty()) products.add(trimmed);
             }
             List<String> months = new ArrayList<>();
             for (String month : text(env, "QF_PANEL_MONTHS", "").split(",")) {
-                String trimmed = month.trim().toLowerCase(java.util.Locale.ROOT);
+                String trimmed = month.trim().toLowerCase(Locale.ROOT);
                 if (!trimmed.isEmpty()) months.add(trimmed);
             }
             return new Settings(
@@ -392,7 +397,7 @@ public final class OptionPanelMain {
         Map<String, Map<String, OptionPanelModel.Terms>> termsByUnderlying = new LinkedHashMap<>();
         for (Map<String, Object> row : instruments) {
             String id = String.valueOf(row.get("id"));
-            String product = String.valueOf(row.get("product")).toLowerCase(java.util.Locale.ROOT);
+            String product = String.valueOf(row.get("product")).toLowerCase(Locale.ROOT);
             if (!settings.products().contains(product)) continue;
             Matcher option = OPTION.matcher(id);
             if (option.matches()) {
@@ -406,7 +411,7 @@ public final class OptionPanelMain {
             }
             Matcher futures = FUTURES.matcher(id);
             if (futures.matches()) {
-                products.computeIfAbsent(product, key -> new java.util.TreeSet<>())
+                products.computeIfAbsent(product, key -> new TreeSet<>())
                     .add(monthOf(futures.group(2)));
             }
         }
@@ -544,7 +549,7 @@ public final class OptionPanelMain {
         } else {
             for (String product : settings.products()) {
                 patterns.add(product);
-                patterns.add(product.toUpperCase(java.util.Locale.ROOT));
+                patterns.add(product.toUpperCase(Locale.ROOT));
             }
         }
         List<String> keys = new ArrayList<>();
@@ -573,7 +578,7 @@ public final class OptionPanelMain {
         Matcher option = OPTION.matcher(key);
         Matcher matcher = futures.matches() ? futures : option.matches() ? option : null;
         if (matcher == null) return false;
-        String product = matcher.group(1).toLowerCase(java.util.Locale.ROOT);
+        String product = matcher.group(1).toLowerCase(Locale.ROOT);
         if (!settings.months().isEmpty()) {
             return settings.months().contains(product + monthOf(matcher.group(2)))
                 || settings.months().contains(matcher.group(1) + matcher.group(2));
@@ -658,7 +663,7 @@ public final class OptionPanelMain {
         // years-months, and the options of each contract. A pass per month over
         // every record would be quadratic, and a 20 product sweep holds thousands
         // of contracts.
-        Map<String, java.util.TreeMap<Integer, String>> months = new LinkedHashMap<>();
+        Map<String, TreeMap<Integer, String>> months = new LinkedHashMap<>();
         // underlying key -> its options, filled as the same pass walks the records
         Map<String, Map<String, OptionPanelModel.Terms>> termsByUnderlying = new LinkedHashMap<>();
         // underlying key -> the newest exchange time among its option quotes. A
@@ -685,12 +690,12 @@ public final class OptionPanelMain {
             Matcher futures = FUTURES.matcher(key);
             if (!futures.matches()) continue;
             // products are grouped case-insensitively: CZCE quotes MA701, others ag2702
-            String product = futures.group(1).toLowerCase(java.util.Locale.ROOT);
-            months.computeIfAbsent(product, id -> new java.util.TreeMap<>())
+            String product = futures.group(1).toLowerCase(Locale.ROOT);
+            months.computeIfAbsent(product, id -> new TreeMap<>())
                 .put(monthOf(futures.group(2)), key);
         }
         List<ChainSpec> out = new ArrayList<>();
-        for (Map.Entry<String, java.util.TreeMap<Integer, String>> entry : months.entrySet()) {
+        for (Map.Entry<String, TreeMap<Integer, String>> entry : months.entrySet()) {
             String product = entry.getKey();
             // Which months are still being quoted. A month whose book stopped far
             // behind its product's freshest month has been abandoned: lc2701 sat
@@ -734,7 +739,7 @@ public final class OptionPanelMain {
     /** The calendar day of an exchange timestamp, or null when there is none. */
     private static LocalDate quotedDay(Long eventTimeMs) {
         return eventTimeMs == null || eventTimeMs <= 0 ? null
-            : java.time.Instant.ofEpochMilli(eventTimeMs).atZone(ZONE).toLocalDate();
+            : Instant.ofEpochMilli(eventTimeMs).atZone(ZONE).toLocalDate();
     }
 
     /** The underlying contract of an option key: its product and month, as spelled. */
@@ -765,7 +770,7 @@ public final class OptionPanelMain {
         }
         YearMonth delivery = YearMonth.of(2000 + deliveryMonth / 100, deliveryMonth % 100);
         YearMonth month = delivery.minusMonths(1);
-        return com.quantlink.fin.runtime.panel.OptionExpiry.shfe(delivery,
+        return OptionExpiry.shfe(delivery,
             controlPlane.tradingDays(month.getYear(), month.getMonthValue()));
     }
 
@@ -851,7 +856,7 @@ public final class OptionPanelMain {
         public List<TradingSessions.Phase> phases(String instrumentId)
                 throws IOException, InterruptedException {
             JsonNode body = JSON.readTree(get("/api/v1/calendar/session-clock?instrumentId="
-                + java.net.URLEncoder.encode(instrumentId, StandardCharsets.UTF_8)));
+                + URLEncoder.encode(instrumentId, StandardCharsets.UTF_8)));
             List<TradingSessions.Phase> out = new ArrayList<>();
             for (JsonNode phase : body.path("sessions")) {
                 String type = phase.path("type").asText("");

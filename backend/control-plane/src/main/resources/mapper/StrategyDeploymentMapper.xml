@@ -155,6 +155,12 @@
         WHERE id = #{strategyId}
     </update>
 
+    <update id="retargetVersion">
+        UPDATE strategy_deployments
+        SET strategy_version = #{version}, config_hash = #{configHash}, updated_at = now()
+        WHERE strategy_id = #{strategyId}
+    </update>
+
     <update id="rollback">
         UPDATE strategy_deployments
         SET strategy_version = #{strategyVersion}, config_hash = #{configHash},

@@ -3,6 +3,7 @@ package com.quantlink.fin.control.mapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -15,7 +16,7 @@ public interface OptionPanelMapper {
                @Param("tradingDay") Integer tradingDay,
                @Param("expiryDate") String expiryDate,
                @Param("version") long version,
-               @Param("publishedAt") java.time.Instant publishedAt,
+               @Param("publishedAt") Instant publishedAt,
                @Param("snapshot") String snapshot,
                @Param("contractCount") int contractCount);
 

@@ -6,6 +6,7 @@ import com.quantlink.fin.runtime.panel.OptionQuote;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -65,7 +66,7 @@ public final class RedisRecordParser {
         int minute = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
         int second = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
         int millis = (int) quantity(node, "UpdateMillisec");
-        return LocalDateTime.of(date, java.time.LocalTime.of(hour, minute, second))
+        return LocalDateTime.of(date, LocalTime.of(hour, minute, second))
             .atZone(ZONE).toInstant().toEpochMilli() + millis;
     }
 

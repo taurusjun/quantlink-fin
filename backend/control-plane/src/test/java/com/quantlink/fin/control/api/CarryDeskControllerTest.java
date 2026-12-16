@@ -384,6 +384,38 @@ class CarryDeskControllerTest {
     }
 
     @Test
+    void stateEndpointSkipsSamplesWhenTheTradingDayIsUnknown() {
+        StrategyCenterMapper strategies = mock(StrategyCenterMapper.class);
+        when(strategies.findStrategy(ID)).thenReturn(strategy());
+        TradingCalendarService calendar = mock(TradingCalendarService.class);
+        when(calendar.tradingDayForNow())
+            .thenThrow(new IllegalStateException("calendar not loaded"))
+            .thenReturn(LocalDate.of(2026, 12, 5));
+        CarryStateController states = new CarryStateController(mapper, strategies,
+            mock(MarketDataBroadcaster.class), calendar);
+        Map<String, Object> body = new HashMap<>();
+        body.put("strategyId", ID);
+        body.put("orsId", "ors-simvenue-001");
+        body.put("version", "v1");
+        body.put("product", "AG");
+        Map<String, Object> expiry = new HashMap<>();
+        expiry.put("expiry", 2702);
+        expiry.put("marketStatus", "OK");
+        expiry.put("model", Map.of("atmVol", 0.25, "skew", -0.1));
+        body.put("expiries", List.of(expiry));
+
+        states.publish(body);
+        // The state is still stored, but no sample is dated by the wall clock.
+        verify(mapper, times(1)).upsertState(eq(ID), eq("ors-simvenue-001"), eq("v1"), anyString());
+        verify(mapper, never()).upsertSample(anyString(), anyInt(), anyString(), anyString(),
+            anyDouble(), anyDouble());
+
+        // The skipped sample is retried on the next snapshot, not held back for a minute.
+        states.publish(body);
+        verify(mapper, times(1)).upsertSample(ID, 2702, "2026-12-05", "AG", 0.25, -0.1);
+    }
+
+    @Test
     void stateEndpointOnlyAcceptsCarryStrategies() {
         StrategyCenterMapper strategies = mock(StrategyCenterMapper.class);
         Map<String, Object> pair = strategy();

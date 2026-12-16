@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.quantlink.fin.runtime.carry.CarryCurveModel;
@@ -30,7 +31,7 @@ import java.util.regex.Pattern;
  */
 public final class CarryParams {
     private static final ObjectMapper JSON = new ObjectMapper()
-        .enable(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+        .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private static final Pattern NUMERIC_VERSION = Pattern.compile("^v(\\d+)$");
 
@@ -222,7 +223,7 @@ public final class CarryParams {
         try {
             JsonNode carry = JSON.readTree(configJson == null || configJson.isBlank()
                 ? "{}" : configJson).path("carry");
-            Map<Integer, String> underlyings = new java.util.LinkedHashMap<>();
+            Map<Integer, String> underlyings = new LinkedHashMap<>();
             for (JsonNode expiry : carry.path("expiries")) {
                 underlyings.put(expiry.path("expiry").asInt(),
                     expiry.path("underlyingId").asText(""));

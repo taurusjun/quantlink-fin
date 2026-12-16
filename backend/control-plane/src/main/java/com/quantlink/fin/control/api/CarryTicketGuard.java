@@ -2,6 +2,8 @@ package com.quantlink.fin.control.api;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Pre-trade guard of the desk's order ticket.
@@ -107,9 +109,9 @@ public final class CarryTicketGuard {
     }
 
     /** Failure decisions travel as HTTP 409 so the ticket re-enters the review step. */
-    public static org.springframework.web.server.ResponseStatusException conflict(Decision decision) {
-        return new org.springframework.web.server.ResponseStatusException(
-            org.springframework.http.HttpStatus.CONFLICT, decision.code() + ": " + decision.message());
+    public static ResponseStatusException conflict(Decision decision) {
+        return new ResponseStatusException(
+            HttpStatus.CONFLICT, decision.code() + ": " + decision.message());
     }
 
     private static boolean isBlank(String value) {

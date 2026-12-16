@@ -82,6 +82,11 @@ public interface StrategyDeploymentMapper {
     int setCurrentVersion(@Param("strategyId") String strategyId,
                           @Param("version") String version);
 
+    /** Re-points every deployment of the strategy at a new version without a new generation (hot reload). */
+    int retargetVersion(@Param("strategyId") String strategyId,
+                        @Param("version") String version,
+                        @Param("configHash") String configHash);
+
     int rollback(@Param("deploymentId") long deploymentId,
                  @Param("strategyVersion") String strategyVersion,
                  @Param("configHash") String configHash,

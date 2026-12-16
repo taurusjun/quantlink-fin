@@ -6,6 +6,7 @@ import com.quantlink.fin.runtime.panel.OptionQuote;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 
 /**
@@ -84,7 +85,7 @@ public final class QuoteCenterMessageParser {
         int minute = Integer.parseInt(text.substring(2, 4));
         int second = Integer.parseInt(text.substring(4, 6));
         long micros = Long.parseLong(text.substring(6));
-        return LocalDateTime.of(date, java.time.LocalTime.of(hour, minute, second))
+        return LocalDateTime.of(date, LocalTime.of(hour, minute, second))
             .atZone(ZONE).toInstant().toEpochMilli() + micros / 1000;
     }
 
