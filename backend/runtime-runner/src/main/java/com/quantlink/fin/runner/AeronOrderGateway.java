@@ -145,6 +145,8 @@ public final class AeronOrderGateway implements OrderGateway {
     private volatile long lastRiskReportMs;
     private volatile long lastRiskRefreshMs;
     private volatile Map<String, Object> risk = Map.of();
+    /** Refreshed by the risk thread; submit() only reads it, never calls HTTP. */
+    private final IndicatorGateCache indicatorGate = new IndicatorGateCache();
     private volatile long tradedQtyAtSnapshot;
     private volatile long tradedQtySinceSnapshot;
     private volatile long lastOpeningOrderAtMillis;
@@ -312,11 +314,7 @@ public final class AeronOrderGateway implements OrderGateway {
         }
         ensureRisk(intent);
         if ("OPEN".equalsIgnoreCase(intent.offset())) {
-            Map<String, Object> gate = client.indicatorGate(strategyId);
-            if (!Boolean.TRUE.equals(gate.get("allowed"))) {
-                throw new IllegalStateException("indicator gate rejected open: "
-                    + String.valueOf(gate.get("reason")));
-            }
+            indicatorGate.requireOpenAllowed(System.currentTimeMillis(), riskMaxAgeMillis);
         }
         for (LocalOrder existing : orders.values()) {
             if (!isTerminal(existing.status())
@@ -937,6 +935,13 @@ public final class AeronOrderGateway implements OrderGateway {
 
     private void refreshRisk() {
         while (running && !Thread.currentThread().isInterrupted()) {
+            try {
+                indicatorGate.update(client.indicatorGate(strategyId), System.currentTimeMillis());
+            } catch (Exception ex) {
+                // Keep the last verdict; it ages out after riskMaxAgeMillis and opens fail closed.
+                log.error("[risk] indicator gate refresh failed (fail-closed for opens once stale): "
+                    + ex.getMessage());
+            }
             try {
                 Map<String, Object> snapshot = client.riskSnapshot();
                 applyRiskSnapshot(snapshot);
