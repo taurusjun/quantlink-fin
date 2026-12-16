@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -81,7 +82,8 @@ public final class CarryVolRunner {
     private volatile Map<Integer, Draft> drafts = Map.of();
     private volatile Set<String> watched = Set.of();
 
-    private final Map<Integer, Map<String, Option>> chains = new ConcurrentHashMap<>();
+    /** Option chains per expiry; rebuilt on the state thread and swapped in whole. */
+    private volatile Map<Integer, Map<String, Option>> chains = Map.of();
     private final Map<String, ControlPlaneClient.Tick> latest = new ConcurrentHashMap<>();
     private final Map<String, Long> lastAlertAt = new ConcurrentHashMap<>();
     private final Map<String, Long> lastWarnAt = new ConcurrentHashMap<>();
@@ -200,6 +202,7 @@ public final class CarryVolRunner {
     private void startStateThread() {
         stateThread = new Thread(() -> {
             long nextVersionCheck = 0;
+            long nextInstruments = System.currentTimeMillis() + INSTRUMENT_REFRESH_MS;
             long lastMetrics = 0;
             while (stateRunning && !Thread.currentThread().isInterrupted()) {
                 try {
@@ -214,6 +217,10 @@ public final class CarryVolRunner {
                     if (now >= nextVersionCheck) {
                         nextVersionCheck = now + VERSION_CHECK_MS;
                         reloadIfChanged();
+                    }
+                    if (now >= nextInstruments) {
+                        nextInstruments = now + INSTRUMENT_REFRESH_MS;
+                        refreshInstruments();
                     }
                     refreshRuntimeInputs();
                     Map<String, Object> current = snapshot;
@@ -246,7 +253,6 @@ public final class CarryVolRunner {
         long nextSnapshot = 0;
         long nextQuote = 0;
         long nextPnl = 0;
-        long nextInstruments = System.currentTimeMillis() + INSTRUMENT_REFRESH_MS;
         while (!Thread.currentThread().isInterrupted() && !draining.get()) {
             try {
                 if (Files.exists(killFile)) {
@@ -256,10 +262,6 @@ public final class CarryVolRunner {
                 }
                 long now = System.currentTimeMillis();
                 ingest(now);
-                if (now >= nextInstruments) {
-                    nextInstruments = now + INSTRUMENT_REFRESH_MS;
-                    loadInstruments();
-                }
                 if (now >= nextSnapshot) {
                     nextSnapshot = now + SNAPSHOT_INTERVAL_MS;
                     snapshot = buildSnapshot(now);
@@ -306,6 +308,17 @@ public final class CarryVolRunner {
         }
     }
 
+    /** Periodic chain refresh on the state thread; a failure keeps the current chains. */
+    private void refreshInstruments() {
+        try {
+            loadInstruments();
+        } catch (Exception ex) {
+            warnThrottled("instruments", "instrument refresh failed; keeping current chains: "
+                + ex.getMessage());
+        }
+    }
+
+    /** Reads the instrument master over HTTP: call it at startup or on the state thread only. */
     private void loadInstruments() throws Exception {
         Map<Integer, Map<String, Option>> next = new HashMap<>();
         for (CarryConfig.Expiry expiry : carry.expiries()) {
@@ -329,8 +342,9 @@ public final class CarryVolRunner {
             }
             chain.put(id, new Option(id, callPut.startsWith("C"), strike, tick));
         }
-        chains.clear();
-        chains.putAll(next);
+        Map<Integer, Map<String, Option>> published = new HashMap<>();
+        next.forEach((expiry, chain) -> published.put(expiry, Collections.unmodifiableMap(chain)));
+        chains = Map.copyOf(published);
         Set<String> ids = new HashSet<>();
         for (CarryConfig.Expiry expiry : carry.expiries()) {
             ids.add(expiry.underlyingId());
