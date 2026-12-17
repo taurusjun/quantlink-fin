@@ -60,7 +60,8 @@ QF_CONTROL_PLANE_PASSWORD=
 
 # --- 到期日：交易所合约主数据导出 ---
 # dbtrade.tbinstrument_info 的导出（CSV 或竖线分隔）。面板从里面读 expire_date，
-# 因为各交易所到期规则不同，单一日历规则只对上期所成立。
+# 因为各交易所到期规则不同，单一日历规则只对上期所成立；还读 price_tick（期权
+# 最小变动价位），中枢带宽的 tick 地板用它，缺了该链中枢为 UNSUPPORTED。
 QF_PANEL_INSTRUMENT_MASTER=/var/lib/quantlink-fin/instrument_master.csv
 # 该文件的生成方式见 docs/runbooks/option-panel-expiry-data.md
 
@@ -207,7 +208,17 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
 
 面板进程必须常驻：它不是一次性的报表任务。中枢（EMA）、带宽样本窗口与暖启动
 参数每 5 分钟和退出时写入 `QF_PANEL_CENTER_DIR`（默认 `var/panel-center`，
-生产请设为持久目录），重启后续算；但停机期间的整分帧不会补算，停得越久中枢越旧。
+生产请设为持久目录），同时备份到实盘库 `option_panel_center_state`（先执行
+`tools/db/migrate-t064-option-panel-center.sql`，`apply-v2-migrations.sh` 已包含）。
+重启时取文件与数据库中较新的一份续算；停机期间的整分不补（进程运行中线程卡顿
+的分钟会补，见架构文档 31 §1）。
+
+**首次上线先预热**：中枢要 4 个交易日才 READY。上线前用最近 5 个交易日的历史
+行情跑 `CenterWarmupMain`，把结果写进 `QF_PANEL_CENTER_DIR`，第一天就是 READY。
+命令见 `docs/architecture/31-报价中枢与带宽.md` §4.1。
+
+**绑核（可选）**：`QF_PANEL_CPUS=6` 或 `6,7`，启动脚本用 `taskset -c` 把整个面板
+进程（行情、发布、中枢线程）限制在这些核上，不与策略进程抢核。
 按项目约定不用 systemd，用 cron 每 2 分钟做一次存活拉起（脚本 `deploy/option-panel-keepalive.sh`）：
 
 ```cron
@@ -266,7 +277,8 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
    权威值是 `tbinstrument_info.expire_date`。
 
    面板通过 `QF_PANEL_INSTRUMENT_MASTER` 读这个导出（CSV/竖线分隔均可），
-   需要的列：`instrument_id`、`expire_date`，以及 `product_id`。
+   需要的列：`instrument_id`、`expire_date`、`price_tick`，以及 `product_id`。
+   `price_tick` 只在 `tbinstrument_info` 里有，Wind 表（RDS）没有期权 tick。
    **未配置或读不到时回退到日历规则**，此时非 SHFE 品种的到期日仍然不准。
    190 上要专门放一份并定期更新。**具体的数据来源与定时任务配置见
    `docs/runbooks/option-panel-expiry-data.md`**，两条路径（Wind 表 / dbtrade）

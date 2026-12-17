@@ -23,4 +23,13 @@ public interface OptionPanelMapper {
     List<Map<String, Object>> listChains();
 
     Map<String, Object> findChain(@Param("chainId") String chainId);
+
+    /** Stores a chain's quote-centre backup unless a newer one is already there. */
+    int upsertCenterState(@Param("chainId") String chainId,
+                          @Param("algorithm") String algorithm,
+                          @Param("savedAt") Instant savedAt,
+                          @Param("state") String state);
+
+    /** The chain's quote-centre backup as the runtime sent it, null when there is none. */
+    String findCenterState(@Param("chainId") String chainId);
 }

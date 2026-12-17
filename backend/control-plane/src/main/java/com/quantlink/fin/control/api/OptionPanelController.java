@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -101,6 +102,45 @@ public class OptionPanelController {
         out.put("receivedAt", String.valueOf(row.get("received_at")));
         out.put("ageMs", milliseconds(row.get("age_ms")));
         return out;
+    }
+
+    /**
+     * Keeps the backup copy of a chain's quote centre. The runtime owns the
+     * state and its file; this only stores the JSON as sent, so a new host or a
+     * lost disk can start from it. {@code algorithm} and {@code savedAt} are
+     * read to label the row, nothing else in the state is.
+     */
+    @PutMapping("/center-state/{chainId}")
+    public Map<String, Object> backupCenter(@PathVariable String chainId, @RequestBody Map<String, Object> state) {
+        String algorithm = text(state.get("algorithm"));
+        if (algorithm.isBlank() || !(state.get("savedAt") instanceof Number savedAt)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "algorithm and savedAt are required");
+        }
+        String json;
+        try {
+            json = JSON.writeValueAsString(state);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "state is not serializable");
+        }
+        int stored = mapper.upsertCenterState(chainId, algorithm, Instant.ofEpochMilli(savedAt.longValue()), json);
+        // zero rows: a newer copy is already there, which is not an error
+        return Map.of("stored", stored > 0, "chainId", chainId);
+    }
+
+    /** The backup copy of a chain's quote centre, exactly as the runtime stored it. */
+    @GetMapping("/center-state/{chainId}")
+    public Map<String, Object> centerState(@PathVariable String chainId) {
+        String json = mapper.findCenterState(chainId);
+        if (json == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "no centre state for " + chainId);
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> state = JSON.readValue(json, Map.class);
+            return state;
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "stored centre state is not readable");
+        }
     }
 
     private static long number(Object value) {

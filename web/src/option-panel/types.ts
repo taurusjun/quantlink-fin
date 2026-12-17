@@ -128,6 +128,8 @@ export type PanelCenter = {
   spreadRef?: number | null
   thin?: boolean
   spreadMult?: number
+  /** The options' price tick the band's tick floor uses, from the instrument master. */
+  optionTick?: number
   atMs?: number
   tradingDay?: string
   seedDay?: string

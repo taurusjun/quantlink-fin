@@ -25,10 +25,15 @@ import java.util.Set;
 /**
  * One export of {@code tools/market-data/export_panel_replay.py}: the L1 quotes
  * of a chain over one or more trading days, and the chain facts the control
- * plane would otherwise supply (expiry, calendar, intraday phases).
+ * plane would otherwise supply (expiry, calendar, intraday phases, the
+ * options' price tick).
+ *
+ * <p>Historical data only. It drives the engine offline: the centre warm-up
+ * ({@link CenterWarmupMain}) and the replay checks against the research. It is
+ * never connected to a live panel.</p>
  */
 record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
-                    List<TradingSessions.Phase> phases, List<Row> rows) {
+                    List<TradingSessions.Phase> phases, double optionTick, List<Row> rows) {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final DateTimeFormatter DAY = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -64,7 +69,7 @@ record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
             }
         }
         return new ReplayExport(meta.path("chainId").asText(), LocalDate.parse(meta.path("expiry").asText()),
-            calendar, phases, rows);
+            calendar, phases, meta.path("optionTick").asDouble(Double.NaN), rows);
     }
 
     /** Every option the export quotes, as the chain's terms. */
@@ -77,41 +82,38 @@ record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
     }
 
     OptionPanelEngine.ChainSpec spec() {
-        return new OptionPanelEngine.ChainSpec(chainId, terms(), expiry, phases, 5_000);
+        return new OptionPanelEngine.ChainSpec(chainId, terms(), expiry, phases, 5_000, optionTick);
     }
 
     /**
      * Feeds the export into {@code engine} in time order, publishing as the
      * live loop's clock would.
      *
-     * <p>The live panel publishes every second whether or not a quote came,
-     * so the centre's frame of minute {@code T} is taken at {@code T} and sees
-     * the quotes stamped at or before it — the research's frame of {@code T}
-     * is the same "as of" cut. The export only has rows when something
-     * changed, so a quiet minute's first row can come tens of seconds after
-     * {@code T}; publishing only at rows would hand the centre quotes from
-     * after its minute. Every minute boundary is therefore published at the
-     * boundary itself, and in between once per {@code publishMs} of market
-     * time after a frame is applied. The futures quote of each frame is its
+     * <p>The live panel's centre runs on its own thread at every minute
+     * boundary, so the centre's frame of minute {@code T} is taken at {@code T}
+     * and sees the quotes stamped at or before it — the research's frame of
+     * {@code T} is the same "as of" cut. The export only has rows when
+     * something changed, so a quiet minute's first row can come tens of
+     * seconds after {@code T}; every boundary the clock passes therefore runs
+     * the centre at the boundary itself and publishes, and in between the
+     * display is published once per {@code publishMs} of market time after a
+     * frame is applied. The futures quote of each frame is its
      * forward ± half a point.</p>
      */
     void play(OptionPanelEngine engine, long publishMs, Publisher publisher) {
         long minute = OptionPanelEngine.CENTER_FRAME_MS;
         long lastPublish = Long.MIN_VALUE;
-        long lastBoundary = Long.MIN_VALUE;
+        long nextBoundary = Long.MIN_VALUE;
         int at = 0;
         while (at < rows.size()) {
             Row first = rows.get(at);
-            long boundary = Math.floorDiv(first.ts(), minute) * minute;
-            // the clock passed minutes before this frame arrived, quiet ones included:
-            // publish each as it stood
-            if (lastPublish != Long.MIN_VALUE) {
-                long last = first.ts() > boundary ? boundary : boundary - minute;
-                for (long tick = lastBoundary + minute; tick <= last; tick += minute) {
-                    lastBoundary = tick;
-                    lastPublish = tick;
-                    publisher.published(tick, engine.snapshot(tick));
-                }
+            if (nextBoundary == Long.MIN_VALUE) nextBoundary = Math.floorDiv(first.ts() + minute - 1, minute) * minute;
+            // the centre's thread fires at every minute boundary the clock passes,
+            // quiet minutes included, on the quotes as they stood
+            while (nextBoundary < first.ts()) {
+                centerTick(engine, nextBoundary, publisher);
+                lastPublish = nextBoundary;
+                nextBoundary += minute;
             }
             engine.onQuote(chainId, quote(first.forward() - 0.5, first.forward() + 0.5, first.ts(),
                 first.tradingDay()), false, first.ts());
@@ -120,14 +122,22 @@ record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
                 engine.onQuote(row.code(), quote(row.bid(), row.ask(), row.ts(), row.tradingDay()),
                     false, row.ts());
             }
-            boolean onBoundary = first.ts() == boundary && boundary > lastBoundary;
-            if (onBoundary || lastPublish == Long.MIN_VALUE || first.ts() - lastPublish >= publishMs) {
-                // a publish inside a minute settles that minute's frame; the clock never runs back
-                lastBoundary = Math.max(lastBoundary, boundary);
+            if (first.ts() == nextBoundary) {
+                // a frame stamped on the boundary is part of that minute
+                centerTick(engine, nextBoundary, publisher);
+                lastPublish = nextBoundary;
+                nextBoundary += minute;
+            } else if (lastPublish == Long.MIN_VALUE || first.ts() - lastPublish >= publishMs) {
                 lastPublish = first.ts();
                 publisher.published(first.ts(), engine.snapshot(first.ts()));
             }
         }
+    }
+
+    /** The centre's minute, then the publish that carries it. */
+    private static void centerTick(OptionPanelEngine engine, long boundary, Publisher publisher) {
+        engine.runCenter(boundary);
+        publisher.published(boundary, engine.snapshot(boundary));
     }
 
     @FunctionalInterface

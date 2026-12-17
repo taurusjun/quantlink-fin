@@ -82,6 +82,10 @@ def main() -> int:
     parser.add_argument("--days", required=True,
                         help="comma separated yyyymmdd, or 'segment' for the research plan")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--option-tick", type=float, default=None,
+                        help="the options' price tick the centre's band uses; defaults to the "
+                             "research's quoting.d_center.OPT_TICK, so a replay is compared "
+                             "with the research on the tick the research ran with")
     args = parser.parse_args()
 
     root = Path(args.root)
@@ -91,6 +95,7 @@ def main() -> int:
     import pandas as pd
     from backtest.data import expiry_map
     from quoting import sessions
+    from quoting.d_center import OPT_TICK
 
     if args.days == "segment":
         import d_build_v3 as v3
@@ -152,7 +157,8 @@ def main() -> int:
                 expiry=date.fromisoformat(str(expiry)[:10]).isoformat()
                 if not isinstance(expiry, date) else expiry.isoformat(),
                 days=exported, calendar=sorted(set(calendar) | evenings),
-                phases=phases_of(args.product, sessions))
+                phases=phases_of(args.product, sessions),
+                optionTick=args.option_tick if args.option_tick is not None else float(OPT_TICK))
     meta_path = target.with_name(target.name + ".meta.json")
     meta_path.write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"{rows} quotes, {frames} frames, {len(exported)} days, expiry {meta['expiry']} "

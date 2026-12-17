@@ -5,6 +5,7 @@ import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -93,7 +94,7 @@ class OptionPanelControllerTest {
         row.put("chain_id", "ag2702");
         row.put("underlying_id", "ag2702");
         row.put("contract_count", 40);
-        row.put("age_ms", java.math.BigDecimal.valueOf(1234));
+        row.put("age_ms", BigDecimal.valueOf(1234));
         when(mapper.listChains()).thenReturn(List.of(row));
         Map<String, Object> view = controller.chains().get(0);
         assertEquals(1234L, view.get("ageMs"));
@@ -120,5 +121,46 @@ class OptionPanelControllerTest {
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
             () -> controller.chain("ag9999"));
         assertEquals(404, error.getStatusCode().value());
+    }
+
+    @Test
+    void aCentreBackupIsStoredAsSentAndReturnedUnchanged() {
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("algorithm", "scheme-d-center-m17");
+        state.put("savedAt", 1796707920036L);
+        state.put("product", "ag");
+        state.put("spreads", List.of(0.0012, 0.0013));
+        when(mapper.upsertCenterState(eq("ag2702"), eq("scheme-d-center-m17"),
+            eq(Instant.ofEpochMilli(1796707920036L)), anyString())).thenReturn(1);
+        assertEquals(Map.of("stored", true, "chainId", "ag2702"), controller.backupCenter("ag2702", state));
+        verify(mapper).upsertCenterState(eq("ag2702"), eq("scheme-d-center-m17"),
+            eq(Instant.ofEpochMilli(1796707920036L)),
+            argThat(json -> json.contains("\"spreads\":[0.0012,0.0013]")));
+
+        when(mapper.findCenterState("ag2702"))
+            .thenReturn("{\"algorithm\":\"scheme-d-center-m17\",\"savedAt\":1796707920036,\"product\":\"ag\"}");
+        Map<String, Object> back = controller.centerState("ag2702");
+        assertEquals("ag", back.get("product"));
+        assertEquals(1796707920036L, ((Number) back.get("savedAt")).longValue());
+    }
+
+    @Test
+    void anOlderCentreBackupIsNotAnError() {
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("algorithm", "scheme-d-center-m17");
+        state.put("savedAt", 1L);
+        when(mapper.upsertCenterState(eq("ag2702"), anyString(), eq(Instant.ofEpochMilli(1L)), anyString()))
+            .thenReturn(0);
+        assertEquals(Map.of("stored", false, "chainId", "ag2702"), controller.backupCenter("ag2702", state));
+    }
+
+    @Test
+    void aCentreBackupNeedsItsAlgorithmAndTime() {
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+            () -> controller.backupCenter("ag2702", Map.of("product", "ag")));
+        assertEquals(400, error.getStatusCode().value());
+        when(mapper.findCenterState("ag9999")).thenReturn(null);
+        assertEquals(404, assertThrows(ResponseStatusException.class,
+            () -> controller.centerState("ag9999")).getStatusCode().value());
     }
 }

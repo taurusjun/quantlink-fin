@@ -13,7 +13,8 @@ for name in \
   t051-book-id-unify \
   t053-position-ledger \
   t062-vol-desk \
-  t063-option-panel; do
+  t063-option-panel \
+  t064-option-panel-center; do
   psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" \
     -f "$ROOT/tools/db/migrate-$name.sql" >/dev/null
 done

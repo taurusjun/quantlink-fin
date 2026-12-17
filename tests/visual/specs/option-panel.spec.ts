@@ -244,7 +244,7 @@ test.describe('option panel', () => {
   test('a centre that is not ready only says why', async ({ page }) => {
     for (const [status, label] of [
       ['SEEDING', '中枢：等待首个有效帧'],
-      ['UNSUPPORTED', '中枢：品种未标定'],
+      ['UNSUPPORTED', '中枢：未启用'],
     ] as const) {
       await install(page, chain(STRIKES, true, centerCurve(status)))
       await page.goto('/option-panel/ag2701')

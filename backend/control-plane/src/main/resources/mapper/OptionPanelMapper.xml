@@ -38,4 +38,21 @@
         FROM option_panel_state
         WHERE chain_id = #{chainId}
     </select>
+
+    <!-- An older copy never replaces a newer one: two panel processes, or a
+         delayed request, must not roll the centre back. -->
+    <insert id="upsertCenterState">
+        INSERT INTO option_panel_center_state (chain_id, algorithm, saved_at, received_at, state)
+        VALUES (#{chainId}, #{algorithm}, #{savedAt}, now(), #{state}::jsonb)
+        ON CONFLICT (chain_id) DO UPDATE SET
+            algorithm = EXCLUDED.algorithm,
+            saved_at = EXCLUDED.saved_at,
+            received_at = now(),
+            state = EXCLUDED.state
+        WHERE option_panel_center_state.saved_at &lt;= EXCLUDED.saved_at
+    </insert>
+
+    <select id="findCenterState" resultType="java.lang.String">
+        SELECT state::text FROM option_panel_center_state WHERE chain_id = #{chainId}
+    </select>
 </mapper>

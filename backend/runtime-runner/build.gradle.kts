@@ -40,3 +40,13 @@ tasks.test {
         providers.environmentVariable("QF_PANEL_CENTER_REPLAY_OUT").orElse("").get())
     maxHeapSize = "2g"
 }
+
+// Builds a chain's quote centre from a historical export, so a panel starts READY:
+//   ./gradlew :backend:runtime-runner:centerWarmup --args="<export.csv> <QF_PANEL_CENTER_DIR>"
+tasks.register<JavaExec>("centerWarmup") {
+    group = "application"
+    description = "Warms a chain's quote centre up from historical quotes (CenterWarmupMain)"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.quantlink.fin.runner.panel.CenterWarmupMain")
+    maxHeapSize = "2g"
+}

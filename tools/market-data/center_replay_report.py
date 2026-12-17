@@ -81,6 +81,8 @@ def main() -> int:
     atm0 = int(np.argmin(np.abs(kgrid)))
     frame_stats: dict[str, dict] = {}
     research_instant: dict[int, np.ndarray] = {}
+    # every minute both sides fitted, for the "large difference" section
+    worst_frames: list[dict] = []
     for tag in plan.all:
         path = Path(d_store.b2_frames_path(plan.fp_b2, ym, tag))
         if not path.exists():
@@ -104,7 +106,12 @@ def main() -> int:
                 s = np.array([getattr(r, c) for c in scols], float)
                 ji = np.asarray(j["instant"], float)
                 st["atm"].append(abs(ji[atm0] - s[atm0]))
-                st["near"].append(float(np.max(np.abs(ji - s)[near])))
+                gap = np.abs(ji - s)
+                st["near"].append(float(np.max(gap[near])))
+                where = int(np.flatnonzero(near)[np.argmax(gap[near])])
+                worst_frames.append(dict(day=tag, at=int(r.ts) // 1_000_000 - BEIJING_MS,
+                                         near=float(np.max(gap[near])), k=float(kgrid[where]),
+                                         atm=float(gap[atm0])))
         frame_stats[tag] = st
 
     def label(ms: int) -> str:
@@ -113,6 +120,7 @@ def main() -> int:
     per_day: dict[str, dict] = {}
     series = dict(t=[], cenJ=[], cenR=[], zJ=[], zR=[], thJ=[], thR=[], status=[])
     viewer = []
+    worst_centres: list[dict] = []
     atm = int(np.argmin(np.abs(kgrid)))
     for index, m in enumerate(minutes):
         day = m["tradingDay"].replace("-", "")
@@ -143,6 +151,11 @@ def main() -> int:
             diff = np.abs(cen - cen_r)[inside]
             stats["matched"] += 1
             stats["cen"].append(float(np.max(diff)) if diff.size else np.nan)
+            if diff.size:
+                full = np.where(inside, np.abs(cen - cen_r), -1.0)
+                worst_centres.append(dict(day=day, at=at, gap=float(np.max(diff)),
+                                          k=float(kgrid[int(np.argmax(full))]),
+                                          atm=abs(float(cen[atm] - cen_r[atm]))))
             stats["cenAtm"].append(abs(float(cen[atm] - cen_r[atm])))
             stats["z"].append(abs(float(m["z"]) - z_r))
             stats["th"].append(abs(float(theta[atm] - th_r[atm])))
@@ -207,7 +220,45 @@ def main() -> int:
                           zMed=round(float(np.median(s["z"])), 4) if s["z"] else None,
                           thMed=pct(s["th"], 0.5)))
 
-    payload = dict(chain=chain, expiry=header.get("expiry"), table=table, series=series,
+    # how many minutes fall in each size of difference, per day, in vol points
+    edges = [0.5, 1.0, 5.0]
+    names = ["≤0.5", "0.5–1", "1–5", ">5"]
+
+    def buckets(rows, key):
+        days = sorted({r["day"] for r in rows})
+        counts = {n: [0] * len(days) for n in names}
+        for r in rows:
+            v = r[key] * 100
+            n = names[sum(v > e for e in edges)]
+            counts[n][days.index(r["day"])] += 1
+        return dict(days=days, names=names, counts=counts)
+
+    expiry_ms = None
+    if header.get("expiry"):
+        # options stop trading at 15:00 Beijing time on the expiry day
+        expiry_ms = int(datetime.fromisoformat(header["expiry"] + "T15:00:00").replace(tzinfo=CST)
+                        .timestamp() * 1000)
+
+    def top(rows, key, count=40):
+        out = []
+        for r in sorted(rows, key=lambda r: -r[key])[:count]:
+            hours = None if expiry_ms is None else round((expiry_ms - r["at"]) / 3_600_000, 1)
+            out.append(dict(t=label(r["at"]), gap=round(r[key] * 100, 2), k=round(r["k"], 3),
+                            atm=round(r["atm"] * 100, 3), hours=hours,
+                            view=min(range(len(viewer)), key=lambda i: abs(viewer_ms[i] - r["at"]))
+                            if viewer else None))
+        return out
+
+    viewer_ms = [m["atMs"] for i, m in enumerate(minutes) if i % VIEW_EVERY == 0]
+    large = dict(frames=buckets(worst_frames, "near"), centres=buckets(worst_centres, "gap"),
+                 topFrames=top(worst_frames, "near"), topCentres=top(worst_centres, "gap"),
+                 totals=dict(frames=len(worst_frames), centres=len(worst_centres),
+                             framesOver1=sum(r["near"] > 0.01 for r in worst_frames),
+                             framesOver5=sum(r["near"] > 0.05 for r in worst_frames),
+                             centresOver1=sum(r["gap"] > 0.01 for r in worst_centres),
+                             centresOver5=sum(r["gap"] > 0.05 for r in worst_centres)))
+
+    payload = dict(chain=chain, large=large, expiry=header.get("expiry"), table=table, series=series,
                    viewer=viewer, viewEvery=VIEW_EVERY,
                    researchDays=sorted(research), source=str(Path(args.replay).name))
     html = PAGE.replace("/*ECHARTS*/", ECHARTS.read_text(encoding="utf-8")) \
@@ -243,6 +294,16 @@ PAGE = r"""<!DOCTYPE html>
 <div class="card"><h2>逐日对照（vol 点，Java 减研究，绝对值）</h2>
 <div class="muted">左半是每分钟的<b>即时曲线</b>（研究 B2 帧 vs Java 中枢自己的帧），右半是<b>中枢</b>（研究 dgrid vs Java）。“帧 valid/normal 一致”= 两边判定相同的分钟数 / 两边都有数据的分钟数。中枢 max|Δ|：每分钟在当分钟报价覆盖的 k 范围内取最大偏差，再取当日中位 / p95；其余为当日中位。研究前 5 天是预热日，中枢不落盘，所以只有帧对照。</div>
 <table id="table"></table></div>
+<div class="card"><h2>大差异分钟：有多少、在哪天、在哪个 k</h2>
+<div class="muted" id="largeSub"></div>
+<div style="display:flex;gap:14px;flex-wrap:wrap">
+ <div style="flex:1;min-width:420px"><b>即时曲线</b>（每分钟帧，|k|≤0.1 内最大差）<div id="bFrames" class="chart"></div></div>
+ <div style="flex:1;min-width:420px"><b>中枢</b>（当分钟报价覆盖的 k 范围内最大差）<div id="bCentres" class="chart"></div></div>
+</div>
+<div style="display:flex;gap:14px;flex-wrap:wrap">
+ <div style="flex:1;min-width:420px"><b>即时曲线差最大的 40 分钟</b>（点一行跳到下面的逐分钟查看）<table id="topFrames"></table></div>
+ <div style="flex:1;min-width:420px"><b>中枢差最大的 40 分钟</b><table id="topCentres"></table></div>
+</div></div>
 <div class="card"><h2>平值中枢（IV %）</h2><div id="cen" class="chart"></div></div>
 <div class="card"><h2>z</h2><div id="z" class="chart"></div></div>
 <div class="card"><h2>平值 θc（vol 点）</h2><div id="th" class="chart"></div></div>
@@ -276,7 +337,18 @@ function show(i){const f=D.viewer[i];document.getElementById('info').textContent
 slider.oninput=()=>show(+slider.value);document.getElementById('prev').onclick=()=>{slider.value=Math.max(0,+slider.value-1);show(+slider.value)};
 document.getElementById('next').onclick=()=>{slider.value=Math.min(D.viewer.length-1,+slider.value+1);show(+slider.value)};
 const firstReady=D.viewer.findIndex(f=>f.cenR);slider.value=firstReady<0?0:firstReady;show(+slider.value);
-window.onresize=()=>{view.resize()};
+const G=D.large,T=G.totals;
+document.getElementById('largeSub').textContent=`即时曲线：两边都有效的 ${T.frames} 分钟里，差 >1 vol 点 ${T.framesOver1} 分钟、>5 vol 点 ${T.framesOver5} 分钟。中枢：对上研究的 ${T.centres} 分钟里，差 >1 vol 点 ${T.centresOver1} 分钟、>5 vol 点 ${T.centresOver5} 分钟。k 为差最大处的 ln(K/F)；距到期为距到期日 15:00 的小时数。`;
+const BC={'≤0.5':'#c9d3e3','0.5–1':'#8fb3e6','1–5':'#e0a43a','>5':'#d64545'};
+function stack(id,b){const c=echarts.init(document.getElementById(id));c.setOption({animation:false,tooltip:{trigger:'axis'},legend:{top:0},grid:{left:44,right:10,top:30,bottom:50},
+ xAxis:{type:'category',data:b.days.map(d=>d.slice(4)),axisLabel:{rotate:60}},yAxis:{type:'value',name:'分钟'},
+ series:b.names.map(n=>({name:n+' vol 点',type:'bar',stack:'s',data:b.counts[n],itemStyle:{color:BC[n]}}))});return c}
+const bars=[stack('bFrames',G.frames),stack('bCentres',G.centres)];
+function topTable(id,rows){const el=document.getElementById(id);
+ el.innerHTML='<tr><th>时间</th><th>最大差</th><th>k</th><th>ATM 差</th><th>距到期 h</th></tr>'+rows.map(r=>`<tr data-v="${r.view}" style="cursor:pointer"><td>${r.t}</td><td>${r.gap}</td><td>${r.k}</td><td>${r.atm}</td><td>${r.hours??'—'}</td></tr>`).join('');
+ el.querySelectorAll('tr[data-v]').forEach(tr=>tr.onclick=()=>{slider.value=tr.dataset.v;show(+slider.value);document.getElementById('view').scrollIntoView({block:'center'})})}
+topTable('topFrames',G.topFrames);topTable('topCentres',G.topCentres);
+window.onresize=()=>{view.resize();bars.forEach(b=>b.resize())};
 </script></body></html>
 """
 

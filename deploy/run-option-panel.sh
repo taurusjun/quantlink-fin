@@ -33,4 +33,17 @@ JAVA="${JAVA_HOME:+$JAVA_HOME/bin/java}"
 JAVA="${JAVA:-java}"
 LIBS="${QF_PANEL_LIBS:-$ROOT/backend/runtime-runner/build/install/runtime-runner/lib/*}"
 
-exec "$JAVA" -cp "$LIBS" com.quantlink.fin.runner.panel.OptionPanelMain
+# Optional CPU pinning. QF_PANEL_CPUS takes taskset's list form ("6" or
+# "6,7"): the whole process -- feed, publish and centre threads -- then runs on
+# those cores only and never competes with a strategy runner pinned elsewhere.
+# The JVM sizes its GC and compiler threads from the same affinity mask.
+PIN=()
+if [[ -n "${QF_PANEL_CPUS:-}" ]]; then
+  if ! command -v taskset >/dev/null 2>&1; then
+    echo "QF_PANEL_CPUS=$QF_PANEL_CPUS but taskset is not installed (util-linux)" >&2
+    exit 2
+  fi
+  PIN=(taskset -c "$QF_PANEL_CPUS")
+fi
+
+exec ${PIN[@]+"${PIN[@]}"} "$JAVA" -cp "$LIBS" com.quantlink.fin.runner.panel.OptionPanelMain

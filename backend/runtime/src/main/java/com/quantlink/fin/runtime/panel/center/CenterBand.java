@@ -10,15 +10,14 @@ package com.quantlink.fin.runtime.panel.center;
  * </pre>
  *
  * <p>The tick floor is the vol one option tick moves the Black-76 price by,
- * {@code OPT_TICK / vega}: a band narrower than that cannot be told apart from
- * the tick grid. The research uses one fixed {@code OPT_TICK = 0.5} for every
- * product, and so does this port.</p>
+ * {@code tick / vega}: a band narrower than that cannot be told apart from
+ * the tick grid. The tick is the option's own minimum price change from the
+ * instrument master; the research's fixed {@code OPT_TICK = 0.5} is right for
+ * silver but one tick of gold options is 0.02 and of copper 2.</p>
  */
 public final class CenterBand {
     /** Floor of theta_c, vol. */
     public static final double FLOOR_IV = 2e-4;
-    /** Price tick the tick floor is computed with. */
-    public static final double OPT_TICK = 0.5;
     /** Multiple of the half spread the tradable band adds to theta_c ({@code run_d_bt_all --spread-mult}). */
     public static final double SPREAD_MULT = 1.5;
 
@@ -36,9 +35,13 @@ public final class CenterBand {
         return CenterMath.interp(logMoneyness, SurfaceCenter.KGRID, center);
     }
 
-    /** theta_c at {@code ln(K/F)}, tick floor included, half spread not. */
+    /**
+     * theta_c at {@code ln(K/F)}, tick floor included, half spread not.
+     *
+     * @param optionTick the options' minimum price change, in premium
+     */
     public static double thetaC(double[] center, BandProfile profile, double forward,
-                                double tau, double logMoneyness) {
+                                double tau, double optionTick, double logMoneyness) {
         double safeTau = Math.max(tau, 1e-12);
         double x = logMoneyness / Math.sqrt(safeTau);
         int bucket = bucket(x);
@@ -47,20 +50,20 @@ public final class CenterBand {
         double loo = profile.sLoo()[bucket] * fac;
         double theta = profile.z() * Math.sqrt(lag * lag + loo * loo);
         double iv = centerAt(center, logMoneyness);
-        double tick = tickIv(forward, forward * Math.exp(logMoneyness), tau, iv);
+        double tick = tickIv(forward, forward * Math.exp(logMoneyness), tau, iv, optionTick);
         double floor = Math.max(FLOOR_IV, Double.isFinite(tick) ? tick : FLOOR_IV);
         return Math.max(theta, floor);
     }
 
     /** {@code black76_tick_iv}: one tick of premium in vol, infinite where vega vanishes. */
-    static double tickIv(double forward, double strike, double tau, double iv) {
+    static double tickIv(double forward, double strike, double tau, double iv, double optionTick) {
         double sigma = Math.max(iv, 1e-6);
         double t = Math.max(tau, 1e-9);
         double sq = sigma * Math.sqrt(t);
         double d1 = (Math.log(forward / strike) + 0.5 * sigma * sigma * t) / sq;
         double phi = Math.exp(-0.5 * d1 * d1) / Math.sqrt(2.0 * Math.PI);
         double vega = forward * Math.sqrt(t) * phi;
-        return vega > 1e-12 ? OPT_TICK / vega : Double.POSITIVE_INFINITY;
+        return vega > 1e-12 ? optionTick / vega : Double.POSITIVE_INFINITY;
     }
 
     /** {@code searchsorted(XEDGES, x, 'right') - 1}, clipped to the buckets. */

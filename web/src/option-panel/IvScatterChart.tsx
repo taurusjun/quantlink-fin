@@ -173,7 +173,7 @@ function hasCenterCurve(center: PanelCenter | null): boolean {
 function CenterChip({ center }: { center: PanelCenter | null }) {
   if (!center) return null
   const labels: Record<PanelCenter['status'], [string, 'default' | 'warning' | 'info' | 'success']> = {
-    UNSUPPORTED: ['中枢：品种未标定', 'default'],
+    UNSUPPORTED: ['中枢：未启用', 'default'],
     SEEDING: ['中枢：等待首个有效帧', 'default'],
     WARMING: ['中枢 · 预热中', 'warning'],
     READY: ['中枢 · 已就绪', 'success'],
@@ -187,6 +187,7 @@ function CenterChip({ center }: { center: PanelCenter | null }) {
         center.z != null ? `z=${center.z.toFixed(2)}` : null,
         center.records != null ? `标定样本 ${center.records} 帧` : null,
         center.thin ? '薄品种门槛' : null,
+        center.optionTick != null ? `tick ${center.optionTick}` : null,
       ].filter(Boolean).join(' · ')
   return (
     <Chip size="small" color={color} variant="outlined" data-testid="iv-center-chip"

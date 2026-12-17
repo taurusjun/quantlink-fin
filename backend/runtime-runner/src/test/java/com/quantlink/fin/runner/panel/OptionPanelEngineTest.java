@@ -36,6 +36,8 @@ class OptionPanelEngineTest {
     private static final long T0 = ZonedDateTime.of(2026, 12, 8, 14, 0, 0, 0, ZONE).toInstant().toEpochMilli();
     private static final long FEED_LOST_MS = 5_000;
     private static final int TRADING_DAY = 20261208;
+    /** SHFE silver options move in steps of 0.5. */
+    private static final double AG_TICK = 0.5;
 
     private static final List<TradingSessions.Phase> SHFE_METAL = List.of(
         new TradingSessions.Phase("DAY_AUCTION", LocalTime.of(8, 55), LocalTime.of(9, 0), true),
@@ -68,7 +70,7 @@ class OptionPanelEngineTest {
     private OptionPanelEngine engine(long startedAt) {
         OptionPanelEngine engine = new OptionPanelEngine(
             List.of(new OptionPanelEngine.ChainSpec("ag2702", terms("ag2702", 10900, 11000, 11100),
-                LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS)),
+                LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS, AG_TICK)),
             0.02, Set.of(LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9),
                 LocalDate.of(2026, 12, 10)), startedAt);
         engine.onFeed(QuoteCenterFeed.State.UP, "", 1, startedAt);
@@ -488,8 +490,8 @@ class OptionPanelEngineTest {
     void aContractCannotBelongToTwoChains() {
         Map<String, OptionPanelModel.Terms> shared = terms("ag2702", 11000);
         List<OptionPanelEngine.ChainSpec> specs = List.of(
-            new OptionPanelEngine.ChainSpec("ag2702", shared, LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS),
-            new OptionPanelEngine.ChainSpec("au2702", shared, LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS));
+            new OptionPanelEngine.ChainSpec("ag2702", shared, LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS, AG_TICK),
+            new OptionPanelEngine.ChainSpec("au2702", shared, LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS, AG_TICK));
         assertThrows(IllegalArgumentException.class,
             () -> new OptionPanelEngine(specs, 0.02, Set.of(LocalDate.of(2026, 12, 8)), T0));
     }
@@ -538,6 +540,7 @@ class OptionPanelEngineTest {
         CenterStore store = CenterStore.files(directory);
         OptionPanelEngine engine = smileEngine(0, store);
         engine.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        engine.runCenter(T0);
         Map<String, Object> chain = chain(engine.snapshot(T0));
         Map<String, Object> center = center(chain);
 
@@ -563,15 +566,19 @@ class OptionPanelEngineTest {
         assertEquals(thetaC + 1.5 * 0.0008, (Double) atm.get("bandVol"), 1e-5);
 
         // the same minute is not a second frame; the next minute is
-        engine.snapshot(T0 + 30_000);
+        engine.runCenter(T0 + 30_000);
         assertEquals(T0, center(chain(engine.snapshot(T0 + 30_000))).get("atMs"));
         engine.onQuote("ag2702", quote(10998, 6, 10999, 1, T0 + 59_000), false, T0 + 59_000);
+        engine.runCenter(T0 + 60_000);
         assertEquals(T0 + 60_000, center(chain(engine.snapshot(T0 + 60_000))).get("atMs"));
+        // publishing alone never runs the centre: that is the centre's own thread
+        assertEquals(T0 + 60_000, center(chain(engine.snapshot(T0 + 180_000))).get("atMs"));
 
         // a new engine (a restart, or a chain roll) continues from the store
         engine.saveCenters();
         OptionPanelEngine restarted = smileEngine(0, store);
         restarted.onBootstrap(smiledQuotes(0.0008, T0 + 119_000), 5, T0 + 119_000);
+        restarted.runCenter(T0 + 120_000);
         Map<String, Object> resumed = center(chain(restarted.snapshot(T0 + 120_000)));
         assertEquals("2026-12-08", resumed.get("seedDay"), "the restored centre keeps its seed");
         assertEquals(T0 + 120_000, resumed.get("atMs"));
@@ -581,7 +588,7 @@ class OptionPanelEngineTest {
     void theCentreValuesEachQuoteAgainstTheForwardItWasQuotedAt() {
         OptionPanelEngine engine = smileEngine(0, CenterStore.none());
         engine.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
-        engine.snapshot(T0);
+        engine.runCenter(T0);
         InstantCurve.Result first = engine.centerOutcome("ag2702").fit();
         assertTrue(first.valid());
         double before = midVolOf(engine, "ag2702C11000", T0);
@@ -589,6 +596,7 @@ class OptionPanelEngineTest {
         // the futures jump 2% and no option ticks: the table revalues every row,
         // the centre keeps each quote at the forward it was made against
         engine.onQuote("ag2702", quote(11219, 6, 11220, 1, T0 + 59_000), false, T0 + 59_000);
+        engine.runCenter(T0 + 60_000);
         double after = midVolOf(engine, "ag2702C11000", T0 + 60_000);
         assertTrue(Math.abs(after - before) > 0.005, "the table follows the forward: " + before + " -> " + after);
         InstantCurve.Result unmoved = engine.centerOutcome("ag2702").fit();
@@ -606,10 +614,36 @@ class OptionPanelEngineTest {
             engine.onQuote("ag2702" + (call ? "C" : "P") + "11200", quote(bid, 5, ask, 5, T0 + 90_000),
                 false, T0 + 90_000);
         }
-        engine.snapshot(T0 + 120_000);
+        engine.runCenter(T0 + 120_000);
         double[] ks = engine.centerOutcome("ag2702").fit().marketKs();
         assertTrue(Arrays.stream(ks).anyMatch(k -> Math.abs(k - Math.log(11200 / 11219.5)) < 1e-9),
             "the re-quoted strike sits at ln(K/F_new): " + Arrays.toString(ks));
+    }
+
+    @Test
+    void aStalledCentreMakesUpItsMinutesFromTheQuotesAsTheyAreNow() {
+        OptionPanelEngine steady = smileEngine(0, CenterStore.none());
+        OptionPanelEngine stalled = smileEngine(0, CenterStore.none());
+        for (OptionPanelEngine engine : List.of(steady, stalled)) {
+            engine.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+            engine.runCenter(T0);
+        }
+        // the same market, a futures tick every minute: one engine runs each
+        // minute, the other is stalled for five and wakes at the end
+        long end = T0 + 300_000;
+        for (long at = T0 + 60_000; at <= end; at += 60_000) {
+            steady.onQuote("ag2702", quote(10999, 6, 11000, 1, at - 1_000), false, at - 1_000);
+            steady.runCenter(at);
+        }
+        stalled.onQuote("ag2702", quote(10999, 6, 11000, 1, end - 1_000), false, end - 1_000);
+        stalled.runCenter(end);
+
+        Map<String, Object> each = center(chain(steady.snapshot(end)));
+        Map<String, Object> madeUp = center(chain(stalled.snapshot(end)));
+        assertEquals(end, madeUp.get("atMs"));
+        assertTrue(((Number) each.get("records")).intValue() >= 5, "every minute is a sample: " + each.get("records"));
+        assertEquals(each.get("records"), madeUp.get("records"), "each made-up minute is its own sample");
+        assertArrayEquals((double[]) each.get("center"), (double[]) madeUp.get("center"), 1e-12);
     }
 
     private double midVolOf(OptionPanelEngine engine, String instrumentId, long atMs) {
@@ -632,7 +666,7 @@ class OptionPanelEngineTest {
         Map<String, OptionPanelModel.Terms> terms = terms("ag2702", array);
         OptionPanelEngine engine = new OptionPanelEngine(
             List.of(new OptionPanelEngine.ChainSpec("ag2702", terms, LocalDate.of(2027, 1, 25),
-                SHFE_METAL, FEED_LOST_MS)),
+                SHFE_METAL, FEED_LOST_MS, AG_TICK)),
             0.02, Set.of(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2),
                 LocalDate.of(2026, 12, 3), LocalDate.of(2026, 12, 4), LocalDate.of(2026, 12, 7),
                 LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9)), T0, fitIntervalMs, store);
@@ -740,12 +774,23 @@ class OptionPanelEngineTest {
     }
 
     @Test
+    void aChainWithoutAnOptionTickShowsNoCentre() {
+        OptionPanelEngine engine = new OptionPanelEngine(
+            List.of(new OptionPanelEngine.ChainSpec("ag2702", terms("ag2702", 10900, 11000, 11100),
+                LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS, Double.NaN)),
+            0.02, Set.of(LocalDate.of(2026, 12, 8)), T0);
+        Map<String, Object> center = center(chain(engine.snapshot(T0)));
+        assertEquals("UNSUPPORTED", center.get("status"), "no band on a guessed tick");
+        assertTrue(String.valueOf(center.get("error")).contains("price_tick"), String.valueOf(center.get("error")));
+    }
+
+    @Test
     void theBookRollsWhenTheSessionClockEntersTheNight() {
         // the evening of the 8th belongs to the 9th: that is the trading day the
         // night session feeds, and a young book has to follow it
         OptionPanelEngine engine = new OptionPanelEngine(
             List.of(new OptionPanelEngine.ChainSpec("ag2702", terms("ag2702", 10900, 11000, 11100),
-                LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS)),
+                LocalDate.of(2027, 1, 25), SHFE_METAL, FEED_LOST_MS, AG_TICK)),
             0.02, Set.of(LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9),
                 LocalDate.of(2026, 12, 10)), T0);
         engine.onFeed(QuoteCenterFeed.State.UP, "", 1, T0);

@@ -30,6 +30,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -114,6 +118,12 @@ public final class OptionPanelMain {
 
         /** Stores one chain snapshot and forwards it; false when it did not arrive. */
         boolean publish(String json);
+
+        /** The backup copy of a chain's quote centre in the live database, null when there is none. */
+        String centerState(String chainId) throws IOException, InterruptedException;
+
+        /** Backs a chain's quote centre up to the live database; false when it did not arrive. */
+        boolean backupCenterState(String chainId, String json);
     }
 
     /**
@@ -192,11 +202,28 @@ public final class OptionPanelMain {
     private final ControlPlane controlPlane;
     /** The venue's own expiry dates, or null when no export is configured. */
     private final InstrumentMaster master;
+    /**
+     * Each chain's centre between runs: a file under {@code QF_PANEL_CENTER_DIR}
+     * and its backup in the live database. One for the process, shared by every
+     * pipeline a chain roll builds.
+     */
+    private final CenterStore centers;
 
     public OptionPanelMain(Settings settings, ControlPlane controlPlane) {
         this.settings = settings;
         this.controlPlane = controlPlane;
         this.master = loadMaster(settings);
+        this.centers = CenterStore.replicated(Path.of(settings.centerStateDir()), new CenterStore.Backup() {
+            @Override
+            public String load(String chainId) throws IOException, InterruptedException {
+                return controlPlane.centerState(chainId);
+            }
+
+            @Override
+            public boolean save(String chainId, String json) {
+                return controlPlane.backupCenterState(chainId, json);
+            }
+        });
     }
 
     /** Reads the expiry master once, or returns null when none is configured. */
@@ -249,8 +276,19 @@ public final class OptionPanelMain {
         Pipeline pipeline = build(redis);
         AtomicReference<Pipeline> running = new AtomicReference<>(pipeline);
         // a stopped process keeps the minutes of centre since its last block save
-        Runtime.getRuntime().addShutdownHook(new Thread(
-            () -> running.get().engine.saveCenters(), "qf-panel-center-save"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            running.get().engine.saveCenters();
+            centers.close();
+        }, "qf-panel-center-save"));
+        // the centre has its own thread: a slow publish or a burst of quotes
+        // must not move or skip its minute
+        ScheduledExecutorService centre = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "qf-panel-center");
+            thread.setDaemon(true);
+            return thread;
+        });
+        centre.execute(() -> runCenter(running));
+        scheduleCenter(centre, running);
         long nextChainCheck = System.currentTimeMillis() + CHAIN_CHECK_MS;
         try {
             while (!Thread.currentThread().isInterrupted()) {
@@ -277,7 +315,32 @@ public final class OptionPanelMain {
                 sleep(settings.publishIntervalMs());
             }
         } finally {
+            centre.shutdownNow();
             pipeline.close();
+        }
+    }
+
+    /** Runs the centre at the next minute boundary, and again at each one after. */
+    private static void scheduleCenter(ScheduledExecutorService centre, AtomicReference<Pipeline> running) {
+        long now = System.currentTimeMillis();
+        long frame = OptionPanelEngine.CENTER_FRAME_MS;
+        long next = Math.floorDiv(now, frame) * frame + frame;
+        try {
+            centre.schedule(() -> {
+                runCenter(running);
+                scheduleCenter(centre, running);
+            }, next - now, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ex) {
+            // the process is stopping
+        }
+    }
+
+    private static void runCenter(AtomicReference<Pipeline> running) {
+        try {
+            running.get().engine.runCenter(System.currentTimeMillis());
+        } catch (RuntimeException ex) {
+            // a failed minute must not end the centre's thread; the next one runs as usual
+            System.out.println("[panel] centre frame failed: " + describe(ex));
         }
     }
 
@@ -356,7 +419,7 @@ public final class OptionPanelMain {
         Set<LocalDate> tradingDays = tradingDays(chains);
         OptionPanelEngine engine = new OptionPanelEngine(
             chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs,
-            settings.fitIntervalMs(), centerStore());
+            settings.fitIntervalMs(), centers);
         AeronPanelFeed feed = new AeronPanelFeed(settings.aeronDir(), settings.aeronChannel(),
             settings.aeronStream(), settings.aeronVenue(),
             (instrumentId, quote) -> engine.onQuote(instrumentId, quote, false,
@@ -376,18 +439,13 @@ public final class OptionPanelMain {
         Set<LocalDate> tradingDays = tradingDays(chains);
         OptionPanelEngine engine = new OptionPanelEngine(
             chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs,
-            settings.fitIntervalMs(), centerStore());
+            settings.fitIntervalMs(), centers);
         engine.onBootstrap(quotes(records), bootstrapMillis, nowMs);
         List<String> contracts = contractsOf(chains);
         QuoteCenterFeed feed = new QuoteCenterFeed(settings.quoteCenterUrl(), settings.quoteCenterUser(),
             settings.quoteCenterPassword(), new Listener(engine));
         feed.start(contracts);
         return new Pipeline(engine, feed, null, chains, contracts, tradingDays);
-    }
-
-    /** Where each chain's centre survives a restart ({@code QF_PANEL_CENTER_DIR}). */
-    private CenterStore centerStore() {
-        return CenterStore.files(Path.of(settings.centerStateDir()));
     }
 
     private static List<String> contractsOf(List<Chain> chains) {
@@ -463,7 +521,8 @@ public final class OptionPanelMain {
             List<TradingSessions.Phase> phases = controlPlane.phases(underlyingId);
             if (phases.isEmpty()) continue;
             OptionPanelEngine.ChainSpec spec = new OptionPanelEngine.ChainSpec(
-                underlyingId, new LinkedHashMap<>(found), expiry, phases, settings.feedLossMs());
+                underlyingId, new LinkedHashMap<>(found), expiry, phases, settings.feedLossMs(),
+                optionTick(underlyingId));
             System.out.println("[panel] chain " + underlyingId + " options " + found.size()
                 + " expiry " + expiry + " phases " + phases.size() + " (instrument master)");
             return new Chain(spec);
@@ -639,7 +698,7 @@ public final class OptionPanelMain {
             }
             OptionPanelEngine.ChainSpec spec = new OptionPanelEngine.ChainSpec(
                 draft.spec().underlyingId(), draft.spec().terms(), draft.expiry(), phases,
-                settings.feedLossMs());
+                settings.feedLossMs(), optionTick(draft.spec().underlyingId()));
             out.add(new Chain(spec));
             System.out.println("[panel] chain " + spec.underlyingId() + " options "
                 + spec.terms().size() + " expiry " + spec.expiryDate() + " phases " + phases.size());
@@ -743,7 +802,7 @@ public final class OptionPanelMain {
                     continue;
                 }
                 out.add(new ChainSpec(new OptionPanelEngine.ChainSpec(underlyingId,
-                    new LinkedHashMap<>(terms), expiry, List.of(), 0), expiry));
+                    new LinkedHashMap<>(terms), expiry, List.of(), 0, Double.NaN), expiry));
                 // a fixed list keeps every month asked for; otherwise only the nearest live one
                 if (wanted.isEmpty()) break;
             }
@@ -787,6 +846,22 @@ public final class OptionPanelMain {
         YearMonth month = delivery.minusMonths(1);
         return OptionExpiry.shfe(delivery,
             controlPlane.tradingDays(month.getYear(), month.getMonthValue()));
+    }
+
+    /**
+     * The options' price tick of a chain, from the instrument master's
+     * {@code price_tick}; NaN without a master or a row for that month, and the
+     * chain then shows no centre rather than a band on a guessed tick.
+     */
+    private double optionTick(String underlyingId) {
+        Matcher futures = FUTURES.matcher(underlyingId);
+        if (master == null || !futures.matches()) return Double.NaN;
+        double tick = master.optionTick(futures.group(1).toLowerCase(Locale.ROOT), monthOf(futures.group(2)));
+        if (!(tick > 0)) {
+            System.out.println("[panel] no option price tick for " + underlyingId
+                + " in the instrument master; its centre stays off");
+        }
+        return tick;
     }
 
     /** Trading days of the months the chains need: their expiry month and the days they trade in. */
@@ -909,6 +984,46 @@ public final class OptionPanelMain {
             } catch (Exception ex) {
                 return false;
             }
+        }
+
+        @Override
+        public String centerState(String chainId) throws IOException, InterruptedException {
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + centerPath(chainId)))
+                .timeout(Duration.ofSeconds(5))
+                .GET();
+            authorize(builder);
+            HttpResponse<String> response = http.send(builder.build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() == 404) return null;
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new IOException(centerPath(chainId) + " HTTP " + response.statusCode());
+            }
+            return response.body();
+        }
+
+        @Override
+        public boolean backupCenterState(String chainId, String json) {
+            try {
+                HttpRequest.Builder builder = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + centerPath(chainId)))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
+                authorize(builder);
+                HttpResponse<String> response = http.send(builder.build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                return response.statusCode() >= 200 && response.statusCode() < 300;
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (IOException ex) {
+                return false;
+            }
+        }
+
+        private static String centerPath(String chainId) {
+            return "/api/v1/option-panel/center-state/" + URLEncoder.encode(chainId, StandardCharsets.UTF_8);
         }
 
         private String get(String path) throws IOException, InterruptedException {

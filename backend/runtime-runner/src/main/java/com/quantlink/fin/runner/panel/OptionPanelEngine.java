@@ -18,6 +18,7 @@ import com.quantlink.fin.runtime.panel.TradingSessions;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
@@ -49,7 +50,10 @@ import java.util.Set;
  * and leaves the vols alone. Nothing here filters, weights or fits a quote.</p>
  *
  * <p>All methods are synchronized: the feed thread applies pushes while the
- * publishing thread takes snapshots.</p>
+ * publishing thread takes snapshots. The quote centre is the exception: it
+ * runs on its own thread through {@link #runCenter}, takes the engine's lock
+ * only to read the book and to hand over its result, and fits outside it, so
+ * neither a slow publish nor a burst of quotes moves its minute.</p>
  */
 public final class OptionPanelEngine {
     public static final String FEED_DISCONNECTED = "FEED_DISCONNECTED";
@@ -69,9 +73,16 @@ public final class OptionPanelEngine {
      * @param phases     trading phases of the product
      * @param feedLossMs silence of the futures that counts as a lost feed
      */
+    /**
+     * One chain to show.
+     *
+     * @param optionTick the options' minimum price change from the instrument
+     *                   master, NaN when it has none; the centre's band needs it,
+     *                   so a chain without one shows no centre
+     */
     public record ChainSpec(String underlyingId, Map<String, OptionPanelModel.Terms> terms,
                             LocalDate expiryDate, List<TradingSessions.Phase> phases,
-                            long feedLossMs) {
+                            long feedLossMs, double optionTick) {
     }
 
     /** Something wrong with the data the panel shows. */
@@ -94,6 +105,18 @@ public final class OptionPanelEngine {
     static final long CENTER_MAX_FORWARD_AGE_MS = 60_000;
     /** The centre's state is written once per band block, not every frame. */
     static final long CENTER_SAVE_MS = 300_000;
+    /**
+     * At most this many missed minutes are made up in one run. A longer stall
+     * leaves the older minutes out; the EMA still decays over the whole gap,
+     * because its step is the time since the last frame.
+     */
+    static final int CENTER_CATCH_UP_MAX = 120;
+    /**
+     * Serializes the centre's own work: its frames, saves and restores. Every
+     * {@link CenterTrack} is touched only under this lock, and the engine's lock
+     * is never held while a centre fits.
+     */
+    private final Object centerLock = new Object();
     /**
      * Fitting is CPU work under the ingest lock, so a publish cycle only spends
      * a bounded slice on it: the rest of the chains are picked up next cycle,
@@ -190,8 +213,10 @@ public final class OptionPanelEngine {
         /** The chain's centre, null when the research has none for its product ({@link #centerError}). */
         CenterTrack center;
         String centerError = "";
-        /** Grid time of the last centre frame handled, epoch ms. */
-        long centerFrameAt;
+        /** Grid time of the last centre frame handled, epoch ms; none yet in this process. */
+        long centerFrameAt = Long.MIN_VALUE;
+        /** The centre's thin-gate reference after its last frame, for the display fit and the snapshot. */
+        double centerSpreadRef = Double.NaN;
         /** What the centre showed after its last frame with data. */
         SurfaceCenter.View centerView;
         /** The last centre frame's own curve; not published, read by the replay checks. */
@@ -304,7 +329,6 @@ public final class OptionPanelEngine {
             version++;
             dirty = false;
         }
-        centerDue(nowMs);
         refitDue(nowMs);
         ZonedDateTime now = at(nowMs);
         List<Map<String, Object>> out = new ArrayList<>(chains.size());
@@ -321,6 +345,11 @@ public final class OptionPanelEngine {
      */
     private void openCenter(Chain chain, IvPrior prior) {
         String product = productOf(chain.spec.underlyingId());
+        if (!(chain.spec.optionTick() > 0)) {
+            chain.centerError = "no option price tick for " + chain.spec.underlyingId()
+                + " in the instrument master (price_tick)";
+            return;
+        }
         try {
             chain.center = new CenterTrack(product, prior);
         } catch (IllegalArgumentException ex) {
@@ -332,6 +361,7 @@ public final class OptionPanelEngine {
             System.out.println("[panel] centre of " + chain.spec.underlyingId()
                 + " not restored: its last update is outside the trading calendar; reseeding");
         }
+        chain.centerSpreadRef = chain.center.spreadRef();
     }
 
     /** The curve the centre took from its last minute frame of {@code chainId}, null before any. */
@@ -341,9 +371,11 @@ public final class OptionPanelEngine {
     }
 
     /** Writes every chain's centre; called when the engine is replaced or the process stops. */
-    public synchronized void saveCenters() {
-        for (Chain chain : chains.values()) {
-            if (chain.center != null) centerStore.save(chain.spec.underlyingId(), chain.center.state());
+    public void saveCenters() {
+        synchronized (centerLock) {
+            for (Chain chain : chains.values()) {
+                if (chain.center != null) centerStore.save(chain.spec.underlyingId(), chain.center.state());
+            }
         }
     }
 
@@ -362,41 +394,92 @@ public final class OptionPanelEngine {
     }
 
     /**
-     * Runs the centre's frame for the latest grid minute of every chain that
-     * has not seen it yet.
+     * Runs the centre's frames that are due at {@code nowMs}: the current grid
+     * minute of every chain, and the minutes since its last frame that a stall
+     * of this thread skipped. Called by the centre's own thread at each minute
+     * boundary; the replay and the tests call it directly.
      *
      * <p>The research builds its centre from one frame per minute of the
      * product's sessions; the half-life, the five-minute band blocks and the
      * per-bucket sample counts are all calibrated on that cadence, so the
-     * centre does not follow the faster display fit. A minute the publishing
-     * loop missed is not replayed: the EMA's step size absorbs the gap.</p>
+     * centre does not follow the faster display fit.</p>
+     *
+     * <p>A skipped minute is made up from the quotes as they are now: the book
+     * keeps only the latest state, so that is all there is. Each made-up minute
+     * is its own frame at its own grid time, so the band's sample counts and
+     * blocks come out as if the thread had not stalled. Minutes before this
+     * process started are not made up.</p>
      */
-    private void centerDue(long nowMs) {
-        long gridMs = Math.floorDiv(nowMs, CENTER_FRAME_MS) * CENTER_FRAME_MS;
-        for (Chain chain : chains.values()) {
-            if (chain.center == null || gridMs <= chain.centerFrameAt) continue;
-            chain.centerFrameAt = gridMs;
-            ZonedDateTime at = at(gridMs);
-            if (!chain.center.inSession(at.toLocalDateTime())) continue;
-            LocalDate day = chain.sessions.tradingDayOf(at);
-            int ordinal = ordinal(day);
-            if (ordinal < 0) continue;
-            double tau = productionTau(chain.spec.expiryDate(), day);
-            if (!(tau > 0)) continue;
-            List<SmilePoint> points = framePoints(chain, day, gridMs);
-            CenterTrack.Outcome outcome = chain.center.frame(at.toLocalDateTime(), gridMs, day,
-                ordinal, tau, points == null ? Double.NaN : forward(chain), points);
-            chain.centerOutcome = outcome;
-            if (outcome.view() != null) {
-                chain.centerView = outcome.view();
-                dirty = true;
+    public void runCenter(long nowMs) {
+        synchronized (centerLock) {
+            List<CenterJob> jobs;
+            synchronized (this) {
+                jobs = centerJobs(nowMs);
             }
-            long block = Math.floorDiv(gridMs, CENTER_SAVE_MS);
-            if (block != chain.centerSavedBlock) {
-                chain.centerSavedBlock = block;
-                centerStore.save(chain.spec.underlyingId(), chain.center.state());
+            for (CenterJob job : jobs) {
+                Chain chain = job.chain();
+                CenterTrack.Outcome last = null;
+                SurfaceCenter.View view = null;
+                for (CenterMinute minute : job.minutes()) {
+                    last = chain.center.frame(minute.local(), minute.gridMs(), minute.day(),
+                        minute.ordinal(), minute.tau(), job.forward(), job.points());
+                    if (last.view() != null) view = last.view();
+                }
+                double spreadRef = chain.center.spreadRef();
+                synchronized (this) {
+                    chain.centerOutcome = last;
+                    chain.centerSpreadRef = spreadRef;
+                    if (view != null) {
+                        chain.centerView = view;
+                        dirty = true;
+                    }
+                }
+                long block = Math.floorDiv(job.minutes().get(job.minutes().size() - 1).gridMs(), CENTER_SAVE_MS);
+                if (block != chain.centerSavedBlock) {
+                    chain.centerSavedBlock = block;
+                    centerStore.save(chain.spec.underlyingId(), chain.center.state());
+                }
             }
         }
+    }
+
+    /** One chain's due minutes and the points they are all built from. */
+    private record CenterJob(Chain chain, List<CenterMinute> minutes, double forward, List<SmilePoint> points) {
+    }
+
+    private record CenterMinute(LocalDateTime local, long gridMs, LocalDate day, int ordinal, double tau) {
+    }
+
+    /** Under the engine's lock: which minutes are due, and the book's points as they are now. */
+    private List<CenterJob> centerJobs(long nowMs) {
+        long gridMs = Math.floorDiv(nowMs, CENTER_FRAME_MS) * CENTER_FRAME_MS;
+        List<CenterJob> jobs = new ArrayList<>();
+        for (Chain chain : chains.values()) {
+            if (chain.center == null || gridMs <= chain.centerFrameAt) continue;
+            long from = chain.centerFrameAt == Long.MIN_VALUE ? gridMs
+                : Math.max(chain.centerFrameAt + CENTER_FRAME_MS, gridMs - (CENTER_CATCH_UP_MAX - 1) * CENTER_FRAME_MS);
+            chain.centerFrameAt = gridMs;
+            List<CenterMinute> minutes = new ArrayList<>();
+            for (long minute = from; minute <= gridMs; minute += CENTER_FRAME_MS) {
+                ZonedDateTime at = at(minute);
+                LocalDateTime local = at.toLocalDateTime();
+                if (!chain.center.inSession(local)) continue;
+                LocalDate day = chain.sessions.tradingDayOf(at);
+                int ordinal = ordinal(day);
+                if (ordinal < 0) continue;
+                double tau = productionTau(chain.spec.expiryDate(), day);
+                if (!(tau > 0)) continue;
+                minutes.add(new CenterMinute(local, minute, day, ordinal, tau));
+            }
+            if (minutes.isEmpty()) continue;
+            // the book holds today's quotes only: a made-up minute of another trading day has no data
+            CenterMinute latest = minutes.get(minutes.size() - 1);
+            List<SmilePoint> points = framePoints(chain, latest.day(), gridMs);
+            minutes.removeIf(minute -> points != null && !minute.day().equals(latest.day()));
+            jobs.add(new CenterJob(chain, minutes, points == null ? Double.NaN : forward(chain),
+                points == null ? null : List.copyOf(points)));
+        }
+        return jobs;
     }
 
     /**
@@ -456,7 +539,7 @@ public final class OptionPanelEngine {
         List<SmilePoint> points = points(chain, forward, tau);
         // the display fit gates with the centre's spread reference but never
         // feeds it: the centre's history is one frame per grid minute
-        double spreadRef = chain.center == null ? Double.NaN : chain.center.spreadRef();
+        double spreadRef = chain.centerSpreadRef;
         InstantCurve.Result result = InstantCurve.of(points, tau, chain.fitPrevious, spreadRef);
         chain.fit = result;
         chain.lastFitAt = nowMs;
@@ -589,7 +672,7 @@ public final class OptionPanelEngine {
         List<Map<String, Object>> options = new ArrayList<>(chain.rows.size());
         for (OptionPanelModel.Terms term : chain.spec.terms().values()) {
             OptionPanelModel.Row row = chain.rows.get(term.instrumentId());
-            if (row != null) options.add(optionMap(row, nowMs, view, forward));
+            if (row != null) options.add(optionMap(row, nowMs, view, forward, chain.spec.optionTick()));
         }
         out.put("options", options);
         return out;
@@ -620,10 +703,11 @@ public final class OptionPanelEngine {
         out.put("halfLifeS", center.sessions().halfLifeSeconds());
         out.put("floorLag", round6(center.floorLag()));
         out.put("floorLoo", round6(center.floorLoo()));
-        double spreadRef = chain.center.spreadRef();
+        double spreadRef = chain.centerSpreadRef;
         out.put("spreadRef", Double.isFinite(spreadRef) ? round6(spreadRef) : null);
         out.put("thin", FitConfig.DEFAULT.thin(spreadRef));
         out.put("spreadMult", CenterBand.SPREAD_MULT);
+        out.put("optionTick", chain.spec.optionTick());
         SurfaceCenter.View view = chain.centerView;
         if (view == null) {
             out.put("status", "SEEDING");
@@ -644,7 +728,8 @@ public final class OptionPanelEngine {
         double[] theta = new double[grid.length];
         double[] strikes = new double[grid.length];
         for (int i = 0; i < grid.length; i++) {
-            theta[i] = round6(CenterBand.thetaC(view.center(), profile, view.forward(), view.tau(), grid[i]));
+            theta[i] = round6(CenterBand.thetaC(view.center(), profile, view.forward(), view.tau(),
+                chain.spec.optionTick(), grid[i]));
             strikes[i] = round6(view.forward() * Math.exp(grid[i]));
         }
         out.put("k", grid);
@@ -685,7 +770,8 @@ public final class OptionPanelEngine {
      * three are null outside the centre's grid.
      */
     private static Map<String, Object> optionMap(OptionPanelModel.Row row, long nowMs,
-                                                 SurfaceCenter.View view, double forward) {
+                                                 SurfaceCenter.View view, double forward,
+                                                 double optionTick) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("instrumentId", row.instrumentId());
         out.put("call", row.call());
@@ -712,7 +798,7 @@ public final class OptionPanelEngine {
             double logMoneyness = Math.log(row.strike() / forward);
             if (CenterBand.inRange(logMoneyness)) {
                 double theta = CenterBand.thetaC(view.center(), view.profile(), forward, view.tau(),
-                    logMoneyness);
+                    optionTick, logMoneyness);
                 centerVol = round6(CenterBand.centerAt(view.center(), logMoneyness));
                 thetaC = round6(theta);
                 if (row.bidVol() != null && row.askVol() != null) {

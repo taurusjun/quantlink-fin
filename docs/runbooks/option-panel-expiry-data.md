@@ -20,7 +20,12 @@
 | 要改别的仓库 | 否 | 否 | 是（两处脚本） |
 | 覆盖品种 | 73 | 73 | 全市场 |
 
-**结论：走 A。** 不需要任何新账号：MCP 凭据已经在 `~/.quantlink/credentials.env` 里，
+> **2026‑12‑17 更新：中枢需要期权最小变动价位 `price_tick`。** Wind 三张期权表
+> （`wind_option_contract_spec / _description / _eod`）都没有 tick 字段（研究仓
+> `backtest/data.py` 已核实），只有 C 路径 `tbinstrument_info` 有。A 路径只能给
+> 到期日，用它时中枢全部是 UNSUPPORTED。
+
+**结论（仅到期日）：走 A。** 不需要任何新账号：MCP 凭据已经在 `~/.quantlink/credentials.env` 里，
 而且 MCP 服务端本身就把调用限制成只读 SQL + 表白名单。
 
 ---
@@ -188,7 +193,7 @@ conn = psycopg2.connect(host="10.192.113.140", port=5435, dbname="dbtrade",
                         user="trader", password="<从凭据文件读>")
 cur = conn.cursor()
 cur.execute("""
-    select instrument_id, expire_date, product_id
+    select instrument_id, expire_date, product_id, price_tick
     from tbinstrument_info
     where trading_day = (select max(trading_day) from tbinstrument_info)
       and expire_date is not null
@@ -198,9 +203,9 @@ cur.execute("""
       and instrument_id !~* '[0-9]+MS[CP][0-9]'
 """)
 w = csv.writer(sys.stdout)
-w.writerow(["instrument_id", "expire_date", "product_id"])
+w.writerow(["instrument_id", "expire_date", "product_id", "price_tick"])
 for row in cur.fetchall():
-    w.writerow([row[0], row[1].isoformat(), row[2]])
+    w.writerow([row[0], row[1].isoformat(), row[2], row[3]])
 ```
 
 **第二步：加 crontab 条目**

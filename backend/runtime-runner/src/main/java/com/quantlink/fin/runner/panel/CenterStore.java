@@ -18,6 +18,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Where a chain's centre survives a restart.
@@ -26,13 +29,27 @@ import java.util.Locale;
  * last two trading days: a panel that forgot them on every restart would show
  * a freshly seeded centre and a floor-only band for days. The state lives with
  * the process that computes it, one JSON file per contract month, written
- * atomically. The control plane only ever sees the published snapshots.</p>
+ * atomically, and {@link #replicated} keeps a backup copy in the live database
+ * through the control plane, which stores it as sent and computes nothing.</p>
  */
 public interface CenterStore {
     /** The persisted track of {@code chainId}, or null when there is none or it cannot be read. */
     CenterTrack.State load(String chainId);
 
     void save(String chainId, CenterTrack.State state);
+
+    /** Finishes what is still being written; the process is stopping. */
+    default void close() {
+    }
+
+    /** Where the backup copy goes: the control plane, which keeps it in the live database. */
+    interface Backup {
+        /** The backed-up JSON of a chain's centre, null when there is none. */
+        String load(String chainId) throws IOException, InterruptedException;
+
+        /** Stores a chain's centre JSON; false when it did not arrive. */
+        boolean save(String chainId, String json);
+    }
 
     /** Keeps nothing: every start seeds a new centre. */
     static CenterStore none() {
@@ -54,6 +71,11 @@ public interface CenterStore {
         return new JsonFiles(directory);
     }
 
+    /** The files under {@code directory}, each save also sent to {@code backup}. */
+    static CenterStore replicated(Path directory, Backup backup) {
+        return new Replicated(new JsonFiles(directory), backup);
+    }
+
     /** JSON files; the algorithm tag keeps a state of another centre definition from being restored. */
     final class JsonFiles implements CenterStore {
         /** Bumped whenever the centre's definition changes: such a state is not restored, it is rebuilt. */
@@ -71,15 +93,20 @@ public interface CenterStore {
 
         @Override
         public CenterTrack.State load(String chainId) {
+            return decodeOrNull(read(chainId), file(chainId).toString());
+        }
+
+        @Override
+        public void save(String chainId, CenterTrack.State state) {
+            write(chainId, encode(state, System.currentTimeMillis()));
+        }
+
+        /** The file's JSON, or null when there is none or it belongs to another algorithm. */
+        JsonNode read(String chainId) {
             Path file = file(chainId);
             if (!Files.isRegularFile(file)) return null;
             try {
-                JsonNode root = JSON.readTree(file.toFile());
-                if (!ALGORITHM.equals(root.path("algorithm").asText())) {
-                    System.out.println("[panel] centre state " + file + " is from another algorithm; rebuilding");
-                    return null;
-                }
-                return decode(root);
+                return usable(JSON.readTree(file.toFile()), file.toString());
             } catch (IOException | RuntimeException ex) {
                 System.out.println("[panel] centre state " + file + " unreadable ("
                     + ex.getClass().getSimpleName() + "); rebuilding");
@@ -87,13 +114,33 @@ public interface CenterStore {
             }
         }
 
-        @Override
-        public void save(String chainId, CenterTrack.State state) {
+        /** The JSON when it is a state of this algorithm, else null. */
+        static JsonNode usable(JsonNode root, String source) {
+            if (root == null || !root.isObject()) return null;
+            if (!ALGORITHM.equals(root.path("algorithm").asText())) {
+                System.out.println("[panel] centre state " + source + " is from another algorithm; rebuilding");
+                return null;
+            }
+            return root;
+        }
+
+        static CenterTrack.State decodeOrNull(JsonNode root, String source) {
+            if (root == null) return null;
+            try {
+                return decode(root);
+            } catch (RuntimeException ex) {
+                System.out.println("[panel] centre state " + source + " unreadable ("
+                    + ex.getClass().getSimpleName() + "); rebuilding");
+                return null;
+            }
+        }
+
+        void write(String chainId, JsonNode root) {
             Path file = file(chainId);
             try {
                 Files.createDirectories(directory);
                 Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-                JSON.writeValue(temp.toFile(), encode(state));
+                JSON.writeValue(temp.toFile(), root);
                 try {
                     Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING,
                         StandardCopyOption.ATOMIC_MOVE);
@@ -105,9 +152,11 @@ public interface CenterStore {
             }
         }
 
-        static ObjectNode encode(CenterTrack.State state) {
+        /** The state as JSON; {@code savedAt} says which of two copies is the newer. */
+        static ObjectNode encode(CenterTrack.State state, long savedAtMs) {
             ObjectNode root = JSON.createObjectNode();
             root.put("algorithm", ALGORITHM);
+            root.put("savedAt", savedAtMs);
             root.put("product", state.product());
             SviFit.Svi previous = state.previous();
             if (previous == null) {
@@ -177,6 +226,79 @@ public interface CenterStore {
             double[] out = new double[node.size()];
             for (int i = 0; i < out.length; i++) out[i] = node.get(i).asDouble();
             return out;
+        }
+    }
+
+    /**
+     * The local files plus a backup copy in the live database. A save writes
+     * the file at once and sends the copy from its own thread, so a slow or
+     * absent control plane never holds up the centre. A load takes whichever
+     * copy was saved last, and writes it to the file when that is the backup:
+     * a new host, or one whose disk was lost, starts from the database.
+     */
+    final class Replicated implements CenterStore {
+        private static final ObjectMapper JSON = new ObjectMapper();
+        /** Saves come every five minutes per chain; a queue this long only fills when the control plane is down. */
+        private static final int QUEUE = 64;
+        private final JsonFiles files;
+        private final Backup backup;
+        private final ThreadPoolExecutor sender;
+
+        Replicated(JsonFiles files, Backup backup) {
+            this.files = files;
+            this.backup = backup;
+            this.sender = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(QUEUE), task -> {
+                    Thread thread = new Thread(task, "qf-panel-center-backup");
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                // the newest copy is the one worth keeping
+                new ThreadPoolExecutor.DiscardOldestPolicy());
+        }
+
+        @Override
+        public CenterTrack.State load(String chainId) {
+            JsonNode local = files.read(chainId);
+            JsonNode remote = null;
+            try {
+                String json = backup.load(chainId);
+                if (json != null) remote = JsonFiles.usable(JSON.readTree(json), "backup of " + chainId);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            } catch (IOException | RuntimeException ex) {
+                System.out.println("[panel] centre backup of " + chainId + " not read: " + ex.getMessage());
+            }
+            if (remote != null && (local == null
+                || remote.path("savedAt").asLong(0) > local.path("savedAt").asLong(0))) {
+                System.out.println("[panel] centre of " + chainId + " restored from the database backup");
+                files.write(chainId, remote);
+                return JsonFiles.decodeOrNull(remote, "backup of " + chainId);
+            }
+            return JsonFiles.decodeOrNull(local, files.file(chainId).toString());
+        }
+
+        @Override
+        public void save(String chainId, CenterTrack.State state) {
+            ObjectNode root = JsonFiles.encode(state, System.currentTimeMillis());
+            files.write(chainId, root);
+            String json = root.toString();
+            sender.execute(() -> {
+                if (!backup.save(chainId, json)) {
+                    System.out.println("[panel] centre backup of " + chainId + " not stored; the file is current");
+                }
+            });
+        }
+
+        @Override
+        public void close() {
+            sender.shutdown();
+            try {
+                if (!sender.awaitTermination(5, TimeUnit.SECONDS)) sender.shutdownNow();
+            } catch (InterruptedException ex) {
+                sender.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
         }
     }
 }

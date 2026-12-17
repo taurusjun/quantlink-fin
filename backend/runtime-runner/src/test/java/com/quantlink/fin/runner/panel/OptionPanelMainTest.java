@@ -383,5 +383,15 @@ class OptionPanelMainTest {
         public boolean publish(String json) {
             return true;
         }
+
+        @Override
+        public String centerState(String chainId) {
+            return null;
+        }
+
+        @Override
+        public boolean backupCenterState(String chainId, String json) {
+            return true;
+        }
     }
 }
