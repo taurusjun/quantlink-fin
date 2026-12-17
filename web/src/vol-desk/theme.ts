@@ -24,6 +24,8 @@ export const deskPalette = {
   model: '#8a94a6',
   /** The fitted surface; teal so it reads as neither a bid nor an ask. */
   curve: '#0f766e',
+  /** The EMA centre and its band; violet, apart from the curve and both book sides. */
+  center: '#7c3aed',
 } as const
 
 export function buildDeskTheme(): Theme {

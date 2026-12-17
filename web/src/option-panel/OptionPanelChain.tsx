@@ -259,7 +259,7 @@ export default function OptionPanelChain() {
       <Card variant="outlined" sx={{ borderColor: deskPalette.border, mb: 2 }}>
         <CardContent>
           <IvScatterChart rows={chain.options} forward={chain.futures?.mid ?? null}
-            fit={chain.fit ?? null} />
+            fit={chain.fit ?? null} center={chain.center ?? null} />
         </CardContent>
       </Card>
 

@@ -143,12 +143,20 @@ public final class CResidual {
 
     /**
      * Weighted ridge regression of the market residual onto the basis,
-     * restricted to {@code |k| <= DOM}.
+     * restricted to {@code |k| <= DOM}, with the leave-one-out error of every
+     * point that constrained it ({@code c_smile.fit_c_with_loo}).
+     *
+     * <p>The residual layer deliberately absorbs the in-sample error of the
+     * market mids, so a band built from in-sample residuals would collapse to
+     * zero. The leave-one-out error comes from the hat matrix of the linear
+     * ridge fit, {@code h = D (A^T A)^-1 D^T}:
+     * {@code loo_w = (r - D c) / (1 - h)}, converted to vol by the delta method
+     * {@code loo_iv = loo_w / (2 iv tau)}.</p>
      *
      * @param skeleton total variance of the skeleton at each market point
      * @param ks       market log-moneyness
      * @param ivMid    market mid vol, in decimals
-     * @return the coefficients, or null when fewer than {@code nb} points are in
+     * @return the coefficients, or none when fewer than {@code nb} points are in
      *         the domain (then the curve is pure skeleton)
      */
     static Fit fit(double[] skeleton, double[] ks, double[] ivMid, double tau,
@@ -163,24 +171,24 @@ public final class CResidual {
                 && Double.isFinite(ivMid[i]) && Double.isFinite(skeleton[i]);
             if (inside[i]) used++;
         }
-        if (used < nb) return new Fit(null, used);
+        if (used < nb) return Fit.none(used);
 
+        int[] index = new int[used];
         double[] residual = new double[used];
-        double[] insideK = new double[used];
         double[][] design = new double[used][nb];
         double[][] basisAll = basis(ks, config.dom(), nb, degree, knots);
         int at = 0;
         for (int i = 0; i < ks.length; i++) {
             if (!inside[i]) continue;
+            index[at] = i;
             residual[at] = ivMid[i] * ivMid[i] * tau - skeleton[i];
-            insideK[at] = ks[i];
             double w = window(ks[i], config.dom());
             for (int j = 0; j < nb; j++) design[at][j] = basisAll[i][j] * w;
             at++;
         }
 
         // A^T A = D^T D + lam I, A^T b = D^T residual; the ridge comes from the
-        // sqrt(lam) identity rows of A. The extra 1e-12 keeps the solve stable
+        // sqrt(lam) identity rows of A. The extra 1e-12 keeps the inverse stable
         // when two basis functions are nearly collinear on a narrow point set.
         double[][] normal = new double[nb][nb];
         double[] rhs = new double[nb];
@@ -194,13 +202,40 @@ public final class CResidual {
         for (int a = 0; a < nb; a++) {
             normal[a][a] += config.lam() + 1e-12;
         }
-        double[] c = solve(normal, rhs);
-        if (c == null) return new Fit(null, used);
-        return new Fit(c, used);
+        double[][] inverse = invert(normal);
+        if (inverse == null) return Fit.none(used);
+        double[] c = new double[nb];
+        for (int a = 0; a < nb; a++) {
+            for (int b = 0; b < nb; b++) c[a] += inverse[a][b] * rhs[b];
+        }
+
+        double[] loo = new double[used];
+        for (int row = 0; row < used; row++) {
+            double fitted = 0;
+            double hat = 0;
+            for (int a = 0; a < nb; a++) {
+                fitted += design[row][a] * c[a];
+                double projected = 0;
+                for (int b = 0; b < nb; b++) projected += inverse[a][b] * design[row][b];
+                hat += design[row][a] * projected;
+            }
+            hat = Num.clip(hat, 0.0, 0.99);
+            double looVariance = (residual[row] - fitted) / (1.0 - hat);
+            double iv = Math.max(ivMid[index[row]], 1e-6);
+            loo[row] = looVariance / (2.0 * iv * tau);
+        }
+        return new Fit(c, used, index, loo);
     }
 
-    /** Coefficients of the residual, with the number of market points that constrained them. */
-    public record Fit(double[] coefficients, int pointsInDomain) {
+    /**
+     * Coefficients of the residual, with the number of market points that
+     * constrained them; {@code index[i]} is the market point whose
+     * leave-one-out vol error is {@code loo[i]}.
+     */
+    public record Fit(double[] coefficients, int pointsInDomain, int[] index, double[] loo) {
+        static Fit none(int pointsInDomain) {
+            return new Fit(null, pointsInDomain, new int[0], new double[0]);
+        }
     }
 
     /** The Durrleman condition; non-negative everywhere means no butterfly arbitrage. */
@@ -260,13 +295,13 @@ public final class CResidual {
         return 0.0;
     }
 
-    /** Gaussian elimination with partial pivoting for the small ridge system. */
-    private static double[] solve(double[][] a, double[] b) {
-        int n = b.length;
-        double[][] m = new double[n][n + 1];
+    /** Gauss-Jordan inverse with partial pivoting of the small ridge matrix; null when singular. */
+    private static double[][] invert(double[][] a) {
+        int n = a.length;
+        double[][] m = new double[n][2 * n];
         for (int i = 0; i < n; i++) {
             System.arraycopy(a[i], 0, m[i], 0, n);
-            m[i][n] = b[i];
+            m[i][n + i] = 1.0;
         }
         for (int col = 0; col < n; col++) {
             int pivot = col;
@@ -277,18 +312,17 @@ public final class CResidual {
             double[] swap = m[col];
             m[col] = m[pivot];
             m[pivot] = swap;
-            for (int row = col + 1; row < n; row++) {
-                double factor = m[row][col] / m[col][col];
+            double scale = m[col][col];
+            for (int j = 0; j < 2 * n; j++) m[col][j] /= scale;
+            for (int row = 0; row < n; row++) {
+                if (row == col) continue;
+                double factor = m[row][col];
                 if (factor == 0) continue;
-                for (int j = col; j <= n; j++) m[row][j] -= factor * m[col][j];
+                for (int j = 0; j < 2 * n; j++) m[row][j] -= factor * m[col][j];
             }
         }
-        double[] x = new double[n];
-        for (int row = n - 1; row >= 0; row--) {
-            double sum = m[row][n];
-            for (int col = row + 1; col < n; col++) sum -= m[row][col] * x[col];
-            x[row] = sum / m[row][row];
-        }
-        return x;
+        double[][] out = new double[n][n];
+        for (int i = 0; i < n; i++) System.arraycopy(m[i], n, out[i], 0, n);
+        return out;
     }
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as echarts from 'echarts'
 import { Box, Chip, Stack, Typography } from '@mui/material'
 import { deskPalette } from '../vol-desk/theme'
-import type { OptionQuoteRow, PanelFit } from './types'
+import type { OptionQuoteRow, PanelCenter, PanelFit } from './types'
 
 /**
  * Four colours, one per (side, option type). The book side decides warm or
@@ -33,10 +33,11 @@ function colorOf(call: boolean, side: 'bid' | 'ask') {
  * a series can be sparse. Circles are the bid side, triangles the ask side, so
  * the vertical gap between the two is the spread in vol points.</p>
  */
-export default function IvScatterChart({ rows, forward, fit = null, height = 320 }: {
+export default function IvScatterChart({ rows, forward, fit = null, center = null, height = 320 }: {
   rows: OptionQuoteRow[]
   forward: number | null
   fit?: PanelFit | null
+  center?: PanelCenter | null
   height?: number
 }) {
   const host = useRef<HTMLDivElement | null>(null)
@@ -48,7 +49,8 @@ export default function IvScatterChart({ rows, forward, fit = null, height = 320
 
   const points = useMemo(() => collect(rows), [rows])
   const option = useMemo(
-    () => buildOption(points, forward, fullRange, fit), [points, forward, fullRange, fit])
+    () => buildOption(points, forward, fullRange, fit, center),
+    [points, forward, fullRange, fit, center])
   const hidden = useMemo(
     () => countOutside(points, option.strikes, option.vols), [points, option.strikes, option.vols])
 
@@ -84,7 +86,12 @@ export default function IvScatterChart({ rows, forward, fit = null, height = 320
             <LegendLine color={SKELETON_COLOR} dashed label="骨架 SVI" />
             {!fit.residualOff && <LegendLine color={INSTANT_COLOR} label="即时C" />}
           </>}
+          {hasCenterCurve(center) && <>
+            <LegendLine color={CENTER_COLOR} label="中枢" />
+            <LegendLine color={CENTER_COLOR} dashed label="中枢 ± θc" />
+          </>}
           <FitChip fit={fit} />
+          <CenterChip center={center} />
         </Stack>
         <Chip size="small" variant={fullRange ? 'filled' : 'outlined'}
           data-testid="iv-scatter-range"
@@ -146,6 +153,44 @@ function FitChip({ fit }: { fit: PanelFit | null }) {
       variant="outlined" data-testid="iv-fit-chip" label={label}
       title={misses.length === 0 ? detail : `${detail}
 未通过：${misses.join('；')}`} />
+  )
+}
+
+const CENTER_COLOR = deskPalette.center
+
+/**
+ * A band wider than this is not a band: in the deep wings one option tick is
+ * worth tens of vol points, so the tick floor shuts those strikes out on
+ * purpose. They are not drawn rather than stretching the chart.
+ */
+const MAX_DRAWN_THETA = 0.10
+
+function hasCenterCurve(center: PanelCenter | null): boolean {
+  return center != null && (center.status === 'READY' || center.status === 'WARMING')
+    && Array.isArray(center.center) && Array.isArray(center.strikes) && Array.isArray(center.thetaC)
+}
+
+function CenterChip({ center }: { center: PanelCenter | null }) {
+  if (!center) return null
+  const labels: Record<PanelCenter['status'], [string, 'default' | 'warning' | 'info' | 'success']> = {
+    UNSUPPORTED: ['中枢：品种未标定', 'default'],
+    SEEDING: ['中枢：等待首个有效帧', 'default'],
+    WARMING: ['中枢 · 预热中', 'warning'],
+    READY: ['中枢 · 已就绪', 'success'],
+  }
+  const [label, color] = labels[center.status]
+  const detail = center.status === 'UNSUPPORTED'
+    ? center.error ?? ''
+    : [
+        center.seedDay ? `播种 ${center.seedDay}` : null,
+        center.halfLifeS ? `半衰期 ${center.halfLifeS.toFixed(0)}s（1 交易日）` : null,
+        center.z != null ? `z=${center.z.toFixed(2)}` : null,
+        center.records != null ? `标定样本 ${center.records} 帧` : null,
+        center.thin ? '薄品种门槛' : null,
+      ].filter(Boolean).join(' · ')
+  return (
+    <Chip size="small" color={color} variant="outlined" data-testid="iv-center-chip"
+      label={label} title={detail} />
   )
 }
 
@@ -326,8 +371,51 @@ function curveSeries(fit: PanelFit | null, window: [number, number]) {
   return series
 }
 
+/**
+ * The centre and its band {@code centre ± thetaC}, clipped to the strike
+ * window. The band drawn is theta_c alone; the tradable band adds 1.5 half
+ * spreads per quote and is in each row's {@code bandVol}. Strikes whose band
+ * exceeds {@link MAX_DRAWN_THETA} break the band lines instead of spiking them.
+ */
+function centerSeries(center: PanelCenter | null, window: [number, number]) {
+  if (!hasCenterCurve(center)) return []
+  const strikes = center!.strikes!
+  const values = center!.center!
+  const theta = center!.thetaC!
+  const inside = (strike: number) => strike >= window[0] && strike <= window[1]
+  const line = (sign: number) => strikes
+    .map((strike, index) => [strike,
+      theta[index] > MAX_DRAWN_THETA ? null : percent(values[index] + sign * theta[index])])
+    .filter(([strike]) => inside(strike as number))
+  const band = (name: string, sign: number) => ({
+    name,
+    type: 'line',
+    symbol: 'none',
+    silent: true,
+    z: 2,
+    connectNulls: false,
+    lineStyle: { color: CENTER_COLOR, type: 'dashed', width: 1.2, opacity: 0.8 },
+    data: line(sign),
+  })
+  return [
+    band('中枢 − θc', -1),
+    band('中枢 + θc', 1),
+    {
+      name: '中枢',
+      type: 'line',
+      symbol: 'none',
+      silent: true,
+      z: 4,
+      lineStyle: { color: CENTER_COLOR, width: 2 },
+      data: strikes
+        .map((strike, index) => [strike, percent(values[index])] as [number, number])
+        .filter(([strike]) => inside(strike)),
+    },
+  ]
+}
+
 function buildOption(points: Point[], forward: number | null, full: boolean,
-                     fit: PanelFit | null = null) {
+                     fit: PanelFit | null = null, center: PanelCenter | null = null) {
   const strikes = strikeWindow(points, forward, full)
   const vols = volRange(points, strikes, full)
   const option = {
@@ -371,6 +459,7 @@ function buildOption(points: Point[], forward: number | null, full: boolean,
         seriesOf(points, false, 'bid'),
         seriesOf(points, false, 'ask'),
         ...curveSeries(fit, strikes),
+        ...centerSeries(center, strikes),
         {
           // the futures mid the vols were solved against
           name: forward == null ? '' : '期货中间价',

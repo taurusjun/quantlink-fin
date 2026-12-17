@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +88,7 @@ class InstantCurveReplayTest {
             List.of(new OptionPanelEngine.ChainSpec("al2610", terms, EXPIRY, SHFE_ALUMINIUM, 5_000)),
             0.0,
             Set.of(LocalDate.of(2026, 8, 24), LocalDate.of(2026, 8, 25), LocalDate.of(2026, 8, 26)),
-            rows.get(0).ts(), FIT_INTERVAL_MS);
+            rows.get(0).ts(), FIT_INTERVAL_MS, CenterStore.none());
         engine.onFeed(QuoteCenterFeed.State.UP, "", 1, rows.get(0).ts());
 
         long frame = -1;
@@ -224,7 +225,7 @@ class InstantCurveReplayTest {
 
     private static double interpolate(double[] xs, double[] ys, double x) {
         if (x < xs[0] || x > xs[xs.length - 1]) return Double.NaN;
-        int at = java.util.Arrays.binarySearch(xs, x);
+        int at = Arrays.binarySearch(xs, x);
         if (at >= 0) return ys[at];
         int insert = -at - 1;
         if (insert == 0 || insert == xs.length) return Double.NaN;

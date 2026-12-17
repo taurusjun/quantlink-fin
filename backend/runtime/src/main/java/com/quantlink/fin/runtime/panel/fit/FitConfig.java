@@ -37,18 +37,43 @@ public record FitConfig(double spreadCap0, double medSpCap0, double tau0,
 
     /** Quotes inside this band of log-moneyness count towards the ATM check. */
     public static final double ATM_BAND = 0.05;
+
+    // Thin products (m16, d_build.THIN_*): a product whose usual median spread
+    // is wider than medSpCap0 would never pass the absolute caps, so its gate is
+    // made relative to its own history and its point counts are relaxed.
+    /** A thin product's caps are this multiple of its reference spread. */
+    public static final double THIN_REL = 2.0;
+    /** Frames of spread history needed before the reference spread is trusted. */
+    public static final int THIN_MIN_HIST = 20;
+    public static final int THIN_NORM_N_LIQ = 4;
+    public static final int THIN_NORM_SIDE = 1;
+    public static final int THIN_NORM_N_ATM = 2;
+    public static final int THIN_GATE_N = 6;
+    public static final int THIN_MIN_SIDE = 1;
+
+    /** {@code sqrt(tau0/tau)}: how much wider an IV spread is at {@code tau} than at tau0. */
+    public double spreadScale(double tau) {
+        return Math.sqrt(tau0 / Math.max(tau, 1e-6));
+    }
+
+    /** True when the product's reference spread marks it as thin; NaN means no reference yet. */
+    public boolean thin(double spreadRef) {
+        return Double.isFinite(spreadRef) && spreadRef > medSpCap0;
+    }
     /** A fit needs more in-domain points than spline coefficients, plus two. */
     public int gateN() {
         return nb + 2;
     }
 
     /** IV spread below which one quote is liquid, widened as expiry approaches. */
-    public double spreadCap(double tau) {
-        return spreadCap0 * Math.sqrt(tau0 / Math.max(tau, 1e-6));
+    public double spreadCap(double tau, double spreadRef) {
+        double base = thin(spreadRef) ? Math.max(spreadCap0, THIN_REL * spreadRef) : spreadCap0;
+        return base * spreadScale(tau);
     }
 
     /** Cap on the frame's median IV spread, widened as expiry approaches. */
-    public double medSpCap(double tau) {
-        return medSpCap0 * Math.sqrt(tau0 / Math.max(tau, 1e-6));
+    public double medSpCap(double tau, double spreadRef) {
+        double base = thin(spreadRef) ? Math.max(medSpCap0, THIN_REL * spreadRef) : medSpCap0;
+        return base * spreadScale(tau);
     }
 }

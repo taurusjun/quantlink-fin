@@ -1,15 +1,18 @@
 package com.quantlink.fin.runner.panel;
 
+import com.quantlink.fin.runtime.panel.OptionExpiry;
 import com.quantlink.fin.runtime.panel.TradingSessions;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -42,8 +45,8 @@ class OptionPanelMainTest {
     /** Dates an expiry from the January calendar; every other month is unknown. */
     private static LocalDate januaryOnly(String product, int deliveryMonth) throws IOException {
         if (deliveryMonth != 2702) throw new IOException("no calendar for " + deliveryMonth);
-        return com.quantlink.fin.runtime.panel.OptionExpiry.shfe(
-            java.time.YearMonth.of(2027, 2), JANUARY_2027);
+        return OptionExpiry.shfe(
+            YearMonth.of(2027, 2), JANUARY_2027);
     }
 
     private static Map<String, String> snapshot(String... pairs) {
@@ -235,7 +238,7 @@ class OptionPanelMainTest {
         // a host with its own CTP adapter needs neither a cache nor the remote feed
         OptionPanelMain.Settings aeron = new OptionPanelMain.Settings("", 0, 0,
             "", "", "", "/var/lib/quantlink-fin/aeron", "aeron:ipc", 1001, "SIMVENUE", "",
-            List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000);
+            List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000, "build/panel-center-test");
         assertTrue(aeron.hasAeron());
         assertFalse(aeron.hasRedis());
         assertFalse(aeron.hasFeed());
@@ -352,12 +355,12 @@ class OptionPanelMainTest {
     private static OptionPanelMain.Settings settings() {
         return new OptionPanelMain.Settings("127.0.0.1", 1, 1_000, "", "", "",
             "", "aeron:ipc", 1001, "", "",
-            List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000);
+            List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000, "build/panel-center-test");
     }
 
     /** Answers the calendar with January 2027 and the session phases with a day session. */
     private static final class StubControlPlane implements OptionPanelMain.ControlPlane {
-        final List<String> calendarRequests = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<String> calendarRequests = new CopyOnWriteArrayList<>();
 
         @Override
         public Set<LocalDate> tradingDays(int year, int month) throws IOException {

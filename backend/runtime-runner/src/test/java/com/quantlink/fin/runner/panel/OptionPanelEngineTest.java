@@ -4,12 +4,16 @@ import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.panel.TradingSessions;
+import com.quantlink.fin.runtime.panel.center.IvPrior;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -517,7 +521,66 @@ class OptionPanelEngineTest {
     }
 
     private OptionPanelEngine smileEngine(long fitIntervalMs) {
-        List<Double> strikes = new java.util.ArrayList<>();
+        return smileEngine(fitIntervalMs, CenterStore.none());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> center(Map<String, Object> chain) {
+        return (Map<String, Object>) chain.get("center");
+    }
+
+    @Test
+    void theCentreSeedsOnTheGridAndSurvivesARestart(@TempDir Path directory) {
+        CenterStore store = CenterStore.files(directory);
+        OptionPanelEngine engine = smileEngine(0, store);
+        engine.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        Map<String, Object> chain = chain(engine.snapshot(T0));
+        Map<String, Object> center = center(chain);
+
+        // 14:00 is a grid minute of ag's session: the first converged frame seeds the centre
+        assertEquals("WARMING", center.get("status"), "a day-old centre is not tradable yet");
+        assertEquals("ag", center.get("product"));
+        assertEquals(33300.0, center.get("halfLifeS"));
+        assertEquals("2026-12-08", center.get("seedDay"));
+        assertEquals(T0, center.get("atMs"));
+        double[] grid = (double[]) center.get("center");
+        double[] theta = (double[]) center.get("thetaC");
+        assertEquals(161, grid.length);
+        assertEquals(161, theta.length);
+        // an empty window: the floors of ag's IV prior and z = 1.645
+        assertEquals(1.645, center.get("z"));
+        assertEquals(0.25 * IvPrior.bundled().sigmaIv("ag"), ((double[]) center.get("sLag"))[6], 1e-6);
+
+        // every row in the grid carries the centre at its strike and the tradable band
+        Map<String, Object> atm = options(chain).stream()
+            .filter(row -> "ag2702C11000".equals(row.get("instrumentId"))).findFirst().orElseThrow();
+        assertEquals(0.20, (Double) atm.get("centerVol"), 0.01, "centre near the priced smile");
+        double thetaC = (Double) atm.get("thetaC");
+        assertEquals(thetaC + 1.5 * 0.0008, (Double) atm.get("bandVol"), 1e-5);
+
+        // the same minute is not a second frame; the next minute is
+        engine.snapshot(T0 + 30_000);
+        assertEquals(T0, center(chain(engine.snapshot(T0 + 30_000))).get("atMs"));
+        engine.onQuote("ag2702", quote(10998, 6, 10999, 1, T0 + 59_000), false, T0 + 59_000);
+        assertEquals(T0 + 60_000, center(chain(engine.snapshot(T0 + 60_000))).get("atMs"));
+
+        // a new engine (a restart, or a chain roll) continues from the store
+        engine.saveCenters();
+        OptionPanelEngine restarted = smileEngine(0, store);
+        restarted.onBootstrap(smiledQuotes(0.0008, T0 + 119_000), 5, T0 + 119_000);
+        Map<String, Object> resumed = center(chain(restarted.snapshot(T0 + 120_000)));
+        assertEquals("2026-12-08", resumed.get("seedDay"), "the restored centre keeps its seed");
+        assertEquals(T0 + 120_000, resumed.get("atMs"));
+    }
+
+    @Test
+    void theProductKeyIsTheLeadingLetters() {
+        assertEquals("ag", OptionPanelEngine.productOf("ag2702"));
+        assertEquals("sc", OptionPanelEngine.productOf("SC2702"));
+    }
+
+    private OptionPanelEngine smileEngine(long fitIntervalMs, CenterStore store) {
+        List<Double> strikes = new ArrayList<>();
         for (int strike = 10600; strike <= 11400; strike += 50) strikes.add((double) strike);
         double[] array = new double[strikes.size()];
         for (int i = 0; i < array.length; i++) array[i] = strikes.get(i);
@@ -527,7 +590,7 @@ class OptionPanelEngineTest {
                 SHFE_METAL, FEED_LOST_MS)),
             0.02, Set.of(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2),
                 LocalDate.of(2026, 12, 3), LocalDate.of(2026, 12, 4), LocalDate.of(2026, 12, 7),
-                LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9)), T0, fitIntervalMs);
+                LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9)), T0, fitIntervalMs, store);
         engine.onFeed(QuoteCenterFeed.State.UP, "", 1, T0);
         return engine;
     }

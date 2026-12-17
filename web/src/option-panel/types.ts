@@ -22,6 +22,12 @@ export type OptionQuoteRow = {
   eventTimeMs: number
   /** Age of the contract's last state at the moment of publication. */
   ageMs: number
+  /** The centre at this strike against the current forward; null without a centre or off its grid. */
+  centerVol: number | null
+  /** The band half-width theta_c at this strike, tick floor included. */
+  thetaC: number | null
+  /** Tradable half-width: thetaC + 1.5 × this quote's half IV spread; null without a two-sided quote. */
+  bandVol: number | null
 }
 
 export type FuturesQuote = {
@@ -101,6 +107,43 @@ export type PanelFit = {
   instant: number[] | null
 }
 
+/**
+ * The scheme-D centre of one chain (research m17): a one-trading-day EMA of
+ * the instant curve on a fixed log-moneyness grid, and its band
+ * {@code thetaC = z·√((s_lag·fac)² + (s_loo·fac)²)}, both computed by the
+ * runtime once per grid minute.
+ *
+ * <p>{@code status}: {@code UNSUPPORTED} (the research has no sessions or IV
+ * prior for the product, see {@code error}), {@code SEEDING} (no frame has
+ * converged yet), {@code WARMING} (seeded less than four trading days ago) or
+ * {@code READY}.</p>
+ */
+export type PanelCenter = {
+  status: 'UNSUPPORTED' | 'SEEDING' | 'WARMING' | 'READY'
+  error?: string
+  product?: string
+  halfLifeS?: number
+  floorLag?: number
+  floorLoo?: number
+  spreadRef?: number | null
+  thin?: boolean
+  spreadMult?: number
+  atMs?: number
+  tradingDay?: string
+  seedDay?: string
+  /** Calibration samples currently in the rolling window. */
+  records?: number
+  forward?: number
+  tau?: number
+  z?: number
+  sLag?: number[]
+  sLoo?: number[]
+  k?: number[]
+  strikes?: number[]
+  center?: number[]
+  thetaC?: number[]
+}
+
 /** One chain as the runner publishes it. */
 export type OptionPanelChain = {
   type: 'option_panel'
@@ -119,6 +162,8 @@ export type OptionPanelChain = {
   options: OptionQuoteRow[]
   /** Absent on snapshots stored before the curve existed. */
   fit?: PanelFit | null
+  /** Absent on snapshots stored before the centre existed. */
+  center?: PanelCenter | null
   /** Set by the control plane on the forwarded event. */
   ageMs?: number
 }

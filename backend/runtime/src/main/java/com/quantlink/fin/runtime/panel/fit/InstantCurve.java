@@ -6,6 +6,7 @@ import java.util.List;
 /**
  * One frame of the instant-C curve: the SVI skeleton, the spline residual on
  * top of it, and the gate that decides whether the residual may be applied.
+ * Port of the research's {@code scripts/d_build.py::fit_b1 + b2_residual}.
  *
  * <pre>
  *   skeleton   w = SVI(k)                      always, when the fit converged
@@ -18,9 +19,16 @@ import java.util.List;
  * fails the gate there is no residual — the instant curve falls back to
  * {@code sRaw} and {@code residualOff} says so.</p>
  *
- * <p>The gate is one predicate reused twice by the caller: a frame that is not
- * normal must not seed or update the centre EMA either, or a sparse night
- * frame contaminates the smoothed surface for the rest of the session.</p>
+ * <p>The gate's caps are relative for a thin product: the caller passes the
+ * median of the product's past {@code medianSpread / spreadScale}
+ * ({@code spreadRef}), and a product whose reference is wider than the
+ * absolute median cap gets caps proportional to its own spread and relaxed
+ * point counts. NaN means no reference yet; the absolute caps apply.</p>
+ *
+ * <p>On a frame whose residual was fitted the result also carries, for every
+ * in-domain market point, its leave-one-out vol error: the centre's band is
+ * calibrated from those, not from the in-sample residual that the spline
+ * absorbs by construction.</p>
  */
 public final class InstantCurve {
     /** Below this many classified points a frame is not worth fitting at all. */
@@ -30,30 +38,53 @@ public final class InstantCurve {
     }
 
     /**
-     * @param conforming  true when the residual was applied (a normal frame)
-     * @param alpha       shrink factor applied to the residual, 1 = as fitted
-     * @param skeleton    fitted SVI, null when the fit had too few points
-     * @param raw         skeleton vol on {@link #ks()}, null when no fit
-     * @param instant     instant vol on {@link #ks()}; equals {@code raw} when
-     *                    the residual was not applied
+     * @param fitted       true when the SVI parameters are finite
+     * @param alpha        shrink factor applied to the residual, 1 = as fitted
+     * @param thin         true when the thin-product gate applied
+     * @param spreadScale  {@code sqrt(tau0/tau)}, NaN when the frame had no market point
+     * @param skeleton     fitted SVI, null when the fit had too few points
+     * @param raw          skeleton vol on {@link #ks()}, null when no fit
+     * @param instant      instant vol on {@link #ks()}; equals {@code raw} when
+     *                     the residual was not applied
      * @param coefficients spline coefficients, null when not applied
-     * @param marketKs    log-moneyness of every market point in the frame
-     * @param marketIvs   mid vol of every market point
+     * @param marketKs     log-moneyness of every market point in the frame
+     * @param marketIvs    mid vol of every market point
      * @param marketHalfSpreads half of each market point's IV spread
+     * @param domainKs     log-moneyness of the points that constrained the
+     *                     residual, empty when it was not fitted
+     * @param domainIvs    their mid vols
+     * @param domainLoo    their leave-one-out vol errors
      */
     public record Result(boolean fitted, boolean gatedOut, double alpha,
                          int pointsInDomain, int pointsAtm, boolean normal,
                          int liquidPoints, int liquidLeft, int liquidRight,
-                         double medianSpread, double medianSpreadCap,
+                         double medianSpread, double medianSpreadCap, boolean thin,
+                         double spreadScale,
                          SviFit.Svi skeleton, double[] ks, double[] raw, double[] instant,
                          double[] coefficients, double[] marketKs, double[] marketIvs,
-                         double[] marketHalfSpreads) {
+                         double[] marketHalfSpreads,
+                         double[] domainKs, double[] domainIvs, double[] domainLoo) {
+        /** True when the SVI fit gave a curve; the centre EMA moves only on such frames. */
+        public boolean valid() {
+            return fitted && raw != null;
+        }
     }
 
-    /** Fits one already classified frame. */
-    public static Result of(List<SmilePoint> points, double tau, SviFit.Svi previous) {
+    /**
+     * Fits one already classified frame.
+     *
+     * @param spreadRef the product's reference spread for the thin gate, NaN for none
+     */
+    public static Result of(List<SmilePoint> points, double tau, SviFit.Svi previous,
+                            double spreadRef) {
         FitConfig config = FitConfig.DEFAULT;
         double[] kg = CResidual.kgrid();
+        double[] none = new double[0];
+        if (points.size() < MIN_POINTS) {
+            return new Result(false, true, 1.0, 0, 0, false, 0, 0, 0, Double.NaN, Double.NaN,
+                false, Double.NaN, null, kg, null, null, null, none, none, none, none, none, none);
+        }
+
         double[] marketKs = new double[points.size()];
         double[] marketIvs = new double[points.size()];
         double[] marketHalfSpreads = new double[points.size()];
@@ -68,16 +99,18 @@ public final class InstantCurve {
         marketKs = Arrays.copyOf(marketKs, marketCount);
         marketIvs = Arrays.copyOf(marketIvs, marketCount);
         marketHalfSpreads = Arrays.copyOf(marketHalfSpreads, marketCount);
-
-        if (points.size() < MIN_POINTS) {
-            return empty(false, 0, 0, 0, 0, 0, Double.NaN, Double.NaN,
-                kg, marketKs, marketIvs, marketHalfSpreads);
-        }
+        double[] spread = new double[marketCount];
+        for (int i = 0; i < marketCount; i++) spread[i] = 2.0 * marketHalfSpreads[i];
+        // the spread statistics exist whether or not the fit converges: the
+        // product's spread history is fed from every frame with market points
+        double medianSpread = marketCount == 0 ? Double.NaN : Num.median(spread);
+        double spreadScale = marketCount == 0 ? Double.NaN : config.spreadScale(tau);
 
         SviFit.Svi skeleton = SviFit.fit(points, tau, previous);
         if (skeleton == null) {
-            return empty(false, 0, 0, 0, 0, 0, Double.NaN, Double.NaN,
-                kg, marketKs, marketIvs, marketHalfSpreads);
+            return new Result(false, true, 1.0, 0, 0, false, 0, 0, 0, medianSpread, Double.NaN,
+                false, spreadScale, null, kg, null, null, null,
+                marketKs, marketIvs, marketHalfSpreads, none, none, none);
         }
 
         double[] raw = new double[kg.length];
@@ -88,13 +121,18 @@ public final class InstantCurve {
         }
         if (marketCount == 0) {
             return new Result(true, true, 1.0, 0, 0, false, 0, 0, 0, Double.NaN, Double.NaN,
-                skeleton, kg, raw, raw.clone(), null, marketKs, marketIvs, marketHalfSpreads);
+                false, Double.NaN, skeleton, kg, raw, raw.clone(), null,
+                marketKs, marketIvs, marketHalfSpreads, none, none, none);
         }
 
-        double[] spread = new double[marketCount];
-        for (int i = 0; i < marketCount; i++) spread[i] = 2.0 * marketHalfSpreads[i];
-        double spreadCap = config.spreadCap(tau);
-        double medianCap = config.medSpCap(tau);
+        boolean thin = config.thin(spreadRef);
+        double spreadCap = config.spreadCap(tau, spreadRef);
+        double medianCap = config.medSpCap(tau, spreadRef);
+        int minLiquid = thin ? FitConfig.THIN_NORM_N_LIQ : config.normNLiquidity();
+        int minLiquidSide = thin ? FitConfig.THIN_NORM_SIDE : config.normSide();
+        int minAtm = thin ? FitConfig.THIN_NORM_N_ATM : config.normNAtm();
+        int gateN = thin ? FitConfig.THIN_GATE_N : config.gateN();
+        int gateSide = thin ? FitConfig.THIN_MIN_SIDE : config.minSide();
 
         int liquid = 0;
         int liquidLeft = 0;
@@ -117,28 +155,32 @@ public final class InstantCurve {
             }
             if (Math.abs(marketKs[i]) <= FitConfig.ATM_BAND) atm++;
         }
-        double medianSpread = Num.median(spread);
 
-        boolean normal = liquid >= config.normNLiquidity()
-            && liquidLeft >= config.normSide()
-            && liquidRight >= config.normSide()
-            && atm >= config.normNAtm()
+        boolean normal = liquid >= minLiquid
+            && liquidLeft >= minLiquidSide
+            && liquidRight >= minLiquidSide
+            && atm >= minAtm
             && medianSpread <= medianCap;
-        boolean technical = inDomain >= config.gateN()
-            && left >= config.minSide()
-            && right >= config.minSide();
+        boolean technical = inDomain >= gateN && left >= gateSide && right >= gateSide;
 
-        double[] coefficients = null;
+        CResidual.Fit residual = null;
         if (technical && normal) {
             double[] skeletonAtMarket = new double[marketCount];
             for (int i = 0; i < marketCount; i++) skeletonAtMarket[i] = skeleton.w(marketKs[i]);
-            coefficients = CResidual.fit(skeletonAtMarket, marketKs, marketIvs, tau, config)
-                .coefficients();
+            residual = CResidual.fit(skeletonAtMarket, marketKs, marketIvs, tau, config);
         }
-        if (coefficients == null) {
+        if (residual == null || residual.coefficients() == null) {
             return new Result(true, true, 1.0, inDomain, atm, normal, liquid, liquidLeft,
-                liquidRight, medianSpread, medianCap, skeleton, kg, raw, raw.clone(), null,
-                marketKs, marketIvs, marketHalfSpreads);
+                liquidRight, medianSpread, medianCap, thin, spreadScale, skeleton, kg, raw,
+                raw.clone(), null, marketKs, marketIvs, marketHalfSpreads, none, none, none);
+        }
+        double[] coefficients = residual.coefficients();
+        int[] index = residual.index();
+        double[] domainKs = new double[index.length];
+        double[] domainIvs = new double[index.length];
+        for (int i = 0; i < index.length; i++) {
+            domainKs[i] = marketKs[index[i]];
+            domainIvs[i] = marketIvs[index[i]];
         }
 
         double[] kchk = CResidual.kcheck();
@@ -160,16 +202,8 @@ public final class InstantCurve {
             instant[i] = Math.sqrt(Math.max(rawVariance[i] + clipped, 1e-12) / tau);
         }
         return new Result(true, false, alpha, inDomain, atm, normal, liquid, liquidLeft,
-            liquidRight, medianSpread, medianCap, skeleton, kg, raw, instant, coefficients,
-            marketKs, marketIvs, marketHalfSpreads);
-    }
-
-    private static Result empty(boolean fitted, int inDomain, int atm, int liquid,
-                                int liquidLeft, int liquidRight, double medianSpread,
-                                double medianCap, double[] kg, double[] marketKs,
-                                double[] marketIvs, double[] marketHalfSpreads) {
-        return new Result(fitted, true, 1.0, inDomain, atm, false, liquid, liquidLeft,
-            liquidRight, medianSpread, medianCap, null, kg, null, null, null,
-            marketKs, marketIvs, marketHalfSpreads);
+            liquidRight, medianSpread, medianCap, thin, spreadScale, skeleton, kg, raw, instant,
+            coefficients, marketKs, marketIvs, marketHalfSpreads,
+            domainKs, domainIvs, residual.loo());
     }
 }

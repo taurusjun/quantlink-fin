@@ -1,5 +1,10 @@
 package com.quantlink.fin.runner.panel;
 
+import com.quantlink.fin.runtime.panel.center.BandProfile;
+import com.quantlink.fin.runtime.panel.center.CenterBand;
+import com.quantlink.fin.runtime.panel.center.CenterTrack;
+import com.quantlink.fin.runtime.panel.center.IvPrior;
+import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import com.quantlink.fin.runtime.panel.fit.FitConfig;
 import com.quantlink.fin.runtime.panel.fit.InstantCurve;
 import com.quantlink.fin.runtime.panel.fit.SmilePoint;
@@ -17,11 +22,13 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -76,8 +83,17 @@ public final class OptionPanelEngine {
     private final Map<String, Chain> chains = new LinkedHashMap<>();
     private final Map<String, Chain> byInstrument = new HashMap<>();
     private final Set<LocalDate> tradingDays;
+    /** The calendar in order; a day's index is its ordinal on the centre's session clock. */
+    private final List<LocalDate> calendar;
     private final long startedAt;
     private final long fitIntervalMs;
+    private final CenterStore centerStore;
+    /** The centre runs on the research's 60 s frame grid. */
+    static final long CENTER_FRAME_MS = 60_000;
+    /** A futures mid older than this at a grid point leaves the frame without data ({@code max_f_age}). */
+    static final long CENTER_MAX_FORWARD_AGE_MS = 60_000;
+    /** The centre's state is written once per band block, not every frame. */
+    static final long CENTER_SAVE_MS = 300_000;
     /**
      * Fitting is CPU work under the ingest lock, so a publish cycle only spends
      * a bounded slice on it: the rest of the chains are picked up next cycle,
@@ -103,7 +119,7 @@ public final class OptionPanelEngine {
 
     public OptionPanelEngine(List<ChainSpec> specs, double rate, Set<LocalDate> tradingDays,
                              long startedAt) {
-        this(specs, rate, tradingDays, startedAt, DEFAULT_FIT_INTERVAL_MS);
+        this(specs, rate, tradingDays, startedAt, DEFAULT_FIT_INTERVAL_MS, CenterStore.none());
     }
 
     /**
@@ -111,16 +127,23 @@ public final class OptionPanelEngine {
      *                      is deliberately slower than the quote stream, because
      *                      twenty chains refitted on every tick would trade CPU
      *                      for a curve nobody can read
+     * @param centerStore   where each chain's centre survives a restart
      */
     public OptionPanelEngine(List<ChainSpec> specs, double rate, Set<LocalDate> tradingDays,
-                             long startedAt, long fitIntervalMs) {
+                             long startedAt, long fitIntervalMs, CenterStore centerStore) {
         this.model = new OptionPanelModel(rate);
         this.rate = rate;
         this.fitIntervalMs = Math.max(0, fitIntervalMs);
         this.tradingDays = Set.copyOf(tradingDays);
+        List<LocalDate> sorted = new ArrayList<>(tradingDays);
+        Collections.sort(sorted);
+        this.calendar = List.copyOf(sorted);
         this.startedAt = startedAt;
+        this.centerStore = centerStore;
+        IvPrior prior = IvPrior.bundled();
         for (ChainSpec spec : specs) {
             Chain chain = new Chain(spec);
+            openCenter(chain, prior);
             if (chains.put(spec.underlyingId(), chain) != null) {
                 throw new IllegalArgumentException("chain listed twice: " + spec.underlyingId());
             }
@@ -153,6 +176,14 @@ public final class OptionPanelEngine {
         long lastFitAt;
         InstantCurve.Result fit;
         SviFit.Svi fitPrevious;
+        /** The chain's centre, null when the research has none for its product ({@link #centerError}). */
+        CenterTrack center;
+        String centerError = "";
+        /** Grid time of the last centre frame handled, epoch ms. */
+        long centerFrameAt;
+        /** What the centre showed after its last frame with data. */
+        SurfaceCenter.View centerView;
+        long centerSavedBlock = Long.MIN_VALUE;
         // How the quote center's cached states compared with the Redis snapshot
         int kept;
         int newer;
@@ -260,6 +291,7 @@ public final class OptionPanelEngine {
             version++;
             dirty = false;
         }
+        centerDue(nowMs);
         refitDue(nowMs);
         ZonedDateTime now = at(nowMs);
         List<Map<String, Object>> out = new ArrayList<>(chains.size());
@@ -267,6 +299,101 @@ public final class OptionPanelEngine {
             out.add(chainMap(chain, nowMs, now, alarms));
         }
         return out;
+    }
+
+    /**
+     * Opens the chain's centre and restores its persisted state. A product the
+     * research has no sessions or no IV prior for gets no centre; the reason is
+     * published with every snapshot instead of a made-up band.
+     */
+    private void openCenter(Chain chain, IvPrior prior) {
+        String product = productOf(chain.spec.underlyingId());
+        try {
+            chain.center = new CenterTrack(product, prior);
+        } catch (IllegalArgumentException ex) {
+            chain.centerError = ex.getMessage();
+            return;
+        }
+        CenterTrack.State state = centerStore.load(chain.spec.underlyingId());
+        if (state != null && !chain.center.restore(state, this::ordinal)) {
+            System.out.println("[panel] centre of " + chain.spec.underlyingId()
+                + " not restored: its last update is outside the trading calendar; reseeding");
+        }
+    }
+
+    /** Writes every chain's centre; called when the engine is replaced or the process stops. */
+    public synchronized void saveCenters() {
+        for (Chain chain : chains.values()) {
+            if (chain.center != null) centerStore.save(chain.spec.underlyingId(), chain.center.state());
+        }
+    }
+
+    /** {@code ag2702} -> {@code ag}: the letters the research keys products by. */
+    static String productOf(String underlyingId) {
+        int end = 0;
+        while (end < underlyingId.length() && Character.isLetter(underlyingId.charAt(end))) end++;
+        return underlyingId.substring(0, end).toLowerCase(Locale.ROOT);
+    }
+
+    /** Index of {@code day} in the trading calendar, -1 when the calendar does not list it. */
+    private int ordinal(LocalDate day) {
+        if (day == null) return -1;
+        int index = Collections.binarySearch(calendar, day);
+        return index >= 0 ? index : -1;
+    }
+
+    /**
+     * Runs the centre's frame for the latest grid minute of every chain that
+     * has not seen it yet.
+     *
+     * <p>The research builds its centre from one frame per minute of the
+     * product's sessions; the half-life, the five-minute band blocks and the
+     * per-bucket sample counts are all calibrated on that cadence, so the
+     * centre does not follow the faster display fit. A minute the publishing
+     * loop missed is not replayed: the EMA's step size absorbs the gap.</p>
+     */
+    private void centerDue(long nowMs) {
+        long gridMs = Math.floorDiv(nowMs, CENTER_FRAME_MS) * CENTER_FRAME_MS;
+        for (Chain chain : chains.values()) {
+            if (chain.center == null || gridMs <= chain.centerFrameAt) continue;
+            chain.centerFrameAt = gridMs;
+            ZonedDateTime at = at(gridMs);
+            if (!chain.center.inSession(at.toLocalDateTime())) continue;
+            LocalDate day = chain.sessions.tradingDayOf(at);
+            int ordinal = ordinal(day);
+            if (ordinal < 0) continue;
+            double tau = productionTau(chain.spec.expiryDate(), day);
+            if (!(tau > 0)) continue;
+            List<SmilePoint> points = framePoints(chain, day, gridMs);
+            CenterTrack.Outcome outcome = chain.center.frame(at.toLocalDateTime(), gridMs, day,
+                ordinal, tau, points == null ? Double.NaN : forward(chain), points);
+            if (outcome.view() != null) {
+                chain.centerView = outcome.view();
+                dirty = true;
+            }
+            long block = Math.floorDiv(gridMs, CENTER_SAVE_MS);
+            if (block != chain.centerSavedBlock) {
+                chain.centerSavedBlock = block;
+                centerStore.save(chain.spec.underlyingId(), chain.center.state());
+            }
+        }
+    }
+
+    /**
+     * The grid frame's points, or null when the frame has no data: no book of
+     * that trading day, no futures mid at most {@link #CENTER_MAX_FORWARD_AGE_MS}
+     * old, or no option quoted yet.
+     */
+    private List<SmilePoint> framePoints(Chain chain, LocalDate day, long gridMs) {
+        if (chain.book == null || !day.equals(chain.book.tradingDay())) return null;
+        OptionQuote futures = chain.book.underlying();
+        double forward = forward(chain);
+        if (futures == null || !(forward > 0)) return null;
+        if (futures.eventTimeMs() > 0 && gridMs - futures.eventTimeMs() > CENTER_MAX_FORWARD_AGE_MS) {
+            return null;
+        }
+        if (chain.rows.isEmpty()) return null;
+        return points(chain, forward, chain.years);
     }
 
     /** Refits the chains whose quotes moved and whose turn has come, within this cycle's budget. */
@@ -290,6 +417,19 @@ public final class OptionPanelEngine {
         double forward = forward(chain);
         double tau = chain.years;
         if (!(forward > 0) || !(tau > 0)) return;
+        List<SmilePoint> points = points(chain, forward, tau);
+        // the display fit gates with the centre's spread reference but never
+        // feeds it: the centre's history is one frame per grid minute
+        double spreadRef = chain.center == null ? Double.NaN : chain.center.spreadRef();
+        InstantCurve.Result result = InstantCurve.of(points, tau, chain.fitPrevious, spreadRef);
+        chain.fit = result;
+        chain.lastFitAt = nowMs;
+        // the warm start follows every fitted frame, normal or not, exactly as the reference does
+        if (result.fitted() && result.skeleton() != null) chain.fitPrevious = result.skeleton();
+    }
+
+    /** The chain's rows as smile points, from the vols already shown in the table. */
+    private static List<SmilePoint> points(Chain chain, double forward, double tau) {
         List<SmilePoints.VolQuote> quotes = new ArrayList<>(chain.rows.size());
         for (OptionPanelModel.Row row : chain.rows.values()) {
             quotes.add(new SmilePoints.VolQuote(row.call(), row.strike(),
@@ -297,13 +437,7 @@ public final class OptionPanelEngine {
                 row.askVol() == null ? Double.NaN : row.askVol(),
                 forward));
         }
-        List<SmilePoint> points = SmilePoints.fromVols(quotes, tau, forward, FitConfig.DEFAULT);
-        InstantCurve.Result result = InstantCurve.of(points, tau, chain.fitPrevious);
-        chain.fit = result;
-        chain.lastFitAt = nowMs;
-        // the warm start follows every fitted frame, normal or not, exactly as
-        // the reference does: only the centre (not implemented yet) is gated
-        if (result.fitted() && result.skeleton() != null) chain.fitPrevious = result.skeleton();
+        return SmilePoints.fromVols(quotes, tau, forward, FitConfig.DEFAULT);
     }
 
     /**
@@ -412,13 +546,81 @@ public final class OptionPanelEngine {
         }
         out.put("alarms", chainAlarms);
         out.put("fit", fitMap(chain));
+        out.put("center", centerMap(chain));
 
+        SurfaceCenter.View view = chain.centerView;
+        double forward = chain.book == null ? Double.NaN : forward(chain);
         List<Map<String, Object>> options = new ArrayList<>(chain.rows.size());
         for (OptionPanelModel.Terms term : chain.spec.terms().values()) {
             OptionPanelModel.Row row = chain.rows.get(term.instrumentId());
-            if (row != null) options.add(optionMap(row, nowMs));
+            if (row != null) options.add(optionMap(row, nowMs, view, forward));
         }
         out.put("options", options);
+        return out;
+    }
+
+    /**
+     * The centre block of one chain: the centre on the 161-point grid, its
+     * band half-width {@code thetaC} there, and the calibration behind it.
+     * {@code status} says why there is no centre: {@code UNSUPPORTED} (the
+     * research has no sessions or IV prior for the product, see {@code
+     * error}), {@code SEEDING} (no frame has converged yet), {@code WARMING}
+     * (seeded less than four trading days ago — the research does not trade
+     * on such a centre) or {@code READY}.
+     *
+     * <p>The grid and band are evaluated with the forward and horizon of the
+     * centre's own last frame, so they stay one consistent minute-old picture
+     * even while the display fit moves every few seconds.</p>
+     */
+    private static Map<String, Object> centerMap(Chain chain) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (chain.center == null) {
+            out.put("status", "UNSUPPORTED");
+            out.put("error", chain.centerError);
+            return out;
+        }
+        SurfaceCenter center = chain.center.center();
+        out.put("product", chain.center.product());
+        out.put("halfLifeS", center.sessions().halfLifeSeconds());
+        out.put("floorLag", round6(center.floorLag()));
+        out.put("floorLoo", round6(center.floorLoo()));
+        double spreadRef = chain.center.spreadRef();
+        out.put("spreadRef", Double.isFinite(spreadRef) ? round6(spreadRef) : null);
+        out.put("thin", FitConfig.DEFAULT.thin(spreadRef));
+        out.put("spreadMult", CenterBand.SPREAD_MULT);
+        SurfaceCenter.View view = chain.centerView;
+        if (view == null) {
+            out.put("status", "SEEDING");
+            return out;
+        }
+        out.put("status", view.warm() ? "READY" : "WARMING");
+        out.put("atMs", view.atMs());
+        out.put("tradingDay", view.tradingDay().toString());
+        out.put("seedDay", view.seedDay().toString());
+        out.put("records", view.records());
+        out.put("forward", round6(view.forward()));
+        out.put("tau", round6(view.tau()));
+        BandProfile profile = view.profile();
+        out.put("z", round6(profile.z()));
+        out.put("sLag", rounded(profile.sLag()));
+        out.put("sLoo", rounded(profile.sLoo()));
+        double[] grid = SurfaceCenter.KGRID;
+        double[] theta = new double[grid.length];
+        double[] strikes = new double[grid.length];
+        for (int i = 0; i < grid.length; i++) {
+            theta[i] = round6(CenterBand.thetaC(view.center(), profile, view.forward(), view.tau(), grid[i]));
+            strikes[i] = round6(view.forward() * Math.exp(grid[i]));
+        }
+        out.put("k", grid);
+        out.put("strikes", strikes);
+        out.put("center", rounded(view.center()));
+        out.put("thetaC", theta);
+        return out;
+    }
+
+    private static double[] rounded(double[] values) {
+        double[] out = new double[values.length];
+        for (int i = 0; i < values.length; i++) out[i] = round6(values[i]);
         return out;
     }
 
@@ -439,7 +641,15 @@ public final class OptionPanelEngine {
         return out;
     }
 
-    private static Map<String, Object> optionMap(OptionPanelModel.Row row, long nowMs) {
+    /**
+     * One option row. With a centre, {@code centerVol} is the centre at the
+     * strike against the current forward, {@code thetaC} its band half-width,
+     * and {@code bandVol} the tradable half-width {@code thetaC + 1.5 * half
+     * spread} of this row's own quote (null without a two-sided quote). All
+     * three are null outside the centre's grid.
+     */
+    private static Map<String, Object> optionMap(OptionPanelModel.Row row, long nowMs,
+                                                 SurfaceCenter.View view, double forward) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("instrumentId", row.instrumentId());
         out.put("call", row.call());
@@ -459,6 +669,25 @@ public final class OptionPanelEngine {
         out.put("lowerLimit", positive(row.lowerLimit()));
         out.put("eventTimeMs", row.eventTimeMs());
         out.put("ageMs", Math.max(0, nowMs - row.eventTimeMs()));
+        Double centerVol = null;
+        Double thetaC = null;
+        Double bandVol = null;
+        if (view != null && forward > 0) {
+            double logMoneyness = Math.log(row.strike() / forward);
+            if (CenterBand.inRange(logMoneyness)) {
+                double theta = CenterBand.thetaC(view.center(), view.profile(), forward, view.tau(),
+                    logMoneyness);
+                centerVol = round6(CenterBand.centerAt(view.center(), logMoneyness));
+                thetaC = round6(theta);
+                if (row.bidVol() != null && row.askVol() != null) {
+                    double halfSpread = 0.5 * (row.askVol() - row.bidVol());
+                    bandVol = round6(theta + CenterBand.SPREAD_MULT * halfSpread);
+                }
+            }
+        }
+        out.put("centerVol", centerVol);
+        out.put("thetaC", thetaC);
+        out.put("bandVol", bandVol);
         return out;
     }
 

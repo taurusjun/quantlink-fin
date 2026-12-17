@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -126,7 +127,7 @@ public final class OptionPanelMain {
                            String aeronDir, String aeronChannel, int aeronStream, String aeronVenue,
                            String instrumentMaster, List<String> products, List<String> months,
                            double rate, long feedLossMs, long publishIntervalMs,
-                           long fitIntervalMs) {
+                           long fitIntervalMs, String centerStateDir) {
 
         public static Settings fromEnvironment() {
             Map<String, String> env = System.getenv();
@@ -157,7 +158,8 @@ public final class OptionPanelMain {
                 Double.parseDouble(text(env, "QF_PANEL_RATE", "0")),
                 Long.parseLong(text(env, "QF_PANEL_FEED_LOSS_MS", "5000")),
                 Long.parseLong(text(env, "QF_PANEL_PUBLISH_MS", "1000")),
-                Long.parseLong(text(env, "QF_PANEL_FIT_MS", "3000")));
+                Long.parseLong(text(env, "QF_PANEL_FIT_MS", "3000")),
+                text(env, "QF_PANEL_CENTER_DIR", "var/panel-center"));
         }
 
         private static String text(Map<String, String> env, String key, String fallback) {
@@ -245,6 +247,10 @@ public final class OptionPanelMain {
             Runtime.getRuntime().addShutdownHook(new Thread(redis::close, "qf-panel-redis"));
         }
         Pipeline pipeline = build(redis);
+        AtomicReference<Pipeline> running = new AtomicReference<>(pipeline);
+        // a stopped process keeps the minutes of centre since its last block save
+        Runtime.getRuntime().addShutdownHook(new Thread(
+            () -> running.get().engine.saveCenters(), "qf-panel-center-save"));
         long nextChainCheck = System.currentTimeMillis() + CHAIN_CHECK_MS;
         try {
             while (!Thread.currentThread().isInterrupted()) {
@@ -256,6 +262,7 @@ public final class OptionPanelMain {
                 if (now >= nextChainCheck) {
                     nextChainCheck = now + CHAIN_CHECK_MS;
                     pipeline = rollChainsIfNeeded(redis, pipeline);
+                    running.set(pipeline);
                 }
                 for (Map<String, Object> chain : pipeline.engine.snapshot(now)) {
                     Map<String, Object> body = new LinkedHashMap<>(chain);
@@ -322,6 +329,7 @@ public final class OptionPanelMain {
         }
 
         void close() {
+            engine.saveCenters();
             if (feed != null) feed.close();
             if (aeron != null) aeron.close();
         }
@@ -348,7 +356,7 @@ public final class OptionPanelMain {
         Set<LocalDate> tradingDays = tradingDays(chains);
         OptionPanelEngine engine = new OptionPanelEngine(
             chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs,
-            settings.fitIntervalMs());
+            settings.fitIntervalMs(), centerStore());
         AeronPanelFeed feed = new AeronPanelFeed(settings.aeronDir(), settings.aeronChannel(),
             settings.aeronStream(), settings.aeronVenue(),
             (instrumentId, quote) -> engine.onQuote(instrumentId, quote, false,
@@ -368,13 +376,18 @@ public final class OptionPanelMain {
         Set<LocalDate> tradingDays = tradingDays(chains);
         OptionPanelEngine engine = new OptionPanelEngine(
             chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs,
-            settings.fitIntervalMs());
+            settings.fitIntervalMs(), centerStore());
         engine.onBootstrap(quotes(records), bootstrapMillis, nowMs);
         List<String> contracts = contractsOf(chains);
         QuoteCenterFeed feed = new QuoteCenterFeed(settings.quoteCenterUrl(), settings.quoteCenterUser(),
             settings.quoteCenterPassword(), new Listener(engine));
         feed.start(contracts);
         return new Pipeline(engine, feed, null, chains, contracts, tradingDays);
+    }
+
+    /** Where each chain's centre survives a restart ({@code QF_PANEL_CENTER_DIR}). */
+    private CenterStore centerStore() {
+        return CenterStore.files(Path.of(settings.centerStateDir()));
     }
 
     private static List<String> contractsOf(List<Chain> chains) {
@@ -479,6 +492,8 @@ public final class OptionPanelMain {
             // chain list comes from the instrument master, same as at startup.
             List<Chain> chains = redis == null ? chainsFromMaster() : chains(discover(redis));
             if (sameChains(chains, current.chains)) return current;
+            // the next engine restores every chain it keeps from the store
+            current.engine.saveCenters();
             Pipeline next = build(redis);
             System.out.println("[panel] chain set changed; now " + next.contracts.size()
                 + " subscriptions, was " + current.contracts.size());
@@ -779,7 +794,9 @@ public final class OptionPanelMain {
         Set<LocalDate> days = new TreeSet<>();
         LocalDate today = LocalDate.now(ZONE);
         YearMonth current = YearMonth.from(today);
-        for (YearMonth month : List.of(current, current.plusMonths(1), current.plusMonths(2))) {
+        // the previous month too: a restored centre counts trading days back to its last update
+        for (YearMonth month : List.of(current.minusMonths(1), current, current.plusMonths(1),
+            current.plusMonths(2))) {
             days.addAll(controlPlane.tradingDays(month.getYear(), month.getMonthValue()));
         }
         for (Chain chain : chains) {

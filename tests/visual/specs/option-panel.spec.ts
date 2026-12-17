@@ -45,8 +45,46 @@ function fitCurve(normal = true) {
   }
 }
 
+/**
+ * A scheme-D centre in the runtime's wire format: the same grid as the curve,
+ * a band of one vol point at the money that widens to the wings, and in the
+ * last grid point a tick-floored band far too wide to draw.
+ */
+function centerCurve(status: 'READY' | 'WARMING' | 'SEEDING' | 'UNSUPPORTED' = 'READY') {
+  if (status === 'UNSUPPORTED') {
+    return { status, error: 'no research sessions for product xx' }
+  }
+  if (status === 'SEEDING') return { status, product: 'ag', halfLifeS: 33_300 }
+  const curve = fitCurve(true)
+  const thetaC = curve.k.map((k, index) => index === curve.k.length - 1 ? 3.2 : 0.01 + 0.2 * k * k)
+  return {
+    status,
+    product: 'ag',
+    halfLifeS: 33_300,
+    floorLag: 0.0025,
+    floorLoo: 0.0003,
+    spreadRef: 0.0021,
+    thin: false,
+    spreadMult: 1.5,
+    atMs: Date.now() - 20_000,
+    tradingDay: '2026-12-08',
+    seedDay: '2026-12-01',
+    records: 640,
+    forward: FORWARD,
+    tau: 0.0466,
+    z: 2.1,
+    sLag: Array(12).fill(0.004),
+    sLoo: Array(12).fill(0.001),
+    k: curve.k,
+    strikes: curve.strikes,
+    center: curve.raw.map((vol) => vol + 0.002),
+    thetaC,
+  }
+}
+
 /** A chain snapshot in the exact wire format the runtime publishes. */
-function chain(strikes: number[] = STRIKES, fitted = true) {
+function chain(strikes: number[] = STRIKES, fitted = true,
+               center: ReturnType<typeof centerCurve> | null = centerCurve()) {
   const options = strikes.flatMap((strike) => [true, false].map((call) => {
     const distance = Math.abs(strike - FORWARD) / FORWARD
     const vol = 0.58 + distance * 0.9
@@ -71,6 +109,9 @@ function chain(strikes: number[] = STRIKES, fitted = true) {
       lowerLimit: 0.5,
       eventTimeMs: Date.now() - 1_500,
       ageMs: 1_500,
+      centerVol: vol + 0.001,
+      thetaC: 0.01,
+      bandVol: 0.01 + 1.5 * 0.003,
     }
   }))
   return {
@@ -98,6 +139,7 @@ function chain(strikes: number[] = STRIKES, fitted = true) {
     alarms: [],
     options,
     fit: fitCurve(fitted),
+    center,
     ageMs: 300,
   }
 }
@@ -183,6 +225,36 @@ test.describe('option panel', () => {
       Array.from(host.querySelectorAll('svg path'))
         .filter((path) => (path.getAttribute('stroke') ?? '').toLowerCase() === '#0f766e').length)
     expect(teal).toBe(0)
+  })
+
+  test('a ready centre draws its line and band and drops the tick-floored wing', async ({ page }) => {
+    await install(page, chain())
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('iv-scatter')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('iv-center-chip')).toHaveText('中枢 · 已就绪')
+    await expect(page.getByText('中枢', { exact: true })).toBeVisible()
+    await expect(page.getByText('中枢 ± θc', { exact: true })).toBeVisible()
+    // one solid centre line and two dashed band lines, all violet
+    const violet = await page.getByTestId('iv-scatter').evaluate((host) =>
+      Array.from(host.querySelectorAll('svg path'))
+        .filter((path) => (path.getAttribute('stroke') ?? '').toLowerCase() === '#7c3aed').length)
+    expect(violet).toBeGreaterThanOrEqual(3)
+  })
+
+  test('a centre that is not ready only says why', async ({ page }) => {
+    for (const [status, label] of [
+      ['SEEDING', '中枢：等待首个有效帧'],
+      ['UNSUPPORTED', '中枢：品种未标定'],
+    ] as const) {
+      await install(page, chain(STRIKES, true, centerCurve(status)))
+      await page.goto('/option-panel/ag2701')
+      await expect(page.getByTestId('iv-center-chip')).toHaveText(label, { timeout: 30_000 })
+      await expect(page.getByText('中枢 ± θc', { exact: true })).toHaveCount(0)
+      const violet = await page.getByTestId('iv-scatter').evaluate((host) =>
+        Array.from(host.querySelectorAll('svg path'))
+          .filter((path) => (path.getAttribute('stroke') ?? '').toLowerCase() === '#7c3aed').length)
+      expect(violet).toBe(0)
+    }
   })
 
   test('the chain page pairs calls and puts per strike with both vols', async ({ page }) => {

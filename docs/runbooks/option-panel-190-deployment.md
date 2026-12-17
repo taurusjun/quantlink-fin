@@ -205,10 +205,10 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
   python tools/market-data/option_panel_check.py
 ```
 
-面板进程必须常驻：它不是一次性的报表任务。断点重启会丢掉当天的暖启动状态，
-中枢（EMA）也只能从重启后的帧重新累积——本地“跑一段、停一段”的测试方式
-永远得不到一个可信的中枢。按项目约定不用 systemd，用 cron 每 2 分钟做一次
-存活拉起（脚本 `deploy/option-panel-keepalive.sh`）：
+面板进程必须常驻：它不是一次性的报表任务。中枢（EMA）、带宽样本窗口与暖启动
+参数每 5 分钟和退出时写入 `QF_PANEL_CENTER_DIR`（默认 `var/panel-center`，
+生产请设为持久目录），重启后续算；但停机期间的整分帧不会补算，停得越久中枢越旧。
+按项目约定不用 systemd，用 cron 每 2 分钟做一次存活拉起（脚本 `deploy/option-panel-keepalive.sh`）：
 
 ```cron
 */2 * * * * /opt/quantlink-fin/deploy/option-panel-keepalive.sh >> /var/log/quantlink-fin/option-panel-keepalive.log 2>&1
