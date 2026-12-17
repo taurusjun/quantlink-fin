@@ -5,6 +5,7 @@ import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.panel.TradingSessions;
 import com.quantlink.fin.runtime.panel.center.IvPrior;
+import com.quantlink.fin.runtime.panel.fit.InstantCurve;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -14,14 +15,17 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -571,6 +575,47 @@ class OptionPanelEngineTest {
         Map<String, Object> resumed = center(chain(restarted.snapshot(T0 + 120_000)));
         assertEquals("2026-12-08", resumed.get("seedDay"), "the restored centre keeps its seed");
         assertEquals(T0 + 120_000, resumed.get("atMs"));
+    }
+
+    @Test
+    void theCentreValuesEachQuoteAgainstTheForwardItWasQuotedAt() {
+        OptionPanelEngine engine = smileEngine(0, CenterStore.none());
+        engine.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        engine.snapshot(T0);
+        InstantCurve.Result first = engine.centerOutcome("ag2702").fit();
+        assertTrue(first.valid());
+        double before = midVolOf(engine, "ag2702C11000", T0);
+
+        // the futures jump 2% and no option ticks: the table revalues every row,
+        // the centre keeps each quote at the forward it was made against
+        engine.onQuote("ag2702", quote(11219, 6, 11220, 1, T0 + 59_000), false, T0 + 59_000);
+        double after = midVolOf(engine, "ag2702C11000", T0 + 60_000);
+        assertTrue(Math.abs(after - before) > 0.005, "the table follows the forward: " + before + " -> " + after);
+        InstantCurve.Result unmoved = engine.centerOutcome("ag2702").fit();
+        assertNotSame(first, unmoved, "the next minute ran a frame");
+        assertArrayEquals(first.marketKs(), unmoved.marketKs(), 1e-12);
+        assertArrayEquals(first.marketIvs(), unmoved.marketIvs(), 1e-12);
+
+        // a quote that ticks after the move is valued at the new forward
+        engine.onQuote("ag2702", quote(11219, 6, 11220, 1, T0 + 90_000), false, T0 + 90_000);
+        double years = OptionPanelEngine.productionTau(LocalDate.of(2027, 1, 25), LocalDate.of(2026, 12, 8));
+        for (boolean call : new boolean[]{true, false}) {
+            double vol = 0.20;
+            double bid = OptionPricing.price(11219.5, 11200, years, 0.0, vol - 0.0008, call);
+            double ask = OptionPricing.price(11219.5, 11200, years, 0.0, vol + 0.0008, call);
+            engine.onQuote("ag2702" + (call ? "C" : "P") + "11200", quote(bid, 5, ask, 5, T0 + 90_000),
+                false, T0 + 90_000);
+        }
+        engine.snapshot(T0 + 120_000);
+        double[] ks = engine.centerOutcome("ag2702").fit().marketKs();
+        assertTrue(Arrays.stream(ks).anyMatch(k -> Math.abs(k - Math.log(11200 / 11219.5)) < 1e-9),
+            "the re-quoted strike sits at ln(K/F_new): " + Arrays.toString(ks));
+    }
+
+    private double midVolOf(OptionPanelEngine engine, String instrumentId, long atMs) {
+        return options(chain(engine.snapshot(atMs))).stream()
+            .filter(row -> instrumentId.equals(row.get("instrumentId")))
+            .map(row -> (Double) row.get("midVol")).findFirst().orElseThrow();
     }
 
     @Test

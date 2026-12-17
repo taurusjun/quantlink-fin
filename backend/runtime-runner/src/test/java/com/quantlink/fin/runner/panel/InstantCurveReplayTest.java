@@ -1,25 +1,14 @@
 package com.quantlink.fin.runner.panel;
 
-import com.quantlink.fin.runtime.panel.OptionPanelModel;
-import com.quantlink.fin.runtime.panel.OptionQuote;
-import com.quantlink.fin.runtime.panel.TradingSessions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <pre>
  *   python tools/market-data/export_panel_replay.py --root &lt;research&gt; \
- *       --product al --contract 2610 --day 20260825 \
+ *       --product al --contract 2610 --days 20260825 \
  *       --out backend/runtime-runner/build/replay/al2610_20260825.csv
  *   ./gradlew :backend:runtime-runner:test --offline \
  *       -Dpanel.replay=backend/runtime-runner/build/replay/al2610_20260825.csv \
@@ -53,98 +42,77 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @EnabledIfSystemProperty(named = "panel.replay", matches = ".+")
 class InstantCurveReplayTest {
-    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
-    /** The reference expiry for al2610, the month the export covers. */
-    private static final LocalDate EXPIRY = LocalDate.of(2026, 9, 23);
     /** A curve every half minute keeps the replay quick while still spanning the session. */
     private static final long FIT_INTERVAL_MS = 30_000;
     private static final long PUBLISH_MS = 1_000;
 
-    private static final List<TradingSessions.Phase> SHFE_ALUMINIUM = List.of(
-        new TradingSessions.Phase("NIGHT_AUCTION", LocalTime.of(20, 55), LocalTime.of(21, 0), true),
-        new TradingSessions.Phase("NIGHT", LocalTime.of(21, 0), LocalTime.of(1, 0), true),
-        new TradingSessions.Phase("DAY_AUCTION", LocalTime.of(8, 55), LocalTime.of(9, 0), true),
-        new TradingSessions.Phase("DAY_AM", LocalTime.of(9, 0), LocalTime.of(10, 15), true),
-        new TradingSessions.Phase("DAY_BREAK", LocalTime.of(10, 15), LocalTime.of(10, 30), false),
-        new TradingSessions.Phase("DAY_LATE_AM", LocalTime.of(10, 30), LocalTime.of(11, 30), true),
-        new TradingSessions.Phase("LUNCH", LocalTime.of(11, 30), LocalTime.of(13, 30), false),
-        new TradingSessions.Phase("DAY_PM", LocalTime.of(13, 30), LocalTime.of(15, 0), true));
+    /** What the replay saw of the display curve, fit by fit. */
+    private static final class Seen {
+        int published;
+        int fits;
+        int normal;
+        int gated;
+        int shrunk;
+        final List<Double> improvement = new ArrayList<>();
+        double largestResidual;
+        double atTheMoneyMin = Double.POSITIVE_INFINITY;
+        double atTheMoneyMax;
+        long lastFitAt = Long.MIN_VALUE;
+        Map<String, Object> lastFit;
 
-    private record Row(long frame, long ts, String code, boolean call, double strike,
-                       double bid, double ask, double forward) {
+        void published(List<Map<String, Object>> snapshot) {
+            published++;
+            Map<String, Object> fit = fitOf(snapshot);
+            if (fit == null || fit.get("atMs") == null || (Long) fit.get("atMs") == lastFitAt) return;
+            lastFitAt = (Long) fit.get("atMs");
+            fits++;
+            if (Boolean.TRUE.equals(fit.get("normal"))) normal++;
+            if (Boolean.TRUE.equals(fit.get("residualOff"))) gated++;
+            if ((Double) fit.get("alpha") < 1.0) shrunk++;
+            double gain = residualGain(fit, snapshot);
+            if (!Double.isNaN(gain)) improvement.add(gain);
+            if (Boolean.TRUE.equals(fit.get("normal"))) {
+                double[] r = (double[]) fit.get("raw");
+                double[] i2 = (double[]) fit.get("instant");
+                double maxDelta = 0;
+                for (int k = 0; k < r.length; k++) {
+                    maxDelta = Math.max(maxDelta, Math.abs(i2[k] - r[k]));
+                }
+                largestResidual = Math.max(largestResidual, maxDelta);
+                // the skeleton at the money must stay a vol, all day:
+                // a warm-start drift would show up here first
+                int atTheMoney = r.length / 2;
+                atTheMoneyMin = Math.min(atTheMoneyMin, r[atTheMoney]);
+                atTheMoneyMax = Math.max(atTheMoneyMax, r[atTheMoney]);
+            }
+            lastFit = fit;
+        }
     }
 
     @Test
     void aFullDayOfQuotesProducesAUsableCurve() throws Exception {
         Path source = Path.of(System.getProperty("panel.replay"));
-        List<Row> rows = read(source);
+        ReplayExport export = ReplayExport.read(source);
+        List<ReplayExport.Row> rows = export.rows();
         assertTrue(rows.size() > 1_000, "the export looks empty: " + rows.size());
 
-        Map<String, OptionPanelModel.Terms> terms = new LinkedHashMap<>();
-        for (Row row : rows) {
-            terms.putIfAbsent(row.code(), new OptionPanelModel.Terms(row.code(), row.call(), row.strike()));
-        }
-        OptionPanelEngine engine = new OptionPanelEngine(
-            List.of(new OptionPanelEngine.ChainSpec("al2610", terms, EXPIRY, SHFE_ALUMINIUM, 5_000)),
-            0.0,
-            Set.of(LocalDate.of(2026, 8, 24), LocalDate.of(2026, 8, 25), LocalDate.of(2026, 8, 26)),
-            rows.get(0).ts(), FIT_INTERVAL_MS, CenterStore.none());
+        OptionPanelEngine engine = new OptionPanelEngine(List.of(export.spec()), 0.0,
+            export.calendar(), rows.get(0).ts(), FIT_INTERVAL_MS, CenterStore.none());
         engine.onFeed(QuoteCenterFeed.State.UP, "", 1, rows.get(0).ts());
 
-        long frame = -1;
-        long lastPublish = rows.get(0).ts() - PUBLISH_MS;
-        int published = 0;
-        int fits = 0;
-        int normal = 0;
-        int gated = 0;
-        int shrunk = 0;
-        List<Double> improvement = new ArrayList<>();
-        double largestResidual = 0;
-        double atTheMoneyMin = Double.POSITIVE_INFINITY;
-        double atTheMoneyMax = 0;
-        long lastFitAt = Long.MIN_VALUE;
-        Map<String, Object> lastFit = null;
-
-        for (Row row : rows) {
-            if (row.frame() != frame) {
-                frame = row.frame();
-                if (row.ts() - lastPublish >= PUBLISH_MS) {
-                    lastPublish = row.ts();
-                    published++;
-                    List<Map<String, Object>> snapshot = engine.snapshot(row.ts());
-                    Map<String, Object> fit = fitOf(snapshot);
-                    if (fit != null && fit.get("atMs") != null
-                        && (Long) fit.get("atMs") != lastFitAt) {
-                        lastFitAt = (Long) fit.get("atMs");
-                        fits++;
-                        if (Boolean.TRUE.equals(fit.get("normal"))) normal++;
-                        if (Boolean.TRUE.equals(fit.get("residualOff"))) gated++;
-                        if ((Double) fit.get("alpha") < 1.0) shrunk++;
-                        double gain = residualGain(fit, snapshot);
-                        if (!Double.isNaN(gain)) improvement.add(gain);
-                        if (Boolean.TRUE.equals(fit.get("normal"))) {
-                            double[] r = (double[]) fit.get("raw");
-                            double[] i2 = (double[]) fit.get("instant");
-                            double maxDelta = 0;
-                            for (int k = 0; k < r.length; k++) {
-                                maxDelta = Math.max(maxDelta, Math.abs(i2[k] - r[k]));
-                            }
-                            largestResidual = Math.max(largestResidual, maxDelta);
-                            // the skeleton at the money must stay a vol, all day:
-                            // a warm-start drift would show up here first
-                            int atTheMoney = Math.abs(r.length / 2);
-                            atTheMoneyMin = Math.min(atTheMoneyMin, r[atTheMoney]);
-                            atTheMoneyMax = Math.max(atTheMoneyMax, r[atTheMoney]);
-                        }
-                        lastFit = fit;
-                    }
-                }
-                // the forward of this frame, as the futures mid it would be
-                engine.onQuote("al2610", quote(row.forward() - 0.5, row.forward() + 0.5,
-                    row.ts()), false, row.ts());
-            }
-            engine.onQuote(row.code(), quote(row.bid(), row.ask(), row.ts()), false, row.ts());
-        }
+        Seen seen = new Seen();
+        export.play(engine, PUBLISH_MS, (atMs, snapshot) -> seen.published(snapshot));
+        long frames = rows.get(rows.size() - 1).frame() + 1;
+        int published = seen.published;
+        int fits = seen.fits;
+        int normal = seen.normal;
+        int gated = seen.gated;
+        int shrunk = seen.shrunk;
+        List<Double> improvement = seen.improvement;
+        double largestResidual = seen.largestResidual;
+        double atTheMoneyMin = seen.atTheMoneyMin;
+        double atTheMoneyMax = seen.atTheMoneyMax;
+        Map<String, Object> lastFit = seen.lastFit;
 
         double medianGain = improvement.isEmpty() ? Double.NaN : median(improvement);
         double lowGain = improvement.isEmpty() ? Double.NaN : percentile(improvement, 0.10);
@@ -152,7 +120,7 @@ class InstantCurveReplayTest {
             "replay %s: %d quotes, %d frames, %d publishes, %d fits (%d normal, %d gated, "
                 + "%d shrunk)%n  residual gain median %.4f (p10 %.4f) vol, largest move %.4f vol, "
                 + "ATM skeleton %.3f..%.3f%n",
-            source.getFileName(), rows.size(), frame + 1, published, fits, normal, gated,
+            source.getFileName(), rows.size(), frames, published, fits, normal, gated,
             shrunk, medianGain, lowGain, largestResidual, atTheMoneyMin, atTheMoneyMax);
 
         assertTrue(fits >= 50, "too few curves: " + fits);
@@ -252,29 +220,5 @@ class InstantCurveReplayTest {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> fitOf(List<Map<String, Object>> snapshot) {
         return (Map<String, Object>) snapshot.get(0).get("fit");
-    }
-
-    private static OptionQuote quote(double bid, double ask, long atMs) {
-        return new OptionQuote(bid, 1, ask, 1, 0, 0, 0, 0, 0, atMs, 20260825, 0);
-    }
-
-    private static List<Row> read(Path source) throws IOException {
-        List<Row> rows = new ArrayList<>();
-        try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
-            String header = reader.readLine();
-            if (header == null) return rows;
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
-                if (parts.length != 9) continue;
-                String code = parts[3];
-                boolean call = parts[4].equals("C");
-                double strike = Double.parseDouble(parts[5]);
-                rows.add(new Row(Long.parseLong(parts[0]), Long.parseLong(parts[1]), code, call,
-                    strike, Double.parseDouble(parts[6]), Double.parseDouble(parts[7]),
-                    Double.parseDouble(parts[8])));
-            }
-        }
-        return rows;
     }
 }

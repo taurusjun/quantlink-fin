@@ -33,4 +33,10 @@ tasks.test {
     // the test skips itself, so an ordinary build stays self-contained
     systemProperty("panel.replay",
         providers.environmentVariable("QF_PANEL_REPLAY").orElse("").get())
+    // the multi-day centre replay: export in, one JSON line per centre minute out
+    systemProperty("panel.centerReplay",
+        providers.environmentVariable("QF_PANEL_CENTER_REPLAY").orElse("").get())
+    systemProperty("panel.centerReplayOut",
+        providers.environmentVariable("QF_PANEL_CENTER_REPLAY_OUT").orElse("").get())
+    maxHeapSize = "2g"
 }

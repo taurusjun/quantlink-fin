@@ -165,6 +165,17 @@ public final class OptionPanelEngine {
         final Map<String, OptionPanelModel.Row> rows = new HashMap<>();
         /** Contracts whose latest known state came from the Redis snapshot. */
         final Set<String> fromRedis = new HashSet<>();
+        /**
+         * The futures mid at the moment each option's current quote arrived.
+         * The centre values a quote against this forward, as the research does
+         * (each L1 row against its own F): a wing quote that has not ticked for
+         * minutes is the price of an older forward, and solving it against the
+         * current one would bend the wing by however far the futures moved.
+         * Kept in the order the contracts first quoted in the session, as the
+         * research's frame keeps its rows: when a strike's call and put merge,
+         * the merged point takes its log-moneyness from the first of them.
+         */
+        final Map<String, Double> quoteForwards = new LinkedHashMap<>();
         OptionQuoteBook book;
         /** Years to expiry the current vols were solved with. */
         double years;
@@ -183,6 +194,8 @@ public final class OptionPanelEngine {
         long centerFrameAt;
         /** What the centre showed after its last frame with data. */
         SurfaceCenter.View centerView;
+        /** The last centre frame's own curve; not published, read by the replay checks. */
+        CenterTrack.Outcome centerOutcome;
         long centerSavedBlock = Long.MIN_VALUE;
         // How the quote center's cached states compared with the Redis snapshot
         int kept;
@@ -321,6 +334,12 @@ public final class OptionPanelEngine {
         }
     }
 
+    /** The curve the centre took from its last minute frame of {@code chainId}, null before any. */
+    synchronized CenterTrack.Outcome centerOutcome(String chainId) {
+        Chain chain = chains.get(chainId);
+        return chain == null ? null : chain.centerOutcome;
+    }
+
     /** Writes every chain's centre; called when the engine is replaced or the process stops. */
     public synchronized void saveCenters() {
         for (Chain chain : chains.values()) {
@@ -367,6 +386,7 @@ public final class OptionPanelEngine {
             List<SmilePoint> points = framePoints(chain, day, gridMs);
             CenterTrack.Outcome outcome = chain.center.frame(at.toLocalDateTime(), gridMs, day,
                 ordinal, tau, points == null ? Double.NaN : forward(chain), points);
+            chain.centerOutcome = outcome;
             if (outcome.view() != null) {
                 chain.centerView = outcome.view();
                 dirty = true;
@@ -383,6 +403,12 @@ public final class OptionPanelEngine {
      * The grid frame's points, or null when the frame has no data: no book of
      * that trading day, no futures mid at most {@link #CENTER_MAX_FORWARD_AGE_MS}
      * old, or no option quoted yet.
+     *
+     * <p>Unlike the table and the display curve, which show every vol against
+     * the current forward and the configured rate, the centre solves each
+     * premium itself, at a zero rate and against {@link Chain#quoteForwards}:
+     * that is how the research's B1/B2 frames are built, and the centre's band
+     * is calibrated on those.</p>
      */
     private List<SmilePoint> framePoints(Chain chain, LocalDate day, long gridMs) {
         if (chain.book == null || !day.equals(chain.book.tradingDay())) return null;
@@ -393,7 +419,17 @@ public final class OptionPanelEngine {
             return null;
         }
         if (chain.rows.isEmpty()) return null;
-        return points(chain, forward, chain.years);
+        List<SmilePoints.RawQuote> quotes = new ArrayList<>(chain.quoteForwards.size());
+        for (Map.Entry<String, Double> entry : chain.quoteForwards.entrySet()) {
+            OptionPanelModel.Terms term = chain.spec.terms().get(entry.getKey());
+            OptionQuote quote = chain.book.quote(entry.getKey());
+            if (term == null || quote == null) continue;
+            quotes.add(new SmilePoints.RawQuote(term.call(), term.strike(),
+                quote.hasBid() ? quote.bid() : Double.NaN, quote.hasAsk() ? quote.ask() : Double.NaN,
+                entry.getValue()));
+        }
+        // zero rate and each quote's own forward, exactly as the research builds its frames
+        return SmilePoints.build(quotes, chain.years, forward, FitConfig.DEFAULT);
     }
 
     /** Refits the chains whose quotes moved and whose turn has come, within this cycle's budget. */
@@ -752,7 +788,11 @@ public final class OptionPanelEngine {
                 revalueChain(chain, nowMs);
                 chain.quotesChangedAt = nowMs;
             }
+            // quotes that arrived before any futures quote take the first forward seen
+            double mid = stored.mid();
+            if (mid > 0) chain.quoteForwards.replaceAll((id, f) -> f > 0 ? f : mid);
         } else {
+            chain.quoteForwards.put(instrumentId, forward(chain));
             OptionPanelModel.Terms term = chain.spec.terms().get(instrumentId);
             OptionPanelModel.Row row = chain.rows.get(instrumentId);
             if (result.pricesMoved() || row == null) {
@@ -783,6 +823,7 @@ public final class OptionPanelEngine {
     private void openBook(Chain chain, LocalDate tradingDay, long nowMs) {
         chain.book = OptionQuoteBook.empty(chain.spec.underlyingId(), tradingDay);
         chain.rows.clear();
+        chain.quoteForwards.clear();
         chain.years = productionTau(chain.spec.expiryDate(), tradingDay);
         chain.fit = null;
         chain.fitPrevious = null;
