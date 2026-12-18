@@ -109,25 +109,27 @@ $PSQL $DB -c "select underlying_id, min(tick_size), count(*) from instruments
               where instrument_type = 'OPTION' group by 1 order by 1"
 ```
 
-### 4.3 缺的链补一行
+### 4.3 缺的链补一行：`tools/db/seed-option-tick.sql`
 
-tick 值**按上期所该期权合约的“最小变动价位”填**，不要照抄别的品种；填错
-带宽地板就错。`id` 必须是交易所期权代码格式（如 `ag2702C11000`），面板靠它
-认出所属链。
+tick 值已经写在脚本里，不用自己查：来自交易所合约细则，并在研究仓
+（`option_market_making_bt` 的 `backtest/data.py`）用 Wind 期权收盘价的最小正变动
+逐品种核对过。脚本覆盖 ag 0.5、au 0.02、al 0.5、cu 2、zn 1、ni 0.5、ru 0.5、
+rb 0.5、sc 0.05；不在表里的品种脚本直接报错，不会猜。
+
+每条链只需要一个**真实挂牌的行权价**（行是真实合约，不是占位）。最简单的取法：
+先按第 6 节启动一次，面板页上这条链虽然中枢显示 UNSUPPORTED，T 型报价表照常
+列出行权价，随便取一个。然后：
 
 ```bash
-$PSQL $DB -c "
-insert into instruments (id, exchange, product, instrument_type, underlying_id,
-                         strike, call_put, multiplier, tick_size)
-values ('<链><C><行权价>', 'SHFE', '<品种>', 'OPTION', '<链>',
-        <行权价>, 'C', <合约乘数>, <期权最小变动价位>)
-on conflict (id) do update set tick_size = excluded.tick_size"
+$PSQL $DB -v chain=ag2702 -v strike=<页面上的一个行权价> -f tools/db/seed-option-tick.sql
+$PSQL $DB -v chain=au2702 -v strike=<...> -f tools/db/seed-option-tick.sql
+$PSQL $DB -v chain=al2702 -v strike=<...> -f tools/db/seed-option-tick.sql
 ```
 
-例：链 `ag2702`，取一个实际挂牌的行权价，`id` 写 `ag2702C11000`，
-`underlying_id` 写 `ag2702`。换月后新链要再补一行。
+每次输出一行 `ag2702C<行权价> | ag2702 | 0.500000` 即成功；可重复执行。
+补完重启面板，日志里不再出现 `no option tick_size for ...`。换月后新链再跑一次。
 
-也可以在前端“品种配置”页逐行新建，效果一样（“最小变动”现在必填）。
+也可以在前端“品种配置”页手工新建一行期权合约，效果一样（“最小变动”现在必填）。
 
 ---
 
