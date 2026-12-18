@@ -59,24 +59,24 @@ class DeploymentVersionConfigIT {
                 + "('" + STRATEGY_ID + "', 'v2', "
                 + "'{\"underlying\":\"au2612\",\"optionId\":\"au2612C920\"}'::jsonb, 'it')");
             statement.executeUpdate("INSERT INTO venue_configs (id, name, venue_type) "
-                + "VALUES ('IT-VENUE', 'it venue', 'SIM') ON CONFLICT (id) DO NOTHING");
+                + "VALUES ('IT-RUNNER-VENUE', 'it venue', 'SIM') ON CONFLICT (id) DO NOTHING");
             statement.executeUpdate("INSERT INTO accounts (id, name, venue_id) "
-                + "VALUES ('IT-ACCOUNT', 'it account', 'IT-VENUE') ON CONFLICT (id) DO NOTHING");
+                + "VALUES ('IT-RUNNER-ACCOUNT', 'it account', 'IT-RUNNER-VENUE') ON CONFLICT (id) DO NOTHING");
             statement.executeUpdate("INSERT INTO runtime_agents (agent_id, display_name, hostname) "
-                + "VALUES ('IT-AGENT', 'it agent', 'localhost') ON CONFLICT (agent_id) DO NOTHING");
+                + "VALUES ('IT-RUNNER-AGENT', 'it agent', 'localhost') ON CONFLICT (agent_id) DO NOTHING");
             statement.executeUpdate("INSERT INTO ors_instances (ors_id, agent_id, venue_id, "
                 + "account_id, adapter_kind, process_key, status, pid, fencing_token, "
                 + "order_channel, order_stream, cancel_channel, cancel_stream, "
                 + "update_channel, update_stream, trade_channel, trade_stream, "
                 + "md_channel, md_stream, config_hash) VALUES "
-                + "('IT-ORS', 'IT-AGENT', 'IT-VENUE', 'IT-ACCOUNT', 'SIM', 'it', 'RUNNING', 1, 7, "
+                + "('IT-RUNNER-ORS', 'IT-RUNNER-AGENT', 'IT-RUNNER-VENUE', 'IT-RUNNER-ACCOUNT', 'SIM', 'it', 'RUNNING', 1, 7, "
                 + "'aeron:ipc', 3140, 'aeron:ipc', 3141, 'aeron:ipc', 3142, "
                 + "'aeron:ipc', 3143, 'aeron:ipc', 1001, 'it')");
             statement.executeUpdate("INSERT INTO strategy_deployments (deployment_id, strategy_id, "
                 + "strategy_version, config_hash, target_agent_id, account_id, generation, "
                 + "desired_state, actual_state, status, requested_by, target_ors_id) VALUES "
-                + "(990001, '" + STRATEGY_ID + "', 'v2', 'it', 'IT-AGENT', 'IT-ACCOUNT', 2, "
-                + "'RUNNING', 'RUNNING', 'ACTIVE', 'it', 'IT-ORS')");
+                + "(990001, '" + STRATEGY_ID + "', 'v2', 'it', 'IT-RUNNER-AGENT', 'IT-RUNNER-ACCOUNT', 2, "
+                + "'RUNNING', 'RUNNING', 'ACTIVE', 'it', 'IT-RUNNER-ORS')");
         }
     }
 
@@ -92,10 +92,10 @@ class DeploymentVersionConfigIT {
             statement.executeUpdate("DELETE FROM strategy_deployments WHERE deployment_id = 990001");
             statement.executeUpdate("DELETE FROM strategy_versions WHERE strategy_id = '" + STRATEGY_ID + "'");
             statement.executeUpdate("DELETE FROM strategies WHERE id = '" + STRATEGY_ID + "'");
-            statement.executeUpdate("DELETE FROM ors_instances WHERE ors_id = 'IT-ORS'");
-            statement.executeUpdate("DELETE FROM runtime_agents WHERE agent_id = 'IT-AGENT'");
-            statement.executeUpdate("DELETE FROM accounts WHERE id = 'IT-ACCOUNT'");
-            statement.executeUpdate("DELETE FROM venue_configs WHERE id = 'IT-VENUE'");
+            statement.executeUpdate("DELETE FROM ors_instances WHERE ors_id = 'IT-RUNNER-ORS'");
+            statement.executeUpdate("DELETE FROM runtime_agents WHERE agent_id = 'IT-RUNNER-AGENT'");
+            statement.executeUpdate("DELETE FROM accounts WHERE id = 'IT-RUNNER-ACCOUNT'");
+            statement.executeUpdate("DELETE FROM venue_configs WHERE id = 'IT-RUNNER-VENUE'");
         }
     }
 
