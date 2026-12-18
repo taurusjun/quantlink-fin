@@ -39,8 +39,9 @@
         WHERE chain_id = #{chainId}
     </select>
 
-    <!-- An older copy never replaces a newer one: two panel processes, or a
-         delayed request, must not roll the centre back. -->
+    <!-- The last copy sent wins. One panel process owns a chain and sends its
+         copies one after another; saved_at is the sender's wall clock and only
+         labels the row, so a stepped clock cannot lock later copies out. -->
     <insert id="upsertCenterState">
         INSERT INTO option_panel_center_state (chain_id, algorithm, saved_at, received_at, state)
         VALUES (#{chainId}, #{algorithm}, #{savedAt}, now(), #{state}::jsonb)
@@ -49,7 +50,6 @@
             saved_at = EXCLUDED.saved_at,
             received_at = now(),
             state = EXCLUDED.state
-        WHERE option_panel_center_state.saved_at &lt;= EXCLUDED.saved_at
     </insert>
 
     <select id="findCenterState" resultType="java.lang.String">

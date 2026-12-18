@@ -232,11 +232,45 @@ public interface CenterStore {
     /**
      * The local files plus a backup copy in the live database. A save writes
      * the file at once and sends the copy from its own thread, so a slow or
-     * absent control plane never holds up the centre. A load takes whichever
-     * copy was saved last, and writes it to the file when that is the backup:
-     * a new host, or one whose disk was lost, starts from the database.
+     * absent control plane never holds up the centre. A load takes the copy
+     * whose centre has run further on the trading clock ({@link Progress}),
+     * the file on a tie, and writes the backup to the file when that is the
+     * one: a new host, or one whose disk was lost, starts from the database.
+     *
+     * <p>The wall-clock {@code savedAt} only labels a copy. It does not decide
+     * which one is newer: a host whose clock was stepped would otherwise keep
+     * restoring a stale copy stamped in its own future.</p>
      */
     final class Replicated implements CenterStore {
+        /**
+         * How far a copy's centre has run: the trading day and session second
+         * of its last update, then the number of frames its spread history
+         * holds. A copy with no centre yet comes before any copy with one.
+         */
+        record Progress(LocalDate day, double seconds, int frames) {
+            static Progress of(JsonNode root) {
+                JsonNode center = root.path("center");
+                int frames = root.path("spreads").size();
+                if (!center.isObject()) return new Progress(LocalDate.MIN, Double.NEGATIVE_INFINITY, frames);
+                LocalDate day;
+                try {
+                    day = LocalDate.parse(center.path("prevValidDay").asText());
+                } catch (RuntimeException ex) {
+                    day = LocalDate.MIN;
+                }
+                return new Progress(day, center.path("prevValidSeconds").asDouble(Double.NEGATIVE_INFINITY),
+                    frames);
+            }
+
+            boolean isAfter(Progress other) {
+                int byDay = day.compareTo(other.day);
+                if (byDay != 0) return byDay > 0;
+                int bySeconds = Double.compare(seconds, other.seconds);
+                if (bySeconds != 0) return bySeconds > 0;
+                return frames > other.frames;
+            }
+        }
+
         private static final ObjectMapper JSON = new ObjectMapper();
         /** Saves come every five minutes per chain; a queue this long only fills when the control plane is down. */
         private static final int QUEUE = 64;
@@ -269,11 +303,13 @@ public interface CenterStore {
             } catch (IOException | RuntimeException ex) {
                 System.out.println("[panel] centre backup of " + chainId + " not read: " + ex.getMessage());
             }
-            if (remote != null && (local == null
-                || remote.path("savedAt").asLong(0) > local.path("savedAt").asLong(0))) {
-                System.out.println("[panel] centre of " + chainId + " restored from the database backup");
-                files.write(chainId, remote);
-                return JsonFiles.decodeOrNull(remote, "backup of " + chainId);
+            if (remote != null && (local == null || Progress.of(remote).isAfter(Progress.of(local)))) {
+                CenterTrack.State restored = JsonFiles.decodeOrNull(remote, "backup of " + chainId);
+                if (restored != null) {
+                    System.out.println("[panel] centre of " + chainId + " restored from the database backup");
+                    files.write(chainId, remote);
+                    return restored;
+                }
             }
             return JsonFiles.decodeOrNull(local, files.file(chainId).toString());
         }
