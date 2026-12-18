@@ -27,23 +27,16 @@ import java.util.regex.Pattern;
  * showing GFEX's lc2701 after it had already expired.</p>
  *
  * <p>The master is the {@code tbinstrument_info} export: a pipe or comma
- * separated file with {@code instrument_id} and {@code expire_date} columns,
- * and {@code price_tick} for the options' minimum price change, which the quote
- * centre's band needs (one tick of premium is the narrowest band that means
- * anything).
+ * separated file with {@code instrument_id} and {@code expire_date} columns.
  * The panel reads it as a file, so no database credential enters the process.
  * When the file is absent or a product is missing from it, the caller falls back
  * to the calendar rule, which is right for SHFE.</p>
  */
 public final class InstrumentMaster {
     private static final Pattern MONTH = Pattern.compile("^[A-Za-z]+(\\d{3,4})");
-    /** An option code in any exchange's spelling: {@code ag2702C11000}, {@code i2511-C-620}. */
-    private static final Pattern OPTION = Pattern.compile("^[A-Za-z]+\\d{3,4}-?[CPcp]-?\\d");
 
     /** Expiry dates by product and month, e.g. {@code ag 2701 -> 2026-12-25}. */
     private final Map<String, Map<Integer, LocalDate>> byProduct = new HashMap<>();
-    /** The options' price tick by product and month, e.g. {@code au 2702 -> 0.02}. */
-    private final Map<String, Map<Integer, Double>> optionTicks = new HashMap<>();
 
     private InstrumentMaster() {
     }
@@ -67,7 +60,6 @@ public final class InstrumentMaster {
             int idAt = indexOf(columns, "instrument_id");
             int dateAt = indexOf(columns, "expire_date");
             int productAt = indexOf(columns, "product_id");
-            int tickAt = indexOf(columns, "price_tick");
             if (idAt < 0 || dateAt < 0) {
                 throw new IOException("instrument master has no instrument_id / expire_date: " + file);
             }
@@ -93,14 +85,6 @@ public final class InstrumentMaster {
                 master.byProduct
                     .computeIfAbsent(product, key -> new HashMap<>())
                     .merge(month, date, (left, right) -> left.isBefore(right) ? left : right);
-                double tick = tickAt >= 0 && cells.size() > tickAt ? tick(cells.get(tickAt)) : Double.NaN;
-                if (tick > 0 && OPTION.matcher(instrumentId).find()) {
-                    // every strike of a month trades on one tick; should two rows
-                    // disagree, the finer one keeps the band floor conservative
-                    master.optionTicks
-                        .computeIfAbsent(product, key -> new HashMap<>())
-                        .merge(month, tick, Math::min);
-                }
             }
         }
         return master;
@@ -146,21 +130,6 @@ public final class InstrumentMaster {
     public LocalDate expiry(String product, int month) {
         Map<Integer, LocalDate> months = byProduct.get(product);
         return months == null ? null : months.get(month);
-    }
-
-    /** The options' minimum price change of a product and month, or NaN when the master has none. */
-    public double optionTick(String product, int month) {
-        Map<Integer, Double> months = optionTicks.get(product);
-        Double tick = months == null ? null : months.get(month);
-        return tick == null ? Double.NaN : tick;
-    }
-
-    private static double tick(String cell) {
-        try {
-            return Double.parseDouble(cell.trim());
-        } catch (NumberFormatException ex) {
-            return Double.NaN;
-        }
     }
 
     /** How many products the master covers, for the startup log. */

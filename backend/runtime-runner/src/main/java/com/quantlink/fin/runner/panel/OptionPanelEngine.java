@@ -347,7 +347,7 @@ public final class OptionPanelEngine {
         String product = productOf(chain.spec.underlyingId());
         if (!(chain.spec.optionTick() > 0)) {
             chain.centerError = "no option price tick for " + chain.spec.underlyingId()
-                + " in the instrument master (price_tick)";
+                + " (instruments.tick_size of its options)";
             return;
         }
         try {

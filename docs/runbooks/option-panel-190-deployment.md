@@ -60,8 +60,9 @@ QF_CONTROL_PLANE_PASSWORD=
 
 # --- 到期日：交易所合约主数据导出 ---
 # dbtrade.tbinstrument_info 的导出（CSV 或竖线分隔）。面板从里面读 expire_date，
-# 因为各交易所到期规则不同，单一日历规则只对上期所成立；还读 price_tick（期权
-# 最小变动价位），中枢带宽的 tick 地板用它，缺了该链中枢为 UNSUPPORTED。
+# 因为各交易所到期规则不同，单一日历规则只对上期所成立。
+# 期权最小变动价位不从这里读：取 190 本地 instruments 表期权行的 tick_size，
+# 缺了该链中枢为 UNSUPPORTED。
 QF_PANEL_INSTRUMENT_MASTER=/var/lib/quantlink-fin/instrument_master.csv
 # 该文件的生成方式见 docs/runbooks/option-panel-expiry-data.md
 
@@ -123,9 +124,17 @@ Aeron 模式下链从 `GET /api/v1/instruments` 来。190 的
 190 上线前必须确认：
 
 ```sql
--- 190 的 PG
-select product, count(*) from instruments
-where instrument_type = 'OPTION' group by product order by 1;
+-- 190 的 PG：每个品种的期权行数与 tick_size（中枢带宽的 tick 地板）
+select product, tick_size, count(*) from instruments
+where instrument_type = 'OPTION' group by product, tick_size order by 1;
+```
+
+`tick_size` 必须是交易所公布的期权最小变动价位（以各交易所期权合约规则为准）。
+迁移 t065 之前新建的行若没给 tick，会是旧默认值 0.01，必须改正：
+
+```sql
+update instruments set tick_size = <交易所期权 tick>
+where instrument_type = 'OPTION' and product = '<品种>';
 ```
 
 每个要显示的品种都应有期权行。若没有，需要先同步合约主数据
@@ -277,8 +286,7 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
    权威值是 `tbinstrument_info.expire_date`。
 
    面板通过 `QF_PANEL_INSTRUMENT_MASTER` 读这个导出（CSV/竖线分隔均可），
-   需要的列：`instrument_id`、`expire_date`、`price_tick`，以及 `product_id`。
-   `price_tick` 只在 `tbinstrument_info` 里有，Wind 表（RDS）没有期权 tick。
+   需要的列：`instrument_id`、`expire_date`，以及 `product_id`。
    **未配置或读不到时回退到日历规则**，此时非 SHFE 品种的到期日仍然不准。
    190 上要专门放一份并定期更新。**具体的数据来源与定时任务配置见
    `docs/runbooks/option-panel-expiry-data.md`**，两条路径（Wind 表 / dbtrade）

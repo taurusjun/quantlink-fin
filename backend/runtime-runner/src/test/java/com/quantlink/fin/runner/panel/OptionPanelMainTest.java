@@ -64,6 +64,30 @@ class OptionPanelMainTest {
     }
 
     @Test
+    void theOptionTickComesFromTheInstrumentsTableTickSize() {
+        Map<String, Double> ticks = OptionPanelMain.optionTicks(List.of(
+            instrument("au2702C600", 0.02),
+            instrument("au2702P600", 0.02),
+            // the futures row has its own, coarser tick: it is not the options'
+            instrument("au2702", 0.05),
+            instrument("i2511-C-620", 0.1),
+            instrument("SR701C5000", 0.5),
+            // a row without a tick is not counted, so the month has none
+            instrument("ag2702C11000", null)));
+        assertEquals(0.02, ticks.get("au2702"));
+        assertEquals(0.1, ticks.get("i2511"));
+        assertEquals(0.5, ticks.get("sr701"), "keyed on the lower-cased underlying");
+        assertFalse(ticks.containsKey("ag2702"));
+    }
+
+    private static Map<String, Object> instrument(String id, Double tickSize) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id);
+        if (tickSize != null) row.put("tick_size", tickSize);
+        return row;
+    }
+
+    @Test
     void aChainIsItsFuturesAndItsOptionsOfTheSameMonth() throws Exception {
         List<OptionPanelMain.ChainSpec> chains = OptionPanelMain.chainSpecs(snapshot(
             "ag2702", future(),

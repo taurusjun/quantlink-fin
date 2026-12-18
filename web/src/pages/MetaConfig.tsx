@@ -63,7 +63,7 @@ const EMPTY = {
   strike: '',
   callPut: '',
   multiplier: '1',
-  tickSize: '0.01',
+  tickSize: '',
   lotSize: '1',
   active: true,
 }
@@ -126,6 +126,10 @@ export default function MetaConfig() {
       setError('品种代码必填')
       return
     }
+    if (!(Number(form.tickSize) > 0)) {
+      setError('最小变动必填，且须大于 0')
+      return
+    }
     const payload = {
       id: form.id.trim(),
       exchange: form.exchange.trim(),
@@ -136,7 +140,7 @@ export default function MetaConfig() {
       strike: form.strike === '' ? null : Number(form.strike),
       callPut: form.callPut || null,
       multiplier: Number(form.multiplier) || 1,
-      tickSize: Number(form.tickSize) || 0.01,
+      tickSize: Number(form.tickSize),
       lotSize: Number(form.lotSize) || 1,
       active: form.active,
     }

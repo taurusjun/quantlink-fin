@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,8 +34,8 @@ class SchemaIntegrationTest {
 
             String[] statements = {
                 "INSERT INTO accounts (id, name) VALUES ('A1', 'account 1')",
-                "INSERT INTO instruments (id, exchange, product, instrument_type) "
-                    + "VALUES ('ag2612', 'SHFE', 'ag', 'FUTURE')",
+                "INSERT INTO instruments (id, exchange, product, instrument_type, tick_size) "
+                    + "VALUES ('ag2612', 'SHFE', 'ag', 'FUTURE', 1)",
                 "INSERT INTO orders (client_order_id, account_id, instrument_id, "
                     + "side, price, qty, trading_day) "
                     + "VALUES (1, 'A1', 'ag2612', 'B', 100, 1, '2026-11-09')",
@@ -87,7 +88,7 @@ class SchemaIntegrationTest {
                 statement.execute("INSERT INTO strategy_versions "
                     + "(strategy_id, version, config_json, created_by) "
                     + "VALUES ('S1', 'v1', '{}'::jsonb, 'test')");
-                assertThrows(java.sql.SQLException.class, () -> statement.execute(
+                assertThrows(SQLException.class, () -> statement.execute(
                     "INSERT INTO strategy_versions "
                         + "(strategy_id, version, config_json, created_by) "
                         + "VALUES ('S1', 'v1', '{}'::jsonb, 'test')"));

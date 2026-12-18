@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS instruments (
     strike          NUMERIC(20, 6),
     call_put        CHAR(1),
     multiplier      INTEGER NOT NULL DEFAULT 1,
-    tick_size       NUMERIC(20, 6) NOT NULL DEFAULT 0.01,
+    tick_size       NUMERIC(20, 6) NOT NULL CHECK (tick_size > 0),
     lot_size        INTEGER NOT NULL DEFAULT 1,
     active          BOOLEAN NOT NULL DEFAULT TRUE
 );

@@ -57,26 +57,6 @@ class InstrumentMasterTest {
     }
 
     @Test
-    void theOptionTickIsReadPerProductAndMonth() throws Exception {
-        InstrumentMaster master = loadText(
-            "trading_day,instrument_id,exchange_id,product_id,product_class,expire_date,strike_price,options_type,price_tick\n"
-                + "2026-12-02,au2702C600,SHFE,au_o,2,2027-01-25,600,1,0.02\n"
-                + "2026-12-02,au2702P600,SHFE,au_p,2,2027-01-25,600,2,0.02\n"
-                // the futures row has its own, coarser tick: it is not the options'
-                + "2026-12-02,au2702,SHFE,au,1,2027-02-15,0,,0.05\n"
-                + "2026-12-02,i2511-C-620,DCE,i_o,2,2026-12-16,620,1,0.1\n");
-        assertEquals(0.02, master.optionTick("au", 2702));
-        assertEquals(0.1, master.optionTick("i", 2511));
-        assertTrue(Double.isNaN(master.optionTick("ag", 2702)), "a month the master does not list");
-    }
-
-    @Test
-    void anExportWithoutPriceTickHasNoOptionTick() throws Exception {
-        InstrumentMaster master = loadRows("2026-12-02,ag2701C10000,SHFE,ag_o,2,2026-12-25,10000,1");
-        assertTrue(Double.isNaN(master.optionTick("ag", 2701)));
-    }
-
-    @Test
     void theSameMonthIsOneDateNoMatterHowManyStrikes() throws Exception {
         InstrumentMaster master = loadRows(
             "2026-12-02,ag2701C10000,SHFE,ag_o,2,2026-12-25,10000,1",

@@ -464,6 +464,7 @@ public final class OptionPanelMain {
      */
     private List<Chain> chainsFromMaster() throws IOException, InterruptedException {
         List<Map<String, Object>> instruments = controlPlane.instruments();
+        Map<String, Double> ticks = optionTicks(instruments);
         Map<String, Set<Integer>> products = new LinkedHashMap<>();
         Map<String, Map<String, OptionPanelModel.Terms>> termsByUnderlying = new LinkedHashMap<>();
         for (Map<String, Object> row : instruments) {
@@ -492,7 +493,7 @@ public final class OptionPanelMain {
             // the nearest month the master still lists options for
             List<Integer> months = new ArrayList<>(entry.getValue());
             Collections.sort(months);
-            Chain built = chainFromMaster(entry.getKey(), months, termsByUnderlying, today);
+            Chain built = chainFromMaster(entry.getKey(), months, termsByUnderlying, ticks, today);
             if (built != null) out.add(built);
         }
         if (out.isEmpty()) {
@@ -503,7 +504,7 @@ public final class OptionPanelMain {
 
     private Chain chainFromMaster(String product, List<Integer> months,
                                   Map<String, Map<String, OptionPanelModel.Terms>> terms,
-                                  LocalDate today) throws IOException, InterruptedException {
+                                  Map<String, Double> ticks, LocalDate today) throws IOException, InterruptedException {
         for (int month : months) {
             String underlyingId = product + month;
             // the master may spell the product in the exchange's case
@@ -522,7 +523,7 @@ public final class OptionPanelMain {
             if (phases.isEmpty()) continue;
             OptionPanelEngine.ChainSpec spec = new OptionPanelEngine.ChainSpec(
                 underlyingId, new LinkedHashMap<>(found), expiry, phases, settings.feedLossMs(),
-                optionTick(underlyingId));
+                optionTick(underlyingId, ticks));
             System.out.println("[panel] chain " + underlyingId + " options " + found.size()
                 + " expiry " + expiry + " phases " + phases.size() + " (instrument master)");
             return new Chain(spec);
@@ -690,6 +691,7 @@ public final class OptionPanelMain {
             }
             throw (IOException) cause;
         }
+        Map<String, Double> ticks = optionTicks(controlPlane.instruments());
         List<Chain> out = new ArrayList<>();
         for (ChainSpec draft : drafts) {
             List<TradingSessions.Phase> phases = controlPlane.phases(draft.spec().underlyingId());
@@ -698,7 +700,7 @@ public final class OptionPanelMain {
             }
             OptionPanelEngine.ChainSpec spec = new OptionPanelEngine.ChainSpec(
                 draft.spec().underlyingId(), draft.spec().terms(), draft.expiry(), phases,
-                settings.feedLossMs(), optionTick(draft.spec().underlyingId()));
+                settings.feedLossMs(), optionTick(draft.spec().underlyingId(), ticks));
             out.add(new Chain(spec));
             System.out.println("[panel] chain " + spec.underlyingId() + " options "
                 + spec.terms().size() + " expiry " + spec.expiryDate() + " phases " + phases.size());
@@ -849,17 +851,34 @@ public final class OptionPanelMain {
     }
 
     /**
-     * The options' price tick of a chain, from the instrument master's
-     * {@code price_tick}; NaN without a master or a row for that month, and the
-     * chain then shows no centre rather than a band on a guessed tick.
+     * The options' price tick of every underlying, from the {@code tick_size}
+     * of its option rows in the instruments table, keyed on the lower-cased
+     * underlying ({@code ag2702}). Every strike of a month trades on one tick;
+     * should two rows disagree, the finer one keeps the band floor conservative.
+     * A row without a positive tick is not counted.
      */
-    private double optionTick(String underlyingId) {
-        Matcher futures = FUTURES.matcher(underlyingId);
-        if (master == null || !futures.matches()) return Double.NaN;
-        double tick = master.optionTick(futures.group(1).toLowerCase(Locale.ROOT), monthOf(futures.group(2)));
-        if (!(tick > 0)) {
-            System.out.println("[panel] no option price tick for " + underlyingId
-                + " in the instrument master; its centre stays off");
+    static Map<String, Double> optionTicks(List<Map<String, Object>> instruments) {
+        Map<String, Double> out = new HashMap<>();
+        for (Map<String, Object> row : instruments) {
+            Matcher option = OPTION.matcher(String.valueOf(row.get("id")));
+            if (!option.matches()) continue;
+            double tick = number(row.get("tick_size"));
+            if (!(tick > 0)) continue;
+            out.merge(underlyingOf(option).toLowerCase(Locale.ROOT), tick, Math::min);
+        }
+        return out;
+    }
+
+    /**
+     * The options' price tick of a chain; NaN when the instruments table has
+     * none, and the chain then shows no centre rather than a band on a guessed tick.
+     */
+    private static double optionTick(String underlyingId, Map<String, Double> ticks) {
+        Double tick = ticks.get(underlyingId.toLowerCase(Locale.ROOT));
+        if (tick == null) {
+            System.out.println("[panel] no option tick_size for " + underlyingId
+                + " in the instruments table; its centre stays off");
+            return Double.NaN;
         }
         return tick;
     }
@@ -966,7 +985,7 @@ public final class OptionPanelMain {
             for (JsonNode row : body) {
                 Map<String, Object> view = new LinkedHashMap<>();
                 for (String field : List.of("id", "exchange", "product", "instrument_type",
-                    "underlying_id", "expiry", "strike", "call_put", "active")) {
+                    "underlying_id", "expiry", "strike", "call_put", "tick_size", "active")) {
                     JsonNode value = row.path(field);
                     if (value.isMissingNode() || value.isNull()) continue;
                     view.put(field, value.isNumber() ? value.numberValue() : value.asText());

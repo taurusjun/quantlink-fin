@@ -781,7 +781,7 @@ class OptionPanelEngineTest {
             0.02, Set.of(LocalDate.of(2026, 12, 8)), T0);
         Map<String, Object> center = center(chain(engine.snapshot(T0)));
         assertEquals("UNSUPPORTED", center.get("status"), "no band on a guessed tick");
-        assertTrue(String.valueOf(center.get("error")).contains("price_tick"), String.valueOf(center.get("error")));
+        assertTrue(String.valueOf(center.get("error")).contains("tick_size"), String.valueOf(center.get("error")));
     }
 
     @Test

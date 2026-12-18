@@ -14,7 +14,7 @@ for name in \
   t053-position-ledger \
   t062-vol-desk \
   t063-option-panel \
-  t064-option-panel-center; do
+  t064-option-panel-center t065-instrument-tick-required; do
   psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" \
     -f "$ROOT/tools/db/migrate-$name.sql" >/dev/null
 done

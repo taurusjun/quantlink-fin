@@ -49,6 +49,9 @@ public class InstrumentController {
     public Map<String, Object> create(@RequestBody InstrumentRequest request) {
         String id = requireId(request.id());
         String type = normalizeType(request.instrumentType());
+        // No default tick: a guessed one is silently wrong for every consumer
+        // (order rounding, the option panel's band floor).
+        double tickSize = requireTick(request.tickSize());
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", id);
         row.put("exchange", value(request.exchange(), "SHFE"));
@@ -59,7 +62,7 @@ public class InstrumentController {
         row.put("strike", request.strike());
         row.put("callPut", normalizeCallPut(request.callPut()));
         row.put("multiplier", intValue(request.multiplier(), 1));
-        row.put("tickSize", doubleValue(request.tickSize(), 0.01));
+        row.put("tickSize", tickSize);
         row.put("lotSize", intValue(request.lotSize(), 1));
         row.put("active", request.active() == null || request.active());
         try {
@@ -82,7 +85,7 @@ public class InstrumentController {
         row.put("strike", request.strike());
         row.put("callPut", request.callPut() == null ? null : normalizeCallPut(request.callPut()));
         row.put("multiplier", request.multiplier());
-        row.put("tickSize", request.tickSize());
+        row.put("tickSize", request.tickSize() == null ? null : requireTick(request.tickSize()));
         row.put("lotSize", request.lotSize());
         row.put("active", request.active());
         int updated = mapper.update(row);
@@ -124,7 +127,11 @@ public class InstrumentController {
         return value == null ? fallback : value;
     }
 
-    private static double doubleValue(Double value, double fallback) {
-        return value == null ? fallback : value;
+    private static double requireTick(Double tickSize) {
+        if (tickSize == null || !(tickSize > 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "tickSize is required and must be positive");
+        }
+        return tickSize;
     }
 }
