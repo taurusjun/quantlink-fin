@@ -50,3 +50,13 @@ tasks.register<JavaExec>("centerWarmup") {
     mainClass.set("com.quantlink.fin.runner.panel.CenterWarmupMain")
     maxHeapSize = "2g"
 }
+
+// Capacity check of the panel on historical quotes of every exported chain (PanelStressMain):
+//   ./gradlew :backend:runtime-runner:panelStress --args="<root> 20261103,20261104,20261105 --speed 10"
+tasks.register<JavaExec>("panelStress") {
+    group = "verification"
+    description = "Replays every exported chain through one panel engine and measures the threads (PanelStressMain)"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.quantlink.fin.runner.panel.PanelStressMain")
+    maxHeapSize = "3g"
+}

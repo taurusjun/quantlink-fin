@@ -43,6 +43,23 @@ record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
     }
 
     static ReplayExport read(Path csv) throws IOException {
+        ReplayExport meta = readMeta(csv);
+        List<Row> rows = new ArrayList<>();
+        // a few hundred codes repeat over millions of rows; keep one copy of each
+        Map<String, String> codes = new HashMap<>();
+        try (BufferedReader reader = Files.newBufferedReader(csv, StandardCharsets.UTF_8)) {
+            String line = reader.readLine();
+            while ((line = reader.readLine()) != null) {
+                Row row = parse(line, codes);
+                if (row != null) rows.add(row);
+            }
+        }
+        return new ReplayExport(meta.chainId(), meta.expiry(), meta.calendar(), meta.phases(),
+            meta.optionTick(), rows);
+    }
+
+    /** The export's chain facts without its rows, for a reader that streams them. */
+    static ReplayExport readMeta(Path csv) throws IOException {
         Path metaPath = csv.resolveSibling(csv.getFileName() + ".meta.json");
         JsonNode meta = JSON.readTree(metaPath.toFile());
         Set<LocalDate> calendar = new LinkedHashSet<>();
@@ -53,23 +70,19 @@ record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
                 LocalTime.parse(phase.path("start").asText()), LocalTime.parse(phase.path("end").asText()),
                 phase.path("tradable").asBoolean()));
         }
-        List<Row> rows = new ArrayList<>();
-        // a few hundred codes repeat over millions of rows; keep one copy of each
-        Map<String, String> codes = new HashMap<>();
-        try (BufferedReader reader = Files.newBufferedReader(csv, StandardCharsets.UTF_8)) {
-            String line = reader.readLine();
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split(",");
-                if (parts.length != 9) continue;
-                rows.add(new Row(Long.parseLong(parts[0]), Long.parseLong(parts[1]),
-                    Integer.parseInt(parts[2]), codes.computeIfAbsent(parts[3], code -> code),
-                    parts[4].equals("C"),
-                    Double.parseDouble(parts[5]), Double.parseDouble(parts[6]),
-                    Double.parseDouble(parts[7]), Double.parseDouble(parts[8])));
-            }
-        }
         return new ReplayExport(meta.path("chainId").asText(), LocalDate.parse(meta.path("expiry").asText()),
-            calendar, phases, meta.path("optionTick").asDouble(Double.NaN), rows);
+            calendar, phases, meta.path("optionTick").asDouble(Double.NaN), List.of());
+    }
+
+    /** One CSV line of an export, or null for a malformed one; {@code codes} interns the contract codes. */
+    static Row parse(String line, Map<String, String> codes) {
+        String[] parts = line.split(",");
+        if (parts.length != 9) return null;
+        return new Row(Long.parseLong(parts[0]), Long.parseLong(parts[1]),
+            Integer.parseInt(parts[2]), codes.computeIfAbsent(parts[3], code -> code),
+            parts[4].equals("C"),
+            Double.parseDouble(parts[5]), Double.parseDouble(parts[6]),
+            Double.parseDouble(parts[7]), Double.parseDouble(parts[8]));
     }
 
     /** Every option the export quotes, as the chain's terms. */
@@ -145,7 +158,7 @@ record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
         void published(long atMs, List<Map<String, Object>> snapshot);
     }
 
-    private static OptionQuote quote(double bid, double ask, long atMs, int tradingDay) {
+    static OptionQuote quote(double bid, double ask, long atMs, int tradingDay) {
         return new OptionQuote(bid, 1, ask, 1, 0, 0, 0, 0, 0, atMs, tradingDay, 0);
     }
 }
