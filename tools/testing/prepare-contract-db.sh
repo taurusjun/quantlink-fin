@@ -29,16 +29,22 @@ psql -q -v ON_ERROR_STOP=1 "$@" -d postgres \
 
 psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" -f "$ROOT/tools/db/schema-shadow.sql" >/dev/null
 for name in \
-  t037-strategy-center-v2 \
   t046-strategy-center-v2-safe \
   t050-trade-dlq \
   t051-book-id-unify \
   t053-position-ledger \
   t054-fee-offset-model \
   t055-version-config-snapshot \
-  t057-alert-reason-code; do
+  t057-alert-reason-code \
+  t062-vol-desk \
+  t063-option-panel \
+  t064-option-panel-center \
+  t065-instrument-tick-required \
+  t066-trade-id-per-day; do
   psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" \
     -f "$ROOT/tools/db/migrate-$name.sql" >/dev/null
 done
+# the indicator catalog (doc 27): strategy_indicator_binding and friends
+psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" -f "$ROOT/tools/db/schema-indicator-v2.sql" >/dev/null
 
 echo "contract database ready: $DB"

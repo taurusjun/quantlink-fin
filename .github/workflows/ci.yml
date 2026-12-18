@@ -50,18 +50,16 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
     steps:
       - uses: actions/checkout@v4
+      # pnpm workspace: the lockfile and packageManager are at the repo root
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run build
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm web:build
 
   sbe:
     runs-on: ubuntu-latest
@@ -73,7 +71,7 @@ jobs:
           java-version: '25'
           cache: gradle
       - name: SBE codec generation
-        run: ./gradlew :backend:sbe:build
+        run: ./gradlew :backend:shared:sbe:build
 
   visual-layout:
     runs-on: ubuntu-latest
