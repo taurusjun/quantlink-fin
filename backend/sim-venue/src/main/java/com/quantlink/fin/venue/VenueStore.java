@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,6 +27,8 @@ import java.util.List;
 public final class VenueStore {
     private static final ObjectMapper JSON = new ObjectMapper()
         .enable(SerializationFeature.INDENT_OUTPUT);
+    /** One journal entry per line: compact, so no platform line separator gets inside it. */
+    private static final ObjectMapper LINE = new ObjectMapper();
 
     private final Path snapshotFile;
     private final Path journalFile;
@@ -88,10 +91,9 @@ public final class VenueStore {
         }
         if (journalFile != null) {
             Files.createDirectories(journalFile.toAbsolutePath().getParent());
-            String line = JSON.writeValueAsString(snapshot).replace("\n", "") + "\n";
+            String line = LINE.writeValueAsString(snapshot) + "\n";
             Files.writeString(journalFile, line, StandardCharsets.UTF_8,
-                java.nio.file.StandardOpenOption.CREATE,
-                java.nio.file.StandardOpenOption.APPEND);
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         }
     }
 
