@@ -123,7 +123,6 @@ public class OptionPanelController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "state is not serializable");
         }
         int stored = mapper.upsertCenterState(chainId, algorithm, Instant.ofEpochMilli(savedAt.longValue()), json);
-        // zero rows: a newer copy is already there, which is not an error
         return Map.of("stored", stored > 0, "chainId", chainId);
     }
 

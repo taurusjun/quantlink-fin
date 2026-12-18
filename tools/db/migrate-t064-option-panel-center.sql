@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS option_panel_center_state (
     chain_id     TEXT PRIMARY KEY,
     -- the centre definition the state belongs to; another one is not restored
     algorithm    TEXT NOT NULL,
-    -- when the runtime saved it; an older copy never replaces a newer one
+    -- the runtime's wall clock when it saved; a label, not an ordering
     saved_at     TIMESTAMPTZ NOT NULL,
     received_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     state        JSONB NOT NULL

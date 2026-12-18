@@ -145,16 +145,6 @@ class OptionPanelControllerTest {
     }
 
     @Test
-    void anOlderCentreBackupIsNotAnError() {
-        Map<String, Object> state = new LinkedHashMap<>();
-        state.put("algorithm", "scheme-d-center-m17");
-        state.put("savedAt", 1L);
-        when(mapper.upsertCenterState(eq("ag2702"), anyString(), eq(Instant.ofEpochMilli(1L)), anyString()))
-            .thenReturn(0);
-        assertEquals(Map.of("stored", false, "chainId", "ag2702"), controller.backupCenter("ag2702", state));
-    }
-
-    @Test
     void aCentreBackupNeedsItsAlgorithmAndTime() {
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
             () -> controller.backupCenter("ag2702", Map.of("product", "ag")));
