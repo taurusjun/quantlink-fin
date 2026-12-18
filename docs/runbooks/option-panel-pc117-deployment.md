@@ -27,6 +27,8 @@ pc117
 | 中枢状态持久化 | 本地文件 `QF_PANEL_CENTER_DIR/center-<链>.json` + 控制面库表 `option_panel_center_state`（迁移 t064） |
 | 期权最小价位 | 改读控制面 `/api/v1/instruments` 中该链期权行的 `tick_size`；**没有就该链中枢 UNSUPPORTED** |
 | `instruments.tick_size` 不再有默认值 | 迁移 t065；新建合约必须填 tick |
+| `trades` 去掉 trade_id 全局唯一索引 | 迁移 t066；CTP TradeID 每日重置，旧索引会让次日同号成交写库失败 |
+| Windows 上的两处文件写入 | SimVenue 状态日志每行都读不回来、指标引擎 apply-cut 写盘报 AccessDenied，均已修 |
 
 ---
 
@@ -46,7 +48,7 @@ cd <pc117 上的仓库目录>
 git fetch gitee
 git checkout main
 git pull --ff-only gitee main
-git log --oneline -1          # 应不早于 a037e7d
+git log --oneline -1          # 应不早于本文档所在的提交
 
 ./gradlew :backend:runtime-runner:installDist :backend:control-plane:bootJar --offline
 cd web && npx vite build && cd ..
@@ -56,7 +58,7 @@ cd web && npx vite build && cd ..
 
 ---
 
-## 3. 数据库迁移（t064、t065）
+## 3. 数据库迁移（t064、t065、t066）
 
 便携 PG 先起来（见 environments 文档 §6 第 1 步），然后：
 
@@ -69,13 +71,15 @@ $PSQL $DB -c "select count(*) from instruments where tick_size is null or tick_s
 
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t064-option-panel-center.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t065-instrument-tick-required.sql
+$PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t066-trade-id-per-day.sql
 
 # 验收
 $PSQL $DB -c "\d option_panel_center_state"
 $PSQL $DB -c "select conname from pg_constraint where conname = 'instruments_tick_size_positive'"
+$PSQL $DB -c "select indexname from pg_indexes where indexname = 'uq_trades_trade_id'"   # 应为 0 行
 ```
 
-两个迁移都可以重复执行。第一条查询不是 0 时，先把那些行的 `tick_size` 改成
+三个迁移都可以重复执行。第一条查询不是 0 时，先把那些行的 `tick_size` 改成
 正确值再执行 t065。
 
 > 便携 PG 的数据目录在 `%LOCALAPPDATA%\Temp` 下，12-11 关机时损坏过一次。
@@ -237,6 +241,7 @@ git checkout 34c532a          # 中枢之前的提交
 
 t064 只新增一张表，留着不影响旧版本。t065 只去掉 `tick_size` 的默认值并要求 > 0；
 旧版控制面新建合约不传 tick 时会自己填 0.01，回滚期间新建合约要手动填正确的 tick。
+t066 删掉的 trade_id 全局唯一索引是错的，回滚时不要加回来。
 
 ---
 

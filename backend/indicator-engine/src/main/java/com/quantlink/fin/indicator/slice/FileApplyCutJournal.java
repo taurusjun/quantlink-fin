@@ -3,6 +3,7 @@ package com.quantlink.fin.indicator.slice;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -15,6 +16,9 @@ import java.util.Optional;
  * can replace it with a segmented WAL without changing the ApplyCut contract.
  */
 public final class FileApplyCutJournal implements ApplyCutSink, AutoCloseable {
+    private static final boolean WINDOWS =
+        System.getProperty("os.name", "").startsWith("Windows");
+
     private final Path directory;
 
     public FileApplyCutJournal(Path directory) throws IOException {
@@ -37,12 +41,17 @@ public final class FileApplyCutJournal implements ApplyCutSink, AutoCloseable {
         Path tmp = directory.resolve(cut.applyId() + ".applycut.tmp");
         try (FileChannel channel = FileChannel.open(tmp,
             StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-            channel.write(ByteBuffer.wrap(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            channel.write(ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)));
             channel.force(true);
         }
         Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        try (FileChannel dir = FileChannel.open(directory, StandardOpenOption.READ)) {
-            dir.force(true);
+        if (!WINDOWS) {
+            // POSIX: the rename is durable only once the directory entry is synced.
+            // Windows cannot open a directory as a channel (AccessDeniedException);
+            // there MoveFileEx with ATOMIC_MOVE is the commit point.
+            try (FileChannel dir = FileChannel.open(directory, StandardOpenOption.READ)) {
+                dir.force(true);
+            }
         }
     }
 
