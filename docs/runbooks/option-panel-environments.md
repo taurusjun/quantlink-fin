@@ -6,6 +6,9 @@
 面板的代码与数据契约见 `docs/architecture/29-实时期权行情面板与异步曲面设计.md`，
 本文只讲环境怎么配、部署在哪里、缺什么。
 
+> 升级到带报价中枢的版本（迁移 t064/t065、期权 tick、中枢状态目录）的逐步操作见
+> `docs/runbooks/option-panel-pc117-deployment.md`。
+
 ---
 
 ## 1. 组件与依赖关系

@@ -1,0 +1,251 @@
+# 期权面板：pc117 实盘部署（报价中枢 m17）
+
+本文是在 **pc117（`10.21.79.117`，Windows，Git Bash）** 上把期权面板升级到
+带报价中枢的版本、并接实盘行情测试的操作步骤。按顺序执行即可。
+
+pc117 现有环境（行情源、便携 PG、控制面端口）见
+`docs/runbooks/option-panel-environments.md`；中枢算法见
+`docs/architecture/31-报价中枢与带宽.md`。
+
+```text
+pc117
+├── 行情：Redis 10.21.77.240:9379（首屏） + 行情服务 ws://10.21.77.240:11201（逐笔）
+├── OptionPanelMain   算 IV、即时曲线、中枢；中枢状态写本地文件
+├── 控制面 :8080      存快照、转发 /ws/market；保存中枢备份
+└── 便携 PG 127.0.0.1:55432/quantlink_fin_shadow
+```
+
+面板不读 ClickHouse：首屏从 Redis 取，之后从行情服务收逐笔。
+
+---
+
+## 0. 这次升级改了什么（与 12-14 那版相比）
+
+| 项 | 影响 |
+|---|---|
+| 报价中枢 + 带宽 θc（研究仓 m17） | 页面多一条中枢线和 ±θc 虚线；面板多一个 `qf-panel-center` 线程 |
+| 中枢状态持久化 | 本地文件 `QF_PANEL_CENTER_DIR/center-<链>.json` + 控制面库表 `option_panel_center_state`（迁移 t064） |
+| 期权最小价位 | 改读控制面 `/api/v1/instruments` 中该链期权行的 `tick_size`；**没有就该链中枢 UNSUPPORTED** |
+| `instruments.tick_size` 不再有默认值 | 迁移 t065；新建合约必须填 tick |
+
+---
+
+## 1. 停掉正在运行的面板
+
+在运行面板的终端里按 **Ctrl+C**。正常退出会触发关闭钩子把中枢写盘；不要用
+任务管理器强杀（强杀会丢最近最多 5 分钟的中枢）。
+
+控制面也要停：新 jar 才有中枢备份接口和 tick 校验。
+
+---
+
+## 2. 拉代码并构建
+
+```bash
+cd <pc117 上的仓库目录>
+git fetch gitee
+git checkout main
+git pull --ff-only gitee main
+git log --oneline -1          # 应不早于 a037e7d
+
+./gradlew :backend:runtime-runner:installDist :backend:control-plane:bootJar --offline
+cd web && npx vite build && cd ..
+```
+
+`--offline` 失败（缺依赖）就去掉它重跑一次。
+
+---
+
+## 3. 数据库迁移（t064、t065）
+
+便携 PG 先起来（见 environments 文档 §6 第 1 步），然后：
+
+```bash
+PSQL="$LOCALAPPDATA/Temp/qf-pg/bin/psql.exe"
+DB="-h 127.0.0.1 -p 55432 -U postgres -d quantlink_fin_shadow"
+
+# t065 会给 tick_size 加 > 0 约束；先确认没有违规行（应为 0）
+$PSQL $DB -c "select count(*) from instruments where tick_size is null or tick_size <= 0"
+
+$PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t064-option-panel-center.sql
+$PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t065-instrument-tick-required.sql
+
+# 验收
+$PSQL $DB -c "\d option_panel_center_state"
+$PSQL $DB -c "select conname from pg_constraint where conname = 'instruments_tick_size_positive'"
+```
+
+两个迁移都可以重复执行。第一条查询不是 0 时，先把那些行的 `tick_size` 改成
+正确值再执行 t065。
+
+> 便携 PG 的数据目录在 `%LOCALAPPDATA%\Temp` 下，12-11 关机时损坏过一次。
+> 中枢的数据库备份就存在这里，所以它**不是**可靠的第二份。真正的跨机/丢盘保护
+> 要等控制面迁到 243 或 190 的正式库。
+
+---
+
+## 4. 给每条链补期权的 tick_size
+
+面板按链取 `instruments` 里**该链期权行** `tick_size` 的最小值。每条链有一行
+带正确 tick 的期权就够，不需要逐个行权价都录。
+
+### 4.1 先看面板要显示哪些链
+
+`QF_PANEL_PRODUCTS=ag,au,al` 时，面板取每个品种最近未到期的月份。启动后日志里
+会打印链名；装了 `redis-cli` 的话也可以先查 Redis：
+
+```bash
+redis-cli -h 10.21.77.240 -p 9379 --scan --pattern 'ag2*' | head
+```
+
+### 4.2 查库里已有的期权 tick
+
+```bash
+$PSQL $DB -c "select underlying_id, min(tick_size), count(*) from instruments
+              where instrument_type = 'OPTION' group by 1 order by 1"
+```
+
+### 4.3 缺的链补一行
+
+tick 值**按上期所该期权合约的“最小变动价位”填**，不要照抄别的品种；填错
+带宽地板就错。`id` 必须是交易所期权代码格式（如 `ag2702C11000`），面板靠它
+认出所属链。
+
+```bash
+$PSQL $DB -c "
+insert into instruments (id, exchange, product, instrument_type, underlying_id,
+                         strike, call_put, multiplier, tick_size)
+values ('<链><C><行权价>', 'SHFE', '<品种>', 'OPTION', '<链>',
+        <行权价>, 'C', <合约乘数>, <期权最小变动价位>)
+on conflict (id) do update set tick_size = excluded.tick_size"
+```
+
+例：链 `ag2702`，取一个实际挂牌的行权价，`id` 写 `ag2702C11000`，
+`underlying_id` 写 `ag2702`。换月后新链要再补一行。
+
+也可以在前端“品种配置”页逐行新建，效果一样（“最小变动”现在必填）。
+
+---
+
+## 5. panel.env 改动
+
+在 pc117 现用的 `panel.env` 里加 / 核对：
+
+```bash
+# 中枢状态目录：必须是持久目录，不要放在 Temp 或仓库 build/ 下
+QF_PANEL_CENTER_DIR=D:/quantlink-fin/var/panel-center
+
+# 控制面：本机 8080
+QF_CONTROL_PLANE_URL=http://127.0.0.1:8080
+
+# Windows 没有 taskset，留空
+QF_PANEL_CPUS=
+```
+
+不设 `QF_PANEL_CENTER_DIR` 时默认是相对启动目录的 `var/panel-center`，换个目录
+启动就找不到旧状态，所以要写绝对路径。目录不存在会自动创建。
+
+其余行情变量（`QF_REDIS_*`、`QF_MD_*`、`QF_PANEL_PRODUCTS` 等）不变。
+
+---
+
+## 6. 启动
+
+```bash
+# 1. 控制面（新 jar）
+QF_PG_URL=jdbc:postgresql://127.0.0.1:55432/quantlink_fin_shadow QF_PG_USER=postgres \
+QF_PG_PASSWORD="" QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
+  java -jar backend/control-plane/build/libs/control-plane-0.1.0-SNAPSHOT.jar
+
+# 2. 面板（另开一个终端）
+deploy/run-option-panel.sh <pc117 的 panel.env 路径>
+
+# 3. 前端（开发）
+cd web && npx vite --host 127.0.0.1 --port 5173
+```
+
+---
+
+## 7. 验收
+
+### 7.1 启动日志
+
+| 日志 | 含义 | 处理 |
+|---|---|---|
+| `no option tick_size for <链> in the instruments table; its centre stays off` | 该链没有期权 tick | 回到 §4 补行 |
+| `centre of <链> restored from the database backup` | 文件缺失，从库里恢复 | 正常；确认 `QF_PANEL_CENTER_DIR` 没写错 |
+| `centre of <链> not restored: its last update is outside the trading calendar; reseeding` | 旧状态太久远 | 正常，重新累计 |
+| `centre backup of <链> not stored; the file is current` | 控制面没收下备份 | 查控制面是否是新 jar、t064 是否执行 |
+| `centre frame failed: ...` | 某分钟中枢计算异常 | 记下全文反馈 |
+
+### 7.2 页面
+
+期权面板每条链的中枢状态：
+
+| 状态 | 含义 |
+|---|---|
+| `SEEDING` | 还没有第一帧有效的中枢 |
+| `WARMING` | 中枢在累计、带宽在标定，曲线已画出，**不可用于报价** |
+| `READY` | 连续满 4 个交易日后进入，可用 |
+| `UNSUPPORTED` | 缺期权 tick 或品种不在研究先验里，悬停看原因 |
+
+### 7.3 文件与数据库
+
+```bash
+ls -l D:/quantlink-fin/var/panel-center/          # 每 5 分钟更新一次
+$PSQL $DB -c "select chain_id, algorithm, saved_at, received_at
+              from option_panel_center_state order by chain_id"
+curl -s -u <控制面用户>:<密码> http://127.0.0.1:8080/api/v1/option-panel/center-state/ag2702 | head -c 300
+```
+
+`saved_at` 应与文件修改时间一致，相差不超过几秒。
+
+### 7.4 跨日重启
+
+收盘后 Ctrl+C 停面板，下一个交易日开盘前再启动：
+
+- 日志里**不**应出现 `reseeding`；
+- 页面状态保持 `WARMING`（或 `READY`），不回到 `SEEDING`。
+
+---
+
+## 8. 什么时候能 READY
+
+研究仓历史行情只到 2026-11-24，ag/au/al 的 2702 也没有完整数据，所以**不能用
+`centerWarmup` 预热**。中枢只能实盘积累：
+
+```text
+第 1 个交易日   SEEDING → WARMING
+第 2–4 个交易日 WARMING（带宽标定需要前两日 + 当日）
+第 5 个交易日起 READY
+```
+
+夜盘属于下一个交易日。中间停机不清零，只要每次重启都读到同一个
+`QF_PANEL_CENTER_DIR`。
+
+有了足够新的 L1 历史数据后可以改用预热，命令见
+`docs/architecture/31-报价中枢与带宽.md` §4.1。
+
+---
+
+## 9. 回滚
+
+```bash
+git checkout 34c532a          # 中枢之前的提交
+./gradlew :backend:runtime-runner:installDist :backend:control-plane:bootJar --offline
+```
+
+t064 只新增一张表，留着不影响旧版本。t065 只去掉 `tick_size` 的默认值并要求 > 0；
+旧版控制面新建合约不传 tick 时会自己填 0.01，回滚期间新建合约要手动填正确的 tick。
+
+---
+
+## 10. 已知限制
+
+1. 中枢线程卡住时用当前盘口补算漏掉的分钟（最多 120 分钟、同一交易日内）；
+   进程停机期间的分钟不补。
+2. 稀薄品种的波浪形即时曲线照常参与中枢更新（与研究仓 m17 一致），是否加
+   门控待研究侧定。
+3. 面板的价格空间无套利检查还没实现。
+4. 控制面接收每秒约 45 个 POST 的压力只在本地模拟过，pc117 只跑 3 个品种，
+   负载远低于此。
