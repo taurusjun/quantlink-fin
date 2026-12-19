@@ -228,11 +228,27 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
 
 **绑核（可选）**：`QF_PANEL_CPUS=6` 或 `6,7`，启动脚本用 `taskset -c` 把整个面板
 进程（行情、发布、中枢线程）限制在这些核上，不与策略进程抢核。
-按项目约定不用 systemd，用 cron 每 2 分钟做一次存活拉起（脚本 `deploy/option-panel-keepalive.sh`）：
+按项目约定不用 systemd。面板跟交易时段启停，与 190 的行情模块同步：开盘前起、
+收盘后停（脚本 `deploy/option-panel-session.sh`，cron 每 2 分钟对一次账）：
 
 ```cron
-*/2 * * * * /opt/quantlink-fin/deploy/option-panel-keepalive.sh >> /var/log/quantlink-fin/option-panel-keepalive.log 2>&1
+*/2 * * * * /opt/quantlink-fin/deploy/option-panel-session.sh >> /var/log/quantlink-fin/option-panel-session.log 2>&1
 ```
+
+| 时段（Asia/Shanghai） | 窗口 | 星期 |
+|---|---|---|
+| 日盘 | 08:50 起，15:20 停 | 周一至周五 |
+| 夜盘 | 20:50 起，次日 02:50 停 | 周一至周五晚 |
+
+- 窗口内面板不在就启动（覆盖开盘前启动和盘中崩溃）；窗口外在跑就 `kill -TERM`，
+  关闭钩子保存每条链的中枢并交给控制面备份，30 秒还没退才强杀并记日志。
+- 08:50 / 20:50 比 CTP agent（08:45 / 20:45）晚 5 分钟；02:50 在最晚夜盘收盘
+  （02:30）之后。时刻可用 `QF_PANEL_DAY_START/DAY_STOP/NIGHT_START/NIGHT_STOP`
+  （`hhmm`）覆盖，写在 crontab 行前。
+- 节假日不看日历：休市日窗口内面板照常起，只是没有行情、中枢不更新，到点停。
+- 升级或在时段外调试前建 `/opt/quantlink-fin/var/panel-keepalive.paused`，
+  脚本就不再启停；做完删掉。
+- 跨时段重启不丢中枢：停时写盘，下次启动按交易进度从文件或库备份恢复。
 
 面板启动日志（Aeron 模式）：
 
@@ -310,8 +326,9 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
 面板是只读监控，回滚只需停进程：
 
 ```bash
-# 停面板（按 190 的进程管理方式）
-pkill -f OptionPanelMain
+# 先暂停按时段启停，再停面板（SIGTERM，关闭钩子会保存中枢）
+touch /opt/quantlink-fin/var/panel-keepalive.paused
+pkill -TERM -f OptionPanelMain
 ```
 
 不影响 CTP 交易链路，也不改动控制面数据（`option_panel_state` 表可留可删）。
@@ -357,10 +374,10 @@ rsync -a backend/runtime-runner/build/install/runtime-runner/ root@190:/opt/quan
 # 3) nginx -t && nginx -s reload
 ```
 
-面板与控制面的常驻都用 cron（项目禁用 systemd）：
+面板按交易时段启停、控制面常驻，都用 cron（项目禁用 systemd）：
 
 ```cron
-*/2 * * * * /opt/quantlink-fin/deploy/option-panel-keepalive.sh >> /var/log/quantlink-fin/option-panel-keepalive.log 2>&1
+*/2 * * * * /opt/quantlink-fin/deploy/option-panel-session.sh >> /var/log/quantlink-fin/option-panel-session.log 2>&1
 ```
 
 控制面可以用同样的方式包一个 `run-control-plane` 守卫脚本。
@@ -397,7 +414,7 @@ rsync -a backend/runtime-runner/build/install/runtime-runner/ root@190:/opt/quan
 | 控制面地址 | `http://127.0.0.1:8080` | `http://127.0.0.1:18081` |
 | 库 | 便携 PG `127.0.0.1:55432` | 190 本机 PG |
 | 到期日文件 | `D:/quantlink-fin/var/instrument_master.csv` | `/var/lib/quantlink-fin/instrument_master.csv` |
-| 常驻 | `schtasks` / 手工启动 | cron + `deploy/option-panel-keepalive.sh` |
+| 按时段启停 | 计划任务 + `deploy/option-panel-session.ps1`（停：停止文件） | cron + `deploy/option-panel-session.sh`（停：SIGTERM） |
 | 前端 | `vite dev` | `web/dist` → nginx `/opt/quantlink-fin/web` |
 
 唯一平台绑定的是 C++ 适配器 `qf-ctp-aeron`（CTP Linux SDK），它本来就在 190 上跑，

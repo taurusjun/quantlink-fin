@@ -131,13 +131,15 @@ public final class OptionPanelMain {
      *
      * @param months the months to show, as product+month ({@code ag2702}); empty
      *               means the nearest not-yet-expired month of every product
+     * @param stopFile a file whose appearance stops the process normally; empty
+     *               means none (a host that can signal the process does not need it)
      */
     public record Settings(String redisHost, int redisPort, int redisTimeoutMillis,
                            String quoteCenterUrl, String quoteCenterUser, String quoteCenterPassword,
                            String aeronDir, String aeronChannel, int aeronStream, String aeronVenue,
                            String instrumentMaster, List<String> products, List<String> months,
                            double rate, long feedLossMs, long publishIntervalMs,
-                           long fitIntervalMs, String centerStateDir) {
+                           long fitIntervalMs, String centerStateDir, String stopFile) {
 
         public static Settings fromEnvironment() {
             Map<String, String> env = System.getenv();
@@ -169,7 +171,8 @@ public final class OptionPanelMain {
                 Long.parseLong(text(env, "QF_PANEL_FEED_LOSS_MS", "5000")),
                 Long.parseLong(text(env, "QF_PANEL_PUBLISH_MS", "1000")),
                 Long.parseLong(text(env, "QF_PANEL_FIT_MS", "3000")),
-                text(env, "QF_PANEL_CENTER_DIR", "var/panel-center"));
+                text(env, "QF_PANEL_CENTER_DIR", "var/panel-center"),
+                text(env, "QF_PANEL_STOP_FILE", ""));
         }
 
         private static String text(Map<String, String> env, String key, String fallback) {
@@ -264,6 +267,29 @@ public final class OptionPanelMain {
         new OptionPanelMain(settings, new HttpControlPlane(baseUrl, user, password)).run();
     }
 
+    /**
+     * Exits normally once the stop file appears, so the shutdown hook saves the
+     * centres exactly as on SIGTERM. The check is a file lookup every half second
+     * on its own daemon thread, away from the feed and the centre.
+     */
+    private static void watchStopFile(StopRequest stop) {
+        System.out.println("[panel] stops when " + stop.file() + " appears");
+        Thread watcher = new Thread(() -> {
+            try {
+                while (!stop.requested()) {
+                    Thread.sleep(500);
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            System.out.println("[panel] stop requested by " + stop.file() + "; saving the centres and exiting");
+            System.exit(0);
+        }, "qf-panel-stop-file");
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
     /** Reads the chains and starts publishing; runs until the process is stopped. */
     void run() throws Exception {
         // An Aeron host has no quote cache: the adapter's stream fills the books.
@@ -280,6 +306,9 @@ public final class OptionPanelMain {
             running.get().engine.saveCenters();
             centers.close();
         }, "qf-panel-center-save"));
+        if (!settings.stopFile().isBlank()) {
+            watchStopFile(new StopRequest(Path.of(settings.stopFile())));
+        }
         // the centre has its own thread: a slow publish or a burst of quotes
         // must not move or skip its minute
         ScheduledExecutorService centre = Executors.newSingleThreadScheduledExecutor(task -> {

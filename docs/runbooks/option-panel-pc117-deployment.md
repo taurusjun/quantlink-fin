@@ -34,16 +34,18 @@ pc117
 
 ## 1. 停掉正在运行的面板
 
-在运行面板的终端里按 **Ctrl+C**。正常退出会触发关闭钩子把中枢写盘；不要用
-任务管理器强杀（强杀会丢最近最多 5 分钟的中枢）。
+手工在终端里启动的面板：在那个终端里按 **Ctrl+C**。正常退出会触发关闭钩子把
+中枢写盘；不要用任务管理器强杀（强杀会丢最近最多 5 分钟的中枢）。
 
-已经按 §6.1 配了自动拉起的，先建暂停文件再按 Ctrl+C，否则 2 分钟内会被重新拉起：
+已经按 §6.1 配了按时段启停的：先建暂停文件（否则 2 分钟内会被重新拉起），再建
+停止文件，面板会自己正常退出并保存中枢：
 
 ```powershell
 New-Item -ItemType File <仓库目录>\var\panel-keepalive.paused
+New-Item -ItemType File <仓库目录>\var\panel.stop
 ```
 
-升级做完、要恢复自动拉起时删掉它（§6.1 末尾）。
+升级做完、要恢复按时段启停时删掉暂停文件（§6.1 末尾）。
 
 控制面也要停：新 jar 才有中枢备份接口和 tick 校验。
 
@@ -178,42 +180,55 @@ deploy/run-option-panel.sh <pc117 的 panel.env 路径>
 cd web && npx vite --host 127.0.0.1 --port 5173
 ```
 
-### 6.1 自动拉起（计划任务）
+### 6.1 按交易时段启停（计划任务）
 
-面板是常驻进程，不按交易时段启停：夜盘、日盘、午休都一直开着，收盘后也不用停。
-需要自动化的只有“进程不在时拉起来”（重启后、崩溃后），由
-`deploy/option-panel-keepalive.ps1` 做，与 190 上 cron 跑的
-`option-panel-keepalive.sh` 同一思路：
+面板跟行情模块同步：开盘前启动、收盘后停止，与 190 用的是同一套时段
+（`deploy/option-panel-session.sh` 的 Windows 版 `deploy/option-panel-session.ps1`）。
+计划任务每 2 分钟跑一次，对一次账：
 
-- 每 2 分钟检查一次有没有命令行含 `OptionPanelMain` 的 java 进程，有就什么都不做；
-- 没有就用 Git Bash 执行 `deploy/run-option-panel.sh <panel.env>`，面板开在一个
-  **最小化的控制台窗口**里，输出写 `%LOCALAPPDATA%\quantlink-fin\option-panel.log`；
-- 从不停止面板。要停就到那个窗口按 Ctrl+C（关闭钩子会保存中枢），
-  不要直接关窗口或在任务管理器里结束进程；
-- `<仓库目录>\var\panel-keepalive.paused` 存在时什么都不做（升级用，见 §1）；
-- 自己的记录写 `%LOCALAPPDATA%\quantlink-fin\option-panel-keepalive.log`。
+| 时段（北京时间） | 窗口 | 星期 |
+|---|---|---|
+| 日盘 | 08:50 起，15:20 停 | 周一至周五 |
+| 夜盘 | 20:50 起，次日 02:50 停 | 周一至周五晚 |
 
-先手工跑一次确认能拉起（面板没在跑时）：
+- 窗口内面板不在就启动（开盘前启动、盘中崩溃后拉起），开在一个最小化的控制台窗口，
+  输出写 `%LOCALAPPDATA%\quantlink-fin\option-panel.log`；
+- 窗口外面板在跑就停：脚本建 `<仓库目录>\var\panel.stop`，面板看到后正常退出，
+  关闭钩子保存中枢并交给控制面备份（Windows 上脚本无法给别的控制台发 Ctrl+C，
+  所以用停止文件；面板启动时会先删掉残留的停止文件）。30 秒还没退才强制结束并记日志；
+- `<仓库目录>\var\panel-keepalive.paused` 存在时什么都不做（升级、时段外调试）；
+- 脚本自己的记录写 `%LOCALAPPDATA%\quantlink-fin\option-panel-session.log`；
+- 节假日不看日历：休市日窗口内面板照常起，只是没有行情、中枢不更新，到点停；
+- 时刻可用环境变量 `QF_PANEL_DAY_START/DAY_STOP/NIGHT_START/NIGHT_STOP`（`hhmm`）覆盖。
+
+先确认时段判断和能否拉起：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File <仓库目录>\deploy\option-panel-keepalive.ps1 -EnvFile <panel.env 路径>
-Get-Content $env:LOCALAPPDATA\quantlink-fin\option-panel-keepalive.log -Tail 3
+powershell -NoProfile -File <仓库目录>\deploy\option-panel-session.ps1 -InSession -Now '3 1000'   # yes
+powershell -NoProfile -File <仓库目录>\deploy\option-panel-session.ps1 -InSession -Now '3 1600'   # no
+# 在交易时段内、面板没在跑时：
+powershell -NoProfile -ExecutionPolicy Bypass -File <仓库目录>\deploy\option-panel-session.ps1 -EnvFile <panel.env 路径>
+Get-Content $env:LOCALAPPDATA\quantlink-fin\option-panel-session.log -Tail 3
 ```
 
 Git Bash 不在 `C:\Program Files\Git\bin\bash.exe` 时，加 `-Bash <bash.exe 路径>`。
 
-再注册计划任务（用运行面板的那个 Windows 账户，登录后运行，这样窗口可见、能按 Ctrl+C）：
+再注册计划任务（用运行面板的那个 Windows 账户，登录后运行）：
 
 ```powershell
-schtasks /create /tn quantlink_option_panel /f /sc minute /mo 2 /it /tr "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File <仓库目录>\deploy\option-panel-keepalive.ps1 -EnvFile <panel.env 路径>"
+schtasks /create /tn quantlink_option_panel /f /sc minute /mo 2 /it /tr "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File <仓库目录>\deploy\option-panel-session.ps1 -EnvFile <panel.env 路径>"
 schtasks /query /tn quantlink_option_panel
 ```
 
-面板依赖控制面（启动时读合约和期权 tick、运行中备份中枢）。控制面目前仍按上面
-第 1 步手工启动。控制面不在时面板启动会失败退出（日志里是连不上
-`QF_CONTROL_PLANE_URL` 的错误），计划任务 2 分钟后再试，控制面起来后自然就起来了。
+收盘后看 `option-panel-session.log` 应有 `session closed: stopping panel` 和
+`panel stopped, centres saved` 两行；下一个时段开盘前应有 `session open ... starting it`，
+面板日志里中枢是从文件恢复的，不是 reseeding。
 
-恢复自动拉起 / 撤销：
+面板依赖控制面（启动时读合约和期权 tick、运行中备份中枢）。控制面目前仍按上面
+第 1 步手工启动，常驻不停。控制面不在时面板启动会失败退出（日志里是连不上
+`QF_CONTROL_PLANE_URL` 的错误），2 分钟后再试，控制面起来后自然就起来了。
+
+恢复按时段启停 / 撤销：
 
 ```powershell
 Remove-Item <仓库目录>\var\panel-keepalive.paused

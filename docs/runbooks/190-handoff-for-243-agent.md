@@ -204,10 +204,10 @@ nginx -t && nginx -s reload
 
 验收：`curl -sk https://127.0.0.1:8443/ | head -3` 返回 index.html。
 
-### 4.8 常驻
+### 4.8 按交易时段启停（与行情模块同步）
 
 ```cron
-*/2 * * * * /opt/quantlink-fin/deploy/option-panel-keepalive.sh >> /var/log/quantlink-fin/option-panel-keepalive.log 2>&1
+*/2 * * * * /opt/quantlink-fin/deploy/option-panel-session.sh >> /var/log/quantlink-fin/option-panel-session.log 2>&1
 ```
 
 ---
