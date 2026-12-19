@@ -22,7 +22,7 @@ running() { pgrep -f "^com.quantlink.fin.runner.panel.OptionPanelMain" >/dev/nul
 fail() { echo "FAIL: $*"; exit 1; }
 
 # the session windows
-for case in "1 0849 no" "1 0850 yes" "1 1520 no" "1 2050 yes" "6 0249 yes" "6 0250 no" "1 0100 no" "7 2100 no"; do
+for case in "1 0844 no" "1 0845 yes" "1 1509 yes" "1 1510 no" "1 2044 no" "1 2045 yes" "6 0239 yes" "6 0240 no" "1 0100 no" "7 2100 no"; do
   set -- $case
   [ "$(bash "$SESSION" --in-session "$1" "$2")" = "$3" ] || fail "window $1 $2 should be $3"
 done
