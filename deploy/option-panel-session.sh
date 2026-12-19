@@ -23,9 +23,8 @@
 # While <root>/var/panel-keepalive.paused exists this script does nothing
 # (upgrades, debugging outside the session hours).
 #
-# Install (see deploy/cron/README.md):
-#   */2 * * * * /opt/quantlink-fin/deploy/option-panel-session.sh \
-#       >> /var/log/quantlink-fin/option-panel-session.log 2>&1
+# Installed by deploy/cron/quantlink-fin.cron (/etc/cron.d/quantlink-fin), every
+# two minutes as user quantlink; see docs/runbooks/deployment-config.md.
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

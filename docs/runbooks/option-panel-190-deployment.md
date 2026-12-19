@@ -229,11 +229,9 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
 **绑核（可选）**：`QF_PANEL_CPUS=6` 或 `6,7`，启动脚本用 `taskset -c` 把整个面板
 进程（行情、发布、中枢线程）限制在这些核上，不与策略进程抢核。
 按项目约定不用 systemd。面板跟交易时段启停，与 190 的行情模块同步：开盘前起、
-收盘后停（脚本 `deploy/option-panel-session.sh`，cron 每 2 分钟对一次账）：
-
-```cron
-*/2 * * * * /opt/quantlink-fin/deploy/option-panel-session.sh >> /var/log/quantlink-fin/option-panel-session.log 2>&1
-```
+收盘后停（脚本 `deploy/option-panel-session.sh`，cron 每 2 分钟对一次账）。cron 装在
+`/etc/cron.d/quantlink-fin`（文件 `deploy/cron/quantlink-fin.cron`），**不要写进 root 的
+crontab**；安装步骤与全部任务见 `deployment-config.md` §3。
 
 | 时段（Asia/Shanghai） | 窗口 | 星期 |
 |---|---|---|
@@ -246,7 +244,7 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
   启动，15:10 / 次日 02:40 停止），面板与它读的行情同起同停。cron 每 2 分钟一次，
   所以实际在 08:46 / 20:46 起；那时行情若还没就绪，面板启动失败退出，下一轮再拉起。
   时刻可用 `QF_PANEL_DAY_START/DAY_STOP/NIGHT_START/NIGHT_STOP`
-  （`hhmm`）覆盖，写在 crontab 行前。
+  （`hhmm`）覆盖，写在 `quantlink-fin.cron` 那一行的命令前。
 - 节假日不看日历：休市日窗口内面板照常起，只是没有行情、中枢不更新，到点停。
 - 升级或在时段外调试前建 `/opt/quantlink-fin/var/panel-keepalive.paused`，
   脚本就不再启停；做完删掉。
@@ -376,11 +374,8 @@ rsync -a backend/runtime-runner/build/install/runtime-runner/ root@190:/opt/quan
 # 3) nginx -t && nginx -s reload
 ```
 
-面板按交易时段启停、控制面常驻，都用 cron（项目禁用 systemd）：
-
-```cron
-*/2 * * * * /opt/quantlink-fin/deploy/option-panel-session.sh >> /var/log/quantlink-fin/option-panel-session.log 2>&1
-```
+面板按交易时段启停、控制面常驻，都用 cron（项目禁用 systemd），装在
+`/etc/cron.d/quantlink-fin`，见 `deployment-config.md` §3。
 
 控制面可以用同样的方式包一个 `run-control-plane` 守卫脚本。
 

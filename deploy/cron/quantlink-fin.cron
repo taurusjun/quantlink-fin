@@ -1,0 +1,39 @@
+# quantlink-fin scheduled tasks on 190 (/etc/cron.d format: the sixth field is the user).
+#
+# Install as a file of its own, never into root's crontab: root's crontab on 190
+# belongs to quantlink-trading, which reinstalls it as a whole file
+# (`crontab ops/crontab.txt`) and so silently drops any line added by hand.
+#
+#   install -o root -g root -m 0644 deploy/cron/quantlink-fin.cron /etc/cron.d/quantlink-fin
+#
+# Every time and path here is described in docs/runbooks/deployment-config.md;
+# change both together. systemd is prohibited (deploy/README.md).
+CRON_TZ=Asia/Shanghai
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# Trading calendar check: daily 06:15
+15 6 * * *    quantlink  /usr/bin/python3 /opt/quantlink-fin/tools/trading_calendar/update_trading_days.py --check --file /etc/quantlink-fin/trading_days.txt >> /var/log/quantlink-fin/trading_calendar_check.log 2>&1
+
+# Database backup: daily 02:15 (root: /etc/quantlink-fin/db-backup.env is root 0600)
+15 2 * * *    root       /opt/quantlink-fin/tools/db/backup.sh >> /var/log/quantlink-fin/db_backup.log 2>&1
+
+# Fee / margin import from the logged-in CTP adapter: day 15:05, night 02:35 next day
+5 15 * * 1-5  quantlink  /opt/quantlink-fin/deploy/quantlink-fin-fee-refresh.sh >> /var/log/quantlink-fin/fee_refresh.log 2>&1
+35 2 * * 2-6  quantlink  /opt/quantlink-fin/deploy/quantlink-fin-fee-refresh.sh >> /var/log/quantlink-fin/fee_refresh.log 2>&1
+
+# Opening observation: weekdays 08:00, two hours
+0 8 * * 1-5   quantlink  /usr/bin/python3 /opt/quantlink-fin/bin/market_watch.py 7200 60 >> /var/log/quantlink-fin/market_watch.log 2>&1
+
+# Option panel: follows the market-data ORS hours (/etc/cron.d/quantlink-ors,
+# 08:45 / 20:45 start, 15:10 / 02:40 stop). Reconciles every two minutes:
+# starts it inside a session, stops it with SIGTERM (centres saved) outside.
+*/2 * * * *   quantlink  /opt/quantlink-fin/deploy/option-panel-session.sh >> /var/log/quantlink-fin/option-panel-session.log 2>&1
+
+# Archive monitor: every 5 minutes
+*/5 * * * *   quantlink  /opt/quantlink-fin/tools/archive/archive_monitor.sh >> /var/log/quantlink-fin/archive_monitor.log 2>&1
+
+# CTP agents on trading days: 08:45 / 20:45. NOT ENABLED: the launcher
+# /opt/quantlink-fin/bin/start-runtime-agent does not exist on 190 yet; uncomment
+# only after it does (docs/runbooks/deployment-config.md §4.1).
+#45 8 * * 1-5  quantlink  QF_AGENT_START_CMD=/opt/quantlink-fin/bin/start-runtime-agent /opt/quantlink-fin/deploy/quantlink-fin-trading-start.sh
+#45 20 * * 1-5 quantlink  QF_AGENT_START_CMD=/opt/quantlink-fin/bin/start-runtime-agent /opt/quantlink-fin/deploy/quantlink-fin-trading-start.sh
