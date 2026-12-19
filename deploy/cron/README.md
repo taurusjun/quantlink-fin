@@ -27,8 +27,8 @@ CRON_TZ=Asia/Shanghai
 45 8 * * 1-5 QF_AGENT_START_CMD=/opt/quantlink-fin/bin/start-runtime-agent /opt/quantlink-fin/deploy/quantlink-fin-trading-start.sh
 45 20 * * 1-5 QF_AGENT_START_CMD=/opt/quantlink-fin/bin/start-runtime-agent /opt/quantlink-fin/deploy/quantlink-fin-trading-start.sh
 
-# 期权行情面板：跟交易时段启停，与行情模块同步（开盘前 08:50 / 20:50 起，
-# 收盘后 15:20 / 02:50 以 SIGTERM 停，停时保存中枢）。每 2 分钟对一次账：
+# 期权行情面板：跟交易时段启停，与行情接入 ORS（/etc/cron.d/quantlink-ors）同步
+# （08:45 / 20:45 起，15:10 / 02:40 以 SIGTERM 停，停时保存中枢）。每 2 分钟对一次账：
 # 时段内不在就起、时段外在就停
 */2 * * * * /opt/quantlink-fin/deploy/option-panel-session.sh >> /var/log/quantlink-fin/option-panel-session.log 2>&1
 

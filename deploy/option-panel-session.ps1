@@ -7,9 +7,9 @@
 #   outside every window      stop it gracefully if it is running
 #
 # Session windows (Asia/Shanghai, Mon=1), overridable by environment:
-#   day    QF_PANEL_DAY_START  - QF_PANEL_DAY_STOP     Mon-Fri   default 08:50-15:20
-#   night  QF_PANEL_NIGHT_START - 24:00                Mon-Fri   default 20:50
-#          00:00 - QF_PANEL_NIGHT_STOP                 Tue-Sat   default 02:50
+#   day    QF_PANEL_DAY_START  - QF_PANEL_DAY_STOP     Mon-Fri   default 08:45-15:10
+#   night  QF_PANEL_NIGHT_START - 24:00                Mon-Fri   default 20:45
+#          00:00 - QF_PANEL_NIGHT_STOP                 Tue-Sat   default 02:40
 #
 # Stopping: a script cannot send Ctrl+C to another console, and ending the
 # process skips the shutdown hook that saves the quote centre. The panel is
@@ -46,10 +46,10 @@ function Get-Hhmm([string]$Name, [int]$Default) {
     $value = [Environment]::GetEnvironmentVariable($Name)
     if ($value) { [int]$value } else { $Default }
 }
-$DayStart = Get-Hhmm 'QF_PANEL_DAY_START' 850
-$DayStop = Get-Hhmm 'QF_PANEL_DAY_STOP' 1520
-$NightStart = Get-Hhmm 'QF_PANEL_NIGHT_START' 2050
-$NightStop = Get-Hhmm 'QF_PANEL_NIGHT_STOP' 250
+$DayStart = Get-Hhmm 'QF_PANEL_DAY_START' 845
+$DayStop = Get-Hhmm 'QF_PANEL_DAY_STOP' 1510
+$NightStart = Get-Hhmm 'QF_PANEL_NIGHT_START' 2045
+$NightStop = Get-Hhmm 'QF_PANEL_NIGHT_STOP' 240
 
 function Test-InSession([int]$Dow, [int]$Hhmm) {
     if ($Dow -le 5 -and $Hhmm -ge $DayStart -and $Hhmm -lt $DayStop) { return $true }

@@ -9,11 +9,12 @@
 #   outside every window      stop it gracefully if it is running
 #
 # Session windows (Asia/Shanghai, Mon=1):
-#   day    QF_PANEL_DAY_START  - QF_PANEL_DAY_STOP     Mon-Fri   default 08:50-15:20
-#   night  QF_PANEL_NIGHT_START - 24:00                Mon-Fri   default 20:50
-#          00:00 - QF_PANEL_NIGHT_STOP                 Tue-Sat   default 02:50
-# The defaults open five minutes after the CTP agents start (08:45 / 20:45,
-# deploy/cron/README.md) and close after the latest night close (02:30).
+#   day    QF_PANEL_DAY_START  - QF_PANEL_DAY_STOP     Mon-Fri   default 08:45-15:10
+#   night  QF_PANEL_NIGHT_START - 24:00                Mon-Fri   default 20:45
+#          00:00 - QF_PANEL_NIGHT_STOP                 Tue-Sat   default 02:40
+# The defaults are the hours of 190's market-data ORS (/etc/cron.d/quantlink-ors:
+# start 08:45 / 20:45, stop 15:10 / 02:40), so the panel lives exactly as long
+# as the feed it reads.
 #
 # A stop is SIGTERM: the JVM shutdown hook saves every chain's quote centre and
 # hands the backup to the control plane. Only a panel still alive after
@@ -34,10 +35,10 @@ LAUNCHER="${QF_PANEL_LAUNCHER:-$ROOT/deploy/run-option-panel.sh}"
 PAUSED="${QF_PANEL_PAUSED:-$ROOT/var/panel-keepalive.paused}"
 MAIN=com.quantlink.fin.runner.panel.OptionPanelMain
 
-DAY_START="${QF_PANEL_DAY_START:-0850}"
-DAY_STOP="${QF_PANEL_DAY_STOP:-1520}"
-NIGHT_START="${QF_PANEL_NIGHT_START:-2050}"
-NIGHT_STOP="${QF_PANEL_NIGHT_STOP:-0250}"
+DAY_START="${QF_PANEL_DAY_START:-0845}"
+DAY_STOP="${QF_PANEL_DAY_STOP:-1510}"
+NIGHT_START="${QF_PANEL_NIGHT_START:-2045}"
+NIGHT_STOP="${QF_PANEL_NIGHT_STOP:-0240}"
 STOP_WAIT="${QF_PANEL_STOP_WAIT:-30}"
 
 say() { echo "[panel-session] $(date '+%F %T') $*"; }
