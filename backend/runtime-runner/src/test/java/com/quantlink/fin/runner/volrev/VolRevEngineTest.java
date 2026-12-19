@@ -1,0 +1,291 @@
+package com.quantlink.fin.runner.volrev;
+
+import com.quantlink.fin.runtime.option.OptionPricing;
+import com.quantlink.fin.runtime.order.Side;
+import com.quantlink.fin.runtime.panel.center.BandCalibration;
+import com.quantlink.fin.runtime.panel.center.BandProfile;
+import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class VolRevEngineTest {
+    private static final String FUT = "ag2702";
+    private static final String CALL = "ag2702C8000";
+    private static final LocalDate DAY = LocalDate.of(2026, 12, 21);
+    private static final LocalDate EXPIRY = LocalDate.of(2027, 1, 25);
+    private static final double F = 8000;
+    private static final double MULT = 15;
+
+    private final List<String> alerts = new ArrayList<>();
+    private CrossMatcher matcher;
+    private VolRevEngine engine;
+    private long t0;
+
+    @BeforeEach
+    void setUp() {
+        engine = engine("\"lotQty\":2,\"maxLotsPerContract\":2,\"warmupTicks\":0,\"maxLoss\":100");
+        t0 = LocalDateTime.of(DAY, LocalTime.of(10, 0)).atZone(VolRevEngine.ZONE).toInstant().toEpochMilli();
+    }
+
+    private VolRevEngine engine(String extra) {
+        List<LocalDate> days = new ArrayList<>();
+        for (LocalDate d = LocalDate.of(2026, 12, 1); d.isBefore(LocalDate.of(2027, 3, 1)); d = d.plusDays(1)) {
+            if (d.getDayOfWeek().getValue() <= 5) days.add(d);
+        }
+        VolRevConfig config = VolRevConfig.parse("{\"volReversion\":{\"chains\":[{\"underlying\":\"" + FUT + "\"}],"
+            + extra + "}}");
+        matcher = new CrossMatcher(FUT, 0, 0);
+        VolRevEngine built = new VolRevEngine("s1", config,
+            List.of(new VolRevEngine.ChainSpec(FUT, "ag", EXPIRY, 1, MULT, MULT)),
+            new TradingDayClock(days), matcher, (code, instrument, message) -> alerts.add(code));
+        built.onCenter(FUT, view(DAY));
+        return built;
+    }
+
+    private static SurfaceCenter.View view(LocalDate day) {
+        double[] center = new double[SurfaceCenter.KGRID.length];
+        Arrays.fill(center, 0.25);
+        double[] zero = new double[BandCalibration.NBK];
+        return new SurfaceCenter.View(0, day, tau(), F, center, new BandProfile(1, zero, zero), DAY, true, 100);
+    }
+
+    private static long at(LocalDate day, int hour, int minute) {
+        return LocalDateTime.of(day, LocalTime.of(hour, minute)).atZone(VolRevEngine.ZONE)
+            .toInstant().toEpochMilli();
+    }
+
+    private static double tau() {
+        return (ChronoUnit.DAYS.between(DAY, EXPIRY) + 1) / 365.0;
+    }
+
+    private static double px(double iv) {
+        return Math.round(OptionPricing.price(F, 8000, tau(), 0, iv, true));
+    }
+
+    private void quote(String id, double bid, double ask, long at) {
+        matcher.onQuote(id, bid, ask, at);
+        engine.onQuote(id, bid, ask, at);
+        matcher.drain(engine);
+    }
+
+    private void timer(long at) {
+        engine.onTimer(at);
+        matcher.drain(engine);
+    }
+
+    private void cheapCall(long at) {
+        engine.onPoolAnchor(FUT, DAY, F);
+        quote(FUT, F - 1, F + 1, at);
+        quote(CALL, px(0.19), px(0.20), at);
+    }
+
+    @Test
+    void cheapAskBuysAtTheAskAndHedgesTheDelta() {
+        cheapCall(t0);
+        timer(t0);
+
+        List<CrossMatcher.Fill> fills = matcher.fills();
+        assertEquals(2, fills.size(), fills.toString());
+        assertEquals(CALL, fills.get(0).instrumentId());
+        assertEquals(Side.BUY, fills.get(0).side());
+        assertEquals("OPEN", fills.get(0).offset());
+        assertEquals(px(0.20), fills.get(0).price());
+        assertEquals(2, fills.get(0).qty());
+        // two ATM calls are about one futures lot of delta: sell one future to open
+        assertEquals(FUT, fills.get(1).instrumentId());
+        assertEquals(Side.SELL, fills.get(1).side());
+        assertEquals("OPEN", fills.get(1).offset());
+        assertEquals(1, fills.get(1).qty());
+        assertEquals(2, engine.positions().get(CALL));
+        assertEquals(-1, engine.positions().get(FUT));
+    }
+
+    @Test
+    void signalFiresOncePerCrossing() {
+        cheapCall(t0);
+        timer(t0);
+        int fills = matcher.fills().size();
+        timer(t0 + 1000);
+        assertEquals(fills, matcher.fills().size());
+    }
+
+    @Test
+    void revertedLotClosesAgainstItsOwnPositionAndBooksThePnl() {
+        cheapCall(t0);
+        timer(t0);
+        double entry = px(0.20);
+        long later = t0 + 31_000;
+        quote(FUT, F - 1, F + 1, later);
+        quote(CALL, px(0.26), px(0.27), later);
+        timer(later);
+
+        List<CrossMatcher.Fill> fills = matcher.fills();
+        CrossMatcher.Fill exit = fills.get(2);
+        assertEquals(CALL, exit.instrumentId());
+        assertEquals(Side.SELL, exit.side());
+        assertEquals("CLOSE", exit.offset());
+        assertEquals(px(0.26), exit.price());
+        // the futures hedge is bought back once the options are gone
+        CrossMatcher.Fill unwind = fills.get(3);
+        assertEquals(FUT, unwind.instrumentId());
+        assertEquals(Side.BUY, unwind.side());
+        assertEquals("CLOSE", unwind.offset());
+        assertTrue(engine.positions().isEmpty(), engine.positions().toString());
+        VolRevEngine.Totals totals = engine.groupTotals(later);
+        double optionPnl = (px(0.26) - entry) * 2 * MULT;
+        double futuresPnl = ((F - 1) - (F + 1)) * MULT;
+        assertEquals(optionPnl + futuresPnl, totals.realized(), 1e-6);
+    }
+
+    @Test
+    void unfilledEntryIsRetriedOnTheContractsNextTick() {
+        engine.onPoolAnchor(FUT, DAY, F);
+        quote(FUT, F - 1, F + 1, t0);
+        // the engine sees a cheap ask the matcher does not have: the FAK is cancelled
+        engine.onQuote(CALL, px(0.19), px(0.20), t0);
+        timer(t0);
+        assertTrue(matcher.fills().isEmpty());
+
+        quote(CALL, px(0.19), px(0.20), t0 + 500);
+        assertEquals(CALL, matcher.fills().get(0).instrumentId());
+        assertEquals(2, matcher.fills().get(0).qty());
+    }
+
+    @Test
+    void retryIsDroppedWhenTheSignalIsGone() {
+        engine.onPoolAnchor(FUT, DAY, F);
+        quote(FUT, F - 1, F + 1, t0);
+        engine.onQuote(CALL, px(0.19), px(0.20), t0);
+        timer(t0);
+        quote(CALL, px(0.24), px(0.25), t0 + 500);
+        assertTrue(matcher.fills().isEmpty());
+    }
+
+    @Test
+    void noPoolAnchorMeansNoNewPositions() {
+        quote(FUT, F - 1, F + 1, t0);
+        quote(CALL, px(0.19), px(0.20), t0);
+        timer(t0);
+        assertTrue(matcher.fills().isEmpty());
+        assertTrue(alerts.contains("VOLREV_NO_POOL"), alerts.toString());
+    }
+
+    @Test
+    void lossAlertFiresOncePerCrossing() {
+        cheapCall(t0);
+        timer(t0);
+        quote(CALL, px(0.10), px(0.11), t0 + 1000);
+        timer(t0 + 1000);
+        timer(t0 + 2000);
+        assertEquals(1, alerts.stream().filter("VOLREV_MAX_LOSS"::equals).count(), alerts.toString());
+        assertTrue(engine.lossLatched());
+    }
+
+    @Test
+    void stateSurvivesARestart() {
+        cheapCall(t0);
+        timer(t0);
+        VolRevEngine.State state = engine.snapshot();
+
+        VolRevEngine restarted = engine("\"lotQty\":2,\"maxLotsPerContract\":2,\"warmupTicks\":0");
+        restarted.restore(state);
+        assertEquals(engine.positions(), restarted.positions());
+        assertEquals(engine.groupTotals(t0).realized(), restarted.groupTotals(t0).realized(), 1e-9);
+    }
+
+    @Test
+    void openOrCloseFollowsTheStrategysOwnPosition() {
+        assertEquals("OPEN", VolRevEngine.offset(0, +1));
+        assertEquals("OPEN", VolRevEngine.offset(0, -1));
+        assertEquals("OPEN", VolRevEngine.offset(2, +1));
+        assertEquals("CLOSE", VolRevEngine.offset(2, -1));
+        assertEquals("CLOSE", VolRevEngine.offset(-1, +1));
+        assertFalse("CLOSE".equals(VolRevEngine.offset(-1, -1)));
+    }
+
+    @Test
+    void robustHalfSpreadOnlyLowersOutliers() {
+        double[] x = {-0.2, -0.1, 0.0, 0.1, 0.2};
+        double[] hs = {0.01, 0.01, 0.2, 0.01, 0.012};
+        double[] out = HalfSpread.robust(x, hs, 0.10);
+        assertEquals(0.01, out[2], 1e-12);   // the dirty strike takes its neighbours' level
+        assertEquals(0.011, out[4], 1e-12);  // median of 0.01 and itself
+        assertEquals(0.01, out[0], 1e-12);   // never raised
+    }
+
+    @Test
+    void theCentreOfThePreviousDayIsNotTradedOn() {
+        LocalDate next = DAY.plusDays(1);
+        long t1 = at(next, 10, 0);
+        engine.onPoolAnchor(FUT, next, F);
+        quote(FUT, F - 1, F + 1, t1);
+        quote(CALL, px(0.19), px(0.20), t1);
+        timer(t1);
+        assertTrue(matcher.fills().isEmpty(), "yesterday's centre must not trigger");
+
+        engine.onCenter(FUT, view(next));
+        timer(t1 + 1000);
+        assertEquals(CALL, matcher.fills().get(0).instrumentId());
+    }
+
+    @Test
+    void aQuoteOfThePreviousSessionNeverClosesALot() {
+        cheapCall(t0);
+        timer(t0);
+        // the call trades rich at the close: on the book of the old session only
+        quote(CALL, px(0.26), px(0.27), t0 + 1000);
+        matcher.fills().clear();
+
+        LocalDate next = DAY.plusDays(1);
+        long t1 = at(next, 9, 0);
+        engine.onPoolAnchor(FUT, next, F);
+        engine.onCenter(FUT, view(next));
+        matcher.newSession();
+        quote(FUT, F - 1, F + 1, t1);
+        timer(t1 + 31_000);
+        assertTrue(matcher.fills().stream().noneMatch(fill -> fill.instrumentId().equals(CALL)),
+            matcher.fills().toString());
+
+        quote(FUT, F - 1, F + 1, t1 + 40_000);
+        quote(CALL, px(0.26), px(0.27), t1 + 40_000);
+        timer(t1 + 61_000);
+        assertTrue(matcher.fills().stream().anyMatch(fill -> fill.instrumentId().equals(CALL)
+            && "CLOSE".equals(fill.offset())), matcher.fills().toString());
+    }
+
+    @Test
+    void aWideBookIsExitedOnTheNextAcceptableQuote() {
+        cheapCall(t0);
+        timer(t0);
+        matcher.fills().clear();
+        // rich but 40 % wide: no exit at the 30 s check
+        quote(CALL, px(0.20), px(0.33), t0 + 20_000);
+        timer(t0 + 31_000);
+        assertTrue(matcher.fills().isEmpty());
+        // the next acceptable quote is checked at once, not 30 s later
+        quote(CALL, px(0.26), px(0.27), t0 + 33_000);
+        assertEquals(CALL, matcher.fills().get(0).instrumentId());
+        assertEquals("CLOSE", matcher.fills().get(0).offset());
+    }
+
+    @Test
+    void researchIvSolvesAndGivesUpBelowIntrinsic() {
+        double price = OptionPricing.price(F, 8200, tau(), 0, 0.27, false);
+        assertEquals(0.27, ResearchIv.solve(price, F, 8200, tau(), false), 1e-6);
+        assertTrue(Double.isNaN(ResearchIv.solve(150, F, 8200, tau(), false)), "price below intrinsic 200");
+        assertEquals(0.5, ResearchIv.cdf(0), 1e-7);
+        assertEquals(1.1175989e-5, ResearchIv.cdf(-4.24), 1.1175989e-5 * 1e-6); // relative, left tail
+    }
+}

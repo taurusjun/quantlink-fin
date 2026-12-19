@@ -1,0 +1,542 @@
+package com.quantlink.fin.runner.volrev;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.quantlink.fin.aeron.AeronVenueMarketDataPort;
+import com.quantlink.fin.aeron.MarketDataEnvelope;
+import com.quantlink.fin.aeron.OrderUpdateEnvelope;
+import com.quantlink.fin.aeron.TradeEnvelope;
+import com.quantlink.fin.runner.AeronOrderGateway;
+import com.quantlink.fin.runner.ControlPlaneClient;
+import com.quantlink.fin.runner.DeploymentConfigLoader;
+import com.quantlink.fin.runner.OrderGateway;
+import com.quantlink.fin.runner.OrderGatewayFactory;
+import com.quantlink.fin.runner.RunnerConfig;
+import com.quantlink.fin.runner.StrategyPnlPublisher;
+import com.quantlink.fin.runner.panel.CenterStore;
+import com.quantlink.fin.runner.panel.RedisRecordParser;
+import com.quantlink.fin.runner.panel.RedisSnapshotClient;
+import com.quantlink.fin.runtime.order.OrderIntent;
+import com.quantlink.fin.runtime.order.Side;
+import com.quantlink.fin.runtime.order.TimeInForce;
+import com.quantlink.fin.runtime.panel.OptionExpiry;
+import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
+import io.aeron.Aeron;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Process of the {@code vol_reversion} strategy (docs/architecture/32).
+ *
+ * <p>Threads: the Aeron market-data thread feeds the centre books and the event
+ * queue; the strategy thread owns {@link VolRevEngine} and is the only one that
+ * touches it; the centre thread runs the minute frames; the state thread does
+ * everything that may block (control plane, Redis, files). Positions are never
+ * flattened on shutdown: they carry across days.</p>
+ */
+public final class VolRevRunner {
+    private static final Logger log = LoggerFactory.getLogger(VolRevRunner.class);
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final long TIMER_MS = 200;
+    private static final long PUBLISH_MS = 1_000;
+    private static final long SNAPSHOT_MS = 5_000;
+    private static final long CONFIG_MS = 5_000;
+    private static final long ANCHOR_RETRY_MS = 30_000;
+    /** The gateway's position book loads from the control plane after start. */
+    private static final long RECONCILE_AFTER_MS = 15_000;
+
+    private final RunnerConfig config;
+    private final ControlPlaneClient client;
+    private final String strategyId;
+    private final BlockingQueue<Runnable> events = new LinkedBlockingQueue<>();
+    private final ConcurrentLinkedQueue<String[]> alerts = new ConcurrentLinkedQueue<>();
+    private final AtomicReference<VolRevEngine.State> latestState = new AtomicReference<>();
+    private final Path stateFile;
+    private final List<ChainCenter> centers = new ArrayList<>();
+    private final Map<String, LocalDate> anchored = new HashMap<>();
+    private final Map<String, Long> anchorTriedAt = new HashMap<>();
+    private TradingDayClock clock;
+    private VolRevEngine engine;
+    private OrderGateway gateway;
+    private StrategyPnlPublisher publisher;
+    private Aeron mdAeron;
+    private AeronVenueMarketDataPort mdPort;
+    private RedisSnapshotClient redis;
+    private volatile boolean running = true;
+    private volatile boolean reconcileBlocked;
+    private volatile String chainsKey;
+    private volatile String loadedVersion;
+
+    private VolRevRunner(RunnerConfig config) {
+        this.config = config;
+        this.client = new ControlPlaneClient(config);
+        this.strategyId = config.strategyId();
+        String dir = env("QF_VOLREV_STATE_DIR", "var/volrev");
+        this.stateFile = Path.of(dir, strategyId + ".json");
+    }
+
+    public static void run(RunnerConfig config) throws Exception {
+        VolRevRunner runner = new VolRevRunner(config);
+        runner.start();
+    }
+
+    private void start() throws Exception {
+        VolRevConfig volConfig = VolRevConfig.parse(config.get("strategyConfigJson", "{}"));
+        chainsKey = volConfig.chainsKey();
+        loadedVersion = config.version();
+        List<Map<String, Object>> instruments = client.instruments();
+        List<LocalDate> days = calendar(volConfig, instruments);
+        clock = new TradingDayClock(days);
+        List<VolRevEngine.ChainSpec> specs = new ArrayList<>();
+        Path centerDir = stateFile.resolveSibling("center");
+        CenterStore store = CenterStore.files(centerDir);
+        for (VolRevConfig.Chain chain : volConfig.chains()) {
+            VolRevEngine.ChainSpec spec = spec(chain.underlying(), instruments, days);
+            specs.add(spec);
+            centers.add(new ChainCenter(spec.underlying(), spec.product(), spec.optionExpiry(), clock, store));
+            log.info("[volrev] chain {} mode={} expiry={} optionTick={} multipliers={}/{}", spec.underlying(),
+                chain.mode(), spec.optionExpiry(), spec.optionTick(), spec.optionMultiplier(),
+                spec.futuresMultiplier());
+        }
+        gateway = OrderGatewayFactory.create(config, client);
+        if (!(gateway instanceof AeronOrderGateway aeronGateway)) {
+            throw new IllegalStateException("vol_reversion needs the Aeron order gateway");
+        }
+        engine = new VolRevEngine(strategyId, volConfig, specs, clock, new VolRevEngine.Orders() {
+            @Override
+            public long submit(OrderIntent intent) throws Exception {
+                Long id = gateway.submit(intent);
+                if (id == null || id <= 0) throw new IllegalStateException("gateway returned no order id");
+                return id;
+            }
+
+            @Override
+            public double alignPrice(String instrumentId, Side side, double price) {
+                return gateway.alignPrice(instrumentId, side, price);
+            }
+        }, (code, instrument, message) -> alerts.add(new String[] {code, instrument, message}));
+        VolRevEngine.State saved = loadState();
+        engine.restore(saved);
+        aeronGateway.addExecutionListener(new AeronOrderGateway.ExecutionListener() {
+            @Override
+            public void onOrderUpdate(OrderUpdateEnvelope update) {
+                events.add(() -> engine.onOrderStatus(update.clientOrderId(), update.status(), update.filledQty()));
+            }
+
+            @Override
+            public void onTrade(TradeEnvelope trade) {
+                Side side = "SELL".equalsIgnoreCase(trade.side()) || "S".equalsIgnoreCase(trade.side())
+                    ? Side.SELL : Side.BUY;
+                events.add(() -> engine.onTrade(trade.clientOrderId(), trade.instrumentId(), side, trade.price(),
+                    trade.qty(), trade.fee()));
+            }
+        });
+        if (config.aeronDir() != null && !config.aeronDir().isBlank()) {
+            publisher = new StrategyPnlPublisher(config.aeronDir());
+        }
+        String redisHost = env("QF_REDIS_HOST", "");
+        if (!redisHost.isBlank()) {
+            redis = new RedisSnapshotClient(redisHost, Integer.parseInt(env("QF_REDIS_PORT", "6379")),
+                Integer.parseInt(env("QF_REDIS_TIMEOUT_MS", "5000")));
+        }
+        subscribeMarketData(specs);
+        client.reportHotState(config.get("instanceId", "deploy-" + strategyId), strategyId, loadedVersion, "",
+            config.fingerprint(), "UP");
+
+        Thread centreThread = daemon("qf-volrev-centre", this::centreLoop);
+        Thread stateThread = daemon("qf-volrev-state", this::stateLoop);
+        Thread strategyThread = new Thread(this::strategyLoop, "qf-volrev-strategy");
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            running = false;
+            try {
+                strategyThread.join(5_000);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            writeState();
+            for (ChainCenter center : centers) center.save();
+        }, "qf-volrev-shutdown"));
+        centreThread.start();
+        stateThread.start();
+        strategyThread.start();
+        strategyThread.join();
+        close();
+    }
+
+    // ------------------------------------------------------------------ threads
+
+    private void strategyLoop() {
+        long nextTimer = 0;
+        long nextPublish = 0;
+        long nextSnapshot = 0;
+        while (running) {
+            try {
+                Runnable event = events.poll(TIMER_MS, TimeUnit.MILLISECONDS);
+                while (event != null) {
+                    event.run();
+                    event = events.poll();
+                }
+                long now = System.currentTimeMillis();
+                if (now >= nextTimer) {
+                    nextTimer = now + TIMER_MS;
+                    engine.onTimer(now);
+                }
+                if (now >= nextPublish) {
+                    nextPublish = now + PUBLISH_MS;
+                    publish(now);
+                }
+                if (now >= nextSnapshot) {
+                    nextSnapshot = now + SNAPSHOT_MS;
+                    latestState.set(engine.snapshot());
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                running = false;
+            } catch (RuntimeException ex) {
+                log.error("[volrev] strategy event failed", ex);
+            }
+        }
+        latestState.set(engine.snapshot());
+    }
+
+    private void centreLoop() {
+        while (running) {
+            long now = System.currentTimeMillis();
+            for (ChainCenter center : centers) {
+                try {
+                    SurfaceCenter.View view = center.runDue(now);
+                    if (view != null) {
+                        String underlying = center.underlying();
+                        events.add(() -> engine.onCenter(underlying, view));
+                    }
+                } catch (RuntimeException ex) {
+                    log.error("[volrev] centre frame of {} failed", center.underlying(), ex);
+                }
+            }
+            sleep(1_000 - System.currentTimeMillis() % 1_000);
+        }
+    }
+
+    private void stateLoop() {
+        Path killFile = Path.of(config.localKillFile());
+        long reconcileAt = System.currentTimeMillis() + RECONCILE_AFTER_MS;
+        long nextConfig = 0;
+        while (running) {
+            long now = System.currentTimeMillis();
+            try {
+                if (Files.exists(killFile)) {
+                    // positions are kept: the kill switch only stops the process's decisions
+                    log.error("[volrev] local kill switch engaged: {}", killFile);
+                    running = false;
+                    break;
+                }
+                if (reconcileAt > 0 && now >= reconcileAt) {
+                    reconcileAt = 0;
+                    reconcile();
+                }
+                if (now >= nextConfig) {
+                    nextConfig = now + CONFIG_MS;
+                    reloadConfig();
+                    boolean active = "ACTIVE".equals(client.deploymentState().status());
+                    boolean block = reconcileBlocked || !active;
+                    events.add(() -> engine.blockOpens(block));
+                }
+                fetchAnchors(now);
+                String[] alert;
+                while ((alert = alerts.poll()) != null) sendAlert(alert);
+                writeState();
+            } catch (Exception ex) {
+                log.error("[volrev] state refresh failed", ex);
+            }
+            sleep(2_000);
+        }
+    }
+
+    // ------------------------------------------------------------------ pieces
+
+    private void subscribeMarketData(List<VolRevEngine.ChainSpec> specs) {
+        Set<String> prefixes = new HashSet<>();
+        for (VolRevEngine.ChainSpec spec : specs) prefixes.add(spec.underlying());
+        Aeron.Context context = new Aeron.Context();
+        if (config.aeronDir() != null && !config.aeronDir().isBlank()) context.aeronDirectoryName(config.aeronDir());
+        mdAeron = Aeron.connect(context);
+        mdPort = new AeronVenueMarketDataPort(mdAeron, config.mdChannel(), config.mdStream());
+        String venue = config.get("counterpartyId", "*");
+        mdPort.subscribe(venue.isBlank() ? "*" : venue, "*", message -> onMarketData(message, prefixes));
+    }
+
+    private void onMarketData(MarketDataEnvelope message, Set<String> prefixes) {
+        String id = message.instrumentId();
+        boolean ours = false;
+        for (String prefix : prefixes) {
+            if (id.startsWith(prefix)) {
+                ours = true;
+                break;
+            }
+        }
+        if (!ours) return;
+        double bid = level(message.bidPrices());
+        double ask = level(message.askPrices());
+        if (bid <= 0 && ask <= 0) return;
+        long now = System.currentTimeMillis();
+        for (ChainCenter center : centers) {
+            if (id.startsWith(center.underlying())) center.onQuote(id, bid, ask, now);
+        }
+        events.add(() -> engine.onQuote(id, bid, ask, now));
+    }
+
+    private void publish(long now) {
+        if (publisher == null) return;
+        VolRevEngine.Totals totals = engine.groupTotals(now);
+        Map<String, StrategyPnlPublisher.Position> positions = new LinkedHashMap<>();
+        Map<String, Double> averages = engine.averagePrices();
+        engine.positions().forEach((id, qty) ->
+            positions.put(id, new StrategyPnlPublisher.Position(qty, averages.getOrDefault(id, 0.0))));
+        long deploymentId = config.getLong("deploymentId", 0);
+        publisher.publish(strategyId, config.get("accountId", ""), gateway.counterpartyId(), deploymentId, 0, 0,
+            new StrategyPnlPublisher.Totals(0, totals.realized(), totals.unrealized(), totals.fees(),
+                totals.pnl(), totals.marked()),
+            positions, gateway::exchangeFor);
+    }
+
+    /**
+     * The venue must hold what the state file says; otherwise no new positions until someone looks.
+     * Runs once, after the gateway's position book has loaded; only this chain's instruments count.
+     */
+    private void reconcile() {
+        Map<String, Integer> booked = engine.positions();
+        Map<String, Integer> venue = new HashMap<>();
+        for (ControlPlaneClient.Position position : gateway.positions()) {
+            if (booked.containsKey(position.instrumentId()) || engine.tracks(position.instrumentId())) {
+                venue.merge(position.instrumentId(), position.netQty(), Integer::sum);
+            }
+        }
+        venue.values().removeIf(qty -> qty == 0);
+        if (!venue.equals(booked)) {
+            reconcileBlocked = true;
+            String message = "state file " + booked + " differs from the venue " + venue + "; new positions blocked";
+            log.error("[volrev] {}", message);
+            alerts.add(new String[] {"VOLREV_RECONCILE", "", message});
+        }
+    }
+
+    private void reloadConfig() {
+        String deploymentId = config.get("deploymentId", "");
+        if (deploymentId.isBlank()) return;
+        try {
+            RunnerConfig next = DeploymentConfigLoader.load(Long.parseLong(deploymentId));
+            if (next.version().equals(loadedVersion)) return;
+            VolRevConfig parsed = VolRevConfig.parse(next.get("strategyConfigJson", "{}"));
+            if (!parsed.chainsKey().equals(chainsKey)) {
+                alerts.add(new String[] {"VOLREV_RESTART_REQUIRED", "", "version " + next.version()
+                    + " changes volReversion.chains; restart the strategy to apply it"});
+            }
+            events.add(() -> engine.setConfig(parsed));
+            loadedVersion = next.version();
+            client.reportHotState(config.get("instanceId", "deploy-" + strategyId), strategyId, loadedVersion, "",
+                next.fingerprint(), "UP");
+            log.info("[volrev] hot-loaded version={}", loadedVersion);
+        } catch (Exception ex) {
+            log.error("[volrev] config reload failed; keeping version {}", loadedVersion, ex);
+        }
+    }
+
+    /** Once per trading day and chain: the futures' previous settlement price from the depth snapshot. */
+    private void fetchAnchors(long now) {
+        LocalDate today = clock.tradingDayOf(VolRevEngine.local(now));
+        if (today == null) return;
+        int todayKey = Integer.parseInt(today.format(DateTimeFormatter.BASIC_ISO_DATE));
+        for (ChainCenter center : centers) {
+            String underlying = center.underlying();
+            if (today.equals(anchored.get(underlying))) continue;
+            Long tried = anchorTriedAt.get(underlying);
+            if (tried != null && now - tried < ANCHOR_RETRY_MS) continue;
+            anchorTriedAt.put(underlying, now);
+            if (redis == null) {
+                if (tried == null) {
+                    alerts.add(new String[] {"VOLREV_NO_POOL", underlying,
+                        "QF_REDIS_HOST is not set: no previous settlement price, no new positions"});
+                }
+                continue;
+            }
+            try {
+                List<String> values = redis.mget(List.of(underlying)).values();
+                RedisRecordParser.Settlement settlement = values.isEmpty() || values.get(0) == null ? null
+                    : RedisRecordParser.settlement(values.get(0));
+                if (settlement == null || settlement.tradingDay() != todayKey) continue;
+                double s0 = settlement.preSettlement();
+                anchored.put(underlying, today);
+                events.add(() -> engine.onPoolAnchor(underlying, today, s0));
+                log.info("[volrev] {} pool anchor {} for {}", underlying, s0, today);
+            } catch (Exception ex) {
+                log.error("[volrev] previous settlement of {} unavailable", underlying, ex);
+            }
+        }
+    }
+
+    private void sendAlert(String[] alert) {
+        String instrument = alert[1] == null || alert[1].isBlank() ? centers.get(0).underlying() : alert[1];
+        log.warn("[volrev] alert {} {} {}", alert[0], instrument, alert[2]);
+        try {
+            client.alert(new OrderIntent(strategyId, instrument, Side.BUY, 0, 1, true, TimeInForce.DAY),
+                alert[0] + ": " + alert[2]);
+        } catch (Exception ex) {
+            log.error("[volrev] alert not delivered: {} {}", alert[0], alert[2], ex);
+        }
+    }
+
+    private VolRevEngine.State loadState() throws Exception {
+        if (!Files.exists(stateFile)) return null;
+        return JSON.readValue(stateFile.toFile(), VolRevEngine.State.class);
+    }
+
+    private synchronized void writeState() {
+        VolRevEngine.State state = latestState.getAndSet(null);
+        if (state == null) return;
+        try {
+            Files.createDirectories(stateFile.getParent());
+            Path tmp = stateFile.resolveSibling(stateFile.getFileName() + ".tmp");
+            JSON.writeValue(tmp.toFile(), state);
+            Files.move(tmp, stateFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception ex) {
+            log.error("[volrev] state file not written", ex);
+        }
+    }
+
+    private void close() {
+        try {
+            if (mdPort != null) mdPort.close();
+            if (mdAeron != null) mdAeron.close();
+        } catch (Exception ignored) {
+            // shutting down
+        }
+        if (publisher != null) publisher.close();
+        if (redis != null) redis.close();
+        gateway.close();
+    }
+
+    // ------------------------------------------------------------------ startup facts
+
+    /** Trading days from three months back to a month past the latest expiry the chains can have. */
+    private List<LocalDate> calendar(VolRevConfig volConfig, List<Map<String, Object>> instruments) throws Exception {
+        YearMonth from = YearMonth.now().minusMonths(3);
+        YearMonth to = YearMonth.now().plusMonths(1);
+        for (VolRevConfig.Chain chain : volConfig.chains()) {
+            YearMonth delivery = OptionExpiry.deliveryMonth(chain.underlying());
+            if (delivery.isAfter(to)) to = delivery;
+        }
+        TreeSet<LocalDate> days = new TreeSet<>();
+        for (YearMonth month = from; !month.isAfter(to); month = month.plusMonths(1)) {
+            Map<String, Object> body = client.calendarMonth(month.getYear(), month.getMonthValue());
+            if (body.get("days") instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof Map<?, ?> day && Boolean.TRUE.equals(day.get("trading"))) {
+                        days.add(LocalDate.parse(String.valueOf(day.get("date"))));
+                    }
+                }
+            }
+        }
+        if (days.isEmpty()) throw new IllegalStateException("trading calendar is empty");
+        return new ArrayList<>(days);
+    }
+
+    private static VolRevEngine.ChainSpec spec(String underlying, List<Map<String, Object>> instruments,
+                                               List<LocalDate> days) {
+        Map<String, Object> futures = null;
+        double optionTick = Double.NaN;
+        double optionMultiplier = Double.NaN;
+        LocalDate optionExpiry = null;
+        for (Map<String, Object> row : instruments) {
+            String id = String.valueOf(row.get("id"));
+            if (id.equals(underlying)) {
+                futures = row;
+                continue;
+            }
+            if (VolRevEngine.optionTerm(id, underlying) == null) continue;
+            double tick = number(row.get("tick_size"));
+            if (tick > 0) optionTick = Double.isNaN(optionTick) ? tick : Math.min(optionTick, tick);
+            double multiplier = number(row.get("multiplier"));
+            if (multiplier > 0) optionMultiplier = multiplier;
+            int expiry = (int) number(row.get("expiry"));
+            if (expiry > 19_000_000) {
+                optionExpiry = LocalDate.parse(String.valueOf(expiry), DateTimeFormatter.BASIC_ISO_DATE);
+            }
+        }
+        if (futures == null) throw new IllegalStateException("instruments table has no futures " + underlying);
+        if (!(optionTick > 0)) {
+            throw new IllegalStateException("instruments table has no option tick_size for " + underlying
+                + " (seed an option row, tools/db/seed-option-tick.sql)");
+        }
+        double futuresMultiplier = number(futures.get("multiplier"));
+        if (!(futuresMultiplier > 0)) throw new IllegalStateException("no multiplier for " + underlying);
+        if (!(optionMultiplier > 0)) optionMultiplier = futuresMultiplier;
+        String exchange = String.valueOf(futures.get("exchange")).toUpperCase(Locale.ROOT);
+        if (optionExpiry == null) {
+            if (!"SHFE".equals(exchange) && !"INE".equals(exchange)) {
+                throw new IllegalStateException("no option expiry for " + underlying + " on " + exchange
+                    + ": set instruments.expiry of its options");
+            }
+            optionExpiry = OptionExpiry.shfe(OptionExpiry.deliveryMonth(underlying), days);
+        }
+        String product = String.valueOf(futures.getOrDefault("product", "")).toLowerCase(Locale.ROOT);
+        if (product.isBlank()) product = underlying.replaceAll("\\d", "").toLowerCase(Locale.ROOT);
+        return new VolRevEngine.ChainSpec(underlying, product, optionExpiry, optionTick, optionMultiplier,
+            futuresMultiplier);
+    }
+
+    private static double number(Object value) {
+        if (value instanceof Number number) return number.doubleValue();
+        if (value == null) return Double.NaN;
+        try {
+            return Double.parseDouble(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return Double.NaN;
+        }
+    }
+
+    private static double level(double[] prices) {
+        if (prices == null || prices.length == 0) return 0;
+        double value = prices[0];
+        return Double.isFinite(value) && value > 0 && value < 1e12 ? value : 0;
+    }
+
+    private static Thread daemon(String name, Runnable body) {
+        Thread thread = new Thread(body, name);
+        thread.setDaemon(true);
+        return thread;
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(Math.max(1, millis));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static String env(String key, String fallback) {
+        String value = System.getenv(key);
+        if (value == null || value.isBlank()) value = System.getProperty(key);
+        return value == null || value.isBlank() ? fallback : value;
+    }
+}

@@ -55,6 +55,27 @@ public final class RedisRecordParser {
         }
     }
 
+    /** A futures record's previous settlement price and the trading day it belongs to. */
+    public record Settlement(int tradingDay, double preSettlement) {
+    }
+
+    /**
+     * The previous settlement price in a depth record, or null when the record
+     * has no trading day or no usable price. The caller checks the trading day:
+     * a record left over from yesterday carries yesterday's anchor.
+     */
+    public static Settlement settlement(String json) {
+        try {
+            JsonNode node = JSON.readTree(json);
+            int tradingDay = day(text(node, "TradingDay"));
+            double price = price(node, "PreSettlementPrice");
+            if (tradingDay == 0 || !(price > 0)) return null;
+            return new Settlement(tradingDay, price);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
     private static long eventTime(JsonNode node, int tradingDay) {
         String actionDay = text(node, "ActionDay");
         String updateTime = text(node, "UpdateTime");

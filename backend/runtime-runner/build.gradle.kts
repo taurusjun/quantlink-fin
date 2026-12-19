@@ -60,3 +60,13 @@ tasks.register<JavaExec>("panelStress") {
     mainClass.set("com.quantlink.fin.runner.panel.PanelStressMain")
     maxHeapSize = "3g"
 }
+
+// Backtest of the vol_reversion strategy on a historical export, cross-price matcher in place of the ORS:
+//   ./gradlew :backend:runtime-runner:volrevReplay --args="--csv <export.csv> --multiplier <m> --out <dir>"
+tasks.register<JavaExec>("volrevReplay") {
+    group = "verification"
+    description = "Replays an export through the vol_reversion strategy with a cross-price matcher (VolRevReplayMain)"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.quantlink.fin.runner.volrev.VolRevReplayMain")
+    maxHeapSize = "4g"
+}

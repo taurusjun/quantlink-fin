@@ -32,17 +32,17 @@ import java.util.Set;
  * ({@link CenterWarmupMain}) and the replay checks against the research. It is
  * never connected to a live panel.</p>
  */
-record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
+public record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
                     List<TradingSessions.Phase> phases, double optionTick, List<Row> rows) {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final DateTimeFormatter DAY = DateTimeFormatter.BASIC_ISO_DATE;
 
     /** One quote of one research snapshot; {@code frame} is unique across the export. */
-    record Row(long frame, long ts, int tradingDay, String code, boolean call, double strike,
+    public record Row(long frame, long ts, int tradingDay, String code, boolean call, double strike,
                double bid, double ask, double forward) {
     }
 
-    static ReplayExport read(Path csv) throws IOException {
+    public static ReplayExport read(Path csv) throws IOException {
         ReplayExport meta = readMeta(csv);
         List<Row> rows = new ArrayList<>();
         // a few hundred codes repeat over millions of rows; keep one copy of each
@@ -59,7 +59,7 @@ record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> calendar,
     }
 
     /** The export's chain facts without its rows, for a reader that streams them. */
-    static ReplayExport readMeta(Path csv) throws IOException {
+    public static ReplayExport readMeta(Path csv) throws IOException {
         Path metaPath = csv.resolveSibling(csv.getFileName() + ".meta.json");
         JsonNode meta = JSON.readTree(metaPath.toFile());
         Set<LocalDate> calendar = new LinkedHashSet<>();
