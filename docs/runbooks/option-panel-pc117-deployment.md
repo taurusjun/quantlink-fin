@@ -37,6 +37,14 @@ pc117
 在运行面板的终端里按 **Ctrl+C**。正常退出会触发关闭钩子把中枢写盘；不要用
 任务管理器强杀（强杀会丢最近最多 5 分钟的中枢）。
 
+已经按 §6.1 配了自动拉起的，先建暂停文件再按 Ctrl+C，否则 2 分钟内会被重新拉起：
+
+```powershell
+New-Item -ItemType File <仓库目录>\var\panel-keepalive.paused
+```
+
+升级做完、要恢复自动拉起时删掉它（§6.1 末尾）。
+
 控制面也要停：新 jar 才有中枢备份接口和 tick 校验。
 
 ---
@@ -168,6 +176,48 @@ deploy/run-option-panel.sh <pc117 的 panel.env 路径>
 
 # 3. 前端（开发）
 cd web && npx vite --host 127.0.0.1 --port 5173
+```
+
+### 6.1 自动拉起（计划任务）
+
+面板是常驻进程，不按交易时段启停：夜盘、日盘、午休都一直开着，收盘后也不用停。
+需要自动化的只有“进程不在时拉起来”（重启后、崩溃后），由
+`deploy/option-panel-keepalive.ps1` 做，与 190 上 cron 跑的
+`option-panel-keepalive.sh` 同一思路：
+
+- 每 2 分钟检查一次有没有命令行含 `OptionPanelMain` 的 java 进程，有就什么都不做；
+- 没有就用 Git Bash 执行 `deploy/run-option-panel.sh <panel.env>`，面板开在一个
+  **最小化的控制台窗口**里，输出写 `%LOCALAPPDATA%\quantlink-fin\option-panel.log`；
+- 从不停止面板。要停就到那个窗口按 Ctrl+C（关闭钩子会保存中枢），
+  不要直接关窗口或在任务管理器里结束进程；
+- `<仓库目录>\var\panel-keepalive.paused` 存在时什么都不做（升级用，见 §1）；
+- 自己的记录写 `%LOCALAPPDATA%\quantlink-fin\option-panel-keepalive.log`。
+
+先手工跑一次确认能拉起（面板没在跑时）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File <仓库目录>\deploy\option-panel-keepalive.ps1 -EnvFile <panel.env 路径>
+Get-Content $env:LOCALAPPDATA\quantlink-fin\option-panel-keepalive.log -Tail 3
+```
+
+Git Bash 不在 `C:\Program Files\Git\bin\bash.exe` 时，加 `-Bash <bash.exe 路径>`。
+
+再注册计划任务（用运行面板的那个 Windows 账户，登录后运行，这样窗口可见、能按 Ctrl+C）：
+
+```powershell
+schtasks /create /tn quantlink_option_panel /f /sc minute /mo 2 /it /tr "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File <仓库目录>\deploy\option-panel-keepalive.ps1 -EnvFile <panel.env 路径>"
+schtasks /query /tn quantlink_option_panel
+```
+
+面板依赖控制面（启动时读合约和期权 tick、运行中备份中枢）。控制面目前仍按上面
+第 1 步手工启动。控制面不在时面板启动会失败退出（日志里是连不上
+`QF_CONTROL_PLANE_URL` 的错误），计划任务 2 分钟后再试，控制面起来后自然就起来了。
+
+恢复自动拉起 / 撤销：
+
+```powershell
+Remove-Item <仓库目录>\var\panel-keepalive.paused
+schtasks /delete /tn quantlink_option_panel /f
 ```
 
 ---
