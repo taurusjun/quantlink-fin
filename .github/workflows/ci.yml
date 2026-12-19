@@ -31,6 +31,8 @@ jobs:
           cache: gradle
       - name: CTP price sanitizer unit test
         run: tools/testing/ctp-price-test.sh
+      - name: Option panel session schedule
+        run: bash tools/testing/option-panel-session-test.sh
       - name: Backend tests
         run: ./gradlew test
       - name: Contract test database

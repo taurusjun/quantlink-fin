@@ -37,9 +37,9 @@ cp "$ROOT/backend/control-plane/build/libs/"control-plane-*-SNAPSHOT.jar "$STAGE
 cp -r "$ROOT/backend/runtime-runner/build/install/runtime-runner/." "$STAGE/runtime-runner/"
 cp -r "$ROOT/web/dist/." "$STAGE/web/"
 
-# Deployment inputs: launchers, keepalive, env templates and the runbooks the
+# Deployment inputs: launchers, the session scheduler, env templates and the runbooks the
 # operator needs while standing in front of the host.
-cp "$ROOT/deploy/run-option-panel.sh" "$ROOT/deploy/option-panel-keepalive.sh" \
+cp "$ROOT/deploy/run-option-panel.sh" "$ROOT/deploy/option-panel-session.sh" \
    "$ROOT/deploy/control.env.example" "$ROOT/deploy/panel.env.example" \
    "$ROOT/deploy/nginx-quantlink-fin.conf" "$STAGE/deploy/"
 cp -r "$ROOT/deploy/cron" "$STAGE/deploy/"
@@ -53,7 +53,7 @@ cat > "$STAGE/DEPLOY.md" <<'TXT'
 
 1. 控制面：`java -jar control-plane/control-plane-*.jar`，环境变量见 `deploy/control.env.example`。
 2. 面板：`QF_PANEL_LIBS=$PWD/runtime-runner/lib/*` 后用 `deploy/run-option-panel.sh <env>`；
-   常驻用 `deploy/option-panel-keepalive.sh` 配 cron（不要 systemd）。
+   按交易时段启停用 `deploy/option-panel-session.sh` 配 cron（不要 systemd），见 `deploy/cron/README.md`。
 3. 前端：把 `web/` 的内容放到 nginx 的 root，`deploy/nginx-quantlink-fin.conf` 已含
    `/api`、`/ws` 反代与 SPA fallback。
 4. 本包不含任何密钥；环境文件在主机上用 `*.example` 生成。
