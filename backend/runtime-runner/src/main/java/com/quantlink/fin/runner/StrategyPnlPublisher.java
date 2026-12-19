@@ -10,7 +10,9 @@ import io.aeron.Aeron;
 import io.aeron.Publication;
 import org.agrona.concurrent.UnsafeBuffer;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Agent-owned real-time strategy PnL/position publisher.
@@ -40,43 +42,61 @@ public final class StrategyPnlPublisher implements AutoCloseable {
     public void publish(String strategyId, String accountId, String counterpartyId,
                         long deploymentId, long generation, long positionEpoch,
                         Portfolio portfolio,
-                        java.util.function.Function<String, String> exchangeOf) {
-        long timestamp = System.currentTimeMillis() * 1_000_000L;
-        double unrealized = portfolio.unrealized();
-        double realized = portfolio.realized();
-        double fees = portfolio.fees();
-        double pnl = portfolio.pnl();
+                        Function<String, String> exchangeOf) {
+        Map<String, Position> positions = new LinkedHashMap<>();
+        for (Portfolio.Position position : portfolio.snapshot().values()) {
+            positions.put(position.instrumentId(), new Position(position.netQty(), position.avgPrice()));
+        }
         // P2-07: a position without a scoped mark must be reported as stale,
         // never as a valid zero.
-        boolean marked = portfolio.allMarked();
+        publish(strategyId, accountId, counterpartyId, deploymentId, generation, positionEpoch,
+            new Totals(portfolio.cashFlow(), portfolio.realized(), portfolio.unrealized(),
+                portfolio.fees(), portfolio.pnl(), portfolio.allMarked()),
+            positions, exchangeOf);
+    }
+
+    /** The ledger's figures as the strategy computed them. */
+    public record Totals(double cashFlow, double realized, double unrealized, double fees,
+                         double pnl, boolean marked) {
+    }
+
+    /** One instrument's net position and average price. */
+    public record Position(int netQty, double avgPrice) {
+    }
+
+    public void publish(String strategyId, String accountId, String counterpartyId,
+                        long deploymentId, long generation, long positionEpoch,
+                        Totals totals, Map<String, Position> positions,
+                        Function<String, String> exchangeOf) {
+        long timestamp = System.currentTimeMillis() * 1_000_000L;
+        boolean marked = totals.marked();
         StrategyPnlEncoder pnlEncoder = new StrategyPnlEncoder()
             .wrapAndApplyHeader(pnlBuffer, 0, new MessageHeaderEncoder())
             .strategyId(strategyId)
             .deploymentId(deploymentId)
             .generation(generation)
             .positionEpoch(positionEpoch)
-            .cashFlow(portfolio.cashFlow())
-            .realized(realized)
-            .unrealized(unrealized)
-            .fees(fees)
-            .pnl(pnl)
+            .cashFlow(totals.cashFlow())
+            .realized(totals.realized())
+            .unrealized(totals.unrealized())
+            .fees(totals.fees())
+            .pnl(totals.pnl())
             .markSource(marked ? MarkSource.SCOPED_TICK : MarkSource.NONE)
             .stale((short) (marked ? 0 : 1))
             .timestamp(timestamp);
         offer(pnlPublication, pnlBuffer, pnlEncoder.encodedLength());
 
-        for (Map.Entry<String, Portfolio.Position> entry : portfolio.snapshot().entrySet()) {
-            Portfolio.Position position = entry.getValue();
+        for (Map.Entry<String, Position> entry : positions.entrySet()) {
+            Position position = entry.getValue();
             if (position.netQty() == 0) continue;
+            String exchange = exchangeOf == null ? null : exchangeOf.apply(entry.getKey());
             StrategyPositionEncoder positionEncoder = new StrategyPositionEncoder()
                 .wrapAndApplyHeader(positionBuffer, 0, new MessageHeaderEncoder())
                 .strategyId(strategyId)
                 .accountId(accountId == null ? "" : accountId)
                 .counterpartyId(counterpartyId == null ? "" : counterpartyId)
-                .exchange(exchangeOf == null ? ""
-                    : (exchangeOf.apply(position.instrumentId()) == null ? ""
-                        : exchangeOf.apply(position.instrumentId())))
-                .instrumentId(position.instrumentId())
+                .exchange(exchange == null ? "" : exchange)
+                .instrumentId(entry.getKey())
                 .longQty(Math.max(0, position.netQty()))
                 .shortQty(Math.max(0, -position.netQty()))
                 .avgPrice(position.avgPrice())

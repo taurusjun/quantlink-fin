@@ -21,7 +21,10 @@ against the forward of its own frame. Frame ids are made unique across days.
 
 Next to it, `<out>.meta.json` carries what the panel would otherwise get from
 the control plane: the chain id, the expiry, the trading calendar and the
-intraday phases (from the research's `quoting/sessions.py`).
+intraday phases (from the research's `quoting/sessions.py`). For the strategy
+replay (`VolRevReplayMain`) it also carries, per exported day, the futures'
+previous settlement price (`preSettle`, the anchor of the day's fixed pool),
+its settlement price (`futSettle`) and the futures price tick (`futTick`).
 
     # one day
     python tools/market-data/export_panel_replay.py --root <research> \
@@ -93,7 +96,7 @@ def main() -> int:
     sys.path.insert(0, str(root / "scripts"))
 
     import pandas as pd
-    from backtest.data import expiry_map
+    from backtest.data import expiry_map, fut_settle_on, prev_settle, tick_sizes
     from quoting import sessions
     from quoting.d_center import OPT_TICK
 
@@ -152,13 +155,28 @@ def main() -> int:
                     rows += 1
                 frames += 1
 
+    pre_settle, fut_settle = {}, {}
+    for day in exported:
+        d = date(int(day[:4]), int(day[4:6]), int(day[6:]))
+        try:
+            pre_settle[day] = prev_settle(d, args.contract, args.product, fetch=False)
+            fut_settle[day] = fut_settle_on(args.contract, d, args.product, fetch=False)
+        except Exception as ex:          # the panel replay does not need them
+            print(f"no settlement prices for {day}: {ex}", file=sys.stderr)
+    try:
+        fut_tick = float(tick_sizes(args.product)[0])
+    except Exception as ex:
+        print(f"no futures tick for {args.product}: {ex}", file=sys.stderr)
+        fut_tick = None
+
     meta = dict(product=args.product, contract=args.contract,
                 chainId=f"{args.product}{args.contract}",
                 expiry=date.fromisoformat(str(expiry)[:10]).isoformat()
                 if not isinstance(expiry, date) else expiry.isoformat(),
                 days=exported, calendar=sorted(set(calendar) | evenings),
                 phases=phases_of(args.product, sessions),
-                optionTick=args.option_tick if args.option_tick is not None else float(OPT_TICK))
+                optionTick=args.option_tick if args.option_tick is not None else float(OPT_TICK),
+                preSettle=pre_settle, futSettle=fut_settle, futTick=fut_tick)
     meta_path = target.with_name(target.name + ".meta.json")
     meta_path.write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"{rows} quotes, {frames} frames, {len(exported)} days, expiry {meta['expiry']} "

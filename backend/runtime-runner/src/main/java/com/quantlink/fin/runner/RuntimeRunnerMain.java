@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.quantlink.fin.aeron.MarketDataMessage;
+import com.quantlink.fin.runner.volrev.VolRevRunner;
 import com.quantlink.fin.aeron.OrderUpdateEnvelope;
 import com.quantlink.fin.aeron.TradeEnvelope;
 import com.quantlink.fin.aeron.VenuePorts;
@@ -83,6 +84,10 @@ public final class RuntimeRunnerMain {
             new java.util.concurrent.atomic.AtomicReference<>("");
         if ("futures_pair".equals(config.strategyType())) {
             PairSpreadRunner.run(config);
+            return;
+        }
+        if ("vol_reversion".equals(config.strategyType())) {
+            VolRevRunner.run(config);
             return;
         }
         ControlPlaneClient controlPlane = new ControlPlaneClient(config);

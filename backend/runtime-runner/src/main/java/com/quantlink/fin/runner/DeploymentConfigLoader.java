@@ -62,6 +62,8 @@ public final class DeploymentConfigLoader {
         put(out, "controlPlanePassword", env("QF_CONTROL_PLANE_PASSWORD", null, "test"));
         put(out, "aeronDir", env("QF_AERON_DIR", null,
             "/var/lib/quantlink-fin/aeron"));
+        // strategies with a nested config (vol_reversion) parse the whole document themselves
+        put(out, "strategyConfigJson", value(row, "config_json"));
         Map<String, Object> config = parse(value(row, "config_json"));
         put(out, "trading247", String.valueOf(Boolean.TRUE.equals(config.get("trading247"))));
         for (String key : List.of("underlying", "expiry", "leg1", "leg2",

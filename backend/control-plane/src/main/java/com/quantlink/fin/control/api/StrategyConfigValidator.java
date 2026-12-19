@@ -41,6 +41,18 @@ public final class StrategyConfigValidator {
                 }
             }
             case "simple_hedging" -> requireText(config, "hedgeInstrumentId");
+            case "vol_reversion" -> {
+                JsonNode chains = config.path("volReversion").path("chains");
+                if (!chains.isArray() || chains.isEmpty()) {
+                    throw new IllegalArgumentException("vol_reversion requires volReversion.chains");
+                }
+                for (JsonNode chain : chains) {
+                    if (text(chain, "underlying").isBlank()) {
+                        throw new IllegalArgumentException(
+                            "vol_reversion chain requires underlying (the same-month futures)");
+                    }
+                }
+            }
             default -> {
                 // Unknown types are the runner's decision (it rejects them on start).
             }
