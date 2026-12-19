@@ -183,7 +183,8 @@ cd web && npx vite --host 127.0.0.1 --port 5173
 ### 6.1 按交易时段启停（计划任务）
 
 面板跟行情模块同步：开盘前启动、收盘后停止，与 190 用的是同一套时段（照抄 190
-行情接入 ORS 的定时任务 `/etc/cron.d/quantlink-ors`）
+行情接入 ORS 的定时任务 `/etc/cron.d/quantlink-ors`；pc117 的全部计划任务与配置见
+`deployment-config.md` §5）
 （`deploy/option-panel-session.sh` 的 Windows 版 `deploy/option-panel-session.ps1`）。
 计划任务每 2 分钟跑一次，对一次账：
 

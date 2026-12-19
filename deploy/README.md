@@ -7,7 +7,8 @@
 - 不要安装、enable 或 start `deploy/*.service`、`deploy/*.timer`。
 - 这些 unit 只保留作历史参考，不是受支持的部署入口。
 - 长驻进程由部署方使用非 systemd 方式启动。
-- 定时任务统一用 cron，示例见 `deploy/cron/README.md`。
+- 定时任务统一用 cron：190 装 `deploy/cron/quantlink-fin.cron` 到 `/etc/cron.d/quantlink-fin`。
+- 各机器的目录、配置文件、定时任务、端口、迁移集中在 `docs/runbooks/deployment-config.md`。
 
 ## CTP SDK
 

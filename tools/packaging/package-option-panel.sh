@@ -40,10 +40,12 @@ cp -r "$ROOT/web/dist/." "$STAGE/web/"
 # Deployment inputs: launchers, the session scheduler, env templates and the runbooks the
 # operator needs while standing in front of the host.
 cp "$ROOT/deploy/run-option-panel.sh" "$ROOT/deploy/option-panel-session.sh" \
+   "$ROOT/deploy/quantlink-fin-fee-refresh.sh" "$ROOT/deploy/quantlink-fin-trading-start.sh" \
    "$ROOT/deploy/control.env.example" "$ROOT/deploy/panel.env.example" \
    "$ROOT/deploy/nginx-quantlink-fin.conf" "$STAGE/deploy/"
 cp -r "$ROOT/deploy/cron" "$STAGE/deploy/"
-cp "$ROOT/docs/runbooks/option-panel-190-deployment.md" \
+cp "$ROOT/docs/runbooks/deployment-config.md" \
+   "$ROOT/docs/runbooks/option-panel-190-deployment.md" \
    "$ROOT/docs/runbooks/control-plane-243.md" \
    "$ROOT/docs/architecture/30-即时C曲线拟合.md" "$STAGE/docs/"
 cp -r "$ROOT/tools/market-data" "$STAGE/tools" 2>/dev/null || true
@@ -53,7 +55,7 @@ cat > "$STAGE/DEPLOY.md" <<'TXT'
 
 1. 控制面：`java -jar control-plane/control-plane-*.jar`，环境变量见 `deploy/control.env.example`。
 2. 面板：`QF_PANEL_LIBS=$PWD/runtime-runner/lib/*` 后用 `deploy/run-option-panel.sh <env>`；
-   按交易时段启停用 `deploy/option-panel-session.sh` 配 cron（不要 systemd），见 `deploy/cron/README.md`。
+   按交易时段启停用 `deploy/option-panel-session.sh` 配 cron（不要 systemd）：`deploy/cron/quantlink-fin.cron` 装到 `/etc/cron.d/quantlink-fin`，见 `docs/deployment-config.md` §3。
 3. 前端：把 `web/` 的内容放到 nginx 的 root，`deploy/nginx-quantlink-fin.conf` 已含
    `/api`、`/ws` 反代与 SPA fallback。
 4. 本包不含任何密钥；环境文件在主机上用 `*.example` 生成。
