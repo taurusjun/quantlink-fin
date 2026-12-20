@@ -5,6 +5,7 @@ import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.panel.TradingSessions;
 import com.quantlink.fin.runtime.panel.center.BandCalibration;
 import com.quantlink.fin.runtime.panel.center.BandProfile;
+import com.quantlink.fin.runtime.panel.center.StrikeOffsets;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,7 +69,8 @@ class VolRevEngineTest {
         double[] center = new double[SurfaceCenter.KGRID.length];
         Arrays.fill(center, 0.25);
         double[] zero = new double[BandCalibration.NBK];
-        return new SurfaceCenter.View(0, day, tau(), F, center, new BandProfile(1, zero, zero), DAY, true, 100);
+        return new SurfaceCenter.View(0, day, tau(), F, center, new BandProfile(1, zero, zero), DAY, true, 100,
+            StrikeOffsets.NONE);
     }
 
     private static long at(LocalDate day, int hour, int minute) {

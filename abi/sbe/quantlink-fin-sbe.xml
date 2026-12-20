@@ -543,11 +543,12 @@
         <field name="spreadRef" id="18" type="double" description="NaN until the thin gate has enough history"/>
         <field name="optionTick" id="19" type="double"/>
         <field name="error" id="20" type="HealthMessage"/>
-        <group name="center" id="30" dimensionType="groupSizeEncoding" description="centre on SurfaceCenter.KGRID, adjustments applied">
+        <group name="center" id="30" dimensionType="groupSizeEncoding" description="fitted centre on SurfaceCenter.KGRID">
             <field name="value" id="31" type="double"/>
         </group>
-        <group name="centerRaw" id="40" dimensionType="groupSizeEncoding" description="fitted centre before adjustments">
-            <field name="value" id="41" type="double"/>
+        <group name="adjust" id="40" dimensionType="groupSizeEncoding" description="manual offsets by strike, ascending, linear in ln K between them (33 §5); centre at K = center(ln K/F) + offset(K)">
+            <field name="strike" id="41" type="double"/>
+            <field name="offset" id="42" type="double"/>
         </group>
         <group name="sLag" id="50" dimensionType="groupSizeEncoding">
             <field name="value" id="51" type="double"/>

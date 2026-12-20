@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.CentreAdjustmentMapper">
+
+    <sql id="columns">
+        id, chain_id, revision, offsets::text AS offsets, batch::text AS batch, expiry_kind, expiry_day,
+        reason, operator, request_id, base_revision, submitted_at, applied_at, expired_at, timeout_at
+    </sql>
+
+    <select id="latest" resultType="java.util.Map">
+        SELECT <include refid="columns"/>
+        FROM option_centre_adjustments
+        WHERE chain_id = #{chainId}
+        ORDER BY revision DESC
+        LIMIT 1
+    </select>
+
+    <select id="latestOfChains" resultType="java.util.Map">
+        SELECT DISTINCT ON (chain_id) <include refid="columns"/>
+        FROM option_centre_adjustments
+        WHERE chain_id IN
+        <foreach collection="chainIds" item="chainId" open="(" separator="," close=")">#{chainId}</foreach>
+        ORDER BY chain_id, revision DESC
+    </select>
+
+    <select id="history" resultType="java.util.Map">
+        SELECT <include refid="columns"/>
+        FROM option_centre_adjustments
+        WHERE chain_id = #{chainId}
+        ORDER BY revision DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="findRevision" resultType="java.util.Map">
+        SELECT <include refid="columns"/>
+        FROM option_centre_adjustments
+        WHERE chain_id = #{chainId} AND revision = #{revision}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO option_centre_adjustments
+            (chain_id, revision, offsets, batch, expiry_kind, expiry_day, reason, operator, request_id, base_revision)
+        VALUES (#{chainId}, #{revision}, CAST(#{offsets} AS JSONB), CAST(#{batch} AS JSONB), #{expiryKind},
+                #{expiryDay}, #{reason}, #{operator}, #{requestId}, #{baseRevision})
+    </insert>
+
+    <update id="markApplied">
+        UPDATE option_centre_adjustments SET applied_at = now()
+        WHERE chain_id = #{chainId} AND revision = #{revision} AND applied_at IS NULL
+    </update>
+
+    <update id="markExpired">
+        UPDATE option_centre_adjustments SET expired_at = now()
+        WHERE chain_id = #{chainId} AND revision = #{revision} AND expired_at IS NULL
+    </update>
+
+    <select id="overdue" resultType="java.util.Map">
+        SELECT a.id, a.chain_id, a.revision
+        FROM option_centre_adjustments a
+        WHERE a.applied_at IS NULL AND a.timeout_at IS NULL
+          AND a.submitted_at &lt; now() - make_interval(secs => #{seconds})
+          AND a.revision = (SELECT max(b.revision) FROM option_centre_adjustments b WHERE b.chain_id = a.chain_id)
+    </select>
+
+    <update id="markTimeout">
+        UPDATE option_centre_adjustments SET timeout_at = now()
+        WHERE id = #{id} AND timeout_at IS NULL AND applied_at IS NULL
+    </update>
+</mapper>

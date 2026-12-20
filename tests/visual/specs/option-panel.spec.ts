@@ -175,6 +175,11 @@ async function install(page: Page, snapshot: ReturnType<typeof chain>) {
   await page.route('**/api/v1/option-panel/ag2701', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(snapshot),
   }))
+  // no centre adjustment unless a test installs one
+  await page.route('**/api/v1/option-panel/centre-adjustments/**', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: route.request().url().includes('/history') ? '[]' : JSON.stringify({ chainId: 'ag2701', current: null }),
+  }))
   // the panel never needs this page's other data; keep it offline
   await page.route('**/api/v1/**', (route) => {
     if (route.request().url().includes('/option-panel')) return route.fallback()
@@ -277,7 +282,7 @@ test.describe('option panel', () => {
     await expect(page.getByRole('heading', { name: /10[,.]?910/ })).toBeVisible()
 
     // one row per strike, each with four quoted cells: bid, bid IV, ask, ask IV
-    const rows = page.locator('tbody tr')
+    const rows = page.getByTestId('panel-table-scroll').locator('tbody tr')
     await expect(rows).toHaveCount(STRIKES.length)
     const atm = rows.filter({ hasText: '10900' }).first()
     await expect(atm).toContainText('%')
@@ -478,5 +483,164 @@ test.describe('option panel sub-strategy controls', () => {
     await expect(page.getByTestId('leg-toolbar')).toContainText('volrev-ag', { timeout: 30_000 })
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(1)
+  })
+})
+
+/** A confirmed version as the control plane serves it. */
+function version(revision: number, offsets: Record<string, number>, applied = true) {
+  const now = new Date().toISOString()
+  return {
+    chainId: 'ag2701', revision, offsets, batch: null, expiryKind: 'PERIOD', expiryDay: null,
+    reason: '翼部拟合偏低', operator: 'test_admin', requestId: `r${revision}`, baseRevision: revision - 1,
+    submittedAt: now, appliedAt: applied ? now : null, expiredAt: null, timeoutAt: null,
+  }
+}
+
+/** A frame whose centre carries +1 vol at 11000, as the centre service publishes it. */
+function adjustedChain() {
+  const snapshot = chain()
+  const centre = snapshot.center as ReturnType<typeof centerCurve> & Record<string, unknown>
+  const strikes = centre.strikes as number[]
+  const raw = centre.center as number[]
+  const bump = (strike: number) => {
+    if (strike <= 10_900 || strike >= 11_200) return 0
+    const lo = strike <= 11_000 ? 10_900 : 11_000
+    const hi = strike <= 11_000 ? 11_000 : 11_200
+    const w = Math.log(strike / lo) / Math.log(hi / lo)
+    return 0.01 * (strike <= 11_000 ? w : 1 - w)
+  }
+  snapshot.center = {
+    ...centre,
+    adjustRevision: 2,
+    centerRaw: raw,
+    center: raw.map((vol, index) => vol + bump(strikes[index])),
+    adjustStrikes: [10_900, 11_000, 11_200],
+    adjustOffsets: [0, 0.01, 0],
+  } as typeof snapshot.center
+  snapshot.options = snapshot.options.map((row) => row.strike === 11_000
+    ? { ...row, centerVol: (row.centerVol ?? 0) + 0.01 } : row)
+  return snapshot
+}
+
+async function installAdjust(page: Page, current: ReturnType<typeof version> | null,
+                             history: ReturnType<typeof version>[], puts: unknown[]) {
+  let served = current
+  await page.route('**/api/v1/option-panel/centre-adjustments/ag2701**', (route) => {
+    const request = route.request()
+    if (request.url().includes('/history')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(history) })
+    }
+    if (request.method() === 'PUT') {
+      const body = request.postDataJSON()
+      puts.push(body)
+      served = { ...version((served?.revision ?? 0) + 1, body.offsets, false), expiryKind: body.expiryKind,
+        expiryDay: body.expiryDay, reason: body.reason }
+      return route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ chainId: 'ag2701', revision: served.revision, strikes: 1 }) })
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ chainId: 'ag2701', current: served }) })
+  })
+}
+
+test.describe('option panel centre adjustments', () => {
+  test('an adjusted frame shows the fitted centre beside it and the offset at its strike', async ({ page }) => {
+    await install(page, adjustedChain())
+    await installAdjust(page, version(2, { 11000: 0.01 }), [version(2, { 11000: 0.01 }), version(1, {})], [])
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('adjust-status')).toContainText('微调 1 处 · rev 2 · 已生效', { timeout: 30_000 })
+    await expect(page.getByTestId('iv-scatter')).toContainText('原始中枢')
+    await expect(page.getByTestId('iv-scatter')).toContainText('中枢（含微调）')
+    await expect(page.getByTestId('centre-11000')).toContainText('（+1.0）')
+    await expect(page.getByTestId('offset-11000')).toHaveValue('1.00')
+    await expect(page.getByTestId('centre-10900')).not.toContainText('（')
+    await expect(page.getByTestId('adjust-history')).toContainText('翼部拟合偏低')
+  })
+
+  test('a batch shift is previewed in amber, crosses re-judged, and confirmed twice above one vol', async ({ page }) => {
+    const puts: { baseRevision: number; offsets: Record<string, number>; batch: Record<string, number>;
+      expiryKind: string; expiryDay: string | null; reason: string }[] = []
+    await install(page, chain())
+    await installAdjust(page, null, [], puts)
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('adjust-status')).toContainText('无微调', { timeout: 30_000 })
+    await page.getByTestId('strike-10900').click()
+    await page.getByTestId('strike-11000').click({ modifiers: ['Shift'] })
+    await expect(page.getByTestId('adjust-selection')).toContainText('选中 10900–11000（2 档）')
+    // nothing crosses the published centre
+    await expect(page.getByTestId('iv-ask-ag2701C11000')).not.toHaveAttribute('data-cross', 'buy')
+    const atm = page.getByTestId('adjust-atm').locator('input')
+    await atm.focus()
+    await page.keyboard.press('End')
+    await expect(page.getByTestId('adjust-summary')).toContainText('预览改动 2 档')
+    await expect(page.getByTestId('iv-scatter')).toContainText('预览（未生效）')
+    // +3 vol lifts the centre above the asks of the selected strikes only: buy signals in the preview
+    await expect(page.getByTestId('iv-ask-ag2701C11000')).toHaveAttribute('data-cross', 'buy')
+    await expect(page.getByTestId('iv-ask-ag2701P10900')).toHaveAttribute('data-cross', 'buy')
+    await expect(page.getByTestId('iv-ask-ag2701C11200')).not.toHaveAttribute('data-cross', 'buy')
+    await expect(page.getByTestId('centre-11000')).toContainText('（+3.0）')
+    // nothing is stored before confirming, and a reason is required
+    await page.getByTestId('adjust-apply').click()
+    await expect(page.getByTestId('centre-adjust')).toContainText('请填写原因')
+    expect(puts).toHaveLength(0)
+    await page.getByTestId('adjust-reason').fill('平值附近拟合偏低')
+    await page.getByTestId('adjust-apply').click()
+    await expect(page.getByTestId('adjust-confirm-table')).toContainText('+3.00')
+    await expect(page.getByTestId('adjust-confirm')).toBeDisabled()
+    await page.getByTestId('adjust-twice').check()
+    await page.getByTestId('adjust-confirm').click()
+    await expect.poll(() => puts.length).toBe(1)
+    expect(puts[0]).toMatchObject({ baseRevision: 0, offsets: { 10900: 0.03, 11000: 0.03 },
+      expiryKind: 'DAY_CLOSE', expiryDay: '2026-12-08', reason: '平值附近拟合偏低' })
+    expect(puts[0].batch).toMatchObject({ atm: 3, skew: 0, curvature: 0, forward: FORWARD, from: 10_900, to: 11_000 })
+    // stored, waiting for the centre service
+    await expect(page.getByTestId('adjust-status')).toContainText('rev 1 · 待生效')
+    await expect(page.getByTestId('adjust-summary')).toHaveCount(0)
+  })
+
+  test('a typed offset, a reset and an earlier version are all previews until confirmed', async ({ page }) => {
+    const puts: { offsets: Record<string, number>; expiryKind: string }[] = []
+    await install(page, adjustedChain())
+    await installAdjust(page, version(2, { 11000: 0.01 }), [version(2, { 11000: 0.01 }), version(1, { 10800: -0.005 })], puts)
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('adjust-status')).toContainText('rev 2', { timeout: 30_000 })
+    await page.getByTestId('offset-11200').fill('0.5')
+    await page.getByTestId('offset-11200').press('Enter')
+    await expect(page.getByTestId('centre-11200')).toContainText('（+0.5）')
+    await expect(page.getByTestId('adjust-summary')).toContainText('预览改动 1 档')
+    await page.getByTestId('adjust-cancel').click()
+    await expect(page.getByTestId('centre-11200')).not.toContainText('（')
+
+    await page.getByTestId('adjust-reset-all').click()
+    await expect(page.getByTestId('centre-11000')).not.toContainText('（')
+    await expect(page.getByTestId('adjust-summary')).toContainText('预览改动 1 档')
+    await page.getByTestId('adjust-cancel').click()
+
+    await page.getByTestId('adjust-restore-1').click()
+    await expect(page.getByTestId('centre-10800')).toContainText('（-0.5）')
+    await expect(page.getByTestId('centre-11000')).not.toContainText('（')
+    await page.getByTestId('adjust-reason').fill('回到 rev 1')
+    await page.getByTestId('adjust-expiry').click()
+    await page.getByRole('option', { name: '本期有效（到期自动结束）' }).click()
+    await page.getByTestId('adjust-apply').click()
+    await page.getByTestId('adjust-confirm').click()
+    await expect.poll(() => puts.length).toBe(1)
+    expect(puts[0]).toMatchObject({ offsets: { 10800: -0.005 }, expiryKind: 'PERIOD' })
+  })
+
+  test('the chart, the adjustment column and the side cards fit 1920 without scrolling sideways', async ({ page }, info) => {
+    test.skip(info.project.name !== 'web-dark-1920x1080', 'layout checked at 1920x1080')
+    await install(page, adjustedChain())
+    await installAdjust(page, version(2, { 11000: 0.01 }), [version(2, { 11000: 0.01 })], [])
+    await installLegs(page, [])
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('leg-toolbar')).toContainText('volrev-ag', { timeout: 30_000 })
+    await expect(page.getByTestId('centre-adjust')).toBeVisible()
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(1)
+    const chart = await page.getByTestId('iv-scatter').boundingBox()
+    const card = await page.getByTestId('centre-adjust').boundingBox()
+    // side by side: the card to the right of the chart
+    expect(card!.x).toBeGreaterThan(chart!.x + chart!.width - 1)
   })
 })

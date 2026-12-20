@@ -5,7 +5,12 @@ import {
   TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from '@mui/material'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
-import IvScatterChart from './IvScatterChart'
+import IvScatterChart, { PREVIEW_COLOR } from './IvScatterChart'
+import { AdjustHistoryCard, CentreAdjustCard, ZERO_SLIDERS, type Sliders } from './CentreAdjustCard'
+import {
+  addOffsets, batchOffsets, frameOffsets, MAX_OFFSET, offsetAt, offsetOf, previewCross, previewCurve, sameOffsets,
+  strikeKey, useCentreAdjustments, type Offsets,
+} from './centreAdjust'
 import { useLegControls, type LegControlChange, type LegMode } from './legControls'
 import { changeOf, LegCells, LegDetailDialog, ReceiptCard, type LegView } from './LegControlParts'
 import { deskPalette } from '../vol-desk/theme'
@@ -114,21 +119,74 @@ function nearestStrike(strikes: StrikeRow[], forward: number | null) {
   return best
 }
 
-function OptionSide({ row, scale, leg }: { row: OptionQuoteRow | undefined; scale: number; leg?: LegView }) {
+/** A draft's verdict on a quote, in place of the strategy's while previewing. */
+type Cross = { sell: boolean; buy: boolean }
+
+function OptionSide({ row, scale, leg, preview }: {
+  row: OptionQuoteRow | undefined
+  scale: number
+  leg?: LegView
+  preview?: Cross | null
+}) {
   if (!row) {
     return <><TableCell colSpan={4} align="center"
       sx={{ color: deskPalette.textSecondary }}>无报价</TableCell></>
   }
   const status = leg?.status
+  // while previewing, the draft centre decides; otherwise the strategy's own last frame
+  const sell = preview ? (preview.sell ? 1 : 0) : status?.excessSell
+  const buy = preview ? (preview.buy ? 1 : 0) : status?.excessBuy
   return (
     <>
       <TableCell align="right">{side(row.bid, row.bidQty, scale, deskPalette.buy)}</TableCell>
       <TableCell align="right" data-testid={`iv-bid-${row.instrumentId}`}
-        sx={crossSx(status?.excessSell, deskPalette.sell, deskPalette.sellSoft)}>{volCell(row.bidVol)}</TableCell>
+        data-cross={sell != null && sell > 0 ? 'sell' : undefined}
+        sx={crossSx(sell, deskPalette.sell, deskPalette.sellSoft)}>{volCell(row.bidVol)}</TableCell>
       <TableCell align="right">{side(row.ask, row.askQty, scale, deskPalette.sell)}</TableCell>
       <TableCell align="right" data-testid={`iv-ask-${row.instrumentId}`}
-        sx={crossSx(status?.excessBuy, deskPalette.buy, deskPalette.buySoft)}>{volCell(row.askVol)}</TableCell>
+        data-cross={buy != null && buy > 0 ? 'buy' : undefined}
+        sx={crossSx(buy, deskPalette.buy, deskPalette.buySoft)}>{volCell(row.askVol)}</TableCell>
     </>
+  )
+}
+
+/**
+ * The centre at a strike and its offset: the published centre with the frame's offset, and an
+ * input for the offset in vol points. A value that differs from the confirmed version is amber:
+ * it is a preview, not in force.
+ */
+function CentreCell({ strike, centre, offset, draftOffset, previewing, onOffset }: {
+  strike: number
+  centre: number | null
+  offset: number
+  draftOffset: number
+  previewing: boolean
+  onOffset: (strike: number, volPoints: number) => void
+}) {
+  const [text, setText] = useState<string | null>(null)
+  const changed = previewing && Math.abs(draftOffset - offset) >= 5e-7
+  const shown = changed ? draftOffset : offset
+  const value = text ?? (shown === 0 ? '' : (shown * 100).toFixed(2))
+  const commit = () => {
+    if (text == null) return
+    const parsed = text.trim() === '' ? 0 : Number(text)
+    setText(null)
+    if (Number.isFinite(parsed)) onOffset(strike, Math.max(-MAX_OFFSET * 100, Math.min(MAX_OFFSET * 100, parsed)))
+  }
+  const centreShown = centre == null ? null : centre - offset + shown
+  return (
+    <TableCell align="center" sx={{ whiteSpace: 'nowrap', px: 0.5 }} data-testid={`centre-${strike}`}>
+      <span style={{ fontVariantNumeric: 'tabular-nums', color: changed ? PREVIEW_COLOR : deskPalette.text,
+        fontWeight: changed ? 700 : 400 }}>
+        {centreShown == null ? '—' : (centreShown * 100).toFixed(1)}
+        {shown !== 0 && <span style={{ fontSize: 11 }}>（{shown > 0 ? '+' : ''}{(shown * 100).toFixed(1)}）</span>}
+      </span>
+      <TextField size="small" variant="outlined" value={value} placeholder="0"
+        onChange={(event) => setText(event.target.value)} onBlur={commit}
+        onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }}
+        inputProps={{ 'data-testid': `offset-${strike}`, inputMode: 'decimal', style: { padding: '2px 4px', width: 44, fontSize: 12, textAlign: 'right' } }}
+        sx={{ ml: 0.5, '& fieldset': { borderColor: changed ? PREVIEW_COLOR : undefined, borderWidth: changed ? 2 : 1 } }} />
+    </TableCell>
   )
 }
 
@@ -152,6 +210,12 @@ export default function OptionPanelChain() {
   const [receiptFilter, setReceiptFilter] = useState('')
   const [submitError, setSubmitError] = useState('')
   const controlled = legControls.state != null
+  const adjust = useCentreAdjustments(chainId)
+  const [selection, setSelection] = useState<[number, number] | null>(null)
+  const [anchor, setAnchor] = useState<number | null>(null)
+  const [sliders, setSliders] = useState<Sliders>(ZERO_SLIDERS)
+  /** Offsets edited strike by strike, reset or restored; null: start from the confirmed version. */
+  const [edits, setEdits] = useState<Offsets | null>(null)
   const legs = useMemo(() => {
     const state = legControls.state
     const out = new Map<string, LegView>()
@@ -186,6 +250,43 @@ export default function OptionPanelChain() {
   const setMode = (view: LegView, mode: LegMode) => {
     submit([changeOf(view, mode)]).catch((ex) => setSubmitError(ex instanceof Error ? ex.message : '提交失败'))
   }
+  const chainStrikes = useMemo(() => strikes.map((row) => row.strike).sort((a, b) => a - b), [strikes])
+  const confirmed = useMemo<Offsets>(() => adjust.current?.offsets ?? {}, [adjust.current])
+  const frame = useMemo(() => frameOffsets(chain?.center), [chain?.center])
+  const batching = selection != null && (sliders.atm !== 0 || sliders.skew !== 0 || sliders.curvature !== 0)
+  const draft = useMemo<Offsets | null>(() => {
+    if (edits == null && !batching) return null
+    const layer = batching && chain?.center?.forward
+      ? batchOffsets(chainStrikes, { ...sliders, forward: chain.center.forward, from: selection![0], to: selection![1] })
+      : {}
+    return addOffsets(edits ?? confirmed, layer)
+  }, [edits, batching, sliders, selection, chainStrikes, confirmed, chain?.center?.forward])
+  const previewing = draft != null
+  const preview = useMemo(() => (draft && !sameOffsets(draft, frame) ? previewCurve(chain?.center, draft, chainStrikes) : null),
+    [draft, frame, chain?.center, chainStrikes])
+  const pickStrike = (strike: number, extend: boolean) => {
+    if (extend && anchor != null) {
+      setSelection([Math.min(anchor, strike), Math.max(anchor, strike)])
+    } else {
+      setAnchor(strike)
+      setSelection([strike, strike])
+    }
+  }
+  const setStrikeOffset = (strike: number, points: number) => {
+    // the batch layer folds into the edits so a typed value is the value
+    const base = draft ?? confirmed
+    setEdits({ ...base, [strikeKey(strike)]: points / 100 })
+    setSliders(ZERO_SLIDERS)
+  }
+  const resetRange = () => {
+    if (!selection) return
+    const base = { ...(draft ?? confirmed) }
+    for (const strike of chainStrikes) if (strike >= selection[0] && strike <= selection[1]) base[strikeKey(strike)] = 0
+    setEdits(base)
+    setSliders(ZERO_SLIDERS)
+  }
+  const cancelPreview = () => { setEdits(null); setSliders(ZERO_SLIDERS) }
+  const crossOf = (row: OptionQuoteRow | undefined) => (row && draft ? previewCross(row, frame, draft, chainStrikes) : null)
   const detailLegs = useMemo(() => {
     const row = strikes.find((item) => item.strike === detailStrike)
     return [row?.call, row?.put].flatMap((item) => (item && legs.get(item.instrumentId) ? [legs.get(item.instrumentId)!] : []))
@@ -317,12 +418,28 @@ export default function OptionPanelChain() {
         </CardContent>
       </Card>
 
-      <Card variant="outlined" sx={{ borderColor: deskPalette.border, mb: 2 }}>
-        <CardContent>
-          <IvScatterChart rows={chain.options} forward={chain.futures?.mid ?? null}
-            fit={chain.fit ?? null} center={chain.center ?? null} />
-        </CardContent>
-      </Card>
+      {/* chart and adjustment side by side, the T table full width under both (33 §5 mockup) */}
+      <Box sx={{ display: 'grid', gap: 2, mb: 2, alignItems: 'stretch',
+        gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) 560px' } }}>
+        <Card variant="outlined" sx={{ borderColor: deskPalette.border, minWidth: 0 }}>
+          <CardContent>
+            <IvScatterChart rows={chain.options} forward={chain.futures?.mid ?? null}
+              fit={chain.fit ?? null} center={chain.center ?? null}
+              preview={preview} selected={selection} onPick={pickStrike} />
+          </CardContent>
+        </Card>
+        <Stack spacing={2} sx={{ minWidth: 0 }}>
+          {adjust.error && <Alert severity="warning">{adjust.error}</Alert>}
+          <CentreAdjustCard current={adjust.current} frameRevision={chain.center?.adjustRevision}
+            chainStrikes={chainStrikes} forward={chain.center?.forward ?? null} tradingDay={chain.tradingDay}
+            selection={selection} sliders={sliders} onSliders={setSliders} draft={draft} previewing={previewing}
+            onResetRange={resetRange}
+            onResetAll={() => { setEdits({}); setSliders(ZERO_SLIDERS) }}
+            onCancel={cancelPreview}
+            onSubmit={async (change) => { await adjust.submit(change); cancelPreview() }}
+            now={now} />
+        </Stack>
+      </Box>
 
       <Card variant="outlined" sx={{ borderColor: deskPalette.border }}>
         <CardContent sx={{ p: 0 }}>
@@ -365,6 +482,7 @@ export default function OptionPanelChain() {
                 <TableRow>
                   <TableCell colSpan={controlled ? 7 : 4} align="center">看涨 Call</TableCell>
                   <TableCell align="center" sx={{ bgcolor: '#f8fafc', fontWeight: 700 }}>行权价</TableCell>
+                  <TableCell align="center" sx={{ bgcolor: '#f8fafc', fontWeight: 700, whiteSpace: 'nowrap' }}>中枢 IV（偏移）</TableCell>
                   <TableCell colSpan={controlled ? 7 : 4} align="center">看跌 Put</TableCell>
                 </TableRow>
                 <TableRow sx={{ bgcolor: '#f8fafc' }}>
@@ -375,6 +493,7 @@ export default function OptionPanelChain() {
                   <TableCell align="right">卖价</TableCell>
                   <TableCell align="right">卖 IV</TableCell>
                   <TableCell align="center" />
+                  <TableCell align="center" sx={{ fontSize: 11, color: deskPalette.textSecondary }}>% · vol</TableCell>
                   <TableCell align="right">买价</TableCell>
                   <TableCell align="right">买 IV</TableCell>
                   <TableCell align="right">卖价</TableCell>
@@ -391,19 +510,31 @@ export default function OptionPanelChain() {
                   const rowAge = Math.min(
                     row.call ? elapsed(row.call.eventTimeMs, now) : Number.POSITIVE_INFINITY,
                     row.put ? elapsed(row.put.eventTimeMs, now) : Number.POSITIVE_INFINITY)
+                  const inSelection = selection != null && row.strike >= selection[0] && row.strike <= selection[1]
+                  const centreVol = row.call?.centerVol ?? row.put?.centerVol ?? null
                   return (
                     <TableRow key={row.strike} hover ref={atTheMoney ? atmRow : undefined}
-                      sx={atTheMoney ? { bgcolor: deskPalette.primarySoft } : undefined}>
+                      data-selected={inSelection ? 'true' : undefined}
+                      sx={inSelection ? { bgcolor: 'rgba(224,138,30,0.10)' }
+                        : atTheMoney ? { bgcolor: deskPalette.primarySoft } : undefined}>
                       {controlled && (row.call && legs.get(row.call.instrumentId)
                         ? <LegCells view={legs.get(row.call.instrumentId)!} now={now} disabled={false}
                           onChange={(mode) => setMode(legs.get(row.call!.instrumentId)!, mode)} />
                         : <TableCell colSpan={3} />)}
-                      <OptionSide row={row.call} scale={scale}
+                      <OptionSide row={row.call} scale={scale} preview={crossOf(row.call)}
                         leg={row.call ? legs.get(row.call.instrumentId) : undefined} />
                       <TableCell align="center"
                         sx={{ fontWeight: atTheMoney ? 700 : 600, fontVariantNumeric: 'tabular-nums',
-                          bgcolor: atTheMoney ? deskPalette.primarySoft : '#fbfcfe' }}>
-                        {row.strike}
+                          bgcolor: inSelection ? 'rgba(224,138,30,0.16)' : atTheMoney ? deskPalette.primarySoft : '#fbfcfe' }}>
+                        <span role="button" tabIndex={0} data-testid={`strike-${row.strike}`}
+                          title="点击选中，Shift 再点选区间"
+                          // shift-click selects a range of strikes, not the text between them
+                          onMouseDown={(event) => { if (event.shiftKey) event.preventDefault() }}
+                          onClick={(event) => pickStrike(row.strike, event.shiftKey)}
+                          style={{ cursor: 'pointer', userSelect: 'none',
+                            borderBottom: `1px dashed ${deskPalette.textSecondary}` }}>
+                          {row.strike}
+                        </span>
                         {controlled && (
                           <Tooltip title="手数、带宽乘数等更多设置">
                             <IconButton size="small" data-testid={`leg-more-${row.strike}`}
@@ -422,7 +553,11 @@ export default function OptionPanelChain() {
                           龄 {age(rowAge)}
                         </Typography>
                       </TableCell>
-                      <OptionSide row={row.put} scale={scale}
+                      <CentreCell strike={row.strike} centre={centreVol}
+                        offset={offsetAt(frame, chainStrikes, row.strike)}
+                        draftOffset={draft ? offsetOf(draft, row.strike) : offsetAt(frame, chainStrikes, row.strike)}
+                        previewing={previewing} onOffset={setStrikeOffset} />
+                      <OptionSide row={row.put} scale={scale} preview={crossOf(row.put)}
                         leg={row.put ? legs.get(row.put.instrumentId) : undefined} />
                       {controlled && (row.put && legs.get(row.put.instrumentId)
                         ? <LegCells mirror view={legs.get(row.put.instrumentId)!} now={now} disabled={false}
@@ -437,10 +572,15 @@ export default function OptionPanelChain() {
         </CardContent>
       </Card>
 
-      {controlled && (
-        <ReceiptCard history={legControls.history} filter={receiptFilter} onFilter={setReceiptFilter}
-          applied={legControls.state?.appliedRevision ?? 0} reportedAt={legControls.state?.reportedAt ?? null} />
-      )}
+      <Box sx={{ display: 'grid', gap: 2, mt: 2, alignItems: 'start',
+        gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: controlled ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,1fr)' } }}>
+        <AdjustHistoryCard history={adjust.history}
+          onRestore={(version) => { setEdits({ ...version.offsets }); setSliders(ZERO_SLIDERS) }} />
+        {controlled && (
+          <ReceiptCard history={legControls.history} filter={receiptFilter} onFilter={setReceiptFilter}
+            applied={legControls.state?.appliedRevision ?? 0} reportedAt={legControls.state?.reportedAt ?? null} />
+        )}
+      </Box>
       <LegDetailDialog strike={detailStrike ?? 0} legs={detailLegs} open={detailStrike != null}
         onClose={() => setDetailStrike(null)} onSubmit={submit} />
 

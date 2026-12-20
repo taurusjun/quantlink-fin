@@ -1557,9 +1557,9 @@ public final class CentreFrameDecoder
     }
 
     /**
-     * centre on SurfaceCenter.KGRID, adjustments applied
+     * fitted centre on SurfaceCenter.KGRID
      *
-     * @return CenterDecoder : centre on SurfaceCenter.KGRID, adjustments applied
+     * @return CenterDecoder : fitted centre on SurfaceCenter.KGRID
      */
     public CenterDecoder center()
     {
@@ -1568,7 +1568,7 @@ public final class CentreFrameDecoder
     }
 
     /**
-     * centre on SurfaceCenter.KGRID, adjustments applied
+     * fitted centre on SurfaceCenter.KGRID
      */
 
     public static final class CenterDecoder
@@ -1738,35 +1738,35 @@ public final class CentreFrameDecoder
         }
     }
 
-    private final CenterRawDecoder centerRaw = new CenterRawDecoder(this);
+    private final AdjustDecoder adjust = new AdjustDecoder(this);
 
-    public static long centerRawDecoderId()
+    public static long adjustDecoderId()
     {
         return 40;
     }
 
-    public static int centerRawDecoderSinceVersion()
+    public static int adjustDecoderSinceVersion()
     {
         return 0;
     }
 
     /**
-     * fitted centre before adjustments
+     * manual offsets by strike, ascending, linear in ln K between them (33 §5); centre at K = center(ln K/F) + offset(K)
      *
-     * @return CenterRawDecoder : fitted centre before adjustments
+     * @return AdjustDecoder : manual offsets by strike, ascending, linear in ln K between them (33 §5); centre at K = center(ln K/F) + offset(K)
      */
-    public CenterRawDecoder centerRaw()
+    public AdjustDecoder adjust()
     {
-        centerRaw.wrap(buffer);
-        return centerRaw;
+        adjust.wrap(buffer);
+        return adjust;
     }
 
     /**
-     * fitted centre before adjustments
+     * manual offsets by strike, ascending, linear in ln K between them (33 §5); centre at K = center(ln K/F) + offset(K)
      */
 
-    public static final class CenterRawDecoder
-        implements Iterable<CenterRawDecoder>, java.util.Iterator<CenterRawDecoder>
+    public static final class AdjustDecoder
+        implements Iterable<AdjustDecoder>, java.util.Iterator<AdjustDecoder>
     {
         public static final int HEADER_SIZE = 4;
         private final CentreFrameDecoder parentMessage;
@@ -1776,7 +1776,7 @@ public final class CentreFrameDecoder
         private int offset;
         private int blockLength;
 
-        CenterRawDecoder(final CentreFrameDecoder parentMessage)
+        AdjustDecoder(final CentreFrameDecoder parentMessage)
         {
             this.parentMessage = parentMessage;
         }
@@ -1795,7 +1795,7 @@ public final class CentreFrameDecoder
             count = (buffer.getShort(limit + 2, BYTE_ORDER) & 0xFFFF);
         }
 
-        public CenterRawDecoder next()
+        public AdjustDecoder next()
         {
             if (index >= count)
             {
@@ -1826,7 +1826,7 @@ public final class CentreFrameDecoder
 
         public static int sbeBlockLength()
         {
-            return 8;
+            return 16;
         }
 
         public int actingBlockLength()
@@ -1844,7 +1844,7 @@ public final class CentreFrameDecoder
             return count;
         }
 
-        public java.util.Iterator<CenterRawDecoder> iterator()
+        public java.util.Iterator<AdjustDecoder> iterator()
         {
             return this;
         }
@@ -1859,27 +1859,27 @@ public final class CentreFrameDecoder
             return index < count;
         }
 
-        public static int valueId()
+        public static int strikeId()
         {
             return 41;
         }
 
-        public static int valueSinceVersion()
+        public static int strikeSinceVersion()
         {
             return 0;
         }
 
-        public static int valueEncodingOffset()
+        public static int strikeEncodingOffset()
         {
             return 0;
         }
 
-        public static int valueEncodingLength()
+        public static int strikeEncodingLength()
         {
             return 8;
         }
 
-        public static String valueMetaAttribute(final MetaAttribute metaAttribute)
+        public static String strikeMetaAttribute(final MetaAttribute metaAttribute)
         {
             if (MetaAttribute.PRESENCE == metaAttribute)
             {
@@ -1889,24 +1889,75 @@ public final class CentreFrameDecoder
             return "";
         }
 
-        public static double valueNullValue()
+        public static double strikeNullValue()
         {
             return Double.NaN;
         }
 
-        public static double valueMinValue()
+        public static double strikeMinValue()
         {
             return -1.7976931348623157E308d;
         }
 
-        public static double valueMaxValue()
+        public static double strikeMaxValue()
         {
             return 1.7976931348623157E308d;
         }
 
-        public double value()
+        public double strike()
         {
             return buffer.getDouble(offset + 0, BYTE_ORDER);
+        }
+
+
+        public static int offsetId()
+        {
+            return 42;
+        }
+
+        public static int offsetSinceVersion()
+        {
+            return 0;
+        }
+
+        public static int offsetEncodingOffset()
+        {
+            return 8;
+        }
+
+        public static int offsetEncodingLength()
+        {
+            return 8;
+        }
+
+        public static String offsetMetaAttribute(final MetaAttribute metaAttribute)
+        {
+            if (MetaAttribute.PRESENCE == metaAttribute)
+            {
+                return "required";
+            }
+
+            return "";
+        }
+
+        public static double offsetNullValue()
+        {
+            return Double.NaN;
+        }
+
+        public static double offsetMinValue()
+        {
+            return -1.7976931348623157E308d;
+        }
+
+        public static double offsetMaxValue()
+        {
+            return 1.7976931348623157E308d;
+        }
+
+        public double offset()
+        {
+            return buffer.getDouble(offset + 8, BYTE_ORDER);
         }
 
 
@@ -1918,14 +1969,17 @@ public final class CentreFrameDecoder
             }
 
             builder.append('(');
-            builder.append("value=");
-            builder.append(this.value());
+            builder.append("strike=");
+            builder.append(this.strike());
+            builder.append('|');
+            builder.append("offset=");
+            builder.append(this.offset());
             builder.append(')');
 
             return builder;
         }
         
-        public CenterRawDecoder sbeSkip()
+        public AdjustDecoder sbeSkip()
         {
 
             return this;
@@ -2438,21 +2492,21 @@ public final class CentreFrameDecoder
         center.index = centerOriginalIndex;
         builder.append(']');
         builder.append('|');
-        builder.append("centerRaw=[");
-        final int centerRawOriginalOffset = centerRaw.offset;
-        final int centerRawOriginalIndex = centerRaw.index;
-        final CenterRawDecoder centerRaw = this.centerRaw();
-        if (centerRaw.count() > 0)
+        builder.append("adjust=[");
+        final int adjustOriginalOffset = adjust.offset;
+        final int adjustOriginalIndex = adjust.index;
+        final AdjustDecoder adjust = this.adjust();
+        if (adjust.count() > 0)
         {
-            while (centerRaw.hasNext())
+            while (adjust.hasNext())
             {
-                centerRaw.next().appendTo(builder);
+                adjust.next().appendTo(builder);
                 builder.append(',');
             }
             builder.setLength(builder.length() - 1);
         }
-        centerRaw.offset = centerRawOriginalOffset;
-        centerRaw.index = centerRawOriginalIndex;
+        adjust.offset = adjustOriginalOffset;
+        adjust.index = adjustOriginalIndex;
         builder.append(']');
         builder.append('|');
         builder.append("sLag=[");
@@ -2506,13 +2560,13 @@ public final class CentreFrameDecoder
                 center.sbeSkip();
             }
         }
-        CenterRawDecoder centerRaw = this.centerRaw();
-        if (centerRaw.count() > 0)
+        AdjustDecoder adjust = this.adjust();
+        if (adjust.count() > 0)
         {
-            while (centerRaw.hasNext())
+            while (adjust.hasNext())
             {
-                centerRaw.next();
-                centerRaw.sbeSkip();
+                adjust.next();
+                adjust.sbeSkip();
             }
         }
         SLagDecoder sLag = this.sLag();

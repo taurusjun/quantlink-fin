@@ -1,6 +1,9 @@
 package com.quantlink.fin.runner.volrev;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.quantlink.fin.runtime.panel.OptionPanelModel;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.quantlink.fin.runner.centre.CentreAdjustment;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.quantlink.fin.runner.panel.CenterStore;
@@ -39,12 +42,18 @@ import java.util.Map;
  *     [--config volrev.json] [--option-fee 1] [--futures-fee 3] [--trade-from 20261016] [--center-dir dir]
  *     [--centre-csv research_centre.csv]   (parity mode: the research's own centre frames)
  *     [--leg-controls controls.json]       (per-contract controls taking effect at given times)
+ *     [--centre-adjust adjust.json]        (manual centre adjustments taking effect at given times)
  * </pre>
  *
  * <p>{@code --leg-controls} is a JSON array of revisions as the control plane serves them, each
  * with the local time it takes effect: {@code [{"at":"2026-10-20T10:00:00","revision":1,
  * "controls":[{"instrumentId":"PL612P8800","mode":"HALT"}]}]}. A revision lists every
  * controlled contract; the ones it leaves out go back to the default.</p>
+ *
+ * <p>{@code --centre-adjust} is a JSON array of adjustment versions as the control plane serves
+ * them, each with the local time the centre service picks it up: {@code [{"at":"2026-10-20T10:00:00",
+ * "revision":1,"offsets":{"9600":0.005},"expiryKind":"PERIOD","expiryDay":null}]}. The chain is the
+ * replayed one; an empty {@code offsets} resets it.</p>
  *
  * <p>The futures quote is the export's forward plus and minus half a futures
  * tick: the research hedges at the forward with half a tick of slippage.</p>
@@ -78,7 +87,9 @@ public final class VolRevReplayMain {
             ? ResearchCentre.read(Path.of(options.get("centre-csv"))) : null;
         List<TimedControls> controls = options.containsKey("leg-controls")
             ? readControls(Path.of(options.get("leg-controls"))) : List.of();
-        Result result = run(csv, multiplier, optionFee, futuresFee, tradeFrom, configText, store, research, controls);
+        Path adjustFile = options.containsKey("centre-adjust") ? Path.of(options.get("centre-adjust")) : null;
+        Result result = run(csv, multiplier, optionFee, futuresFee, tradeFrom, configText, store, research, controls,
+            adjustFile);
         write(out, result);
         VolRevEngine.Totals totals = result.totals();
         System.out.printf(Locale.ROOT, "centre views=%d warm from %s%n", result.centreViews(), result.firstWarm());
@@ -92,6 +103,20 @@ public final class VolRevReplayMain {
      *                  only trades after its segment's warm-up days
      */
     /** A control revision and the epoch millisecond it takes effect. */
+    record TimedAdjustment(long atMs, CentreAdjustment adjustment) {
+    }
+
+    static List<TimedAdjustment> readAdjustments(Path file, String chainId) throws IOException {
+        List<TimedAdjustment> out = new ArrayList<>();
+        for (JsonNode entry : JSON.readTree(file.toFile())) {
+            long at = LocalDateTime.parse(entry.path("at").asText()).atZone(VolRevEngine.ZONE).toInstant().toEpochMilli();
+            ObjectNode version = ((ObjectNode) entry.deepCopy()).put("chainId", chainId);
+            out.add(new TimedAdjustment(at, CentreAdjustment.parse(version)));
+        }
+        out.sort(Comparator.comparingLong(TimedAdjustment::atMs));
+        return out;
+    }
+
     record TimedControls(long atMs, LegControl.Controls controls) {
     }
 
@@ -107,7 +132,7 @@ public final class VolRevReplayMain {
 
     static Result run(Path csv, double multiplier, double optionFee, double futuresFee, int tradeFrom,
                       String configText, CenterStore store, ResearchCentre research,
-                      List<TimedControls> controls) throws IOException {
+                      List<TimedControls> controls, Path adjustFile) throws IOException {
         ReplayExport export = ReplayExport.read(csv);
         JsonNode meta = JSON.readTree(csv.resolveSibling(csv.getFileName() + ".meta.json").toFile());
         // the futures code as the options name it (PL612 for PL612C8700), not the research's chain id
@@ -140,6 +165,11 @@ public final class VolRevReplayMain {
         centre.onFeed(QuoteCenterFeed.State.UP, "", 1, export.rows().isEmpty() ? 0 : export.rows().get(0).ts());
         long lastViewAt = Long.MIN_VALUE;
         long seq = 0;
+        List<TimedAdjustment> adjustments = adjustFile == null ? List.of() : readAdjustments(adjustFile, underlying);
+        List<Double> strikes = export.spec().terms().values().stream().map(OptionPanelModel.Terms::strike)
+            .distinct().sorted().toList();
+        CentreAdjustment adjustment = null;
+        int nextAdjust = 0;
 
         List<Map<String, Object>> daily = new ArrayList<>();
         int views = 0;
@@ -150,6 +180,10 @@ public final class VolRevReplayMain {
         int fillsAtDayStart = 0;
         int nextControl = 0;
         for (ReplayExport.Row row : export.rows()) {
+            while (nextAdjust < adjustments.size() && adjustments.get(nextAdjust).atMs() <= row.ts()) {
+                adjustment = adjustments.get(nextAdjust++).adjustment();
+                centre.setAdjustment(adjustment);
+            }
             while (nextControl < controls.size() && controls.get(nextControl).atMs() <= row.ts()) {
                 engine.onLegControls(controls.get(nextControl++).controls());
                 matcher.drain(engine);
@@ -184,6 +218,9 @@ public final class VolRevReplayMain {
                     if (view != null) lastViewAt = view.atMs();
                 } else {
                     view = research.at(LocalDate.parse(String.valueOf(day), DAY), frameTs);
+                    if (view != null && adjustment != null && adjustment.inForce(view.tradingDay())) {
+                        view = adjustment.apply(view, strikes);
+                    }
                     engine.onCentreFrame(underlying, view, frameTs);
                 }
                 if (view != null) {

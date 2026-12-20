@@ -155,8 +155,8 @@ final class OptionQuotingStrategy {
 
     /** The frame's verdict on this contract: excess over the band on each side, through the gates. */
     void signal(double lnk, double ivBid, double ivAsk, double tau, long nowMs, boolean opens) {
-        double cen = CenterBand.centerAt(manager.view().center(), lnk);
-        double theta = manager.theta(tau, lnk, robustHs) * control.thetaMult();
+        double cen = manager.centre(lnk, term.strike());
+        double theta = manager.theta(tau, lnk, term.strike(), robustHs) * control.thetaMult();
         if (!Double.isFinite(cen) || !Double.isFinite(theta)) return;
         double excBuy = (cen - ivAsk) - theta;
         double excSell = (ivBid - cen) - theta;
@@ -221,8 +221,8 @@ final class OptionQuotingStrategy {
         double lnk = Math.log(term.strike() / forward);
         if (!CenterBand.inRange(lnk)) return;
         double hs = Double.isFinite(robustHs) ? robustHs : 0.5 * (ivAsk - ivBid);
-        double cen = CenterBand.centerAt(manager.view().center(), lnk);
-        double theta = manager.theta(tau, lnk, hs) * control.thetaMult();
+        double cen = manager.centre(lnk, term.strike());
+        double theta = manager.theta(tau, lnk, term.strike(), hs) * control.thetaMult();
         double excess = side > 0 ? (cen - ivAsk) - theta : (ivBid - cen) - theta;
         if (excess > manager.config().minExcess()) entry(side, nowMs, true, side > 0 ? ivAsk : ivBid);
     }
@@ -284,8 +284,8 @@ final class OptionQuotingStrategy {
         double ivBid = ResearchIv.solve(quote.bid(), forward, lot.strike, tau, lot.call);
         double ivAsk = ResearchIv.solve(quote.ask(), forward, lot.strike, tau, lot.call);
         double hs = Double.isFinite(ivBid) && Double.isFinite(ivAsk) ? 0.5 * (ivAsk - ivBid) : 0.0;
-        double cen = CenterBand.centerAt(manager.view().center(), lnk);
-        double theta = manager.theta(tau, lnk, hs);
+        double cen = manager.centre(lnk, lot.strike);
+        double theta = manager.theta(tau, lnk, lot.strike, hs);
         if (!Double.isFinite(cen) || !Double.isFinite(theta) || theta <= 0) return false;
         double ivSide = lot.side > 0 ? ivBid : ivAsk;
         if (!Double.isFinite(ivSide)) return false;

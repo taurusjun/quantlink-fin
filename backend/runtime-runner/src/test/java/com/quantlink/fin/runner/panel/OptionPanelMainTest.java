@@ -420,5 +420,15 @@ class OptionPanelMainTest {
         public boolean backupCenterState(String chainId, String json) {
             return true;
         }
+
+        @Override
+        public String centreAdjustments(List<String> chainIds) {
+            return "[]";
+        }
+
+        @Override
+        public boolean ackCentreAdjustment(String chainId, long revision, String state) {
+            return true;
+        }
     }
 }

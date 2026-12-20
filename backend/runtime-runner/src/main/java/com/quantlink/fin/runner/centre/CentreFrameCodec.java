@@ -1,6 +1,7 @@
 package com.quantlink.fin.runner.centre;
 
 import com.quantlink.fin.runtime.panel.center.BandProfile;
+import com.quantlink.fin.runtime.panel.center.StrikeOffsets;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import com.quantlink.fin.sbe.CentreFrameDecoder;
 import com.quantlink.fin.sbe.CentreFrameEncoder;
@@ -16,7 +17,7 @@ import java.time.format.DateTimeFormatter;
 /** SBE encoding of {@link CentreFrame}: one message per chain per minute, a few kilobytes. */
 public final class CentreFrameCodec {
     /** 161 grid points twice and two band profiles of doubles, with headroom. */
-    public static final int MAX_LENGTH = 8 * 1024;
+    public static final int MAX_LENGTH = 16 * 1024;
     private static final DateTimeFormatter DAY = DateTimeFormatter.BASIC_ISO_DATE;
 
     private final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
@@ -51,9 +52,11 @@ public final class CentreFrameCodec {
         double[] center = view == null ? new double[0] : view.center();
         CentreFrameEncoder.CenterEncoder centerGroup = encoder.centerCount(center.length);
         for (double value : center) centerGroup.next().value(value);
-        double[] raw = frame.centerRaw() == null ? new double[0] : frame.centerRaw();
-        CentreFrameEncoder.CenterRawEncoder rawGroup = encoder.centerRawCount(raw.length);
-        for (double value : raw) rawGroup.next().value(value);
+        StrikeOffsets adjust = view == null ? StrikeOffsets.NONE : view.adjust();
+        double[] strikes = adjust.strikes();
+        double[] offsets = adjust.offsets();
+        CentreFrameEncoder.AdjustEncoder adjustGroup = encoder.adjustCount(strikes.length);
+        for (int i = 0; i < strikes.length; i++) adjustGroup.next().strike(strikes[i]).offset(offsets[i]);
         double[] lag = view == null ? new double[0] : view.profile().sLag();
         CentreFrameEncoder.SLagEncoder lagGroup = encoder.sLagCount(lag.length);
         for (double value : lag) lagGroup.next().value(value);
@@ -92,25 +95,26 @@ public final class CentreFrameCodec {
         double optionTick = decoder.optionTick();
         String error = decoder.error().trim();
         double[] center = values(decoder.center());
-        double[] raw = valuesRaw(decoder.centerRaw());
+        CentreFrameDecoder.AdjustDecoder adjustGroup = decoder.adjust();
+        double[] strikes = new double[adjustGroup.count()];
+        double[] offsets = new double[strikes.length];
+        for (int i = 0; i < strikes.length; i++) {
+            adjustGroup.next();
+            strikes[i] = adjustGroup.strike();
+            offsets[i] = adjustGroup.offset();
+        }
         double[] lag = valuesLag(decoder.sLag());
         double[] loo = valuesLoo(decoder.sLoo());
         SurfaceCenter.View view = status == CentreFrame.Status.UNSUPPORTED || status == CentreFrame.Status.SEEDING
             ? null
             : new SurfaceCenter.View(atMs, LocalDate.parse(tradingDay, DAY), tau, forward, center,
                 new BandProfile(z, lag, loo), LocalDate.parse(seedDay, DAY), status == CentreFrame.Status.READY,
-                records);
+                records, new StrikeOffsets(strikes, offsets));
         return new CentreFrame(chainId, product, scheme, status, seq, publishedAt, view,
-            view == null ? null : raw, adjustRevision, halfLifeS, floorLag, floorLoo, spreadRef, optionTick, error);
+            adjustRevision, halfLifeS, floorLag, floorLoo, spreadRef, optionTick, error);
     }
 
     private static double[] values(CentreFrameDecoder.CenterDecoder group) {
-        double[] out = new double[group.count()];
-        for (int i = 0; i < out.length; i++) out[i] = group.next().value();
-        return out;
-    }
-
-    private static double[] valuesRaw(CentreFrameDecoder.CenterRawDecoder group) {
         double[] out = new double[group.count()];
         for (int i = 0; i < out.length; i++) out[i] = group.next().value();
         return out;

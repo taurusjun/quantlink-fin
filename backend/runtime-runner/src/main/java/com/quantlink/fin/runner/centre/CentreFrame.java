@@ -9,13 +9,11 @@ import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
  *
  * @param view       the centre and its band calibration, null while {@code status} is
  *                   {@link Status#UNSUPPORTED} or {@link Status#SEEDING}
- * @param centerRaw  the fitted centre before manual adjustments, on {@link SurfaceCenter#KGRID};
- *                   null without a view
  * @param spreadRef  the thin-gate reference spread, NaN until enough frames exist
  * @param error      why there is no centre for an {@link Status#UNSUPPORTED} chain, empty otherwise
  */
 public record CentreFrame(String chainId, String product, String scheme, Status status, long seq,
-                          long publishedAt, SurfaceCenter.View view, double[] centerRaw, long adjustRevision,
+                          long publishedAt, SurfaceCenter.View view, long adjustRevision,
                           double halfLifeS, double floorLag, double floorLoo, double spreadRef,
                           double optionTick, String error) {
 

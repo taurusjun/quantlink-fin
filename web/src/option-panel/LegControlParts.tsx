@@ -241,7 +241,7 @@ export function ReceiptCard({ history, filter, onFilter, applied, reportedAt }: 
   const rows = filter ? history.filter((row) => row.instrumentId.includes(filter) || row.operator.includes(filter))
     : history
   return (
-    <Card variant="outlined" sx={{ borderColor: deskPalette.border, mt: 2 }} data-testid="leg-receipts">
+    <Card variant="outlined" sx={{ borderColor: deskPalette.border, minWidth: 0 }} data-testid="leg-receipts">
       <CardContent>
         <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 1 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>指令回执</Typography>

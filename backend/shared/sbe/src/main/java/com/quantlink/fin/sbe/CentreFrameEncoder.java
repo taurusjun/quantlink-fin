@@ -1537,7 +1537,7 @@ public final class CentreFrameEncoder
     }
 
     /**
-     * centre on SurfaceCenter.KGRID, adjustments applied
+     * fitted centre on SurfaceCenter.KGRID
      *
      * @param count of times the group will be encoded.
      * @return CenterEncoder : encoder for the group.
@@ -1549,7 +1549,7 @@ public final class CentreFrameEncoder
     }
 
     /**
-     * centre on SurfaceCenter.KGRID, adjustments applied
+     * fitted centre on SurfaceCenter.KGRID
      */
 
     public static final class CenterEncoder
@@ -1683,30 +1683,30 @@ public final class CentreFrameEncoder
 
     }
 
-    private final CenterRawEncoder centerRaw = new CenterRawEncoder(this);
+    private final AdjustEncoder adjust = new AdjustEncoder(this);
 
-    public static long centerRawId()
+    public static long adjustId()
     {
         return 40;
     }
 
     /**
-     * fitted centre before adjustments
+     * manual offsets by strike, ascending, linear in ln K between them (33 §5); centre at K = center(ln K/F) + offset(K)
      *
      * @param count of times the group will be encoded.
-     * @return CenterRawEncoder : encoder for the group.
+     * @return AdjustEncoder : encoder for the group.
      */
-    public CenterRawEncoder centerRawCount(final int count)
+    public AdjustEncoder adjustCount(final int count)
     {
-        centerRaw.wrap(buffer, count);
-        return centerRaw;
+        adjust.wrap(buffer, count);
+        return adjust;
     }
 
     /**
-     * fitted centre before adjustments
+     * manual offsets by strike, ascending, linear in ln K between them (33 §5); centre at K = center(ln K/F) + offset(K)
      */
 
-    public static final class CenterRawEncoder
+    public static final class AdjustEncoder
     {
         public static final int HEADER_SIZE = 4;
         private final CentreFrameEncoder parentMessage;
@@ -1716,7 +1716,7 @@ public final class CentreFrameEncoder
         private int offset;
         private int initialLimit;
 
-        CenterRawEncoder(final CentreFrameEncoder parentMessage)
+        AdjustEncoder(final CentreFrameEncoder parentMessage)
         {
             this.parentMessage = parentMessage;
         }
@@ -1738,11 +1738,11 @@ public final class CentreFrameEncoder
             final int limit = parentMessage.limit();
             initialLimit = limit;
             parentMessage.limit(limit + HEADER_SIZE);
-            buffer.putShort(limit + 0, (short)8, BYTE_ORDER);
+            buffer.putShort(limit + 0, (short)16, BYTE_ORDER);
             buffer.putShort(limit + 2, (short)count, BYTE_ORDER);
         }
 
-        public CenterRawEncoder next()
+        public AdjustEncoder next()
         {
             if (index >= count)
             {
@@ -1781,30 +1781,30 @@ public final class CentreFrameEncoder
 
         public static int sbeBlockLength()
         {
-            return 8;
+            return 16;
         }
 
-        public static int valueId()
+        public static int strikeId()
         {
             return 41;
         }
 
-        public static int valueSinceVersion()
+        public static int strikeSinceVersion()
         {
             return 0;
         }
 
-        public static int valueEncodingOffset()
+        public static int strikeEncodingOffset()
         {
             return 0;
         }
 
-        public static int valueEncodingLength()
+        public static int strikeEncodingLength()
         {
             return 8;
         }
 
-        public static String valueMetaAttribute(final MetaAttribute metaAttribute)
+        public static String strikeMetaAttribute(final MetaAttribute metaAttribute)
         {
             if (MetaAttribute.PRESENCE == metaAttribute)
             {
@@ -1814,24 +1814,76 @@ public final class CentreFrameEncoder
             return "";
         }
 
-        public static double valueNullValue()
+        public static double strikeNullValue()
         {
             return Double.NaN;
         }
 
-        public static double valueMinValue()
+        public static double strikeMinValue()
         {
             return -1.7976931348623157E308d;
         }
 
-        public static double valueMaxValue()
+        public static double strikeMaxValue()
         {
             return 1.7976931348623157E308d;
         }
 
-        public CenterRawEncoder value(final double value)
+        public AdjustEncoder strike(final double value)
         {
             buffer.putDouble(offset + 0, value, BYTE_ORDER);
+            return this;
+        }
+
+
+        public static int offsetId()
+        {
+            return 42;
+        }
+
+        public static int offsetSinceVersion()
+        {
+            return 0;
+        }
+
+        public static int offsetEncodingOffset()
+        {
+            return 8;
+        }
+
+        public static int offsetEncodingLength()
+        {
+            return 8;
+        }
+
+        public static String offsetMetaAttribute(final MetaAttribute metaAttribute)
+        {
+            if (MetaAttribute.PRESENCE == metaAttribute)
+            {
+                return "required";
+            }
+
+            return "";
+        }
+
+        public static double offsetNullValue()
+        {
+            return Double.NaN;
+        }
+
+        public static double offsetMinValue()
+        {
+            return -1.7976931348623157E308d;
+        }
+
+        public static double offsetMaxValue()
+        {
+            return 1.7976931348623157E308d;
+        }
+
+        public AdjustEncoder offset(final double value)
+        {
+            buffer.putDouble(offset + 8, value, BYTE_ORDER);
             return this;
         }
 

@@ -150,8 +150,14 @@ export type PanelCenter = {
   sLoo?: number[]
   k?: number[]
   strikes?: number[]
+  /** The centre at each point of {@code strikes}, the manual adjustment included. */
   center?: number[]
   thetaC?: number[]
+  /** With an adjustment in force: the fitted centre on the same points, before it. */
+  centerRaw?: number[]
+  /** With an adjustment in force: its knots, offset at each strike as a decimal (33 §5). */
+  adjustStrikes?: number[]
+  adjustOffsets?: number[]
 }
 
 /** One chain as the runner publishes it. */

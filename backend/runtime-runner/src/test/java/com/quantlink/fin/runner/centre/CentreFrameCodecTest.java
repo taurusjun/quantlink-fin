@@ -2,6 +2,7 @@ package com.quantlink.fin.runner.centre;
 
 import com.quantlink.fin.runtime.panel.center.BandCalibration;
 import com.quantlink.fin.runtime.panel.center.BandProfile;
+import com.quantlink.fin.runtime.panel.center.StrikeOffsets;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import com.quantlink.fin.sbe.MessageHeaderEncoder;
 import com.quantlink.fin.sbe.StrategyPnlEncoder;
@@ -32,14 +33,15 @@ class CentreFrameCodecTest {
             loo[i] = 0.001 + i * 1e-5;
         }
         return new SurfaceCenter.View(1_796_000_000_000L, LocalDate.of(2026, 12, 21), 0.0466, 8650.5, center,
-            new BandProfile(2.1, lag, loo), LocalDate.of(2026, 12, 14), warm, 640);
+            new BandProfile(2.1, lag, loo), LocalDate.of(2026, 12, 14), warm, 640,
+            new StrikeOffsets(new double[] {8500, 8600, 8700}, new double[] {0, 0.005, 0}));
     }
 
     @Test
     void aReadyFrameSurvivesTheWireExactly() {
         SurfaceCenter.View view = view(true);
         CentreFrame frame = new CentreFrame("PL612", "pl", CentreFrame.SCHEME, CentreFrame.Status.READY, 42,
-            1_796_000_001_000L, view, view.center().clone(), 7, 33_300, 0.0025, 0.0003, 0.0021, 0.5, "");
+            1_796_000_001_000L, view, 7, 33_300, 0.0025, 0.0003, 0.0021, 0.5, "");
         int length = codec.encode(frame, buffer, 0);
         assertTrue(length < CentreFrameCodec.MAX_LENGTH, "frame of " + length + " bytes");
 
@@ -63,13 +65,13 @@ class CentreFrameCodecTest {
         assertArrayEquals(view.profile().sLag(), got.profile().sLag());
         assertArrayEquals(view.profile().sLoo(), got.profile().sLoo());
         assertEquals(2.1, got.profile().z());
-        assertArrayEquals(view.center(), back.centerRaw());
+        assertEquals(view.adjust(), back.view().adjust());
     }
 
     @Test
     void anUnsupportedChainCarriesItsReasonAndNoView() {
         CentreFrame frame = new CentreFrame("XX612", "xx", CentreFrame.SCHEME, CentreFrame.Status.UNSUPPORTED, 1,
-            5, null, null, 0, Double.NaN, Double.NaN, Double.NaN, Double.NaN, 0.5,
+            5, null, 0, Double.NaN, Double.NaN, Double.NaN, Double.NaN, 0.5,
             "no research sessions for product xx — 无");
         codec.encode(frame, buffer, 0);
         CentreFrame back = codec.decode(buffer, 0);
@@ -83,7 +85,7 @@ class CentreFrameCodecTest {
     @Test
     void aWarmingFrameIsNotTradable() {
         CentreFrame frame = new CentreFrame("PL612", "pl", CentreFrame.SCHEME, CentreFrame.Status.WARMING, 1, 5,
-            view(false), view(false).center(), 0, 1, 1, 1, 1, 0.5, "");
+            view(false), 0, 1, 1, 1, 1, 0.5, "");
         codec.encode(frame, buffer, 0);
         assertFalse(codec.decode(buffer, 0).view().warm());
     }
@@ -91,9 +93,9 @@ class CentreFrameCodecTest {
     @Test
     void statusAndViewMustAgree() {
         assertThrows(IllegalArgumentException.class, () -> new CentreFrame("PL612", "pl", CentreFrame.SCHEME,
-            CentreFrame.Status.READY, 1, 5, null, null, 0, 1, 1, 1, 1, 0.5, ""));
+            CentreFrame.Status.READY, 1, 5, null, 0, 1, 1, 1, 1, 0.5, ""));
         assertThrows(IllegalArgumentException.class, () -> new CentreFrame("PL612", "pl", CentreFrame.SCHEME,
-            CentreFrame.Status.SEEDING, 1, 5, view(true), null, 0, 1, 1, 1, 1, 0.5, ""));
+            CentreFrame.Status.SEEDING, 1, 5, view(true), 0, 1, 1, 1, 1, 0.5, ""));
     }
 
     @Test

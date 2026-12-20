@@ -278,8 +278,14 @@ final class OptionManager {
         return strike >= s0 * (1 - config().poolPct()) && strike <= s0 * (1 + config().poolPct());
     }
 
-    double theta(double tau, double lnk, double halfSpread) {
-        double thetaC = CenterBand.thetaC(view.center(), view.profile(), view.forward(), tau, spec.optionTick(), lnk);
+    /** The centre at one contract, the manual offset at its strike included (33 §5). */
+    double centre(double lnk, double strike) {
+        return view.centerAt(lnk, strike);
+    }
+
+    double theta(double tau, double lnk, double strike, double halfSpread) {
+        double thetaC = CenterBand.thetaC(view.centerAt(lnk, strike), view.profile(), view.forward(), tau,
+            spec.optionTick(), lnk);
         return thetaC + config().spreadMult() * halfSpread;
     }
 
@@ -446,7 +452,7 @@ final class OptionManager {
         if (view != null && view.center() != null && tau > 0) {
             double lnk = Math.log(lot.strike / forward);
             if (CenterBand.inRange(lnk)) {
-                double iv = CenterBand.centerAt(view.center(), lnk);
+                double iv = view.centerAt(lnk, lot.strike);
                 if (Double.isFinite(iv) && iv > 0) return OptionPricing.price(forward, lot.strike, tau, 0, iv, lot.call);
             }
         }

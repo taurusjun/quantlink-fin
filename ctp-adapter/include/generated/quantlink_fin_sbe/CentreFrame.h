@@ -2928,7 +2928,7 @@ public:
         return true;
     }
 
-    class CenterRaw
+    class Adjust
     {
     private:
         char *m_buffer = nullptr;
@@ -2947,7 +2947,7 @@ public:
         }
 
     public:
-        CenterRaw() = default;
+        Adjust() = default;
 
         inline void wrapForDecode(
             char *buffer,
@@ -2988,11 +2988,11 @@ public:
             m_buffer = buffer;
             m_bufferLength = bufferLength;
             GroupSizeEncoding dimensions(buffer, *pos, bufferLength, actingVersion);
-            dimensions.blockLength(static_cast<std::uint16_t>(8));
+            dimensions.blockLength(static_cast<std::uint16_t>(16));
             dimensions.numInGroup(static_cast<std::uint16_t>(count));
             m_index = 0;
             m_count = count;
-            m_blockLength = 8;
+            m_blockLength = 16;
             m_actingVersion = actingVersion;
             m_initialPosition = *pos;
             m_positionPtr = pos;
@@ -3006,7 +3006,7 @@ public:
 
         static SBE_CONSTEXPR std::uint64_t sbeBlockLength() SBE_NOEXCEPT
         {
-            return 8;
+            return 16;
         }
 
         SBE_NODISCARD std::uint64_t sbeActingBlockLength() SBE_NOEXCEPT
@@ -3044,7 +3044,7 @@ public:
             return m_index < m_count;
         }
 
-        inline CenterRaw &next()
+        inline Adjust &next()
         {
             if (m_index >= m_count)
             {
@@ -3079,7 +3079,7 @@ public:
         }
 
 
-        SBE_NODISCARD static const char *valueMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+        SBE_NODISCARD static const char *strikeMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
         {
             switch (metaAttribute)
             {
@@ -3088,47 +3088,47 @@ public:
             }
         }
 
-        static SBE_CONSTEXPR std::uint16_t valueId() SBE_NOEXCEPT
+        static SBE_CONSTEXPR std::uint16_t strikeId() SBE_NOEXCEPT
         {
             return 41;
         }
 
-        SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t valueSinceVersion() SBE_NOEXCEPT
+        SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t strikeSinceVersion() SBE_NOEXCEPT
         {
             return 0;
         }
 
-        SBE_NODISCARD bool valueInActingVersion() SBE_NOEXCEPT
+        SBE_NODISCARD bool strikeInActingVersion() SBE_NOEXCEPT
         {
             return true;
         }
 
-        SBE_NODISCARD static SBE_CONSTEXPR std::size_t valueEncodingOffset() SBE_NOEXCEPT
+        SBE_NODISCARD static SBE_CONSTEXPR std::size_t strikeEncodingOffset() SBE_NOEXCEPT
         {
             return 0;
         }
 
-        static SBE_CONSTEXPR double valueNullValue() SBE_NOEXCEPT
+        static SBE_CONSTEXPR double strikeNullValue() SBE_NOEXCEPT
         {
             return SBE_DOUBLE_NAN;
         }
 
-        static SBE_CONSTEXPR double valueMinValue() SBE_NOEXCEPT
+        static SBE_CONSTEXPR double strikeMinValue() SBE_NOEXCEPT
         {
             return -1.7976931348623157E308;
         }
 
-        static SBE_CONSTEXPR double valueMaxValue() SBE_NOEXCEPT
+        static SBE_CONSTEXPR double strikeMaxValue() SBE_NOEXCEPT
         {
             return 1.7976931348623157E308;
         }
 
-        static SBE_CONSTEXPR std::size_t valueEncodingLength() SBE_NOEXCEPT
+        static SBE_CONSTEXPR std::size_t strikeEncodingLength() SBE_NOEXCEPT
         {
             return 8;
         }
 
-        SBE_NODISCARD double value() const SBE_NOEXCEPT
+        SBE_NODISCARD double strike() const SBE_NOEXCEPT
         {
             union sbe_double_as_uint_u val;
             std::memcpy(&val, m_buffer + m_offset + 0, sizeof(double));
@@ -3136,7 +3136,7 @@ public:
             return val.fp_value;
         }
 
-        CenterRaw &value(const double value) SBE_NOEXCEPT
+        Adjust &strike(const double value) SBE_NOEXCEPT
         {
             union sbe_double_as_uint_u val;
             val.fp_value = value;
@@ -3145,13 +3145,83 @@ public:
             return *this;
         }
 
+        SBE_NODISCARD static const char *offsetMetaAttribute(const MetaAttribute metaAttribute) SBE_NOEXCEPT
+        {
+            switch (metaAttribute)
+            {
+                case MetaAttribute::PRESENCE: return "required";
+                default: return "";
+            }
+        }
+
+        static SBE_CONSTEXPR std::uint16_t offsetId() SBE_NOEXCEPT
+        {
+            return 42;
+        }
+
+        SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t offsetSinceVersion() SBE_NOEXCEPT
+        {
+            return 0;
+        }
+
+        SBE_NODISCARD bool offsetInActingVersion() SBE_NOEXCEPT
+        {
+            return true;
+        }
+
+        SBE_NODISCARD static SBE_CONSTEXPR std::size_t offsetEncodingOffset() SBE_NOEXCEPT
+        {
+            return 8;
+        }
+
+        static SBE_CONSTEXPR double offsetNullValue() SBE_NOEXCEPT
+        {
+            return SBE_DOUBLE_NAN;
+        }
+
+        static SBE_CONSTEXPR double offsetMinValue() SBE_NOEXCEPT
+        {
+            return -1.7976931348623157E308;
+        }
+
+        static SBE_CONSTEXPR double offsetMaxValue() SBE_NOEXCEPT
+        {
+            return 1.7976931348623157E308;
+        }
+
+        static SBE_CONSTEXPR std::size_t offsetEncodingLength() SBE_NOEXCEPT
+        {
+            return 8;
+        }
+
+        SBE_NODISCARD double offset() const SBE_NOEXCEPT
+        {
+            union sbe_double_as_uint_u val;
+            std::memcpy(&val, m_buffer + m_offset + 8, sizeof(double));
+            val.uint_value = SBE_LITTLE_ENDIAN_ENCODE_64(val.uint_value);
+            return val.fp_value;
+        }
+
+        Adjust &offset(const double value) SBE_NOEXCEPT
+        {
+            union sbe_double_as_uint_u val;
+            val.fp_value = value;
+            val.uint_value = SBE_LITTLE_ENDIAN_ENCODE_64(val.uint_value);
+            std::memcpy(m_buffer + m_offset + 8, &val, sizeof(double));
+            return *this;
+        }
+
         template<typename CharT, typename Traits>
         friend std::basic_ostream<CharT, Traits> & operator << (
-            std::basic_ostream<CharT, Traits> &builder, CenterRaw &writer)
+            std::basic_ostream<CharT, Traits> &builder, Adjust &writer)
         {
             builder << '{';
-            builder << R"("value": )";
-            builder << +writer.value();
+            builder << R"("strike": )";
+            builder << +writer.strike();
+
+            builder << ", ";
+            builder << R"("offset": )";
+            builder << +writer.offset();
 
             builder << '}';
 
@@ -3183,32 +3253,32 @@ public:
     };
 
 private:
-    CenterRaw m_centerRaw;
+    Adjust m_adjust;
 
 public:
-    SBE_NODISCARD static SBE_CONSTEXPR std::uint16_t centerRawId() SBE_NOEXCEPT
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint16_t adjustId() SBE_NOEXCEPT
     {
         return 40;
     }
 
-    SBE_NODISCARD inline CenterRaw &centerRaw()
+    SBE_NODISCARD inline Adjust &adjust()
     {
-        m_centerRaw.wrapForDecode(m_buffer, sbePositionPtr(), m_actingVersion, m_bufferLength);
-        return m_centerRaw;
+        m_adjust.wrapForDecode(m_buffer, sbePositionPtr(), m_actingVersion, m_bufferLength);
+        return m_adjust;
     }
 
-    CenterRaw &centerRawCount(const std::uint16_t count)
+    Adjust &adjustCount(const std::uint16_t count)
     {
-        m_centerRaw.wrapForEncode(m_buffer, count, sbePositionPtr(), m_actingVersion, m_bufferLength);
-        return m_centerRaw;
+        m_adjust.wrapForEncode(m_buffer, count, sbePositionPtr(), m_actingVersion, m_bufferLength);
+        return m_adjust;
     }
 
-    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t centerRawSinceVersion() SBE_NOEXCEPT
+    SBE_NODISCARD static SBE_CONSTEXPR std::uint64_t adjustSinceVersion() SBE_NOEXCEPT
     {
         return 0;
     }
 
-    SBE_NODISCARD bool centerRawInActingVersion() const SBE_NOEXCEPT
+    SBE_NODISCARD bool adjustInActingVersion() const SBE_NOEXCEPT
     {
         return true;
     }
@@ -3905,16 +3975,16 @@ friend std::basic_ostream<CharT, Traits> & operator << (
     builder << ", ";
     {
         bool atLeastOne = false;
-        builder << R"("centerRaw": [)";
-        writer.centerRaw().forEach(
-            [&](CenterRaw &centerRaw)
+        builder << R"("adjust": [)";
+        writer.adjust().forEach(
+            [&](Adjust &adjust)
             {
                 if (atLeastOne)
                 {
                     builder << ", ";
                 }
                 atLeastOne = true;
-                builder << centerRaw;
+                builder << adjust;
             });
         builder << ']';
     }
@@ -3965,10 +4035,10 @@ void skip()
     {
         centerGroup.next().skip();
     }
-    auto &centerRawGroup { centerRaw() };
-    while (centerRawGroup.hasNext())
+    auto &adjustGroup { adjust() };
+    while (adjustGroup.hasNext())
     {
-        centerRawGroup.next().skip();
+        adjustGroup.next().skip();
     }
     auto &sLagGroup { sLag() };
     while (sLagGroup.hasNext())
@@ -3989,7 +4059,7 @@ SBE_NODISCARD static SBE_CONSTEXPR bool isConstLength() SBE_NOEXCEPT
 
 SBE_NODISCARD static std::size_t computeLength(
     std::size_t centerLength = 0,
-    std::size_t centerRawLength = 0,
+    std::size_t adjustLength = 0,
     std::size_t sLagLength = 0,
     std::size_t sLooLength = 0)
 {
@@ -4006,12 +4076,12 @@ SBE_NODISCARD static std::size_t computeLength(
     }
     length += centerLength *Center::sbeBlockLength();
 
-    length += CenterRaw::sbeHeaderSize();
-    if (centerRawLength > 65534LL)
+    length += Adjust::sbeHeaderSize();
+    if (adjustLength > 65534LL)
     {
-        throw std::runtime_error("centerRawLength outside of allowed range [E110]");
+        throw std::runtime_error("adjustLength outside of allowed range [E110]");
     }
-    length += centerRawLength *CenterRaw::sbeBlockLength();
+    length += adjustLength *Adjust::sbeBlockLength();
 
     length += SLag::sbeHeaderSize();
     if (sLagLength > 65534LL)
