@@ -19,6 +19,7 @@ import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
 import com.quantlink.fin.runtime.panel.OptionExpiry;
+import com.quantlink.fin.runtime.panel.TradingSessions;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import io.aeron.Aeron;
 import org.slf4j.Logger;
@@ -28,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -111,7 +113,8 @@ public final class VolRevRunner {
         Path centerDir = stateFile.resolveSibling("center");
         CenterStore store = CenterStore.files(centerDir);
         for (VolRevConfig.Chain chain : volConfig.chains()) {
-            VolRevEngine.ChainSpec spec = spec(chain.underlying(), instruments, days);
+            VolRevEngine.ChainSpec spec = spec(chain.underlying(), instruments, days,
+                phases(client.sessionClock(chain.underlying())));
             specs.add(spec);
             centers.add(new ChainCenter(spec.underlying(), spec.product(), spec.optionExpiry(), clock, store));
             log.info("[volrev] chain {} mode={} expiry={} optionTick={} multipliers={}/{}", spec.underlying(),
@@ -460,8 +463,20 @@ public final class VolRevRunner {
         return new ArrayList<>(days);
     }
 
+    /** The session clock's rows as trading phases; a product without any is a configuration error. */
+    static List<TradingSessions.Phase> phases(List<Map<String, Object>> rows) {
+        List<TradingSessions.Phase> out = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Object tradable = row.get("tradable");
+            out.add(new TradingSessions.Phase(String.valueOf(row.getOrDefault("type", "")),
+                LocalTime.parse(String.valueOf(row.get("start"))), LocalTime.parse(String.valueOf(row.get("end"))),
+                tradable == null || Boolean.parseBoolean(String.valueOf(tradable))));
+        }
+        return out;
+    }
+
     private static VolRevEngine.ChainSpec spec(String underlying, List<Map<String, Object>> instruments,
-                                               List<LocalDate> days) {
+                                               List<LocalDate> days, List<TradingSessions.Phase> phases) {
         Map<String, Object> futures = null;
         double optionTick = Double.NaN;
         double optionMultiplier = Double.NaN;
@@ -501,7 +516,7 @@ public final class VolRevRunner {
         String product = String.valueOf(futures.getOrDefault("product", "")).toLowerCase(Locale.ROOT);
         if (product.isBlank()) product = underlying.replaceAll("\\d", "").toLowerCase(Locale.ROOT);
         return new VolRevEngine.ChainSpec(underlying, product, optionExpiry, optionTick, optionMultiplier,
-            futuresMultiplier);
+            futuresMultiplier, phases);
     }
 
     private static double number(Object value) {

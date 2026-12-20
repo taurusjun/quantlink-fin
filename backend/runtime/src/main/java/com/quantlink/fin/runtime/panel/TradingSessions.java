@@ -60,14 +60,21 @@ public final class TradingSessions {
      */
     public boolean expectTicks(ZonedDateTime now, long graceMs) {
         if (tradingDayOf(now) == null) return false;
-        LocalTime time = now.toLocalTime();
+        return sinceContinuousStart(phases, now.toLocalTime()) >= graceMs;
+    }
+
+    /**
+     * Milliseconds since the continuous phase containing {@code time} began,
+     * or -1 outside continuous trading (call auction, break, lunch, closed).
+     * A night phase that crosses midnight counts from its evening start.
+     */
+    public static long sinceContinuousStart(List<Phase> phases, LocalTime time) {
         for (Phase phase : phases) {
             if (!phase.continuous() || !within(time, phase.start(), phase.end())) continue;
-            // after midnight of a night session the opening grace is long over
-            return time.isBefore(phase.start())
-                || !time.isBefore(phase.start().plusNanos(graceMs * 1_000_000L));
+            long elapsed = (time.toNanoOfDay() - phase.start().toNanoOfDay()) / 1_000_000L;
+            return elapsed >= 0 ? elapsed : elapsed + 86_400_000L;
         }
-        return false;
+        return -1;
     }
 
     /** The night session that starts on the evening of {@code day}, as the trading day it belongs to. */

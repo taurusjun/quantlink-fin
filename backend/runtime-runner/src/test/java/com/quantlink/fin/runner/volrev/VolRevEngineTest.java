@@ -2,6 +2,7 @@ package com.quantlink.fin.runner.volrev;
 
 import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.order.Side;
+import com.quantlink.fin.runtime.panel.TradingSessions;
 import com.quantlink.fin.runtime.panel.center.BandCalibration;
 import com.quantlink.fin.runtime.panel.center.BandProfile;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
@@ -27,6 +28,14 @@ class VolRevEngineTest {
     private static final LocalDate EXPIRY = LocalDate.of(2027, 1, 25);
     private static final double F = 8000;
     private static final double MULT = 15;
+    private static final List<TradingSessions.Phase> SHFE_PHASES = List.of(
+        new TradingSessions.Phase("DAY_AUCTION", LocalTime.of(8, 55), LocalTime.of(9, 0), true),
+        new TradingSessions.Phase("DAY_AM", LocalTime.of(9, 0), LocalTime.of(10, 15), true),
+        new TradingSessions.Phase("DAY_BREAK", LocalTime.of(10, 15), LocalTime.of(10, 30), false),
+        new TradingSessions.Phase("DAY_LATE_AM", LocalTime.of(10, 30), LocalTime.of(11, 30), true),
+        new TradingSessions.Phase("DAY_PM", LocalTime.of(13, 30), LocalTime.of(15, 0), true),
+        new TradingSessions.Phase("NIGHT_AUCTION", LocalTime.of(20, 55), LocalTime.of(21, 0), true),
+        new TradingSessions.Phase("NIGHT", LocalTime.of(21, 0), LocalTime.of(2, 30), true));
 
     private final List<String> alerts = new ArrayList<>();
     private CrossMatcher matcher;
@@ -48,7 +57,7 @@ class VolRevEngineTest {
             + extra + "}}");
         matcher = new CrossMatcher(FUT, 0, 0);
         VolRevEngine built = new VolRevEngine("s1", config,
-            List.of(new VolRevEngine.ChainSpec(FUT, "ag", EXPIRY, 1, MULT, MULT)),
+            List.of(new VolRevEngine.ChainSpec(FUT, "ag", EXPIRY, 1, MULT, MULT, SHFE_PHASES)),
             new TradingDayClock(days), matcher, (code, instrument, message) -> alerts.add(code));
         built.onCenter(FUT, view(DAY));
         return built;
@@ -287,5 +296,53 @@ class VolRevEngineTest {
         assertTrue(Double.isNaN(ResearchIv.solve(150, F, 8200, tau(), false)), "price below intrinsic 200");
         assertEquals(0.5, ResearchIv.cdf(0), 1e-7);
         assertEquals(1.1175989e-5, ResearchIv.cdf(-4.24), 1.1175989e-5 * 1e-6); // relative, left tail
+    }
+
+    @Test
+    void waitsOneMinuteAfterABreakThenFiresTheSignalThatStillHolds() {
+        long breakEnd = at(DAY, 10, 30);
+        cheapCall(breakEnd + 30_000);
+        timer(breakEnd + 30_000);
+        assertEquals(0, matcher.fills().size(), "no order in the first minute after 10:30");
+
+        quote(FUT, F - 1, F + 1, breakEnd + 59_000);
+        timer(breakEnd + 60_000);
+        assertEquals(CALL, matcher.fills().get(0).instrumentId());
+        assertEquals("OPEN", matcher.fills().get(0).offset());
+    }
+
+    @Test
+    void noOrderOutsideContinuousTrading() {
+        long lunch = at(DAY, 12, 0);
+        cheapCall(lunch);
+        timer(lunch);
+        assertEquals(0, matcher.fills().size());
+    }
+
+    @Test
+    void anExitDueInTheOpeningDelayIsCheckedWhenItEnds() {
+        cheapCall(t0);
+        timer(t0);
+        int opened = matcher.fills().size();
+        long pm = at(DAY, 13, 30);
+        quote(FUT, F - 1, F + 1, pm + 10_000);
+        quote(CALL, px(0.26), px(0.27), pm + 10_000);
+        timer(pm + 10_000);
+        assertEquals(opened, matcher.fills().size(), "reverted, but still inside the delay");
+
+        quote(FUT, F - 1, F + 1, pm + 59_000);
+        timer(pm + 60_000);
+        CrossMatcher.Fill exit = matcher.fills().get(opened);
+        assertEquals(CALL, exit.instrumentId());
+        assertEquals("CLOSE", exit.offset());
+    }
+
+    @Test
+    void aZeroDelayTradesFromThePhaseStart() {
+        engine = engine("\"lotQty\":2,\"maxLotsPerContract\":2,\"warmupTicks\":0,\"phaseStartDelaySec\":0");
+        long breakEnd = at(DAY, 10, 30);
+        cheapCall(breakEnd + 1_000);
+        timer(breakEnd + 1_000);
+        assertEquals(CALL, matcher.fills().get(0).instrumentId());
     }
 }
