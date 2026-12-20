@@ -95,7 +95,7 @@ public final class VolRevReplayMain {
         days.sort(null);
         TradingDayClock clock = new TradingDayClock(days);
         VolRevEngine.ChainSpec spec = new VolRevEngine.ChainSpec(underlying, product, export.expiry(),
-            export.optionTick(), multiplier, multiplier);
+            export.optionTick(), multiplier, multiplier, export.phases());
         CrossMatcher matcher = new CrossMatcher(underlying, optionFee, futuresFee);
         List<String> alerts = new ArrayList<>();
         VolRevEngine engine = new VolRevEngine("replay", config, List.of(spec), clock, matcher,

@@ -102,4 +102,17 @@ class TradingSessionsTest {
         assertFalse(sessions.expectTicks(at(WEDNESDAY, 10, 0, 0), GRACE));
         assertTrue(sessions.expectTicks(at(THURSDAY, 10, 0, 0), GRACE));
     }
+
+    @Test
+    void sinceContinuousStartCountsFromEachOpenAndBreak() {
+        assertEquals(-1, TradingSessions.sinceContinuousStart(SHFE_METAL, LocalTime.of(8, 58)));
+        assertEquals(0, TradingSessions.sinceContinuousStart(SHFE_METAL, LocalTime.of(9, 0)));
+        assertEquals(-1, TradingSessions.sinceContinuousStart(SHFE_METAL, LocalTime.of(10, 20)));
+        assertEquals(30_000, TradingSessions.sinceContinuousStart(SHFE_METAL, LocalTime.of(10, 30, 30)));
+        assertEquals(-1, TradingSessions.sinceContinuousStart(SHFE_METAL, LocalTime.of(12, 0)));
+        assertEquals(60_000, TradingSessions.sinceContinuousStart(SHFE_METAL, LocalTime.of(13, 31)));
+        // past midnight the night phase counts from 21:00
+        assertEquals(4 * 3_600_000L, TradingSessions.sinceContinuousStart(SHFE_METAL, LocalTime.of(1, 0)));
+        assertEquals(-1, TradingSessions.sinceContinuousStart(SHFE_METAL, LocalTime.of(2, 30)));
+    }
 }

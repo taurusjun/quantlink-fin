@@ -4,6 +4,7 @@ import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
+import com.quantlink.fin.runtime.panel.TradingSessions;
 import com.quantlink.fin.runtime.panel.center.CenterBand;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 
@@ -70,9 +71,21 @@ final class VolRevEngine {
         return new OptionTerm(id, side == 'C', Double.parseDouble(strike));
     }
 
-    /** Static description of one chain, from the instrument master. */
+    /**
+     * Static description of one chain, from the instrument master.
+     *
+     * @param phases the product's intraday phases: the strategy trades only inside continuous
+     *               phases, from {@code phaseStartDelaySec} after each one begins
+     */
     record ChainSpec(String underlying, String product, LocalDate optionExpiry,
-                     double optionTick, double optionMultiplier, double futuresMultiplier) {
+                     double optionTick, double optionMultiplier, double futuresMultiplier,
+                     List<TradingSessions.Phase> phases) {
+        ChainSpec {
+            phases = List.copyOf(phases);
+            if (phases.stream().noneMatch(TradingSessions.Phase::continuous)) {
+                throw new IllegalArgumentException("no continuous trading phase for " + underlying);
+            }
+        }
     }
 
     record Quote(double bid, double ask, long atMs) {
@@ -322,7 +335,7 @@ final class VolRevEngine {
                 for (Lot lot : chain.lots) lot.nextCheckMs = nowMs + config.checkEveryMs();
             }
             chain.ticksToday++;
-            if (chain.hasPositions()) hedge(chain, nowMs);
+            if (chain.hasPositions() && live(chain, nowMs)) hedge(chain, nowMs);
             return;
         }
         chain.quotes.put(instrumentId, quote);
@@ -334,8 +347,10 @@ final class VolRevEngine {
                 break;
             }
         }
+        if (held) refreshMarkIv(chain, instrumentId, nowMs);
+        // inside the opening delay, quotes only update the book and the marks: retries and exits wait
+        if (!live(chain, nowMs)) return;
         if (held) {
-            refreshMarkIv(chain, instrumentId, nowMs);
             for (Lot lot : List.copyOf(chain.lots)) {
                 if (!lot.code.equals(instrumentId) || lot.pendingOrder != 0) continue;
                 if (lot.retryExit) {
@@ -362,8 +377,10 @@ final class VolRevEngine {
                 chain.lastFrameMs = nowMs;
                 frame(chain, nowMs);
             }
+            // an exit due inside the opening delay is checked on the first timer after it
+            boolean live = live(chain, nowMs);
             for (Lot lot : List.copyOf(chain.lots)) {
-                if (lot.pendingOrder != 0 || lot.awaitQuote || nowMs < lot.nextCheckMs) continue;
+                if (!live || lot.pendingOrder != 0 || lot.awaitQuote || nowMs < lot.nextCheckMs) continue;
                 // keep the lot's own 30 s grid (research schedules check events at fixed offsets)
                 long every = Math.max(1, config.checkEveryMs());
                 lot.nextCheckMs += ((nowMs - lot.nextCheckMs) / every + 1) * every;
@@ -396,7 +413,7 @@ final class VolRevEngine {
             case HEDGE -> applyFutures(chain, order, price, fill);
         }
         finishIfDone(order);
-        hedge(chain, nowMs);
+        if (live(chain, nowMs)) hedge(chain, nowMs);
     }
 
     void onOrderStatus(long clientOrderId, String status, int filledQty) {
@@ -606,6 +623,15 @@ final class VolRevEngine {
     }
 
     /**
+     * Inside a continuous phase and past its first {@code phaseStartDelaySec}: after every
+     * open and every break (night, 09:00, 10:30, 13:30) the strategy waits before it trades.
+     */
+    private boolean live(Chain chain, long nowMs) {
+        long since = TradingSessions.sinceContinuousStart(chain.spec.phases(), local(nowMs).toLocalTime());
+        return since >= 0 && since >= config.phaseStartDelayMs();
+    }
+
+    /**
      * The centre may be used only once a frame of the current trading day exists: the last frame
      * of the previous session carries its own tau and forward, and after the overnight gap it
      * would trade the open against yesterday's curve (research evaluates each day on its own frames).
@@ -656,6 +682,9 @@ final class VolRevEngine {
         }
         double[] robust = HalfSpread.robust(x, hs, config.hsNeighborhood());
         boolean opens = opensAllowed(chain);
+        // inside the opening delay the crossing gates are left as they are, so a signal that
+        // already holds when the delay ends fires then, as on a fresh start
+        boolean live = live(chain, nowMs);
         if (opens && !(chain.s0() > 0) && !chain.s0Warned) {
             chain.s0Warned = true;
             alerts.alert("VOLREV_NO_POOL", chain.spec.underlying(), "no previous settlement price of "
@@ -665,6 +694,7 @@ final class VolRevEngine {
             String code = codes.get(i);
             double[] row = rows.get(i);
             chain.robustHs.put(code, robust[i]);
+            if (!live) continue;
             double cen = CenterBand.centerAt(chain.view.center(), row[1]);
             double theta = theta(chain, tau, row[1], robust[i]);
             if (!Double.isFinite(cen) || !Double.isFinite(theta)) continue;
