@@ -1,0 +1,466 @@
+package com.quantlink.fin.runner.volrev;
+
+import com.quantlink.fin.runtime.option.OptionPricing;
+import com.quantlink.fin.runtime.panel.TradingSessions;
+import com.quantlink.fin.runtime.panel.center.CenterBand;
+import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The strategy group of one option chain, as C++ {@code OptionManager}: what
+ * its sub-strategies share. It holds the centre, the day's pool, the portfolio
+ * delta summed over the option sub-strategies, the futures hedger and the
+ * period ledger, and it runs the frame that evaluates every contract at once
+ * (the robust half spread is cross-sectional).
+ */
+final class OptionManager {
+    private final VolRevEngine engine;
+    private final VolRevEngine.ChainSpec spec;
+    VolRevConfig.Mode mode;
+    /** Option sub-strategies, discovered from the feed: the instrument master need not list them all. */
+    private final Map<String, OptionQuotingStrategy> legs = new HashMap<>();
+    /** Sub-strategies quoted in the current session, in the order they first quoted. */
+    private final Map<String, OptionQuotingStrategy> quoted = new HashMap<>();
+    /** Sub-strategies holding lots, in the order they took their first one. */
+    private final List<OptionQuotingStrategy> holders = new ArrayList<>();
+    final HedgingStrategy hedger;
+    private SurfaceCenter.View view;
+    private LocalDate tradingDay;
+    private final Map<LocalDate, Double> anchors = new HashMap<>();
+    private int ticksToday;
+    private long lastFrameMs = Long.MIN_VALUE;
+    /** The day's first futures quote has arrived: carried lots are checked from it on. */
+    private boolean dayOpened;
+    // period ledger
+    private LocalDate periodStart;
+    private double realized;
+    private double fees;
+    private boolean expired;
+    private boolean s0Warned;
+
+    OptionManager(VolRevEngine engine, VolRevEngine.ChainSpec spec, VolRevConfig.Mode mode) {
+        this.engine = engine;
+        this.spec = spec;
+        this.mode = mode;
+        this.hedger = new HedgingStrategy(this);
+    }
+
+    VolRevEngine engine() {
+        return engine;
+    }
+
+    VolRevConfig config() {
+        return engine.config();
+    }
+
+    VolRevEngine.ChainSpec spec() {
+        return spec;
+    }
+
+    SurfaceCenter.View view() {
+        return view;
+    }
+
+    LocalDate tradingDay() {
+        return tradingDay;
+    }
+
+    boolean expired() {
+        return expired;
+    }
+
+    /** The option sub-strategy of {@code term}, created on first sight. */
+    OptionQuotingStrategy leg(VolRevEngine.OptionTerm term) {
+        return legs.computeIfAbsent(term.id(), id -> new OptionQuotingStrategy(this, term));
+    }
+
+    void holding(OptionQuotingStrategy leg) {
+        holders.add(leg);
+    }
+
+    void flat(OptionQuotingStrategy leg) {
+        holders.remove(leg);
+    }
+
+    // ------------------------------------------------------------------ inputs
+
+    void onCenter(SurfaceCenter.View next) {
+        view = next;
+    }
+
+    void onPoolAnchor(LocalDate day, double s0) {
+        anchors.put(day, s0);
+    }
+
+    void onQuote(String instrumentId, VolRevEngine.Quote quote, long nowMs) {
+        if (instrumentId.equals(spec.underlying())) {
+            hedger.quote = quote;
+            if (!dayOpened) {
+                dayOpened = true;
+                for (OptionQuotingStrategy leg : holders) {
+                    for (OptionQuotingStrategy.Lot lot : leg.lots) lot.nextCheckMs = nowMs + config().checkEveryMs();
+                }
+            }
+            ticksToday++;
+            if (hasPositions() && live(nowMs)) hedger.hedge(nowMs);
+            return;
+        }
+        OptionQuotingStrategy leg = legs.get(instrumentId);
+        quoted.put(instrumentId, leg);
+        ticksToday++;
+        // inside the opening delay, quotes only update the book and the marks: retries and exits wait
+        if (leg.onQuote(quote, nowMs) && hasPositions()) hedger.hedge(nowMs);
+    }
+
+    /** Sampling frames and exit checks; the engine calls it at least every {@code sampleMs}. */
+    void onTimer(long nowMs) {
+        roll(nowMs);
+        if (lastFrameMs == Long.MIN_VALUE || nowMs - lastFrameMs >= config().sampleMs()) {
+            lastFrameMs = nowMs;
+            frame(nowMs);
+        }
+        // an exit due inside the opening delay is checked on the first timer after it
+        if (!live(nowMs)) return;
+        for (OptionQuotingStrategy leg : List.copyOf(holders)) {
+            for (OptionQuotingStrategy.Lot lot : List.copyOf(leg.lots)) {
+                if (lot.pendingOrder != 0 || lot.awaitQuote || nowMs < lot.nextCheckMs) continue;
+                leg.check(lot, nowMs);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ shared state
+
+    double s0() {
+        Double value = tradingDay == null ? null : anchors.get(tradingDay);
+        return value == null ? Double.NaN : value;
+    }
+
+    double forward(long nowMs) {
+        VolRevEngine.Quote futures = hedger.quote;
+        if (futures == null || !futures.twoSided() || nowMs - futures.atMs() > VolRevEngine.FORWARD_MAX_AGE_MS) {
+            return Double.NaN;
+        }
+        return futures.mid();
+    }
+
+    double tau() {
+        if (tradingDay == null) return 0;
+        long days = ChronoUnit.DAYS.between(tradingDay, spec.optionExpiry()) + 1;
+        return days <= 0 ? 0 : days / 365.0;
+    }
+
+    boolean hasPositions() {
+        return !holders.isEmpty() || hedger.netpos != 0;
+    }
+
+    /** Portfolio delta in futures lots, as C++ {@code OptionManager::PortfolioDelta}: futures plus every leg. */
+    double portfolioDelta(double forward) {
+        double tau = tau();
+        double ratio = spec.optionMultiplier() / spec.futuresMultiplier();
+        double delta = hedger.netpos;
+        for (OptionQuotingStrategy leg : holders) delta = leg.delta(forward, tau, ratio, delta);
+        return delta;
+    }
+
+    void startPeriod() {
+        if (periodStart == null) periodStart = tradingDay;
+    }
+
+    void book(double pnl) {
+        realized += pnl;
+    }
+
+    void addFee(double fee) {
+        fees += fee;
+    }
+
+    boolean opensAllowed() {
+        if (engine.opensBlocked() || expired || mode != VolRevConfig.Mode.ACTIVE) return false;
+        if (config().noOpenDays() > 0) {
+            int days = engine.clock().tradingDaysBetween(tradingDay, spec.optionExpiry());
+            if (days < 0 || days <= config().noOpenDays()) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Inside a continuous phase and past its first {@code phaseStartDelaySec}: after every
+     * open and every break (night, 09:00, 10:30, 13:30) the strategy waits before it trades.
+     */
+    boolean live(long nowMs) {
+        long since = TradingSessions.sinceContinuousStart(spec.phases(), VolRevEngine.local(nowMs).toLocalTime());
+        return since >= 0 && since >= config().phaseStartDelayMs();
+    }
+
+    /**
+     * The centre may be used only once a frame of the current trading day exists: the last frame
+     * of the previous session carries its own tau and forward, and after the overnight gap it
+     * would trade the open against yesterday's curve (research evaluates each day on its own frames).
+     */
+    boolean viewUsable() {
+        return view != null && view.center() != null && view.profile() != null
+            && view.tradingDay() != null && view.tradingDay().equals(tradingDay)
+            && (!config().requireWarmCenter() || view.warm());
+    }
+
+    boolean inPool(double strike) {
+        double s0 = s0();
+        if (!(s0 > 0)) return false;
+        return strike >= s0 * (1 - config().poolPct()) && strike <= s0 * (1 + config().poolPct());
+    }
+
+    double theta(double tau, double lnk, double halfSpread) {
+        double thetaC = CenterBand.thetaC(view.center(), view.profile(), view.forward(), tau, spec.optionTick(), lnk);
+        return thetaC + config().spreadMult() * halfSpread;
+    }
+
+    boolean ivOk(double iv) {
+        return Double.isFinite(iv) && iv >= config().minIv() && iv <= config().maxIv();
+    }
+
+    /** The book is too wide to exit on (research {@code _next_ok_ms}). */
+    boolean tooWide(VolRevEngine.Quote quote) {
+        double mid = quote.mid();
+        return !quote.twoSided() || !(mid > 0) || (quote.ask() - quote.bid()) / mid > config().maxSpreadRel();
+    }
+
+    // ------------------------------------------------------------------ frame
+
+    private void frame(long nowMs) {
+        if (tradingDay == null || ticksToday < config().warmupTicks() || !viewUsable()) return;
+        double forward = forward(nowMs);
+        double tau = tau();
+        if (!(forward > 0) || !(tau > 0)) return;
+        List<OptionQuotingStrategy> rowsOf = new ArrayList<>();
+        List<double[]> rows = new ArrayList<>(); // lnk, ivBid, ivAsk
+        for (OptionQuotingStrategy leg : quoted.values()) {
+            VolRevEngine.Quote quote = leg.quote;
+            if (!quote.twoSided()) continue;
+            double strike = leg.term.strike();
+            double k = strike / forward;
+            if (k < config().minK() || k > config().maxK()) continue;
+            double mid = quote.mid();
+            if (!(mid > 0) || (quote.ask() - quote.bid()) / mid > config().maxSpreadRel()) continue;
+            double ivBid = ResearchIv.solve(quote.bid(), forward, strike, tau, leg.term.call());
+            double ivAsk = ResearchIv.solve(quote.ask(), forward, strike, tau, leg.term.call());
+            if (!ivOk(ivBid) || !ivOk(ivAsk)) continue;
+            double lnk = Math.log(k);
+            if (!CenterBand.inRange(lnk)) continue;
+            rowsOf.add(leg);
+            rows.add(new double[] {lnk, ivBid, ivAsk});
+        }
+        if (rows.isEmpty()) return;
+        double sq = Math.sqrt(Math.max(tau, 1e-12));
+        double[] x = new double[rows.size()];
+        double[] hs = new double[rows.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            x[i] = rows.get(i)[0] / sq;
+            hs[i] = 0.5 * (rows.get(i)[2] - rows.get(i)[1]);
+        }
+        double[] robust = HalfSpread.robust(x, hs, config().hsNeighborhood());
+        boolean opens = opensAllowed();
+        // inside the opening delay the crossing gates are left as they are, so a signal that
+        // already holds when the delay ends fires then, as on a fresh start
+        boolean live = live(nowMs);
+        if (opens && !(s0() > 0) && !s0Warned) {
+            s0Warned = true;
+            engine.alerts().alert("VOLREV_NO_POOL", spec.underlying(), "no previous settlement price of "
+                + spec.underlying() + " for " + tradingDay + ": no new positions today");
+        }
+        for (int i = 0; i < rows.size(); i++) {
+            OptionQuotingStrategy leg = rowsOf.get(i);
+            double[] row = rows.get(i);
+            leg.robustHs = robust[i];
+            if (live) leg.signal(row[0], row[1], row[2], tau, nowMs, opens);
+        }
+    }
+
+    // ------------------------------------------------------------------ day boundary and expiry
+
+    void roll(long nowMs) {
+        LocalDate day = engine.clock().tradingDayOf(VolRevEngine.local(nowMs));
+        if (day == null || day.equals(tradingDay)) return;
+        LocalDate previous = tradingDay;
+        if (previous != null && previous.isAfter(day)) return;
+        tradingDay = day;
+        ticksToday = 0;
+        s0Warned = false;
+        anchors.keySet().removeIf(anchorDay -> anchorDay.isBefore(day));
+        // the first trading day after the expiry day: the exchange has exercised or abandoned them
+        if (!expired && day.isAfter(spec.optionExpiry())) settleExpiry();
+        // a quote of the previous session is not on the book any more: never decide or trade on it
+        quoted.clear();
+        for (OptionQuotingStrategy leg : legs.values()) leg.newDay();
+        hedger.quote = null;
+        dayOpened = false;
+    }
+
+    /**
+     * The options expired at the exchange: book them at intrinsic value against
+     * the last futures mid, and the futures hedge at the same price, as the
+     * research does with the settlement price. The venue's exercise leaves
+     * futures positions the strategy no longer books; an operator reconciles them.
+     * Live, the next trading day's roll does it; a replay that ends on the expiry
+     * day calls it after the last quote.
+     */
+    void settleExpiry() {
+        expired = true;
+        VolRevEngine.Quote futures = hedger.quote;
+        double forward = futures != null && futures.twoSided() ? futures.mid() : Double.NaN;
+        if (!Double.isFinite(forward)) {
+            int lots = 0;
+            for (OptionQuotingStrategy leg : holders) lots += leg.lots.size();
+            engine.alerts().alert("VOLREV_EXPIRY_NO_PRICE", spec.underlying(),
+                "options of " + spec.underlying() + " expired with no futures price; "
+                    + lots + " lots stay booked at entry, reconcile by hand");
+            return;
+        }
+        for (OptionQuotingStrategy leg : holders) {
+            for (OptionQuotingStrategy.Lot lot : leg.lots) {
+                double intrinsic = lot.call ? Math.max(forward - lot.strike, 0) : Math.max(lot.strike - forward, 0);
+                realized += lot.side * (intrinsic - lot.entryPx) * lot.qty * spec.optionMultiplier();
+            }
+        }
+        for (OptionQuotingStrategy leg : holders) leg.clearLots();
+        holders.clear();
+        if (hedger.netpos != 0) {
+            realized += (forward - hedger.avgPx) * hedger.netpos * spec.futuresMultiplier();
+            hedger.netpos = 0;
+        }
+        engine.alerts().alert("VOLREV_EXPIRED", spec.underlying(), "options of " + spec.underlying()
+            + " expired and were settled at " + forward + "; reconcile the exercised futures positions by hand");
+    }
+
+    /** The expiry day has closed and the chain is not settled yet. */
+    boolean expiryDayDone() {
+        return !expired && tradingDay != null && !tradingDay.isBefore(spec.optionExpiry());
+    }
+
+    boolean periodEnded() {
+        return expired && holders.isEmpty() && hedger.netpos == 0;
+    }
+
+    // ------------------------------------------------------------------ PnL
+
+    VolRevEngine.Totals totals() {
+        VolRevEngine.Quote futures = hedger.quote;
+        double forward = futures != null && futures.twoSided() ? futures.mid() : Double.NaN;
+        double tau = tau();
+        double unrealized = 0;
+        boolean marked = true;
+        for (OptionQuotingStrategy leg : holders) {
+            for (OptionQuotingStrategy.Lot lot : leg.lots) {
+                double mark = optionMark(leg, lot, forward, tau);
+                if (!Double.isFinite(mark)) {
+                    marked = false;
+                    continue;
+                }
+                unrealized += lot.side * (mark - lot.entryPx) * lot.qty * spec.optionMultiplier();
+            }
+        }
+        if (hedger.netpos != 0) {
+            if (Double.isFinite(forward)) {
+                unrealized += (forward - hedger.avgPx) * hedger.netpos * spec.futuresMultiplier();
+            } else {
+                marked = false;
+            }
+        }
+        return new VolRevEngine.Totals(realized, unrealized, fees, marked);
+    }
+
+    /** Mid; without a two-sided quote the centre's Black-76 price; without a centre the intrinsic value. */
+    private double optionMark(OptionQuotingStrategy leg, OptionQuotingStrategy.Lot lot, double forward, double tau) {
+        VolRevEngine.Quote quote = leg.quote;
+        if (quote != null && quote.twoSided()) return quote.mid();
+        if (!Double.isFinite(forward)) return Double.NaN;
+        if (view != null && view.center() != null && tau > 0) {
+            double lnk = Math.log(lot.strike / forward);
+            if (CenterBand.inRange(lnk)) {
+                double iv = CenterBand.centerAt(view.center(), lnk);
+                if (Double.isFinite(iv) && iv > 0) return OptionPricing.price(forward, lot.strike, tau, 0, iv, lot.call);
+            }
+        }
+        return lot.call ? Math.max(forward - lot.strike, 0) : Math.max(lot.strike - forward, 0);
+    }
+
+    // ------------------------------------------------------------------ state
+
+    VolRevEngine.ChainState snapshot() {
+        List<VolRevEngine.LotState> lots = new ArrayList<>();
+        List<String> buy = new ArrayList<>();
+        List<String> sell = new ArrayList<>();
+        for (OptionQuotingStrategy leg : holders) {
+            for (OptionQuotingStrategy.Lot lot : leg.lots) {
+                lots.add(new VolRevEngine.LotState(lot.id, lot.code, lot.call, lot.strike, lot.side, lot.qty,
+                    lot.entryPx, VolRevEngine.text(lot.entryDay), lot.entryIv, lot.nextCheckMs));
+            }
+        }
+        for (OptionQuotingStrategy leg : legs.values()) {
+            if (leg.disarmedBuy) buy.add(leg.code());
+            if (leg.disarmedSell) sell.add(leg.code());
+        }
+        return new VolRevEngine.ChainState(spec.underlying(), VolRevEngine.text(periodStart), realized, fees,
+            hedger.netpos, hedger.avgPx, VolRevEngine.text(tradingDay), expired, lots, buy, sell);
+    }
+
+    void restore(VolRevEngine.ChainState saved) {
+        periodStart = VolRevEngine.date(saved.periodStart());
+        realized = saved.realized();
+        fees = saved.fees();
+        hedger.netpos = saved.futNet();
+        hedger.avgPx = saved.futAvg();
+        tradingDay = VolRevEngine.date(saved.tradingDay());
+        expired = saved.expired();
+        for (VolRevEngine.LotState lot : saved.lots()) {
+            OptionQuotingStrategy leg = engine.register(this, new VolRevEngine.OptionTerm(lot.code(), lot.call(), lot.strike()));
+            leg.addLot(new OptionQuotingStrategy.Lot(lot.id(), lot.code(), lot.call(), lot.strike(), lot.side(),
+                lot.qty(), lot.entryPx(), VolRevEngine.date(lot.entryDay()), lot.entryIv(), lot.nextCheckMs()));
+        }
+        for (String code : saved.disarmedBuy()) {
+            OptionQuotingStrategy leg = known(code);
+            if (leg != null) leg.disarmedBuy = true;
+        }
+        for (String code : saved.disarmedSell()) {
+            OptionQuotingStrategy leg = known(code);
+            if (leg != null) leg.disarmedSell = true;
+        }
+    }
+
+    /** A disarmed gate of a contract not seen yet: create its sub-strategy so the gate survives the restart. */
+    private OptionQuotingStrategy known(String code) {
+        VolRevEngine.OptionTerm term = VolRevEngine.optionTerm(code, spec.underlying());
+        return term == null ? null : engine.register(this, term);
+    }
+
+    void positions(Map<String, Integer> out) {
+        for (OptionQuotingStrategy leg : holders) {
+            for (OptionQuotingStrategy.Lot lot : leg.lots) out.merge(lot.code, lot.side * lot.qty, Integer::sum);
+        }
+        if (hedger.netpos != 0) out.merge(spec.underlying(), hedger.netpos, Integer::sum);
+    }
+
+    void averagePrices(Map<String, double[]> sums) {
+        for (OptionQuotingStrategy leg : holders) {
+            for (OptionQuotingStrategy.Lot lot : leg.lots) {
+                double[] sum = sums.computeIfAbsent(lot.code, key -> new double[2]);
+                sum[0] += lot.entryPx * lot.qty;
+                sum[1] += lot.qty;
+            }
+        }
+        if (hedger.netpos != 0) sums.put(spec.underlying(), new double[] {hedger.avgPx, 1});
+    }
+
+    /** Lots held across this chain's sub-strategies. */
+    int heldLots() {
+        int total = 0;
+        for (OptionQuotingStrategy leg : holders) total += leg.lotQty();
+        return total;
+    }
+}
