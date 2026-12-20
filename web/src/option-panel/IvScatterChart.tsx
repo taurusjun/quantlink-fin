@@ -3,6 +3,7 @@ import * as echarts from 'echarts'
 import { Box, Chip, Stack, Typography } from '@mui/material'
 import { deskPalette } from '../vol-desk/theme'
 import type { OptionQuoteRow, PanelCenter, PanelFit } from './types'
+import type { PreviewCurve } from './centreAdjust'
 
 /**
  * Four colours, one per (side, option type). The book side decides warm or
@@ -33,12 +34,20 @@ function colorOf(call: boolean, side: 'bid' | 'ask') {
  * a series can be sparse. Circles are the bid side, triangles the ask side, so
  * the vertical gap between the two is the spread in vol points.</p>
  */
-export default function IvScatterChart({ rows, forward, fit = null, center = null, height = 320 }: {
+export default function IvScatterChart({
+  rows, forward, fit = null, center = null, height = 320, preview = null, selected = null, onPick,
+}: {
   rows: OptionQuoteRow[]
   forward: number | null
   fit?: PanelFit | null
   center?: PanelCenter | null
   height?: number
+  /** A draft centre adjustment drawn in amber over the published centre (33 §5). */
+  preview?: PreviewCurve | null
+  /** The selected strike range, shaded. */
+  selected?: [number, number] | null
+  /** A click on a point; {@code extend}: shift was held, to select a range. */
+  onPick?: (strike: number, extend: boolean) => void
 }) {
   const host = useRef<HTMLDivElement | null>(null)
   const chart = useRef<echarts.ECharts | null>(null)
@@ -49,14 +58,24 @@ export default function IvScatterChart({ rows, forward, fit = null, center = nul
 
   const points = useMemo(() => collect(rows), [rows])
   const option = useMemo(
-    () => buildOption(points, forward, fullRange, fit, center),
-    [points, forward, fullRange, fit, center])
+    () => buildOption(points, forward, fullRange, fit, center, preview, selected),
+    [points, forward, fullRange, fit, center, preview, selected])
+  const pick = useRef(onPick)
+  pick.current = onPick
   const hidden = useMemo(
     () => countOutside(points, option.strikes, option.vols), [points, option.strikes, option.vols])
 
   useEffect(() => {
     if (!host.current) return
     chart.current = echarts.init(host.current, undefined, { renderer: 'svg' })
+    chart.current.on('click', (params) => {
+      const value = (params as { value?: unknown; event?: { event?: MouseEvent } }).value
+      const strike = Array.isArray(value) ? Number(value[0]) : NaN
+      const extend = (params as { event?: { event?: MouseEvent } }).event?.event?.shiftKey === true
+      if (Number.isFinite(strike) && (params as { seriesType?: string }).seriesType === 'scatter') {
+        pick.current?.(strike, extend)
+      }
+    })
     const onResize = () => chart.current?.resize()
     window.addEventListener('resize', onResize)
     return () => {
@@ -87,9 +106,11 @@ export default function IvScatterChart({ rows, forward, fit = null, center = nul
             {!fit.residualOff && <LegendLine color={INSTANT_COLOR} label="即时C" />}
           </>}
           {hasCenterCurve(center) && <>
-            <LegendLine color={CENTER_COLOR} label="中枢" />
+            <LegendLine color={CENTER_COLOR} label={center?.centerRaw ? '中枢（含微调）' : '中枢'} />
             <LegendLine color={CENTER_COLOR} dashed label="中枢 ± θc" />
+            {center?.centerRaw && <LegendLine color={CENTER_COLOR} dotted label="原始中枢" />}
           </>}
+          {preview && <LegendLine color={PREVIEW_COLOR} dashed label="预览（未生效）" />}
           <FitChip fit={fit} />
           <CenterChip center={center} />
         </Stack>
@@ -157,6 +178,8 @@ function FitChip({ fit }: { fit: PanelFit | null }) {
 }
 
 const CENTER_COLOR = deskPalette.center
+/** Amber: a draft that is not in force, on the chart and in the table alike. */
+export const PREVIEW_COLOR = deskPalette.ask
 
 /**
  * A band wider than this is not a band: in the deep wings one option tick is
@@ -199,14 +222,16 @@ function CenterChip({ center }: { center: PanelCenter | null }) {
   )
 }
 
-function LegendLine({ color, label, dashed = false }: {
+function LegendLine({ color, label, dashed = false, dotted = false }: {
   color: string
   label: string
   dashed?: boolean
+  dotted?: boolean
 }) {
   return (
     <Stack direction="row" spacing={0.5} alignItems="center">
-      <Box sx={{ width: 14, height: 0, borderTop: `2px ${dashed ? 'dashed' : 'solid'} ${color}` }} />
+      <Box sx={{ width: 14, height: 0,
+        borderTop: `2px ${dotted ? 'dotted' : dashed ? 'dashed' : 'solid'} ${color}` }} />
       <Typography variant="caption">{label}</Typography>
     </Stack>
   )
@@ -402,7 +427,20 @@ function centerSeries(center: PanelCenter | null, window: [number, number]) {
     lineStyle: { color: CENTER_COLOR, type: 'dashed', width: 1.2, opacity: 0.8 },
     data: line(sign),
   })
+  const raw = center!.centerRaw
   return [
+    ...(raw ? [{
+      // the fitted centre the adjustment sits on, so the trader sees what was moved
+      name: '原始中枢',
+      type: 'line',
+      symbol: 'none',
+      silent: true,
+      z: 3,
+      lineStyle: { color: CENTER_COLOR, type: 'dotted', width: 1.5, opacity: 0.8 },
+      data: strikes
+        .map((strike, index) => [strike, percent(raw[index])] as [number, number])
+        .filter(([strike]) => inside(strike)),
+    }] : []),
     band('中枢 − θc', -1),
     band('中枢 + θc', 1),
     {
@@ -419,8 +457,46 @@ function centerSeries(center: PanelCenter | null, window: [number, number]) {
   ]
 }
 
+/** The draft's centre and band in amber, dashed: what confirming would give, not yet in force. */
+function previewSeries(preview: PreviewCurve | null, window: [number, number]) {
+  if (!preview) return []
+  const inside = (strike: number) => strike >= window[0] && strike <= window[1]
+  const line = (name: string, sign: number, width: number, type: string) => ({
+    name,
+    type: 'line',
+    symbol: 'none',
+    silent: true,
+    z: 5,
+    connectNulls: false,
+    lineStyle: { color: PREVIEW_COLOR, type, width },
+    data: preview.strikes
+      .map((strike, index) => [strike, sign !== 0 && preview.theta[index] > MAX_DRAWN_THETA ? null
+        : percent(preview.center[index] + sign * preview.theta[index])])
+      .filter(([strike]) => inside(strike as number)),
+  })
+  return [line('预览中枢', 0, 2.5, 'dashed'), line('预览 − θc', -1, 1.2, 'dotted'), line('预览 + θc', 1, 1.2, 'dotted')]
+}
+
+function selectionSeries(selected: [number, number] | null) {
+  if (!selected) return []
+  const [from, to] = selected
+  return [{
+    name: '选中',
+    type: 'line',
+    silent: true,
+    data: [],
+    markArea: {
+      silent: true,
+      itemStyle: { color: 'rgba(224,138,30,0.10)', borderColor: PREVIEW_COLOR, borderWidth: 1, borderType: 'dashed' },
+      // a single strike gets a thin band so it is visible
+      data: [[{ xAxis: from === to ? from - 0.0015 * from : from }, { xAxis: from === to ? to + 0.0015 * to : to }]],
+    },
+  }]
+}
+
 function buildOption(points: Point[], forward: number | null, full: boolean,
-                     fit: PanelFit | null = null, center: PanelCenter | null = null) {
+                     fit: PanelFit | null = null, center: PanelCenter | null = null,
+                     preview: PreviewCurve | null = null, selected: [number, number] | null = null) {
   const strikes = strikeWindow(points, forward, full)
   const vols = volRange(points, strikes, full)
   const option = {
@@ -465,6 +541,8 @@ function buildOption(points: Point[], forward: number | null, full: boolean,
         seriesOf(points, false, 'ask'),
         ...curveSeries(fit, strikes),
         ...centerSeries(center, strikes),
+        ...previewSeries(preview, strikes),
+        ...selectionSeries(selected),
         {
           // the futures mid the vols were solved against
           name: forward == null ? '' : '期货中间价',

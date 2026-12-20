@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CentreStreamTest {
     private static CentreFrame frame(long seq) {
         return new CentreFrame("PL612", "pl", CentreFrame.SCHEME, CentreFrame.Status.SEEDING, seq, 1_000 + seq,
-            null, null, 0, 33_300, 0.002, 0.0003, 0.002, 0.5, "");
+            null, 0, 33_300, 0.002, 0.0003, 0.002, 0.5, "");
     }
 
     /** Polls until {@code count} frames arrived or {@code timeoutMs} passed. */

@@ -38,9 +38,11 @@ public final class CenterBand {
     /**
      * theta_c at {@code ln(K/F)}, tick floor included, half spread not.
      *
+     * @param centerIv the centre at this contract, {@link SurfaceCenter.View#centerAt} (the tick floor is in its vol)
+     *
      * @param optionTick the options' minimum price change, in premium
      */
-    public static double thetaC(double[] center, BandProfile profile, double forward,
+    public static double thetaC(double centerIv, BandProfile profile, double forward,
                                 double tau, double optionTick, double logMoneyness) {
         double safeTau = Math.max(tau, 1e-12);
         double x = logMoneyness / Math.sqrt(safeTau);
@@ -49,8 +51,7 @@ public final class CenterBand {
         double lag = profile.sLag()[bucket] * fac;
         double loo = profile.sLoo()[bucket] * fac;
         double theta = profile.z() * Math.sqrt(lag * lag + loo * loo);
-        double iv = centerAt(center, logMoneyness);
-        double tick = tickIv(forward, forward * Math.exp(logMoneyness), tau, iv, optionTick);
+        double tick = tickIv(forward, forward * Math.exp(logMoneyness), tau, centerIv, optionTick);
         double floor = Math.max(FLOOR_IV, Double.isFinite(tick) ? tick : FLOOR_IV);
         return Math.max(theta, floor);
     }

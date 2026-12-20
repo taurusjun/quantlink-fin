@@ -74,20 +74,20 @@ class CenterBandTest {
         for (double[] row : expected) {
             double k = Math.log(row[0] / forward);
             // the research ran these with its fixed OPT_TICK = 0.5
-            assertEquals(row[1], CenterBand.thetaC(center, profile, forward, 0.05, 0.5, k),
+            assertEquals(row[1], CenterBand.thetaC(CenterBand.centerAt(center, k), profile, forward, 0.05, 0.5, k),
                 Math.abs(row[1]) * 1e-9, "theta_c at " + row[0]);
             assertEquals(row[2], CenterBand.centerAt(center, k), 1e-12, "centre at " + row[0]);
         }
         BandProfile zero = new BandProfile(1.645, new double[12], new double[12]);
         assertEquals(CenterBand.FLOOR_IV,
-            CenterBand.thetaC(center, zero, forward, 0.004, 0.5, Math.log(1.1)), 1e-15,
+            CenterBand.thetaC(CenterBand.centerAt(center, Math.log(1.1)), zero, forward, 0.004, 0.5, Math.log(1.1)), 1e-15,
             "a vanishing vega falls back to the constant floor");
 
         // the tick floor is one tick of the chain's own options: 0.02 is 1/25 of 0.5
         double wing = Math.log(20000.0 / forward);
-        assertEquals(2740916.1292428947 * 0.04, CenterBand.thetaC(center, profile, forward, 0.05, 0.02, wing),
+        assertEquals(2740916.1292428947 * 0.04, CenterBand.thetaC(CenterBand.centerAt(center, wing), profile, forward, 0.05, 0.02, wing),
             2740916.1292428947 * 0.04 * 1e-9, "a finer tick gives a proportionally narrower floor");
-        assertEquals(0.009205929618035943, CenterBand.thetaC(center, profile, forward, 0.05, 0.02, 0.0),
+        assertEquals(0.009205929618035943, CenterBand.thetaC(CenterBand.centerAt(center, 0.0), profile, forward, 0.05, 0.02, 0.0),
             1e-12, "where the calibrated band is wider than a tick the tick does not matter");
     }
 

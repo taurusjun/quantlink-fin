@@ -1,6 +1,7 @@
 package com.quantlink.fin.runner.volrev;
 
 import com.quantlink.fin.runtime.panel.center.BandProfile;
+import com.quantlink.fin.runtime.panel.center.StrikeOffsets;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 
 import java.io.BufferedReader;
@@ -53,7 +54,7 @@ final class ResearchCentre {
                 double[] sLoo = values(cells, at + ncen + nbk, nbk);
                 views.add(new SurfaceCenter.View(Long.parseLong(cells[1]), tradingDay, Double.parseDouble(cells[3]),
                     Double.parseDouble(cells[2]), center, new BandProfile(Double.parseDouble(cells[4]), sLag, sLoo),
-                    seed, true, Integer.MAX_VALUE));
+                    seed, true, Integer.MAX_VALUE, StrikeOffsets.NONE));
             }
         }
         return new ResearchCentre(views);

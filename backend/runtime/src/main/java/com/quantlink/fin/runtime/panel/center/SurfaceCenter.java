@@ -66,7 +66,22 @@ public final class SurfaceCenter {
     /** What the centre publishes after a frame with data. */
     public record View(long atMs, LocalDate tradingDay, double tau, double forward,
                        double[] center, BandProfile profile, LocalDate seedDay, boolean warm,
-                       int records) {
+                       int records, StrikeOffsets adjust) {
+        public View {
+            if (adjust == null) throw new IllegalArgumentException("adjust is required; StrikeOffsets.NONE for none");
+        }
+
+        /**
+         * The centre at one contract: the fitted curve at {@code ln(K/F)} plus the manual offset at
+         * {@code strike} (docs/architecture/33 §5). Every reader of the centre goes through here.
+         */
+        public double centerAt(double logMoneyness, double strike) {
+            return CenterBand.centerAt(center, logMoneyness) + adjust.at(strike);
+        }
+
+        public View withAdjust(StrikeOffsets offsets) {
+            return new View(atMs, tradingDay, tau, forward, center, profile, seedDay, warm, records, offsets);
+        }
     }
 
     /**
@@ -163,7 +178,7 @@ public final class SurfaceCenter {
         if (!frame.hasData() || center == null) return null;
         return new View(frame.atMs(), frame.tradingDay(), frame.tau(), frame.forward(),
             center.clone(), profile, seedDay, ordinal - seedOrdinal >= WARMUP_DAYS,
-            records.size());
+            records.size(), StrikeOffsets.NONE);
     }
 
     private CenterRecord record(Frame frame, InstantCurve.Result fit) {

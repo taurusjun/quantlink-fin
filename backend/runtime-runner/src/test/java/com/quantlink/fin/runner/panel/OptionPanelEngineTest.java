@@ -4,7 +4,10 @@ import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.panel.TradingSessions;
+import com.quantlink.fin.runner.centre.CentreAdjustment;
 import com.quantlink.fin.runner.centre.CentreFrame;
+import com.quantlink.fin.runtime.panel.center.CenterBand;
+import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import com.quantlink.fin.runner.centre.CentreFrameCodec;
 import com.quantlink.fin.runtime.panel.center.IvPrior;
 import org.agrona.concurrent.UnsafeBuffer;
@@ -23,6 +26,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -871,9 +875,112 @@ class OptionPanelEngineTest {
     void aFrameOfAnotherAlgorithmIsNotShown() {
         OptionPanelEngine panel = smileEngine(0, CenterStore.none(), OptionPanelEngine.CentreMode.RECEIVE);
         panel.onCentreFrame(new CentreFrame("ag2702", "ag", "scheme-e", CentreFrame.Status.SEEDING, 1, T0, null,
-            null, 0, 1, 1, 1, 1, AG_TICK, ""), T0);
+            0, 1, 1, 1, 1, AG_TICK, ""), T0);
         Map<String, Object> centre = center(chain(panel.snapshot(T0)));
         assertEquals("UNSUPPORTED", centre.get("status"));
         assertTrue(String.valueOf(centre.get("error")).contains("scheme-e"), centre.toString());
+    }
+
+    // ------------------------------------------------------------------ manual adjustment (doc 33 §5)
+
+    private static CentreAdjustment adjustment(long revision, Map<Double, Double> offsets, LocalDate lastDay) {
+        return new CentreAdjustment("ag2702", revision, new TreeMap<>(offsets),
+            lastDay == null ? CentreAdjustment.Kind.PERIOD : CentreAdjustment.Kind.DAY_CLOSE, lastDay);
+    }
+
+    @Test
+    void anAdjustmentIsExactAtItsStrikeAndLeavesTheFittedCentreAlone(@TempDir Path directory) {
+        OptionPanelEngine service = smileEngine(0, CenterStore.files(directory));
+        service.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        service.runCenter(T0);
+        CentreFrame before = service.centreFrames(T0, 1).get(0);
+        assertEquals(0, before.adjustRevision());
+        assertTrue(before.view().adjust().isEmpty());
+
+        assertTrue(service.setAdjustment(adjustment(3, Map.of(11000.0, 0.01), null)));
+        assertFalse(service.setAdjustment(adjustment(2, Map.of(11000.0, 0.02), null)), "an older version is ignored");
+        CentreFrame after = service.centreFrames(T0, 2).get(0);
+        assertEquals(3, after.adjustRevision());
+        assertArrayEquals(before.view().center(), after.view().center(), 0, "the grid carries the fitted centre");
+        // the strikes 50 apart are closer than two grid steps: the offset is still exact at its strike
+        SurfaceCenter.View view = after.view();
+        double k = Math.log(11000.0 / view.forward());
+        assertEquals(CenterBand.centerAt(view.center(), k) + 0.01, view.centerAt(k, 11000), 1e-12);
+        assertEquals(CenterBand.centerAt(view.center(), Math.log(10950.0 / view.forward())),
+            view.centerAt(Math.log(10950.0 / view.forward()), 10950), 1e-12, "gone by the next strike");
+        assertEquals(3, view.adjust().strikes().length, "only the offset and its neighbours travel");
+
+        // what the panel shows: the option's centre at its strike, and the curve through the knot
+        Map<String, Object> chain = chain(service.snapshot(T0));
+        assertEquals(Math.round(view.centerAt(k, 11000) * 1e6) / 1e6, (double) option(chain, "ag2702C11000").get("centerVol"),
+            1e-6);
+        Map<String, Object> shown = center(chain);
+        assertEquals(3L, shown.get("adjustRevision"));
+        double[] strikes = (double[]) shown.get("strikes");
+        double[] centre = (double[]) shown.get("center");
+        double[] raw = (double[]) shown.get("centerRaw");
+        int at = -1;
+        for (int i = 0; i < strikes.length; i++) if (Math.abs(strikes[i] - 11000) < 1e-3) at = i;
+        assertTrue(at >= 0, "the curve passes through the adjusted strike");
+        assertEquals(0.01, centre[at] - raw[at], 2e-6);
+
+        // the next minute fits from the fitted centre, not from the shifted one
+        OptionPanelEngine plain = smileEngine(0, CenterStore.files(directory.resolve("plain")));
+        plain.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        plain.runCenter(T0);
+        service.runCenter(T0 + 60_000);
+        plain.runCenter(T0 + 60_000);
+        assertArrayEquals(plain.centreFrames(T0 + 60_000, 1).get(0).view().center(),
+            service.centreFrames(T0 + 60_000, 3).get(0).view().center(), 0);
+
+        assertTrue(service.setAdjustment(adjustment(4, Map.of(), null)), "a reset is a version too");
+        CentreFrame reset = service.centreFrames(T0 + 60_000, 5).get(0);
+        assertEquals(4, reset.adjustRevision());
+        assertTrue(reset.view().adjust().isEmpty());
+        assertFalse(center(chain(service.snapshot(T0 + 60_000))).containsKey("centerRaw"));
+    }
+
+    @Test
+    void aDayCloseAdjustmentEndsWithItsTradingDayAndIsReportedOnce(@TempDir Path directory) {
+        OptionPanelEngine service = smileEngine(0, CenterStore.files(directory));
+        service.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        service.runCenter(T0);
+        LocalDate day = service.centreFrames(T0, 1).get(0).view().tradingDay();
+        service.setAdjustment(adjustment(1, Map.of(11000.0, 0.01), day));
+        assertEquals(1, service.centreFrames(T0, 2).get(0).adjustRevision());
+        assertTrue(service.newlyExpiredAdjustments().isEmpty());
+
+        service.setAdjustment(adjustment(2, Map.of(11000.0, 0.01), day.minusDays(1)));
+        CentreFrame expired = service.centreFrames(T0, 3).get(0);
+        assertEquals(0, expired.adjustRevision());
+        assertTrue(expired.view().adjust().isEmpty());
+        assertEquals(Map.of("ag2702", 2L), service.newlyExpiredAdjustments());
+        assertTrue(service.newlyExpiredAdjustments().isEmpty(), "each expiry once");
+    }
+
+    @Test
+    void theDisplayPanelReadsTheAdjustmentOffTheWire(@TempDir Path directory) {
+        OptionPanelEngine service = smileEngine(0, CenterStore.files(directory));
+        OptionPanelEngine panel = smileEngine(0, CenterStore.none(), OptionPanelEngine.CentreMode.RECEIVE);
+        service.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        panel.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        service.runCenter(T0);
+        service.setAdjustment(adjustment(6, Map.of(11000.0, -0.008), null));
+        UnsafeBuffer buffer = new UnsafeBuffer(ByteBuffer.allocateDirect(CentreFrameCodec.MAX_LENGTH));
+        CentreFrameCodec codec = new CentreFrameCodec();
+        codec.encode(service.centreFrames(T0, 1).get(0), buffer, 0);
+        panel.onCentreFrame(codec.decode(buffer, 0), T0 + 100);
+        Map<String, Object> shown = chain(panel.snapshot(T0 + 200));
+        Map<String, Object> own = chain(service.snapshot(T0 + 200));
+        assertEquals(option(own, "ag2702C11000").get("centerVol"), option(shown, "ag2702C11000").get("centerVol"));
+        assertEquals(option(own, "ag2702C11000").get("bandVol"), option(shown, "ag2702C11000").get("bandVol"));
+        assertArrayEquals((double[]) center(own).get("centerRaw"), (double[]) center(shown).get("centerRaw"));
+        assertEquals(6L, center(shown).get("adjustRevision"));
+    }
+
+    @Test
+    void aDisplayPanelTakesNoAdjustment() {
+        OptionPanelEngine panel = smileEngine(0, CenterStore.none(), OptionPanelEngine.CentreMode.RECEIVE);
+        assertFalse(panel.setAdjustment(adjustment(1, Map.of(11000.0, 0.01), null)));
     }
 }

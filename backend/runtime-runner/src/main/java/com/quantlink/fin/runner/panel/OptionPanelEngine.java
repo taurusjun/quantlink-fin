@@ -2,9 +2,12 @@ package com.quantlink.fin.runner.panel;
 
 import com.quantlink.fin.runtime.panel.center.BandProfile;
 import com.quantlink.fin.runtime.panel.center.CenterBand;
+import com.quantlink.fin.runner.centre.CentreAdjustment;
+import com.quantlink.fin.runner.centre.CentreAdjustments;
 import com.quantlink.fin.runner.centre.CentreFrame;
 import com.quantlink.fin.runtime.panel.center.CenterTrack;
 import com.quantlink.fin.runtime.panel.center.IvPrior;
+import com.quantlink.fin.runtime.panel.center.StrikeOffsets;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import com.quantlink.fin.runtime.panel.fit.FitConfig;
 import com.quantlink.fin.runtime.panel.fit.InstantCurve;
@@ -33,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Quoted state of every chain behind the option panel: what each contract
@@ -56,7 +60,7 @@ import java.util.Set;
  * only to read the book and to hand over its result, and fits outside it, so
  * neither a slow publish nor a burst of quotes moves its minute.</p>
  */
-public final class OptionPanelEngine {
+public final class OptionPanelEngine implements CentreAdjustments.Target {
     public static final String FEED_DISCONNECTED = "FEED_DISCONNECTED";
     public static final String REDIS_BOOTSTRAP_FAILED = "REDIS_BOOTSTRAP_FAILED";
     public static final String FUTURES_FEED_LOST = "FUTURES_FEED_LOST";
@@ -190,6 +194,7 @@ public final class OptionPanelEngine {
         IvPrior prior = IvPrior.bundled();
         for (ChainSpec spec : specs) {
             Chain chain = new Chain(spec);
+            chain.strikes = spec.terms().values().stream().map(OptionPanelModel.Terms::strike).distinct().sorted().toList();
             if (centreMode == CentreMode.COMPUTE) openCenter(chain, prior);
             if (chains.put(spec.underlyingId(), chain) != null) {
                 throw new IllegalArgumentException("chain listed twice: " + spec.underlyingId());
@@ -248,6 +253,12 @@ public final class OptionPanelEngine {
         /** {@link CentreMode#RECEIVE}: the centre service's latest frame and when it arrived. */
         CentreFrame received;
         long receivedAt;
+        /** {@link CentreMode#COMPUTE}: the manual adjustment held for this chain (33 §5), or null. */
+        CentreAdjustment adjustment;
+        /** The revision whose expiry was already reported. */
+        long expiryReported;
+        /** Every strike of the chain, for the adjustment's interpolation. */
+        List<Double> strikes;
         long centerSavedBlock = Long.MIN_VALUE;
         // How the quote center's cached states compared with the Redis snapshot
         int kept;
@@ -407,7 +418,7 @@ public final class OptionPanelEngine {
         if (chain == null) return;
         if (!CentreFrame.SCHEME.equals(frame.scheme())) {
             chain.received = new CentreFrame(frame.chainId(), frame.product(), frame.scheme(),
-                CentreFrame.Status.UNSUPPORTED, frame.seq(), frame.publishedAt(), null, null, 0,
+                CentreFrame.Status.UNSUPPORTED, frame.seq(), frame.publishedAt(), null, 0,
                 Double.NaN, Double.NaN, Double.NaN, Double.NaN, frame.optionTick(),
                 "centre service runs " + frame.scheme() + ", this panel expects " + CentreFrame.SCHEME);
         } else {
@@ -431,17 +442,77 @@ public final class OptionPanelEngine {
         return out;
     }
 
+    /**
+     * {@link CentreMode#COMPUTE}: holds {@code adjustment} for its chain when it is newer than
+     * the one held. @return true when adopted: the caller republishes at once (33 §5.2)
+     */
+    @Override
+    public synchronized boolean setAdjustment(CentreAdjustment adjustment) {
+        if (centreMode != CentreMode.COMPUTE) return false;
+        Chain chain = chains.get(adjustment.chainId());
+        if (chain == null) return false;
+        if (chain.adjustment != null && chain.adjustment.revision() >= adjustment.revision()) return false;
+        chain.adjustment = adjustment;
+        return true;
+    }
+
+    /** The adjustment revision held for {@code chainId}; 0 when none. */
+    @Override
+    public synchronized long adjustRevision(String chainId) {
+        Chain chain = chains.get(chainId);
+        return chain == null || chain.adjustment == null ? 0 : chain.adjustment.revision();
+    }
+
+    /** Chains of this engine, by the centre service's chain id. */
+    @Override
+    public synchronized List<String> chainIds() {
+        return List.copyOf(chains.keySet());
+    }
+
+    /**
+     * Adjustments that went out of force since the last call, as {@code chainId → revision}:
+     * the centre service reports each once.
+     */
+    @Override
+    public synchronized Map<String, Long> newlyExpiredAdjustments() {
+        Map<String, Long> out = new LinkedHashMap<>();
+        for (Chain chain : chains.values()) {
+            CentreAdjustment adjustment = chain.adjustment;
+            SurfaceCenter.View view = chain.centerView;
+            if (adjustment == null || view == null || adjustment.inForce(view.tradingDay())) continue;
+            if (chain.expiryReported == adjustment.revision()) continue;
+            chain.expiryReported = adjustment.revision();
+            out.put(chain.spec.underlyingId(), adjustment.revision());
+        }
+        return out;
+    }
+
+    /**
+     * The centre as readers get it: in {@link CentreMode#COMPUTE} the fitted view with the manual
+     * adjustment in force beside it (the EWMA inside never sees it), in RECEIVE the service's view.
+     */
+    private static SurfaceCenter.View publishedView(Chain chain) {
+        SurfaceCenter.View raw = chain.centerView;
+        CentreAdjustment adjustment = chain.adjustment;
+        if (raw == null || adjustment == null || !adjustment.inForce(raw.tradingDay())) return raw;
+        return adjustment.apply(raw, chain.strikes);
+    }
+
     private static CentreFrame frameOf(Chain chain, long nowMs, long seq) {
         String chainId = chain.spec.underlyingId();
         if (chain.center == null) {
             return new CentreFrame(chainId, productOf(chainId), CentreFrame.SCHEME, CentreFrame.Status.UNSUPPORTED,
-                seq, nowMs, null, null, 0, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+                seq, nowMs, null, 0, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
                 chain.spec.optionTick(), chain.centerError);
         }
         SurfaceCenter center = chain.center.center();
-        SurfaceCenter.View view = chain.centerView;
+        SurfaceCenter.View view = publishedView(chain);
+        CentreAdjustment adjustment = chain.adjustment;
+        // a version held before the first view is in force too: the first frame carries it
+        long adjustRevision = adjustment != null && (chain.centerView == null || adjustment.inForce(
+            chain.centerView.tradingDay())) ? adjustment.revision() : 0;
         return new CentreFrame(chainId, chain.center.product(), CentreFrame.SCHEME, CentreFrame.statusOf(view),
-            seq, nowMs, view, view == null ? null : view.center(), 0, center.sessions().halfLifeSeconds(),
+            seq, nowMs, view, adjustRevision, center.sessions().halfLifeSeconds(),
             center.floorLag(), center.floorLoo(), chain.centerSpreadRef, chain.spec.optionTick(), "");
     }
 
@@ -743,7 +814,7 @@ public final class OptionPanelEngine {
         out.put("fit", fitMap(chain));
         out.put("center", centerMap(chain, nowMs));
 
-        SurfaceCenter.View view = chain.centerView;
+        SurfaceCenter.View view = publishedView(chain);
         double forward = chain.book == null ? Double.NaN : forward(chain);
         List<Map<String, Object>> options = new ArrayList<>(chain.rows.size());
         for (OptionPanelModel.Terms term : chain.spec.terms().values()) {
@@ -812,18 +883,48 @@ public final class OptionPanelEngine {
         out.put("z", round6(profile.z()));
         out.put("sLag", rounded(profile.sLag()));
         out.put("sLoo", rounded(profile.sLoo()));
-        double[] grid = SurfaceCenter.KGRID;
+        StrikeOffsets adjust = view.adjust();
+        boolean adjusted = !adjust.isEmpty();
+        // with an adjustment the curve is drawn through its strikes too, so a one-strike offset
+        // shows at full height instead of being cut by the 0.25% grid
+        double[] grid = adjusted ? withKnots(SurfaceCenter.KGRID, adjust, view.forward()) : SurfaceCenter.KGRID;
         double[] theta = new double[grid.length];
         double[] strikes = new double[grid.length];
+        double[] center = new double[grid.length];
+        double[] raw = new double[grid.length];
         for (int i = 0; i < grid.length; i++) {
-            theta[i] = round6(CenterBand.thetaC(view.center(), profile, view.forward(), view.tau(),
+            double strike = view.forward() * Math.exp(grid[i]);
+            center[i] = round6(view.centerAt(grid[i], strike));
+            raw[i] = round6(CenterBand.centerAt(view.center(), grid[i]));
+            theta[i] = round6(CenterBand.thetaC(view.centerAt(grid[i], strike), profile, view.forward(), view.tau(),
                 chain.spec.optionTick(), grid[i]));
-            strikes[i] = round6(view.forward() * Math.exp(grid[i]));
+            strikes[i] = round6(strike);
         }
         out.put("k", grid);
         out.put("strikes", strikes);
-        out.put("center", rounded(view.center()));
+        out.put("center", center);
         out.put("thetaC", theta);
+        if (adjusted) {
+            // the fitted centre on the same points, drawn beside the adjusted one
+            out.put("centerRaw", raw);
+            out.put("adjustStrikes", adjust.strikes());
+            out.put("adjustOffsets", rounded(adjust.offsets()));
+        }
+        out.put("adjustRevision", frame.adjustRevision());
+        return out;
+    }
+
+    /** {@code grid} with the knots' ln(K/F) inside its range added, ascending, without duplicates. */
+    private static double[] withKnots(double[] grid, StrikeOffsets adjust, double forward) {
+        TreeSet<Double> points = new TreeSet<>();
+        for (double k : grid) points.add(k);
+        for (double strike : adjust.strikes()) {
+            double k = Math.log(strike / forward);
+            if (CenterBand.inRange(k)) points.add(k);
+        }
+        double[] out = new double[points.size()];
+        int i = 0;
+        for (double k : points) out[i++] = k;
         return out;
     }
 
@@ -885,9 +986,10 @@ public final class OptionPanelEngine {
         if (view != null && forward > 0) {
             double logMoneyness = Math.log(row.strike() / forward);
             if (CenterBand.inRange(logMoneyness)) {
-                double theta = CenterBand.thetaC(view.center(), view.profile(), forward, view.tau(),
+                double centre = view.centerAt(logMoneyness, row.strike());
+                double theta = CenterBand.thetaC(centre, view.profile(), forward, view.tau(),
                     optionTick, logMoneyness);
-                centerVol = round6(CenterBand.centerAt(view.center(), logMoneyness));
+                centerVol = round6(centre);
                 thetaC = round6(theta);
                 if (row.bidVol() != null && row.askVol() != null) {
                     double halfSpread = 0.5 * (row.askVol() - row.bidVol());
