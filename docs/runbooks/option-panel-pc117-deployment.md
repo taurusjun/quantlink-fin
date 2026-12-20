@@ -10,7 +10,8 @@ pc117 现有环境（行情源、便携 PG、控制面端口）见
 ```text
 pc117
 ├── 行情：Redis 10.21.77.240:9379（首屏） + 行情服务 ws://10.21.77.240:11201（逐笔）
-├── OptionPanelMain   算 IV、即时曲线、中枢；中枢状态写本地文件
+├── CentreServiceMain 中枢服务：算中枢、写中枢文件和库备份、每分钟发中枢帧（内嵌 Aeron 驱动）
+├── OptionPanelMain   面板：算 IV、即时曲线；中枢从中枢帧读，不自己算
 ├── 控制面 :8080      存快照、转发 /ws/market；保存中枢备份
 └── 便携 PG 127.0.0.1:55432/quantlink_fin_shadow
 ```
@@ -29,20 +30,23 @@ pc117
 | `instruments.tick_size` 不再有默认值 | 迁移 t065；新建合约必须填 tick |
 | `trades` 去掉 trade_id 全局唯一索引 | 迁移 t066；CTP TradeID 每日重置，旧索引会让次日同号成交写库失败 |
 | Windows 上的两处文件写入 | SimVenue 状态日志每行都读不回来、指标引擎 apply-cut 写盘报 AccessDenied，均已修 |
+| 中枢服务独立成进程（33 §4） | 多一个进程 `CentreServiceMain`，与面板共用 `panel.env`；中枢只在它里面算和保存，面板只读中枢帧。pc117 没有 Aeron 媒体驱动，由中枢服务内嵌一个，所以**中枢服务要先于面板启动**；两者各连一路行情（两条 quote-center 会话） |
 
 ---
 
-## 1. 停掉正在运行的面板
+## 1. 停掉正在运行的面板（和中枢服务）
 
-手工在终端里启动的面板：在那个终端里按 **Ctrl+C**。正常退出会触发关闭钩子把
-中枢写盘；不要用任务管理器强杀（强杀会丢最近最多 5 分钟的中枢）。
+手工在终端里启动的：在那个终端里按 **Ctrl+C**。正常退出会触发关闭钩子把
+中枢写盘；不要用任务管理器强杀（强杀会丢最近最多 5 分钟的中枢）。旧版只有面板一个进程，
+中枢在面板里，同样按 Ctrl+C。
 
 已经按 §6.1 配了按时段启停的：先建暂停文件（否则 2 分钟内会被重新拉起），再建
-停止文件，面板会自己正常退出并保存中枢：
+停止文件，进程会自己正常退出并保存中枢（旧版没有 `centre.stop`，建了也无妨）：
 
 ```powershell
 New-Item -ItemType File <仓库目录>\var\panel-keepalive.paused
 New-Item -ItemType File <仓库目录>\var\panel.stop
+New-Item -ItemType File <仓库目录>\var\centre.stop
 ```
 
 升级做完、要恢复按时段启停时删掉暂停文件（§6.1 末尾）。
@@ -150,15 +154,22 @@ $PSQL $DB -v chain=al2702 -v strike=<...> -f tools/db/seed-option-tick.sql
 在 pc117 现用的 `panel.env` 里加 / 核对：
 
 ```bash
-# 中枢状态目录：必须是持久目录，不要放在 Temp 或仓库 build/ 下
+# 中枢状态目录（只有中枢服务用）：必须是持久目录，不要放在 Temp 或仓库 build/ 下
 QF_PANEL_CENTER_DIR=D:/quantlink-fin/var/panel-center
+
+# 中枢帧：pc117 没有 Aeron 媒体驱动，中枢服务内嵌一个，面板通过它读中枢帧
+QF_CENTRE_AERON_DIR=D:/quantlink-fin/var/aeron-centre
+QF_CENTRE_EMBEDDED_DRIVER=true
 
 # 控制面：本机 8080
 QF_CONTROL_PLANE_URL=http://127.0.0.1:8080
 
 # Windows 没有 taskset，留空
 QF_PANEL_CPUS=
+QF_CENTRE_CPUS=
 ```
+
+`QF_CENTRE_AERON_DIR` 每次中枢服务启动时会清空重建（内嵌驱动），不要指向别的程序在用的目录。
 
 不设 `QF_PANEL_CENTER_DIR` 时默认是相对启动目录的 `var/panel-center`，换个目录
 启动就找不到旧状态，所以要写绝对路径。目录不存在会自动创建。
@@ -175,16 +186,19 @@ QF_PG_URL=jdbc:postgresql://127.0.0.1:55432/quantlink_fin_shadow QF_PG_USER=post
 QF_PG_PASSWORD="" QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
   java -jar backend/control-plane/build/libs/control-plane-0.1.0-SNAPSHOT.jar
 
-# 2. 面板（另开一个终端）
+# 2. 中枢服务（另开一个终端；必须先于面板，面板通过它内嵌的驱动读中枢帧）
+deploy/run-centre-service.sh <pc117 的 panel.env 路径>
+
+# 3. 面板（再开一个终端，等中枢服务日志出现 "[aeron-driver] embedded" 之后）
 deploy/run-option-panel.sh <pc117 的 panel.env 路径>
 
-# 3. 前端（开发）
+# 4. 前端（开发）
 cd web && npx vite --host 127.0.0.1 --port 5173
 ```
 
 ### 6.1 按交易时段启停（计划任务）
 
-面板跟行情模块同步：开盘前启动、收盘后停止，与 190 用的是同一套时段（照抄 190
+中枢服务和面板跟行情模块同步：开盘前启动、收盘后停止，与 190 用的是同一套时段（照抄 190
 行情接入 ORS 的定时任务 `/etc/cron.d/quantlink-ors`；pc117 的全部计划任务与配置见
 `deployment-config.md` §5）
 （`deploy/option-panel-session.sh` 的 Windows 版 `deploy/option-panel-session.ps1`）。
@@ -195,11 +209,11 @@ cd web && npx vite --host 127.0.0.1 --port 5173
 | 日盘 | 08:45 起，15:10 停 | 周一至周五 |
 | 夜盘 | 20:45 起，次日 02:40 停 | 周一至周五晚 |
 
-- 窗口内面板不在就启动（开盘前启动、盘中崩溃后拉起），开在一个最小化的控制台窗口，
-  输出写 `%LOCALAPPDATA%\quantlink-fin\option-panel.log`；
-- 窗口外面板在跑就停：脚本建 `<仓库目录>\var\panel.stop`，面板看到后正常退出，
-  关闭钩子保存中枢并交给控制面备份（Windows 上脚本无法给别的控制台发 Ctrl+C，
-  所以用停止文件；面板启动时会先删掉残留的停止文件）。30 秒还没退才强制结束并记日志；
+- 窗口内哪个不在就启动哪个（先中枢服务，等 5 秒再面板；盘中崩溃后也会拉起），各开在一个
+  最小化的控制台窗口，输出写 `%LOCALAPPDATA%\quantlink-fin\centre-service.log` 和 `option-panel.log`；
+- 窗口外在跑就停，先面板、后中枢服务：脚本建 `<仓库目录>\var\panel.stop` / `centre.stop`，
+  进程看到后正常退出，中枢服务的关闭钩子保存中枢并交给控制面备份（Windows 上脚本无法给别的
+  控制台发 Ctrl+C，所以用停止文件；进程启动时会先删掉残留的停止文件）。30 秒还没退才强制结束并记日志；
 - `<仓库目录>\var\panel-keepalive.paused` 存在时什么都不做（升级、时段外调试）；
 - 脚本自己的记录写 `%LOCALAPPDATA%\quantlink-fin\option-panel-session.log`；
 - 节假日不看日历：休市日窗口内面板照常起，只是没有行情、中枢不更新，到点停；
@@ -224,12 +238,12 @@ schtasks /create /tn quantlink_option_panel /f /sc minute /mo 2 /it /tr "powersh
 schtasks /query /tn quantlink_option_panel
 ```
 
-收盘后看 `option-panel-session.log` 应有 `session closed: stopping panel` 和
-`panel stopped, centres saved` 两行；下一个时段开盘前应有 `session open ... starting it`，
-面板日志里中枢是从文件恢复的，不是 reseeding。
+收盘后看 `option-panel-session.log` 应有 `panel stopped` 和 `centre service stopped, centres saved`；
+下一个时段开盘前应有 `session open, centre service not running: starting it`，紧接着
+`session open, panel not running: starting it`；中枢服务日志里中枢是从文件恢复的，不是 reseeding。
 
-面板依赖控制面（启动时读合约和期权 tick、运行中备份中枢）。控制面目前仍按上面
-第 1 步手工启动，常驻不停。控制面不在时面板启动会失败退出（日志里是连不上
+中枢服务和面板都依赖控制面（启动时读合约和期权 tick，中枢服务运行中备份中枢）。控制面目前仍按上面
+第 1 步手工启动，常驻不停。控制面不在时它们启动会失败退出（日志里是连不上
 `QF_CONTROL_PLANE_URL` 的错误），2 分钟后再试，控制面起来后自然就起来了。
 
 恢复按时段启停 / 撤销：
@@ -245,13 +259,19 @@ schtasks /delete /tn quantlink_option_panel /f
 
 ### 7.1 启动日志
 
+以下中枢相关的几行在 **`centre-service.log`**（中枢服务）里，面板日志里没有。
+
 | 日志 | 含义 | 处理 |
 |---|---|---|
+| `[panel] role CENTRE, centre frames on Aeron stream 1101 in ...` | 中枢服务起来了 | 目录应是 `QF_CENTRE_AERON_DIR` |
+| `[aeron-driver] embedded dir=...` | 内嵌驱动起来了 | 面板要在这之后启动 |
+| `[centre] N centre frames not delivered (no reader connected?)` | 面板没在读 | 面板没起或没连上驱动；面板起来后消失 |
+| `[centre] centre reader: no media driver in ...`（面板日志） | 面板找不到驱动 | 中枢服务没起或 `QF_CENTRE_AERON_DIR` 两边不一致；每 5 秒重试 |
 | `no option tick_size for <链> in the instruments table; its centre stays off` | 该链没有期权 tick | 回到 §4 补行 |
 | `centre of <链> restored from the database backup` | 文件缺失，从库里恢复 | 正常；确认 `QF_PANEL_CENTER_DIR` 没写错 |
 | `centre of <链> not restored: its last update is outside the trading calendar; reseeding` | 旧状态太久远 | 正常，重新累计 |
 | `centre backup of <链> not stored; the file is current` | 控制面没收下备份 | 查控制面是否是新 jar、t064 是否执行 |
-| `centre frame failed: ...` | 某分钟中枢计算异常 | 记下全文反馈 |
+| `[centre] centre frame failed: ...` | 某分钟中枢计算异常 | 记下全文反馈 |
 
 ### 7.2 页面
 
@@ -263,6 +283,9 @@ schtasks /delete /tn quantlink_option_panel /f
 | `WARMING` | 中枢在累计、带宽在标定，曲线已画出，**不可用于报价** |
 | `READY` | 连续满 4 个交易日后进入，可用 |
 | `UNSUPPORTED` | 缺期权 tick 或品种不在研究先验里，悬停看原因 |
+| `OFFLINE` | 面板还没收到中枢服务的帧（中枢服务没起或驱动不通） |
+
+中枢帧超过 3 分钟没更新时面板标记为过期（`stale`），保留最后一帧。
 
 ### 7.3 文件与数据库
 
@@ -277,7 +300,7 @@ curl -s -u <控制面用户>:<密码> http://127.0.0.1:8080/api/v1/option-panel/
 
 ### 7.4 跨日重启
 
-收盘后 Ctrl+C 停面板，下一个交易日开盘前再启动：
+收盘后 Ctrl+C 停面板和中枢服务，下一个交易日开盘前再启动（或交给 §6.1 的计划任务）：
 
 - 日志里**不**应出现 `reseeding`；
 - 页面状态保持 `WARMING`（或 `READY`），不回到 `SEEDING`。

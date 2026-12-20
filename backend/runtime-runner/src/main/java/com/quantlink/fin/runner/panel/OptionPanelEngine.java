@@ -2,6 +2,7 @@ package com.quantlink.fin.runner.panel;
 
 import com.quantlink.fin.runtime.panel.center.BandProfile;
 import com.quantlink.fin.runtime.panel.center.CenterBand;
+import com.quantlink.fin.runner.centre.CentreFrame;
 import com.quantlink.fin.runtime.panel.center.CenterTrack;
 import com.quantlink.fin.runtime.panel.center.IvPrior;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
@@ -99,6 +100,7 @@ public final class OptionPanelEngine {
     private final long startedAt;
     private final long fitIntervalMs;
     private final CenterStore centerStore;
+    private final CentreMode centreMode;
     /** The centre runs on the research's 60 s frame grid. */
     static final long CENTER_FRAME_MS = 60_000;
     /** A futures mid older than this at a grid point leaves the frame without data ({@code max_f_age}). */
@@ -140,9 +142,29 @@ public final class OptionPanelEngine {
     private long solvedRows;
     private long chainValuations;
 
+    /**
+     * Where the chains' centres come from (docs/architecture/33 §4). Exactly one
+     * process per machine computes them, the centre service; every display panel
+     * receives its frames.
+     */
+    public enum CentreMode {
+        /** runs the centre on its own minute grid; the centre service, replays and warm-ups */
+        COMPUTE,
+        /** shows the frames {@link #onCentreFrame} hands in; the display panel */
+        RECEIVE
+    }
+
+    /** A received centre older than this is shown as stale: the service missed two minutes. */
+    static final long CENTRE_STALE_MS = 180_000;
+
     public OptionPanelEngine(List<ChainSpec> specs, double rate, Set<LocalDate> tradingDays,
                              long startedAt) {
         this(specs, rate, tradingDays, startedAt, DEFAULT_FIT_INTERVAL_MS, CenterStore.none());
+    }
+
+    public OptionPanelEngine(List<ChainSpec> specs, double rate, Set<LocalDate> tradingDays,
+                             long startedAt, long fitIntervalMs, CenterStore centerStore) {
+        this(specs, rate, tradingDays, startedAt, fitIntervalMs, centerStore, CentreMode.COMPUTE);
     }
 
     /**
@@ -153,7 +175,9 @@ public final class OptionPanelEngine {
      * @param centerStore   where each chain's centre survives a restart
      */
     public OptionPanelEngine(List<ChainSpec> specs, double rate, Set<LocalDate> tradingDays,
-                             long startedAt, long fitIntervalMs, CenterStore centerStore) {
+                             long startedAt, long fitIntervalMs, CenterStore centerStore,
+                             CentreMode centreMode) {
+        this.centreMode = centreMode;
         this.model = new OptionPanelModel(rate);
         this.rate = rate;
         this.fitIntervalMs = Math.max(0, fitIntervalMs);
@@ -166,7 +190,7 @@ public final class OptionPanelEngine {
         IvPrior prior = IvPrior.bundled();
         for (ChainSpec spec : specs) {
             Chain chain = new Chain(spec);
-            openCenter(chain, prior);
+            if (centreMode == CentreMode.COMPUTE) openCenter(chain, prior);
             if (chains.put(spec.underlyingId(), chain) != null) {
                 throw new IllegalArgumentException("chain listed twice: " + spec.underlyingId());
             }
@@ -221,6 +245,9 @@ public final class OptionPanelEngine {
         SurfaceCenter.View centerView;
         /** The last centre frame's own curve; not published, read by the replay checks. */
         CenterTrack.Outcome centerOutcome;
+        /** {@link CentreMode#RECEIVE}: the centre service's latest frame and when it arrived. */
+        CentreFrame received;
+        long receivedAt;
         long centerSavedBlock = Long.MIN_VALUE;
         // How the quote center's cached states compared with the Redis snapshot
         int kept;
@@ -370,6 +397,54 @@ public final class OptionPanelEngine {
         return chain == null ? null : chain.centerOutcome;
     }
 
+    /**
+     * {@link CentreMode#RECEIVE}: the centre service's frame of one of this panel's
+     * chains. A frame of another algorithm is not shown: its band means something else.
+     */
+    public synchronized void onCentreFrame(CentreFrame frame, long nowMs) {
+        if (centreMode != CentreMode.RECEIVE) return;
+        Chain chain = chains.get(frame.chainId());
+        if (chain == null) return;
+        if (!CentreFrame.SCHEME.equals(frame.scheme())) {
+            chain.received = new CentreFrame(frame.chainId(), frame.product(), frame.scheme(),
+                CentreFrame.Status.UNSUPPORTED, frame.seq(), frame.publishedAt(), null, null, 0,
+                Double.NaN, Double.NaN, Double.NaN, Double.NaN, frame.optionTick(),
+                "centre service runs " + frame.scheme() + ", this panel expects " + CentreFrame.SCHEME);
+        } else {
+            chain.received = frame;
+        }
+        chain.receivedAt = nowMs;
+        chain.centerView = chain.received.view();
+        chain.centerSpreadRef = chain.received.spreadRef();
+        dirty = true;
+    }
+
+    /**
+     * {@link CentreMode#COMPUTE}: every chain's centre as the frame the centre service
+     * publishes, one per chain, also when nothing moved, so a reader that starts late
+     * has the centre within a minute.
+     */
+    public synchronized List<CentreFrame> centreFrames(long nowMs, long seq) {
+        if (centreMode != CentreMode.COMPUTE) return List.of();
+        List<CentreFrame> out = new ArrayList<>(chains.size());
+        for (Chain chain : chains.values()) out.add(frameOf(chain, nowMs, seq));
+        return out;
+    }
+
+    private static CentreFrame frameOf(Chain chain, long nowMs, long seq) {
+        String chainId = chain.spec.underlyingId();
+        if (chain.center == null) {
+            return new CentreFrame(chainId, productOf(chainId), CentreFrame.SCHEME, CentreFrame.Status.UNSUPPORTED,
+                seq, nowMs, null, null, 0, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+                chain.spec.optionTick(), chain.centerError);
+        }
+        SurfaceCenter center = chain.center.center();
+        SurfaceCenter.View view = chain.centerView;
+        return new CentreFrame(chainId, chain.center.product(), CentreFrame.SCHEME, CentreFrame.statusOf(view),
+            seq, nowMs, view, view == null ? null : view.center(), 0, center.sessions().halfLifeSeconds(),
+            center.floorLag(), center.floorLoo(), chain.centerSpreadRef, chain.spec.optionTick(), "");
+    }
+
     /** Writes every chain's centre; called when the engine is replaced or the process stops. */
     public void saveCenters() {
         synchronized (centerLock) {
@@ -411,6 +486,7 @@ public final class OptionPanelEngine {
      * process started are not made up.</p>
      */
     public void runCenter(long nowMs) {
+        if (centreMode != CentreMode.COMPUTE) return;
         synchronized (centerLock) {
             List<CenterJob> jobs;
             synchronized (this) {
@@ -665,7 +741,7 @@ public final class OptionPanelEngine {
         }
         out.put("alarms", chainAlarms);
         out.put("fit", fitMap(chain));
-        out.put("center", centerMap(chain));
+        out.put("center", centerMap(chain, nowMs));
 
         SurfaceCenter.View view = chain.centerView;
         double forward = chain.book == null ? Double.NaN : forward(chain);
@@ -691,29 +767,41 @@ public final class OptionPanelEngine {
      * centre's own last frame, so they stay one consistent minute-old picture
      * even while the display fit moves every few seconds.</p>
      */
-    private static Map<String, Object> centerMap(Chain chain) {
+    private Map<String, Object> centerMap(Chain chain, long nowMs) {
         Map<String, Object> out = new LinkedHashMap<>();
-        if (chain.center == null) {
-            out.put("status", "UNSUPPORTED");
-            out.put("error", chain.centerError);
+        CentreFrame frame = centreMode == CentreMode.COMPUTE ? frameOf(chain, nowMs, 0) : chain.received;
+        if (frame == null) {
+            // a display panel that has not heard from the centre service yet
+            out.put("status", "OFFLINE");
+            out.put("error", "no frame from the centre service");
             return out;
         }
-        SurfaceCenter center = chain.center.center();
-        out.put("product", chain.center.product());
-        out.put("halfLifeS", center.sessions().halfLifeSeconds());
-        out.put("floorLag", round6(center.floorLag()));
-        out.put("floorLoo", round6(center.floorLoo()));
-        double spreadRef = chain.centerSpreadRef;
+        if (centreMode == CentreMode.RECEIVE) {
+            long age = Math.max(0, nowMs - chain.receivedAt);
+            out.put("frameAgeMs", age);
+            out.put("stale", age > CENTRE_STALE_MS);
+            out.put("adjustRevision", frame.adjustRevision());
+        }
+        if (frame.status() == CentreFrame.Status.UNSUPPORTED) {
+            out.put("status", "UNSUPPORTED");
+            out.put("error", frame.error());
+            return out;
+        }
+        out.put("product", frame.product());
+        out.put("halfLifeS", frame.halfLifeS());
+        out.put("floorLag", round6(frame.floorLag()));
+        out.put("floorLoo", round6(frame.floorLoo()));
+        double spreadRef = frame.spreadRef();
         out.put("spreadRef", Double.isFinite(spreadRef) ? round6(spreadRef) : null);
         out.put("thin", FitConfig.DEFAULT.thin(spreadRef));
         out.put("spreadMult", CenterBand.SPREAD_MULT);
         out.put("optionTick", chain.spec.optionTick());
-        SurfaceCenter.View view = chain.centerView;
+        SurfaceCenter.View view = frame.view();
         if (view == null) {
             out.put("status", "SEEDING");
             return out;
         }
-        out.put("status", view.warm() ? "READY" : "WARMING");
+        out.put("status", frame.status().name());
         out.put("atMs", view.atMs());
         out.put("tradingDay", view.tradingDay().toString());
         out.put("seedDay", view.seedDay().toString());

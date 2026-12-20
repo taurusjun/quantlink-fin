@@ -251,9 +251,15 @@ final class VolRevEngine {
         this.openBlocked = blocked;
     }
 
-    void onCenter(String underlying, SurfaceCenter.View view) {
+    /**
+     * A frame of the centre service (docs/architecture/33 §4): it proves the service alive,
+     * and its view, when it has one, is the centre from now on.
+     */
+    void onCentreFrame(String underlying, SurfaceCenter.View view, long nowMs) {
         OptionManager manager = managers.get(underlying);
-        if (manager != null && view != null) manager.onCenter(view);
+        if (manager == null) return;
+        manager.onCentreSeen(nowMs);
+        if (view != null) manager.onCenter(view);
     }
 
     /** The futures' previous settlement price of {@code day}: the anchor of that day's fixed pool. */

@@ -1,5 +1,9 @@
 package com.quantlink.fin.runner.panel;
 
+import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.runner.centre.CentreFrame;
+import com.quantlink.fin.runner.centre.CentrePublisher;
+import com.quantlink.fin.runner.centre.CentreSubscriber;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runtime.panel.OptionExpiry;
@@ -34,6 +38,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -139,10 +144,14 @@ public final class OptionPanelMain {
                            String aeronDir, String aeronChannel, int aeronStream, String aeronVenue,
                            String instrumentMaster, List<String> products, List<String> months,
                            double rate, long feedLossMs, long publishIntervalMs,
-                           long fitIntervalMs, String centerStateDir, String stopFile) {
+                           long fitIntervalMs, String centerStateDir, String stopFile,
+                           Role role, String centreAeronDir) {
 
-        public static Settings fromEnvironment() {
-            Map<String, String> env = System.getenv();
+        public static Settings fromEnvironment(Role role) {
+            return from(System.getenv(), role);
+        }
+
+        static Settings from(Map<String, String> env, Role role) {
             List<String> products = new ArrayList<>();
             for (String product : text(env, "QF_PANEL_PRODUCTS", "ag,au,al").split(",")) {
                 String trimmed = product.trim().toLowerCase(Locale.ROOT);
@@ -172,7 +181,9 @@ public final class OptionPanelMain {
                 Long.parseLong(text(env, "QF_PANEL_PUBLISH_MS", "1000")),
                 Long.parseLong(text(env, "QF_PANEL_FIT_MS", "3000")),
                 text(env, "QF_PANEL_CENTER_DIR", "var/panel-center"),
-                text(env, "QF_PANEL_STOP_FILE", ""));
+                text(env, "QF_PANEL_STOP_FILE", ""),
+                role,
+                text(env, "QF_CENTRE_AERON_DIR", ""));
         }
 
         private static String text(Map<String, String> env, String key, String fallback) {
@@ -201,6 +212,23 @@ public final class OptionPanelMain {
         }
     }
 
+    /**
+     * What this process is (docs/architecture/33 §4), fixed by its entry point. The
+     * same program runs twice on a machine: as the centre service
+     * ({@link com.quantlink.fin.runner.centre.CentreServiceMain}), the only place the
+     * quote centre is computed, and as the display panel ({@link #main}), which shows
+     * the centre service's frames. Both read the same chains from the same quote source.
+     */
+    public enum Role {
+        /** computes every chain's centre, keeps its state, publishes a frame per chain per minute */
+        CENTRE,
+        /** publishes the panel snapshots; takes the centre from the centre service */
+        PANEL
+    }
+
+    /** The display panel reads the centre stream this often; frames come once a minute. */
+    private static final long CENTRE_POLL_MS = 200;
+
     private final Settings settings;
     private final ControlPlane controlPlane;
     /** The venue's own expiry dates, or null when no export is configured. */
@@ -216,7 +244,8 @@ public final class OptionPanelMain {
         this.settings = settings;
         this.controlPlane = controlPlane;
         this.master = loadMaster(settings);
-        this.centers = CenterStore.replicated(Path.of(settings.centerStateDir()), new CenterStore.Backup() {
+        this.centers = settings.role() == Role.PANEL ? CenterStore.none()
+            : CenterStore.replicated(Path.of(settings.centerStateDir()), new CenterStore.Backup() {
             @Override
             public String load(String chainId) throws IOException, InterruptedException {
                 return controlPlane.centerState(chainId);
@@ -245,8 +274,14 @@ public final class OptionPanelMain {
         }
     }
 
+    /** The display panel. */
     public static void main(String[] args) throws Exception {
-        Settings settings = Settings.fromEnvironment();
+        start(Role.PANEL);
+    }
+
+    /** Starts this program in {@code role}; the centre service's entry point calls it with {@link Role#CENTRE}. */
+    public static void start(Role role) throws Exception {
+        Settings settings = Settings.fromEnvironment(role);
         // Exactly one quote source. A host with its own CTP adapter reads that
         // adapter over Aeron and needs neither a quote cache nor the remote feed;
         // any other host reads the cache once and then follows the quote center.
@@ -301,23 +336,48 @@ public final class OptionPanelMain {
         }
         Pipeline pipeline = build(redis);
         AtomicReference<Pipeline> running = new AtomicReference<>(pipeline);
-        // a stopped process keeps the minutes of centre since its last block save
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            running.get().engine.saveCenters();
-            centers.close();
-        }, "qf-panel-center-save"));
+        boolean centreRole = settings.role() == Role.CENTRE;
+        System.out.println("[panel] role " + settings.role() + ", centre frames on Aeron stream "
+            + AeronStreams.CENTRE_FRAME + " in " + (settings.centreAeronDir().isBlank() ? "the default Aeron dir"
+                : settings.centreAeronDir()));
+        if (centreRole) {
+            // a stopped process keeps the minutes of centre since its last block save
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                running.get().engine.saveCenters();
+                centers.close();
+            }, "qf-panel-center-save"));
+        }
         if (!settings.stopFile().isBlank()) {
             watchStopFile(new StopRequest(Path.of(settings.stopFile())));
         }
         // the centre has its own thread: a slow publish or a burst of quotes
         // must not move or skip its minute
         ScheduledExecutorService centre = Executors.newSingleThreadScheduledExecutor(task -> {
-            Thread thread = new Thread(task, "qf-panel-center");
+            Thread thread = new Thread(task, centreRole ? "qf-centre" : "qf-panel-centre-reader");
             thread.setDaemon(true);
             return thread;
         });
-        centre.execute(() -> runCenter(running));
-        scheduleCenter(centre, running);
+        AutoCloseable centreLink;
+        if (centreRole) {
+            CentrePublisher publisher = new CentrePublisher(settings.centreAeronDir());
+            AtomicLong seq = new AtomicLong();
+            centreLink = publisher;
+            centre.execute(() -> runCenter(running, publisher, seq));
+            scheduleCenter(centre, running, publisher, seq);
+        } else {
+            CentreSubscriber subscriber = new CentreSubscriber(settings.centreAeronDir(),
+                frame -> running.get().engine.onCentreFrame(frame, System.currentTimeMillis()));
+            centreLink = subscriber;
+            centre.scheduleWithFixedDelay(() -> {
+                try {
+                    while (subscriber.poll() > 0) {
+                        // drain: a frame per chain per minute
+                    }
+                } catch (RuntimeException ex) {
+                    System.out.println("[panel] centre frame unreadable: " + describe(ex));
+                }
+            }, 0, CENTRE_POLL_MS, TimeUnit.MILLISECONDS);
+        }
         long nextChainCheck = System.currentTimeMillis() + CHAIN_CHECK_MS;
         try {
             while (!Thread.currentThread().isInterrupted()) {
@@ -330,6 +390,11 @@ public final class OptionPanelMain {
                     nextChainCheck = now + CHAIN_CHECK_MS;
                     pipeline = rollChainsIfNeeded(redis, pipeline);
                     running.set(pipeline);
+                }
+                if (centreRole) {
+                    // the centre service shows nothing; its frames go out on the centre thread
+                    sleep(settings.publishIntervalMs());
+                    continue;
                 }
                 for (Map<String, Object> chain : pipeline.engine.snapshot(now)) {
                     Map<String, Object> body = new LinkedHashMap<>(chain);
@@ -346,30 +411,43 @@ public final class OptionPanelMain {
         } finally {
             centre.shutdownNow();
             pipeline.close();
+            centreLink.close();
         }
     }
 
     /** Runs the centre at the next minute boundary, and again at each one after. */
-    private static void scheduleCenter(ScheduledExecutorService centre, AtomicReference<Pipeline> running) {
+    private static void scheduleCenter(ScheduledExecutorService centre, AtomicReference<Pipeline> running,
+                                       CentrePublisher publisher, AtomicLong seq) {
         long now = System.currentTimeMillis();
         long frame = OptionPanelEngine.CENTER_FRAME_MS;
         long next = Math.floorDiv(now, frame) * frame + frame;
         try {
             centre.schedule(() -> {
-                runCenter(running);
-                scheduleCenter(centre, running);
+                runCenter(running, publisher, seq);
+                scheduleCenter(centre, running, publisher, seq);
             }, next - now, TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException ex) {
             // the process is stopping
         }
     }
 
-    private static void runCenter(AtomicReference<Pipeline> running) {
+    /** One minute of the centre service: run the due frames, then publish every chain's centre. */
+    private static void runCenter(AtomicReference<Pipeline> running, CentrePublisher publisher, AtomicLong seq) {
+        long now = System.currentTimeMillis();
+        OptionPanelEngine engine = running.get().engine;
         try {
-            running.get().engine.runCenter(System.currentTimeMillis());
+            engine.runCenter(now);
         } catch (RuntimeException ex) {
             // a failed minute must not end the centre's thread; the next one runs as usual
-            System.out.println("[panel] centre frame failed: " + describe(ex));
+            System.out.println("[centre] centre frame failed: " + describe(ex));
+        }
+        int unsent = 0;
+        for (CentreFrame frame : engine.centreFrames(now, seq.incrementAndGet())) {
+            if (!publisher.publish(frame)) unsent++;
+        }
+        if (unsent > 0) {
+            // no reader yet, or one stalled; the next minute republishes the same centres
+            System.out.println("[centre] " + unsent + " centre frames not delivered (no reader connected?)");
         }
     }
 
@@ -448,7 +526,7 @@ public final class OptionPanelMain {
         Set<LocalDate> tradingDays = tradingDays(chains);
         OptionPanelEngine engine = new OptionPanelEngine(
             chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs,
-            settings.fitIntervalMs(), centers);
+            settings.fitIntervalMs(), centers, centreMode());
         AeronPanelFeed feed = new AeronPanelFeed(settings.aeronDir(), settings.aeronChannel(),
             settings.aeronStream(), settings.aeronVenue(),
             (instrumentId, quote) -> engine.onQuote(instrumentId, quote, false,
@@ -468,13 +546,18 @@ public final class OptionPanelMain {
         Set<LocalDate> tradingDays = tradingDays(chains);
         OptionPanelEngine engine = new OptionPanelEngine(
             chains.stream().map(Chain::spec).toList(), settings.rate(), tradingDays, nowMs,
-            settings.fitIntervalMs(), centers);
+            settings.fitIntervalMs(), centers, centreMode());
         engine.onBootstrap(quotes(records), bootstrapMillis, nowMs);
         List<String> contracts = contractsOf(chains);
         QuoteCenterFeed feed = new QuoteCenterFeed(settings.quoteCenterUrl(), settings.quoteCenterUser(),
             settings.quoteCenterPassword(), new Listener(engine));
         feed.start(contracts);
         return new Pipeline(engine, feed, null, chains, contracts, tradingDays);
+    }
+
+    private OptionPanelEngine.CentreMode centreMode() {
+        return settings.role() == Role.CENTRE ? OptionPanelEngine.CentreMode.COMPUTE
+            : OptionPanelEngine.CentreMode.RECEIVE;
     }
 
     private static List<String> contractsOf(List<Chain> chains) {

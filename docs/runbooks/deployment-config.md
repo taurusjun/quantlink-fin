@@ -15,8 +15,8 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 
 | 机器 | 地址 | 角色 | 本文章节 |
 |---|---|---|---|
-| 190 | `101.43.54.190`（Linux，el9） | 生产：CTP adapter + Aeron、控制面、面板 | §2–§4 |
-| pc117 | `10.21.79.117`（Windows） | 开发机：内网行情（Redis + 行情服务），面板实盘测试 | §5 |
+| 190 | `101.43.54.190`（Linux，el9） | 生产：CTP adapter + Aeron、控制面、中枢服务、面板 | §2–§4 |
+| pc117 | `10.21.79.117`（Windows） | 开发机：内网行情（Redis + 行情服务），中枢服务 + 面板实盘测试 | §5 |
 | 243 | Windows Server 2025 | 跳板，调试用控制面 + PG | §6 |
 | 5.7 | `hft@10.193.47.96`（Linux） | 唯一能连 `dbtrade` 的机器，导出交易数据 | §7 |
 
@@ -33,7 +33,7 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 | `/opt/quantlink-fin/bin/` | root | `market_watch.py`、`qf-fee-refresh`、`run-ors-secure` | — |
 | `/opt/quantlink-fin/tools/` | root | 日历、备份、归档等工具 | `tools/` |
 | `/etc/quantlink-fin/control.env` | root:quantlink 0640 | 控制面环境变量 | `deploy/control.env.example` |
-| `/etc/quantlink-fin/panel.env` | root:quantlink 0640 | 面板环境变量 | `deploy/panel.env.example` |
+| `/etc/quantlink-fin/panel.env` | root:quantlink 0640 | 中枢服务与面板共用的环境变量 | `deploy/panel.env.example` |
 | `/etc/quantlink-fin/runtime-agent-{simnow,shengli,simvenue}.properties` | quantlink 0600 | RuntimeAgent | `deploy/runtime-agent-*.properties.example` |
 | `/etc/quantlink-fin/sim-venue.env` | root:quantlink 0640 | SimVenue | `deploy/sim-venue.env.example` |
 | `/etc/quantlink-fin/db-backup.env` | root 0600 | 数据库备份 | — |
@@ -42,12 +42,13 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 | `/etc/quantlink-fin/ctp/` | quantlink 0700 | CTP 配置模板 `*.cfg.tpl` | — |
 | `/etc/cron.d/quantlink-fin` | root 0644 | 定时任务（§3） | `deploy/cron/quantlink-fin.cron` |
 | `/var/lib/quantlink-fin/` | quantlink | Aeron 目录、费率快照、运行时缓存 | — |
-| `/var/lib/quantlink-fin/panel-center/` | quantlink | 面板中枢状态（必须持久） | — |
+| `/var/lib/quantlink-fin/panel-center/` | quantlink | 中枢服务的中枢状态（必须持久） | — |
 | `/var/log/quantlink-fin/` | quantlink | 所有日志 | — |
 
 ### 2.1 panel.env（190，Aeron 模式）
 
-完整说明见 `deploy/panel.env.example`。190 用本机 CTP adapter 的 Aeron 流，不配
+完整说明见 `deploy/panel.env.example`。中枢服务（`deploy/run-centre-service.sh`）和面板
+（`deploy/run-option-panel.sh`）读同一个文件。190 用本机 CTP adapter 的 Aeron 流，不配
 `QF_REDIS_*` / `QF_MD_*`。
 
 | 变量 | 190 取值 | 说明 |
@@ -58,9 +59,14 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 | `QF_PANEL_AERON_VENUE` | agent 的 `--venue-id` | 留空收全部 |
 | `QF_PANEL_INSTRUMENT_MASTER` | 合约主数据导出路径 | 到期日来源，见 `option-panel-expiry-data.md` |
 | `QF_PANEL_PRODUCTS` | `ag,au,al` | 只能列 adapter 订阅过的品种 |
-| `QF_PANEL_CENTER_DIR` | `/var/lib/quantlink-fin/panel-center` | **190 现有文件里缺这一项，部署时补上** |
+| `QF_PANEL_CENTER_DIR` | `/var/lib/quantlink-fin/panel-center` | 只有中枢服务用。**190 现有文件里缺这一项，部署时补上** |
+| `QF_CENTRE_AERON_DIR` | `/var/lib/quantlink-fin/aeron` | 中枢帧（流 1101）的目录；面板、策略设同一个值 |
+| `QF_CENTRE_EMBEDDED_DRIVER` | `false` | 190 有媒体驱动，不内嵌 |
 | `QF_PANEL_STOP_FILE` | 留空 | Linux 用 SIGTERM 停 |
-| `QF_PANEL_CPUS` | 可选，如 `6` | `taskset` 绑核 |
+| `QF_PANEL_CPUS` / `QF_CENTRE_CPUS` | 可选，如 `6` / `7` | 面板 / 中枢服务各自 `taskset` 绑核 |
+
+策略（`vol_reversion`）读中枢帧的目录是 `QF_CENTRE_AERON_DIR`，不设时用策略自己的 Aeron 目录，
+190 上两者相同。
 
 面板启停时刻不写在 `panel.env`，默认值在脚本里（§3.2）；要改就写在 cron 行前
 （`QF_PANEL_DAY_START=0845` 这类 `hhmm`）。
@@ -102,21 +108,23 @@ root 的 crontab 由 quantlink-trading **整份替换**安装（`crontab ops/cro
 | 15:05 | 一至五 | quantlink | 费率 / 保证金导入（日盘） | `deploy/quantlink-fin-fee-refresh.sh` | `fee_refresh.log` |
 | 02:35 | 二至六 | quantlink | 费率 / 保证金导入（夜盘） | 同上 | 同上 |
 | 08:00 | 一至五 | quantlink | 开盘观察 2 小时 | `bin/market_watch.py 7200 60` | `market_watch.log` |
-| 每 2 分钟 | 每天 | quantlink | 期权面板按时段启停 | `deploy/option-panel-session.sh` | `option-panel-session.log` |
+| 每 2 分钟 | 每天 | quantlink | 中枢服务与期权面板按时段启停 | `deploy/option-panel-session.sh` | `option-panel-session.log`（进程日志 `centre-service.log`、`option-panel.log`） |
 | 每 5 分钟 | 每天 | quantlink | 归档监控 | `tools/archive/archive_monitor.sh` | `archive_monitor.log` |
 | 08:45 / 20:45 | 一至五 | quantlink | 交易日启动 CTP agent | `deploy/quantlink-fin-trading-start.sh` | syslog |
 
 最后一行在文件里是**注释掉的**：它需要启动器 `/opt/quantlink-fin/bin/start-runtime-agent`，
 190 上还没有（§4.1）。
 
-**期权面板的时段**（脚本默认值，与 `/etc/cron.d/quantlink-ors` 的行情接入 ORS 同起同停）：
+**中枢服务与期权面板的时段**（脚本默认值，与 `/etc/cron.d/quantlink-ors` 的行情接入 ORS 同起同停）：
 
 | 时段 | 窗口 | 星期 |
 |---|---|---|
 | 日盘 | 08:45 起，15:10 停 | 周一至周五 |
 | 夜盘 | 20:45 起，次日 02:40 停 | 周一至周五晚 |
 
-- 时段内面板不在就启动，时段外在跑就 SIGTERM，关闭钩子保存中枢；30 秒不退才强杀。
+- 时段内哪个不在就启动哪个（先中枢服务、后面板），时段外在跑就 SIGTERM（先面板、后中枢服务），
+  中枢服务的关闭钩子保存中枢；30 秒不退才强杀。
+- 只要面板、不要中枢服务的主机：cron 行前加 `QF_CENTRE_LAUNCHER=none`（面板会显示中枢 OFFLINE）。
 - cron 每 2 分钟一次，所以实际 08:46 / 20:46 起。
 - 节假日不看日历：休市日照常起，没有行情、中枢不更新，到点停。
 - 暂停：建 `/opt/quantlink-fin/var/panel-keepalive.paused`，脚本什么都不做；删掉恢复。
@@ -165,8 +173,8 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 |---|---|---|
 | 控制面 | 在跑（`java -jar /opt/quantlink-fin/app/control-plane.jar`），手工启动 | — |
 | quantlink-fin 定时任务 | **一条都没有**（`/etc/cron.d` 里没有 quantlink-fin，quantlink 用户也没有 crontab） | 按 §3.3 安装 |
-| `/opt/quantlink-fin/deploy/` | 只有 `run-option-panel.sh` | 按 §3.3 拷入三个脚本 |
-| `panel.env` | 没有 `QF_PANEL_CENTER_DIR` | 加 `QF_PANEL_CENTER_DIR=/var/lib/quantlink-fin/panel-center` |
+| `/opt/quantlink-fin/deploy/` | 只有 `run-option-panel.sh` | 按 §3.3 拷入脚本（含 `run-centre-service.sh`） |
+| `panel.env` | 没有 `QF_PANEL_CENTER_DIR`、`QF_CENTRE_AERON_DIR` | 加 `QF_PANEL_CENTER_DIR=/var/lib/quantlink-fin/panel-center`、`QF_CENTRE_AERON_DIR=/var/lib/quantlink-fin/aeron` |
 | 数据库迁移 | 未核对 | 按 §8 执行 t064–t067 |
 
 ### 4.1 CTP agent 启动器
@@ -184,22 +192,24 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 | 项 | 取值 |
 |---|---|
 | 仓库目录 | `D:\quantlink-fin`（下文 `<仓库目录>`） |
-| 面板配置 | `panel.env`（位置由部署者定，计划任务用 `-EnvFile` 传入） |
-| 中枢状态 | `QF_PANEL_CENTER_DIR=D:/quantlink-fin/var/panel-center`（绝对路径） |
+| 配置 | `panel.env`，中枢服务与面板共用（位置由部署者定，计划任务用 `-EnvFile` 传入） |
+| 中枢状态 | `QF_PANEL_CENTER_DIR=D:/quantlink-fin/var/panel-center`（绝对路径，只有中枢服务用） |
+| 中枢帧 | `QF_CENTRE_AERON_DIR=D:/quantlink-fin/var/aeron-centre`、`QF_CENTRE_EMBEDDED_DRIVER=true`（pc117 没有媒体驱动，驱动跑在中枢服务进程里，所以中枢服务先于面板启动） |
 | 控制面 | 本机 `http://127.0.0.1:8080`，手工启动，常驻 |
 | 数据库 | 便携 PG，数据目录在 `%LOCALAPPDATA%\Temp`（12-11 损坏过一次，不可当可靠备份） |
 | 行情首屏 | Redis `10.21.77.240:9379`（`QF_REDIS_*`） |
 | 行情逐笔 | 行情服务 `ws://10.21.77.240:11201`（`QF_MD_*`，账号在本机凭据文件） |
 | 合约主数据 | `QF_PANEL_INSTRUMENT_MASTER=D:/quantlink-fin/var/instrument_master.csv` |
 | Git Bash | 默认 `C:\Program Files\Git\bin\bash.exe`，不在时用 `-Bash` / `QF_BASH` |
-| 日志 | `%LOCALAPPDATA%\quantlink-fin\option-panel.log`、`option-panel-session.log` |
-| 停止 / 暂停文件 | `<仓库目录>\var\panel.stop`、`<仓库目录>\var\panel-keepalive.paused` |
+| 日志 | `%LOCALAPPDATA%\quantlink-fin\centre-service.log`、`option-panel.log`、`option-panel-session.log` |
+| 停止 / 暂停文件 | `<仓库目录>\var\centre.stop`、`<仓库目录>\var\panel.stop`、`<仓库目录>\var\panel-keepalive.paused` |
+| 行情会话 | 中枢服务与面板各连一路 quote-center（两条会话） |
 
 ### 5.2 计划任务
 
 | 任务名 | 时刻 | 内容 | 来源 |
 |---|---|---|---|
-| `quantlink_option_panel` | 每 2 分钟 | 面板按时段启停，时段同 §3.2 | `deploy/option-panel-session.ps1` |
+| `quantlink_option_panel` | 每 2 分钟 | 中枢服务与面板按时段启停，时段同 §3.2 | `deploy/option-panel-session.ps1` |
 | `option_expiry_dump` | 一至五 19:15 | 导出期权到期日到 `var\instrument_master.csv` | `tools/market-data/run_expiry_dump.bat` |
 | `dbtrade_email_import` | 一至五 16:15，每 5 分钟重试 2 小时 | 收 5.7 导出的交易数据 | 已有，不归本仓库 |
 | `dbtrade_auto_import` | 一至五 16:15 | 同上（企微兜底） | 已有，不归本仓库 |

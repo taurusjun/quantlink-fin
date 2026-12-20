@@ -1,24 +1,29 @@
 #!/bin/bash
-# Exercises deploy/option-panel-session.sh on Linux with a stand-in panel
-# process (its command line carries the panel's main class, as pgrep sees it).
+# Exercises deploy/option-panel-session.sh on Linux with stand-in processes
+# (their command lines carry the real main classes, as pgrep sees them).
 # Run by CI; needs pgrep (procps).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SESSION="$ROOT/deploy/option-panel-session.sh"
 WORK="$(mktemp -d)"
-trap 'pkill -f "^com.quantlink.fin.runner.panel.OptionPanelMain" || true; rm -rf "$WORK"' EXIT
+PANEL=com.quantlink.fin.runner.panel.OptionPanelMain
+CENTRE=com.quantlink.fin.runner.centre.CentreServiceMain
+trap 'pkill -f "^$PANEL" || true; pkill -f "^$CENTRE" || true; rm -rf "$WORK"' EXIT
 
-cat > "$WORK/launcher.sh" <<'L'
+for who in panel:$PANEL centre:$CENTRE; do
+  cat > "$WORK/${who%%:*}.sh" <<L
 #!/bin/bash
-echo "started with $1"
-exec -a com.quantlink.fin.runner.panel.OptionPanelMain sleep 300
+echo "${who%%:*} started with \$1 at \$(date +%s%N)"
+exec -a ${who#*:} sleep 300
 L
-chmod +x "$WORK/launcher.sh"
+  chmod +x "$WORK/${who%%:*}.sh"
+done
 touch "$WORK/panel.env"
 
-export QF_PANEL_ENV="$WORK/panel.env" QF_PANEL_LOG="$WORK/panel.log" \
-  QF_PANEL_LAUNCHER="$WORK/launcher.sh" QF_PANEL_PAUSED="$WORK/paused" QF_PANEL_STOP_WAIT=5
-running() { pgrep -f "^com.quantlink.fin.runner.panel.OptionPanelMain" >/dev/null; }
+export QF_PANEL_ENV="$WORK/panel.env" QF_PANEL_LOG="$WORK/panel.log" QF_CENTRE_LOG="$WORK/centre.log" \
+  QF_PANEL_LAUNCHER="$WORK/panel.sh" QF_CENTRE_LAUNCHER="$WORK/centre.sh" \
+  QF_PANEL_PAUSED="$WORK/paused" QF_PANEL_STOP_WAIT=5
+running() { pgrep -f "^$1" >/dev/null; }
 fail() { echo "FAIL: $*"; exit 1; }
 
 # the session windows
@@ -29,27 +34,45 @@ done
 
 # outside a window with nothing running: nothing happens
 QF_PANEL_NOW="7 1200" bash "$SESSION"
-running && fail "started outside a window"
+running $PANEL && fail "panel started outside a window"
+running $CENTRE && fail "centre service started outside a window"
 
-# inside a window: starts once, then leaves the running panel alone
+# inside a window: both start once, then are left alone
 QF_PANEL_NOW="3 1000" bash "$SESSION"; sleep 1
-running || fail "not started inside a window"
+running $PANEL || fail "panel not started inside a window"
+running $CENTRE || fail "centre service not started inside a window"
 QF_PANEL_NOW="3 1000" bash "$SESSION"; sleep 1
-[ "$(pgrep -fc "^com.quantlink.fin.runner.panel.OptionPanelMain")" = 1 ] || fail "started twice"
-grep -q "started with $WORK/panel.env" "$WORK/panel.log" || fail "launcher not given the env file"
+[ "$(pgrep -fc "^$PANEL")" = 1 ] || fail "panel started twice"
+[ "$(pgrep -fc "^$CENTRE")" = 1 ] || fail "centre service started twice"
+grep -q "panel started with $WORK/panel.env" "$WORK/panel.log" || fail "panel launcher not given the env file"
+grep -q "centre started with $WORK/panel.env" "$WORK/centre.log" || fail "centre launcher not given the env file"
+
+# a centre service that died is restarted on its own
+pkill -f "^$CENTRE"; sleep 1
+QF_PANEL_NOW="3 1002" bash "$SESSION"; sleep 1
+running $CENTRE || fail "centre service not restarted"
+[ "$(pgrep -fc "^$PANEL")" = 1 ] || fail "panel restarted with the centre service"
 
 # paused: an open window does not start, a closed one does not stop
 touch "$WORK/paused"
 QF_PANEL_NOW="3 1600" bash "$SESSION"
-running || fail "stopped while paused"
+running $PANEL || fail "panel stopped while paused"
 rm "$WORK/paused"
 
-# after the close: stopped with SIGTERM
+# after the close: both stopped with SIGTERM, the centre service reports its save
 out="$(QF_PANEL_NOW="3 1600" bash "$SESSION")"
-running && fail "not stopped after the close"
-echo "$out" | grep -q "centres saved" || fail "stop not reported: $out"
+running $PANEL && fail "panel not stopped after the close"
+running $CENTRE && fail "centre service not stopped after the close"
+echo "$out" | grep -q "centre service stopped, centres saved" || fail "centre stop not reported: $out"
+echo "$out" | grep -q "panel stopped" || fail "panel stop not reported: $out"
+
+# a host without a centre service
+QF_CENTRE_LAUNCHER=none QF_PANEL_NOW="3 1000" bash "$SESSION"; sleep 1
+running $PANEL || fail "panel not started without a centre service"
+running $CENTRE && fail "centre service started although disabled"
+QF_PANEL_NOW="3 1600" bash "$SESSION" >/dev/null
 
 # missing env file inside a window: exit 2, nothing started
 QF_PANEL_ENV="$WORK/none.env" QF_PANEL_NOW="3 1000" bash "$SESSION" && fail "missing env accepted" || [ $? -eq 2 ]
-running && fail "started without an env file"
+running $PANEL && fail "started without an env file"
 echo "option-panel-session: ok"

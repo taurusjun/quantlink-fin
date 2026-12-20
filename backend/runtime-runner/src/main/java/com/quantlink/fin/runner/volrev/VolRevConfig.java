@@ -38,7 +38,9 @@ public record VolRevConfig(
     double hedgeThreshold,
     boolean requireWarmCenter,
     double maxLoss,
-    long phaseStartDelayMs
+    long phaseStartDelayMs,
+    long centreStaleOpenMs,
+    long centreStaleExitMs
 ) {
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -62,6 +64,9 @@ public record VolRevConfig(
         if (!(hedgeThreshold > 0)) throw new IllegalArgumentException("hedgeThreshold must be positive");
         if (sampleMs <= 0 || checkEveryMs <= 0) throw new IllegalArgumentException("sampleMs/checkEverySec must be positive");
         if (phaseStartDelayMs < 0) throw new IllegalArgumentException("phaseStartDelaySec must not be negative");
+        if (centreStaleOpenMs <= 0 || centreStaleExitMs < centreStaleOpenMs) {
+            throw new IllegalArgumentException("need 0 < centreStaleOpenSec <= centreStaleExitSec");
+        }
     }
 
     /** Parses the whole {@code config_json} text. */
@@ -115,7 +120,9 @@ public record VolRevConfig(
             num(values, "hedgeThreshold", 0.8),
             !Boolean.FALSE.equals(values.get("requireWarmCenter")),
             num(values, "maxLoss", 0),
-            (long) (num(values, "phaseStartDelaySec", 60) * 1000));
+            (long) (num(values, "phaseStartDelaySec", 60) * 1000),
+            (long) (num(values, "centreStaleOpenSec", 180) * 1000),
+            (long) (num(values, "centreStaleExitSec", 600) * 1000));
     }
 
     /** The chain list as a comparable key: a change needs a restart. */

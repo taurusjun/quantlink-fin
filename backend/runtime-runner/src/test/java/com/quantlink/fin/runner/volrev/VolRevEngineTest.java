@@ -60,7 +60,7 @@ class VolRevEngineTest {
         VolRevEngine built = new VolRevEngine("s1", config,
             List.of(new VolRevEngine.ChainSpec(FUT, "ag", EXPIRY, 1, MULT, MULT, SHFE_PHASES)),
             new TradingDayClock(days), matcher, (code, instrument, message) -> alerts.add(code));
-        built.onCenter(FUT, view(DAY));
+        built.onCentreFrame(FUT, view(DAY), at(DAY, 10, 0));
         return built;
     }
 
@@ -84,13 +84,18 @@ class VolRevEngineTest {
         return Math.round(OptionPricing.price(F, 8000, tau(), 0, iv, true));
     }
 
+    /** The centre service is alive: it publishes a frame per chain every minute, view or not. */
+    private boolean serviceUp = true;
+
     private void quote(String id, double bid, double ask, long at) {
+        if (serviceUp) engine.onCentreFrame(FUT, null, at);
         matcher.onQuote(id, bid, ask, at);
         engine.onQuote(id, bid, ask, at);
         matcher.drain(engine);
     }
 
     private void timer(long at) {
+        if (serviceUp) engine.onCentreFrame(FUT, null, at);
         engine.onTimer(at);
         matcher.drain(engine);
     }
@@ -245,7 +250,7 @@ class VolRevEngineTest {
         timer(t1);
         assertTrue(matcher.fills().isEmpty(), "yesterday's centre must not trigger");
 
-        engine.onCenter(FUT, view(next));
+        engine.onCentreFrame(FUT, view(next), t1 + 1000);
         timer(t1 + 1000);
         assertEquals(CALL, matcher.fills().get(0).instrumentId());
     }
@@ -261,7 +266,7 @@ class VolRevEngineTest {
         LocalDate next = DAY.plusDays(1);
         long t1 = at(next, 9, 0);
         engine.onPoolAnchor(FUT, next, F);
-        engine.onCenter(FUT, view(next));
+        engine.onCentreFrame(FUT, view(next), t1);
         matcher.newSession();
         quote(FUT, F - 1, F + 1, t1);
         timer(t1 + 31_000);
@@ -468,5 +473,61 @@ class VolRevEngineTest {
         cheapCall(t0);
         timer(t0);
         assertTrue(matcher.fills().isEmpty());
+    }
+
+    // ------------------------------------------------------------------ centre service liveness (doc 33 §4.3)
+
+    @Test
+    void aSilentCentreServiceStopsOpensAfterThreeMinutesAndAlertsOnce() {
+        // the last frame came at t0, in setUp; then nothing for just over three minutes
+        serviceUp = false;
+        long late = t0 + 181_000;
+        cheapCall(late);
+        timer(late);
+        assertTrue(matcher.fills().isEmpty(), matcher.fills().toString());
+        assertEquals(1, alerts.stream().filter("VOLREV_CENTRE_STALE"::equals).count(), alerts.toString());
+        timer(late + 1_000);
+        assertEquals(1, alerts.stream().filter("VOLREV_CENTRE_STALE"::equals).count(), alerts.toString());
+        assertEquals("CENTRE_STALE", engine.controlStatus(late).legs().stream()
+            .filter(row -> row.instrumentId().equals(CALL)).findFirst().orElseThrow().block());
+        // the service is back: the next frame opens again
+        serviceUp = true;
+        timer(late + 2_000);
+        assertEquals(CALL, matcher.fills().get(0).instrumentId());
+    }
+
+    @Test
+    void theCentreServiceStoppingAfterTheCloseRaisesNoAlert() {
+        serviceUp = false;
+        // the last frame at t0 (10:00); the service stops with the feed after the day session
+        long evening = at(DAY, 16, 0);
+        timer(evening);
+        timer(at(DAY, 19, 0));
+        assertEquals(0, alerts.stream().filter("VOLREV_CENTRE_STALE"::equals).count(), alerts.toString());
+    }
+
+    @Test
+    void exitChecksGoOnWhileTheCentreIsLessThanTenMinutesOld() {
+        cheapCall(t0);
+        timer(t0);
+        assertEquals(2, engine.positions().get(CALL));
+        serviceUp = false;
+        long five = t0 + 300_000;
+        quote(FUT, F - 1, F + 1, five);
+        quote(CALL, px(0.26), px(0.27), five);
+        timer(five);
+        assertFalse(engine.positions().containsKey(CALL), engine.positions().toString());
+    }
+
+    @Test
+    void exitChecksStopOnceTheCentreIsTenMinutesOld() {
+        cheapCall(t0);
+        timer(t0);
+        serviceUp = false;
+        long eleven = t0 + 660_000;
+        quote(FUT, F - 1, F + 1, eleven);
+        quote(CALL, px(0.26), px(0.27), eleven);
+        timer(eleven);
+        assertEquals(2, engine.positions().get(CALL));
     }
 }

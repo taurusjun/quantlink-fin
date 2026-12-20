@@ -24,9 +24,10 @@ PATH=/usr/local/bin:/usr/bin:/bin
 # Opening observation: weekdays 08:00, two hours
 0 8 * * 1-5   quantlink  /usr/bin/python3 /opt/quantlink-fin/bin/market_watch.py 7200 60 >> /var/log/quantlink-fin/market_watch.log 2>&1
 
-# Option panel: follows the market-data ORS hours (/etc/cron.d/quantlink-ors,
-# 08:45 / 20:45 start, 15:10 / 02:40 stop). Reconciles every two minutes:
-# starts it inside a session, stops it with SIGTERM (centres saved) outside.
+# Centre service and option panel: follow the market-data ORS hours
+# (/etc/cron.d/quantlink-ors, 08:45 / 20:45 start, 15:10 / 02:40 stop).
+# Reconciles both every two minutes: starts them inside a session (centre
+# service first), stops them with SIGTERM outside (centre service last, centres saved).
 */2 * * * *   quantlink  /opt/quantlink-fin/deploy/option-panel-session.sh >> /var/log/quantlink-fin/option-panel-session.log 2>&1
 
 # Archive monitor: every 5 minutes

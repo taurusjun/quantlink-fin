@@ -35,6 +35,9 @@ final class OptionManager {
     private final Map<LocalDate, Double> anchors = new HashMap<>();
     private int ticksToday;
     private long lastFrameMs = Long.MIN_VALUE;
+    /** When the centre service was last heard from for this chain, any frame; never before the first. */
+    private long centreSeenMs = Long.MIN_VALUE;
+    private boolean centreStaleWarned;
     /** The day's first futures quote has arrived: carried lots are checked from it on. */
     private boolean dayOpened;
     // period ledger
@@ -129,6 +132,17 @@ final class OptionManager {
         view = next;
     }
 
+    /** A centre frame arrived, with or without a view: the centre service is alive. */
+    void onCentreSeen(long nowMs) {
+        centreSeenMs = Math.max(centreSeenMs, nowMs);
+        centreStaleWarned = false;
+    }
+
+    /** The centre service was heard from at most {@code maxAgeMs} ago. */
+    boolean centreFresh(long nowMs, long maxAgeMs) {
+        return centreSeenMs != Long.MIN_VALUE && nowMs - centreSeenMs <= maxAgeMs;
+    }
+
     void onPoolAnchor(LocalDate day, double s0) {
         anchors.put(day, s0);
     }
@@ -156,6 +170,14 @@ final class OptionManager {
     /** Sampling frames and exit checks; the engine calls it at least every {@code sampleMs}. */
     void onTimer(long nowMs) {
         roll(nowMs);
+        // only while trading: the centre service stops with the feed after each session (15:10, 02:40)
+        if (centreSeenMs != Long.MIN_VALUE && !centreStaleWarned && inContinuous(nowMs)
+            && !centreFresh(nowMs, config().centreStaleOpenMs())) {
+            centreStaleWarned = true;
+            engine.alerts().alert("VOLREV_CENTRE_STALE", spec.underlying(), "no centre frame of "
+                + spec.underlying() + " for " + (nowMs - centreSeenMs) / 1000 + " s: no new positions; exit checks stop after "
+                + config().centreStaleExitMs() / 1000 + " s");
+        }
         if (lastFrameMs == Long.MIN_VALUE || nowMs - lastFrameMs >= config().sampleMs()) {
             lastFrameMs = nowMs;
             frame(nowMs);
@@ -229,6 +251,11 @@ final class OptionManager {
      * Inside a continuous phase and past its first {@code phaseStartDelaySec}: after every
      * open and every break (night, 09:00, 10:30, 13:30) the strategy waits before it trades.
      */
+    /** Inside a continuous trading phase of this chain, opening delay or not. */
+    boolean inContinuous(long nowMs) {
+        return TradingSessions.sinceContinuousStart(spec.phases(), VolRevEngine.local(nowMs).toLocalTime()) >= 0;
+    }
+
     boolean live(long nowMs) {
         long since = TradingSessions.sinceContinuousStart(spec.phases(), VolRevEngine.local(nowMs).toLocalTime());
         return since >= 0 && since >= config().phaseStartDelayMs();
@@ -269,7 +296,8 @@ final class OptionManager {
     // ------------------------------------------------------------------ frame
 
     private void frame(long nowMs) {
-        if (tradingDay == null || ticksToday < config().warmupTicks() || !viewUsable()) return;
+        if (tradingDay == null || ticksToday < config().warmupTicks() || !viewUsable()
+            || !centreFresh(nowMs, config().centreStaleOpenMs())) return;
         double forward = forward(nowMs);
         double tau = tau();
         if (!(forward > 0) || !(tau > 0)) return;

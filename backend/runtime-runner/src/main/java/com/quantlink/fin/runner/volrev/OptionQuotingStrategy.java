@@ -208,7 +208,8 @@ final class OptionQuotingStrategy {
 
     /** An entry whose FAK came back short: try again on this tick if the signal still holds. */
     private void retryEntry(int side, long nowMs) {
-        if (!manager.opensAllowed() || !manager.viewUsable()) return;
+        if (!manager.opensAllowed() || !manager.viewUsable()
+            || !manager.centreFresh(nowMs, manager.config().centreStaleOpenMs())) return;
         double forward = manager.forward(nowMs);
         double tau = manager.tau();
         if (quote == null || !quote.twoSided() || !(forward > 0) || !(tau > 0)) return;
@@ -269,7 +270,8 @@ final class OptionQuotingStrategy {
 
     /** Research's 30 s check: the tradable side's IV is back at the centre. */
     private boolean exitDue(Lot lot, long nowMs) {
-        if (manager.expired() || !manager.inPool(lot.strike) || !manager.viewUsable()) return false;
+        if (manager.expired() || !manager.inPool(lot.strike) || !manager.viewUsable()
+            || !manager.centreFresh(nowMs, manager.config().centreStaleExitMs())) return false;
         double forward = manager.forward(nowMs);
         double tau = manager.tau();
         if (quote == null || !quote.twoSided() || !(forward > 0) || !(tau > 0)) return false;
@@ -339,6 +341,7 @@ final class OptionQuotingStrategy {
         if (!manager.live(nowMs)) return "NOT_LIVE";
         if (!manager.opensAllowed()) return "OPENS_BLOCKED";
         if (!manager.viewUsable()) return "NO_CENTRE";
+        if (!manager.centreFresh(nowMs, manager.config().centreStaleOpenMs())) return "CENTRE_STALE";
         if (!manager.inPool(term.strike())) return "OUT_OF_POOL";
         if (manager.engine().entryRoom(this) <= 0) return "LOTS_FULL";
         return "";
