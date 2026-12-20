@@ -113,14 +113,22 @@ export type PanelFit = {
  * {@code thetaC = z·√((s_lag·fac)² + (s_loo·fac)²)}, both computed by the
  * runtime once per grid minute.
  *
- * <p>{@code status}: {@code UNSUPPORTED} (the research has no sessions or IV
+ * <p>The centre service computes it and the panel only shows its latest frame
+ * (docs/architecture/33 §4). {@code status}: {@code OFFLINE} (no frame from the
+ * centre service yet), {@code UNSUPPORTED} (the research has no sessions or IV
  * prior for the product, see {@code error}), {@code SEEDING} (no frame has
  * converged yet), {@code WARMING} (seeded less than four trading days ago) or
  * {@code READY}.</p>
  */
 export type PanelCenter = {
-  status: 'UNSUPPORTED' | 'SEEDING' | 'WARMING' | 'READY'
+  status: 'OFFLINE' | 'UNSUPPORTED' | 'SEEDING' | 'WARMING' | 'READY'
   error?: string
+  /** Milliseconds since the centre service's last frame arrived. */
+  frameAgeMs?: number
+  /** No frame for over three minutes: the centre service is late or down; the last one is kept. */
+  stale?: boolean
+  /** Revision of the manual centre adjustments in this frame (0: none). */
+  adjustRevision?: number
   product?: string
   halfLifeS?: number
   floorLag?: number

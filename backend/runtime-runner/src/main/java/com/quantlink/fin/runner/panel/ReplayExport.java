@@ -94,7 +94,7 @@ public record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> cale
         return terms;
     }
 
-    OptionPanelEngine.ChainSpec spec() {
+    public OptionPanelEngine.ChainSpec spec() {
         return new OptionPanelEngine.ChainSpec(chainId, terms(), expiry, phases, 5_000, optionTick);
     }
 
@@ -158,7 +158,7 @@ public record ReplayExport(String chainId, LocalDate expiry, Set<LocalDate> cale
         void published(long atMs, List<Map<String, Object>> snapshot);
     }
 
-    static OptionQuote quote(double bid, double ask, long atMs, int tradingDay) {
+    public static OptionQuote quote(double bid, double ask, long atMs, int tradingDay) {
         return new OptionQuote(bid, 1, ask, 1, 0, 0, 0, 0, 0, atMs, tradingDay, 0);
     }
 }

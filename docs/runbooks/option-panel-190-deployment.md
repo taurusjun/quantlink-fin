@@ -76,7 +76,16 @@ QF_PANEL_FEED_LOSS_MS=5000
 QF_PANEL_PUBLISH_MS=1000
 # 单链最小拟合间隔
 QF_PANEL_FIT_MS=3000
+
+# --- 中枢服务（33 §4）---
+# 中枢状态目录，只有中枢服务用，必须持久
+QF_PANEL_CENTER_DIR=/var/lib/quantlink-fin/panel-center
+# 中枢帧（Aeron 流 1101）用本机已有的驱动；面板和 vol_reversion 策略读同一目录
+QF_CENTRE_AERON_DIR=/var/lib/quantlink-fin/aeron
+QF_CENTRE_EMBEDDED_DRIVER=false
 ```
+
+这个文件由**中枢服务**（`deploy/run-centre-service.sh`）和**面板**（`deploy/run-option-panel.sh`）共用。
 
 **注意**：`QF_REDIS_HOST`、`QF_MD_URL`、`QF_MD_USER`、`QF_MD_PWD` 在 190 上**不要设置**。
 设置 `QF_PANEL_AERON_DIR` 后它们会被忽略，但留着容易误导运维。
@@ -207,16 +216,20 @@ curl -s http://127.0.0.1:18081/api/v1/health
 
 # 2. ctp-adapter（已有，确认在跑且有 1001 流）
 
-# 3. 面板进程
+# 3. 中枢服务（先于面板；面板和策略的中枢都从它来）
+deploy/run-centre-service.sh /etc/quantlink-fin/panel.env
+
+# 4. 面板进程
 deploy/run-option-panel.sh /etc/quantlink-fin/panel.env
 
-# 4. 自查
+# 5. 自查
 QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
   python tools/market-data/option_panel_check.py
 ```
 
-面板进程必须常驻：它不是一次性的报表任务。中枢（EMA）、带宽样本窗口与暖启动
-参数每 5 分钟和退出时写入 `QF_PANEL_CENTER_DIR`（默认 `var/panel-center`，
+中枢服务和面板都必须常驻：它们不是一次性的报表任务。中枢只在中枢服务里计算，每分钟为每条链
+在 Aeron 流 1101 上发一帧，面板和策略只读不算（架构文档 33 §4）。中枢（EMA）、带宽样本窗口与暖启动
+参数每 5 分钟和中枢服务退出时写入 `QF_PANEL_CENTER_DIR`（默认 `var/panel-center`，
 生产请设为持久目录），同时备份到实盘库 `option_panel_center_state`（先执行
 `tools/db/migrate-t064-option-panel-center.sql`，`apply-v2-migrations.sh` 已包含）。
 重启时取文件与数据库中较新的一份续算；停机期间的整分不补（进程运行中线程卡顿
@@ -227,9 +240,9 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
 命令见 `docs/architecture/31-报价中枢与带宽.md` §4.1。
 
 **绑核（可选）**：`QF_PANEL_CPUS=6` 或 `6,7`，启动脚本用 `taskset -c` 把整个面板
-进程（行情、发布、中枢线程）限制在这些核上，不与策略进程抢核。
-按项目约定不用 systemd。面板跟交易时段启停，与 190 的行情模块同步：开盘前起、
-收盘后停（脚本 `deploy/option-panel-session.sh`，cron 每 2 分钟对一次账）。cron 装在
+进程（行情、发布线程）限制在这些核上，不与策略进程抢核；中枢服务用 `QF_CENTRE_CPUS`。
+按项目约定不用 systemd。中枢服务和面板跟交易时段启停，与 190 的行情模块同步：开盘前起
+（先中枢服务）、收盘后停（先面板）（脚本 `deploy/option-panel-session.sh`，cron 每 2 分钟对一次账）。cron 装在
 `/etc/cron.d/quantlink-fin`（文件 `deploy/cron/quantlink-fin.cron`），**不要写进 root 的
 crontab**；安装步骤与全部任务见 `deployment-config.md` §3。
 
@@ -238,8 +251,9 @@ crontab**；安装步骤与全部任务见 `deployment-config.md` §3。
 | 日盘 | 08:45 起，15:10 停 | 周一至周五 |
 | 夜盘 | 20:45 起，次日 02:40 停 | 周一至周五晚 |
 
-- 窗口内面板不在就启动（覆盖开盘前启动和盘中崩溃）；窗口外在跑就 `kill -TERM`，
-  关闭钩子保存每条链的中枢并交给控制面备份，30 秒还没退才强杀并记日志。
+- 窗口内哪个不在就启动哪个（覆盖开盘前启动和盘中崩溃）；窗口外在跑就 `kill -TERM`，
+  中枢服务的关闭钩子保存每条链的中枢并交给控制面备份，30 秒还没退才强杀并记日志。
+  日志：`/var/log/quantlink-fin/centre-service.log`、`option-panel.log`。
 - 四个时刻照抄 190 行情接入 ORS 的定时任务（`/etc/cron.d/quantlink-ors`：08:45 / 20:45
   启动，15:10 / 次日 02:40 停止），面板与它读的行情同起同停。cron 每 2 分钟一次，
   所以实际在 08:46 / 20:46 起；那时行情若还没就绪，面板启动失败退出，下一轮再拉起。

@@ -104,6 +104,7 @@
 #include "MarkSource.h"
 #include "TimeInForce.h"
 #include "CallPut.h"
+#include "CentreStatus.h"
 
 namespace quantlink_fin_sbe {
 

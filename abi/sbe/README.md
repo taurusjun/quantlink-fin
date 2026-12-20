@@ -22,6 +22,7 @@
 | 22 | TradeV2 | V2 成交 |
 | 23 | CancelRequestV2 | V2 撤单 |
 | 24 | PositionSnapshotV2 | V2 持仓快照 |
+| 30 | CentreFrame | 报价中枢帧（每链每分钟，33 §4.2） |
 
 ## 规则
 

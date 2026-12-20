@@ -118,6 +118,12 @@
             <validValue name="REPLAY">3</validValue>
             <validValue name="ARCHIVE">4</validValue>
         </enum>
+        <enum name="CentreStatus" encodingType="uint8">
+            <validValue name="UNSUPPORTED">0</validValue>
+            <validValue name="SEEDING">1</validValue>
+            <validValue name="WARMING">2</validValue>
+            <validValue name="READY">3</validValue>
+        </enum>
     </types>
 
     <sbe:message name="Instrument" id="1" description="Futures or options instrument">
@@ -514,5 +520,40 @@
         <field name="value" id="3" type="double"/>
         <field name="timestamp" id="4" type="uint64"/>
         <field name="stale" id="5" type="uint8"/>
+    </sbe:message>
+
+    <sbe:message name="CentreFrame" id="30" description="One chain's quote centre and band calibration, once a minute (docs/architecture/33 §4.2)">
+        <field name="chainId" id="1" type="InstrumentId"/>
+        <field name="product" id="2" type="Product"/>
+        <field name="scheme" id="3" type="EngineId"/>
+        <field name="status" id="4" type="CentreStatus"/>
+        <field name="seq" id="5" type="uint64"/>
+        <field name="publishedAt" id="6" type="uint64" description="epoch ms"/>
+        <field name="atMs" id="7" type="uint64" description="grid minute of the view, epoch ms; 0 without a view"/>
+        <field name="tradingDay" id="8" type="TradingDay"/>
+        <field name="seedDay" id="9" type="TradingDay"/>
+        <field name="adjustRevision" id="10" type="uint64"/>
+        <field name="forward" id="11" type="double"/>
+        <field name="tau" id="12" type="double"/>
+        <field name="records" id="13" type="int32"/>
+        <field name="z" id="14" type="double"/>
+        <field name="halfLifeS" id="15" type="double"/>
+        <field name="floorLag" id="16" type="double"/>
+        <field name="floorLoo" id="17" type="double"/>
+        <field name="spreadRef" id="18" type="double" description="NaN until the thin gate has enough history"/>
+        <field name="optionTick" id="19" type="double"/>
+        <field name="error" id="20" type="HealthMessage"/>
+        <group name="center" id="30" dimensionType="groupSizeEncoding" description="centre on SurfaceCenter.KGRID, adjustments applied">
+            <field name="value" id="31" type="double"/>
+        </group>
+        <group name="centerRaw" id="40" dimensionType="groupSizeEncoding" description="fitted centre before adjustments">
+            <field name="value" id="41" type="double"/>
+        </group>
+        <group name="sLag" id="50" dimensionType="groupSizeEncoding">
+            <field name="value" id="51" type="double"/>
+        </group>
+        <group name="sLoo" id="60" dimensionType="groupSizeEncoding">
+            <field name="value" id="61" type="double"/>
+        </group>
     </sbe:message>
 </sbe:messageSchema>

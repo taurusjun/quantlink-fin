@@ -262,7 +262,8 @@ class OptionPanelMainTest {
         // a host with its own CTP adapter needs neither a cache nor the remote feed
         OptionPanelMain.Settings aeron = new OptionPanelMain.Settings("", 0, 0,
             "", "", "", "/var/lib/quantlink-fin/aeron", "aeron:ipc", 1001, "SIMVENUE", "",
-            List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000, "build/panel-center-test", "");
+            List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000, "build/panel-center-test", "",
+            OptionPanelMain.Role.CENTRE, "");
         assertTrue(aeron.hasAeron());
         assertFalse(aeron.hasRedis());
         assertFalse(aeron.hasFeed());
@@ -366,7 +367,8 @@ class OptionPanelMainTest {
 
     @Test
     void theSettingsDefaultToTheConfiguredProductsAndAZeroRate() {
-        OptionPanelMain.Settings settings = OptionPanelMain.Settings.fromEnvironment();
+        OptionPanelMain.Settings settings = OptionPanelMain.Settings.from(Map.of(), OptionPanelMain.Role.PANEL);
+        assertEquals(OptionPanelMain.Role.PANEL, settings.role());
         assertEquals(List.of("ag", "au", "al"), settings.products());
         assertTrue(settings.publishIntervalMs() > 0);
         // futures options are valued on the forward, so the default carries no
@@ -379,7 +381,8 @@ class OptionPanelMainTest {
     private static OptionPanelMain.Settings settings() {
         return new OptionPanelMain.Settings("127.0.0.1", 1, 1_000, "", "", "",
             "", "aeron:ipc", 1001, "", "",
-            List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000, "build/panel-center-test", "");
+            List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000, "build/panel-center-test", "",
+            OptionPanelMain.Role.CENTRE, "");
     }
 
     /** Answers the calendar with January 2027 and the session phases with a day session. */

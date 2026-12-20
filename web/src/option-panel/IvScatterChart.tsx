@@ -172,14 +172,18 @@ function hasCenterCurve(center: PanelCenter | null): boolean {
 
 function CenterChip({ center }: { center: PanelCenter | null }) {
   if (!center) return null
-  const labels: Record<PanelCenter['status'], [string, 'default' | 'warning' | 'info' | 'success']> = {
+  const labels: Record<PanelCenter['status'], [string, 'default' | 'warning' | 'info' | 'success' | 'error']> = {
+    OFFLINE: ['中枢：未连上中枢服务', 'error'],
     UNSUPPORTED: ['中枢：未启用', 'default'],
     SEEDING: ['中枢：等待首个有效帧', 'default'],
     WARMING: ['中枢 · 预热中', 'warning'],
     READY: ['中枢 · 已就绪', 'success'],
   }
-  const [label, color] = labels[center.status]
-  const detail = center.status === 'UNSUPPORTED'
+  const [base, baseColor] = labels[center.status]
+  const late = center.stale === true
+  const label = late ? `${base} · 已 ${Math.floor((center.frameAgeMs ?? 0) / 60_000)} 分钟未更新` : base
+  const color = late ? 'error' : baseColor
+  const detail = center.status === 'UNSUPPORTED' || center.status === 'OFFLINE'
     ? center.error ?? ''
     : [
         center.seedDay ? `播种 ${center.seedDay}` : null,

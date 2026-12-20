@@ -50,7 +50,8 @@ function fitCurve(normal = true) {
  * a band of one vol point at the money that widens to the wings, and in the
  * last grid point a tick-floored band far too wide to draw.
  */
-function centerCurve(status: 'READY' | 'WARMING' | 'SEEDING' | 'UNSUPPORTED' = 'READY') {
+function centerCurve(status: 'READY' | 'WARMING' | 'SEEDING' | 'UNSUPPORTED' | 'OFFLINE' = 'READY') {
+  if (status === 'OFFLINE') return { status, error: 'no frame from the centre service' }
   if (status === 'UNSUPPORTED') {
     return { status, error: 'no research sessions for product xx' }
   }
@@ -245,6 +246,7 @@ test.describe('option panel', () => {
     for (const [status, label] of [
       ['SEEDING', '中枢：等待首个有效帧'],
       ['UNSUPPORTED', '中枢：未启用'],
+      ['OFFLINE', '中枢：未连上中枢服务'],
     ] as const) {
       await install(page, chain(STRIKES, true, centerCurve(status)))
       await page.goto('/option-panel/ag2701')
@@ -255,6 +257,13 @@ test.describe('option panel', () => {
           .filter((path) => (path.getAttribute('stroke') ?? '').toLowerCase() === '#7c3aed').length)
       expect(violet).toBe(0)
     }
+  })
+
+  test('a centre the service stopped sending keeps its curve and says how late it is', async ({ page }) => {
+    await install(page, chain(STRIKES, true, { ...centerCurve('READY'), stale: true, frameAgeMs: 245_000 }))
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('iv-center-chip')).toHaveText('中枢 · 已就绪 · 已 4 分钟未更新', { timeout: 30_000 })
+    await expect(page.getByText('中枢 ± θc', { exact: true })).toBeVisible()
   })
 
   test('the chain page pairs calls and puts per strike with both vols', async ({ page }) => {

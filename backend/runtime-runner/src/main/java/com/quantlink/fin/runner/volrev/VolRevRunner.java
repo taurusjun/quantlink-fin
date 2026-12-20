@@ -1,6 +1,7 @@
 package com.quantlink.fin.runner.volrev;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.aeron.AeronVenueMarketDataPort;
 import com.quantlink.fin.aeron.MarketDataEnvelope;
 import com.quantlink.fin.aeron.OrderUpdateEnvelope;
@@ -12,7 +13,8 @@ import com.quantlink.fin.runner.OrderGateway;
 import com.quantlink.fin.runner.OrderGatewayFactory;
 import com.quantlink.fin.runner.RunnerConfig;
 import com.quantlink.fin.runner.StrategyPnlPublisher;
-import com.quantlink.fin.runner.panel.CenterStore;
+import com.quantlink.fin.runner.centre.CentreFrame;
+import com.quantlink.fin.runner.centre.CentreSubscriber;
 import com.quantlink.fin.runner.panel.RedisRecordParser;
 import com.quantlink.fin.runner.panel.RedisSnapshotClient;
 import com.quantlink.fin.runtime.order.OrderIntent;
@@ -42,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -50,9 +53,10 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * Process of the {@code vol_reversion} strategy (docs/architecture/32).
  *
- * <p>Threads: the Aeron market-data thread feeds the centre books and the event
- * queue; the strategy thread owns {@link VolRevEngine} and is the only one that
- * touches it; the centre thread runs the minute frames; the state thread does
+ * <p>Threads: the Aeron market-data thread feeds the event queue; the strategy
+ * thread owns {@link VolRevEngine} and is the only one that touches it; the centre
+ * reader takes the centre service's frames (docs/architecture/33 §4: the strategy
+ * never computes a centre itself); the state thread does
  * everything that may block (control plane, Redis, files). Positions are never
  * flattened on shutdown: they carry across days.</p>
  */
@@ -64,6 +68,7 @@ public final class VolRevRunner {
     private static final long SNAPSHOT_MS = 5_000;
     private static final long CONFIG_MS = 5_000;
     private static final long ANCHOR_RETRY_MS = 30_000;
+    private static final long CENTRE_POLL_MS = 100;
     /** The gateway's position book loads from the control plane after start. */
     private static final long RECONCILE_AFTER_MS = 15_000;
 
@@ -77,7 +82,10 @@ public final class VolRevRunner {
     /** The control revision last handed to the strategy thread; the state file's at start. */
     private volatile long fetchedControlRevision;
     private final Path stateFile;
-    private final List<ChainCenter> centers = new ArrayList<>();
+    /** The chains this strategy trades, by their futures code. */
+    private final List<String> underlyings = new ArrayList<>();
+    private final Set<String> schemeWarned = ConcurrentHashMap.newKeySet();
+    private CentreSubscriber centres;
     private final Map<String, LocalDate> anchored = new HashMap<>();
     private final Map<String, Long> anchorTriedAt = new HashMap<>();
     private TradingDayClock clock;
@@ -113,13 +121,11 @@ public final class VolRevRunner {
         List<LocalDate> days = calendar(volConfig, instruments);
         clock = new TradingDayClock(days);
         List<VolRevEngine.ChainSpec> specs = new ArrayList<>();
-        Path centerDir = stateFile.resolveSibling("center");
-        CenterStore store = CenterStore.files(centerDir);
         for (VolRevConfig.Chain chain : volConfig.chains()) {
             VolRevEngine.ChainSpec spec = spec(chain.underlying(), instruments, days,
                 phases(client.sessionClock(chain.underlying())));
             specs.add(spec);
-            centers.add(new ChainCenter(spec.underlying(), spec.product(), spec.optionExpiry(), clock, store));
+            underlyings.add(spec.underlying());
             log.info("[volrev] chain {} mode={} expiry={} optionTick={} multipliers={}/{}", spec.underlying(),
                 chain.mode(), spec.optionExpiry(), spec.optionTick(), spec.optionMultiplier(),
                 spec.futuresMultiplier());
@@ -170,6 +176,10 @@ public final class VolRevRunner {
         client.reportHotState(config.get("instanceId", "deploy-" + strategyId), strategyId, loadedVersion, "",
             config.fingerprint(), "UP");
 
+        String centreDir = env("QF_CENTRE_AERON_DIR", config.aeronDir() == null ? "" : config.aeronDir());
+        centres = new CentreSubscriber(centreDir, this::onCentreFrame);
+        log.info("[volrev] centre frames from Aeron stream {} in {}", AeronStreams.CENTRE_FRAME,
+            centreDir.isBlank() ? "the default Aeron dir" : centreDir);
         Thread centreThread = daemon("qf-volrev-centre", this::centreLoop);
         Thread stateThread = daemon("qf-volrev-state", this::stateLoop);
         Thread strategyThread = new Thread(this::strategyLoop, "qf-volrev-strategy");
@@ -181,7 +191,6 @@ public final class VolRevRunner {
                 Thread.currentThread().interrupt();
             }
             writeState();
-            for (ChainCenter center : centers) center.save();
         }, "qf-volrev-shutdown"));
         centreThread.start();
         stateThread.start();
@@ -227,22 +236,36 @@ public final class VolRevRunner {
         latestState.set(engine.snapshot());
     }
 
+    /** Reads the centre stream; a frame a minute per chain, so a short sleep between polls costs nothing. */
     private void centreLoop() {
         while (running) {
-            long now = System.currentTimeMillis();
-            for (ChainCenter center : centers) {
-                try {
-                    SurfaceCenter.View view = center.runDue(now);
-                    if (view != null) {
-                        String underlying = center.underlying();
-                        events.add(() -> engine.onCenter(underlying, view));
-                    }
-                } catch (RuntimeException ex) {
-                    log.error("[volrev] centre frame of {} failed", center.underlying(), ex);
-                }
+            try {
+                if (centres.poll() == 0) sleep(CENTRE_POLL_MS);
+            } catch (RuntimeException ex) {
+                log.error("[volrev] centre frame unreadable", ex);
+                sleep(CENTRE_POLL_MS);
             }
-            sleep(1_000 - System.currentTimeMillis() % 1_000);
         }
+    }
+
+    /**
+     * A frame of the centre service. Frames of other chains are ignored; a frame of another
+     * algorithm is refused and alerted once, so a service and a strategy of different versions
+     * never trade together.
+     */
+    private void onCentreFrame(CentreFrame frame) {
+        String underlying = frame.chainId();
+        if (!underlyings.contains(underlying)) return;
+        if (!CentreFrame.SCHEME.equals(frame.scheme())) {
+            if (schemeWarned.add(underlying + "|" + frame.scheme())) {
+                alerts.add(new String[] {"VOLREV_CENTRE_SCHEME", underlying, "centre service runs "
+                    + frame.scheme() + ", this strategy expects " + CentreFrame.SCHEME + ": frames refused"});
+            }
+            return;
+        }
+        long now = System.currentTimeMillis();
+        SurfaceCenter.View view = frame.view();
+        events.add(() -> engine.onCentreFrame(underlying, view, now));
     }
 
     private void stateLoop() {
@@ -309,9 +332,6 @@ public final class VolRevRunner {
         double ask = level(message.askPrices());
         if (bid <= 0 && ask <= 0) return;
         long now = System.currentTimeMillis();
-        for (ChainCenter center : centers) {
-            if (id.startsWith(center.underlying())) center.onQuote(id, bid, ask, now);
-        }
         events.add(() -> engine.onQuote(id, bid, ask, now));
     }
 
@@ -396,7 +416,7 @@ public final class VolRevRunner {
         receipt.put("strategyId", strategyId);
         receipt.put("orsId", config.orsId());
         List<String> chains = new ArrayList<>();
-        for (ChainCenter center : centers) chains.add(center.underlying());
+        chains.addAll(underlyings);
         receipt.put("chains", chains);
         // the strategy thread may not have taken the newest fetch yet: never report applied ahead of fetched
         receipt.put("fetchedRevision", Math.max(fetchedControlRevision, status.appliedRevision()));
@@ -411,8 +431,7 @@ public final class VolRevRunner {
         LocalDate today = clock.tradingDayOf(VolRevEngine.local(now));
         if (today == null) return;
         int todayKey = Integer.parseInt(today.format(DateTimeFormatter.BASIC_ISO_DATE));
-        for (ChainCenter center : centers) {
-            String underlying = center.underlying();
+        for (String underlying : underlyings) {
             if (today.equals(anchored.get(underlying))) continue;
             Long tried = anchorTriedAt.get(underlying);
             if (tried != null && now - tried < ANCHOR_RETRY_MS) continue;
@@ -440,7 +459,7 @@ public final class VolRevRunner {
     }
 
     private void sendAlert(String[] alert) {
-        String instrument = alert[1] == null || alert[1].isBlank() ? centers.get(0).underlying() : alert[1];
+        String instrument = alert[1] == null || alert[1].isBlank() ? underlyings.get(0) : alert[1];
         log.warn("[volrev] alert {} {} {}", alert[0], instrument, alert[2]);
         try {
             client.alert(new OrderIntent(strategyId, instrument, Side.BUY, 0, 1, true, TimeInForce.DAY),
@@ -476,6 +495,7 @@ public final class VolRevRunner {
             // shutting down
         }
         if (publisher != null) publisher.close();
+        if (centres != null) centres.close();
         if (redis != null) redis.close();
         gateway.close();
     }

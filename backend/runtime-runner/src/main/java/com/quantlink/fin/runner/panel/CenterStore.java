@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner.panel;
 
+import com.quantlink.fin.runner.centre.CentreFrame;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -79,7 +80,8 @@ public interface CenterStore {
     /** JSON files; the algorithm tag keeps a state of another centre definition from being restored. */
     final class JsonFiles implements CenterStore {
         /** Bumped whenever the centre's definition changes: such a state is not restored, it is rebuilt. */
-        static final String ALGORITHM = "scheme-d-center-m17";
+        /** The centre frames carry the same tag: a state file is only restored by the algorithm that wrote it. */
+        static final String ALGORITHM = CentreFrame.SCHEME;
         private static final ObjectMapper JSON = new ObjectMapper();
         private final Path directory;
 

@@ -18,6 +18,25 @@ public final class AeronMediaDriverMain {
     private AeronMediaDriverMain() {
     }
 
+    /**
+     * A media driver inside the calling process, for a host that runs no driver of
+     * its own (the option-panel host pc117: its centre service carries the driver the
+     * display panel reads through). One thread for all its duties: a frame a minute
+     * per chain needs nothing more. Closing the returned handle stops it.
+     */
+    public static AutoCloseable embedded(String aeronDir) {
+        if (aeronDir == null || aeronDir.isBlank()) {
+            throw new IllegalArgumentException("an embedded media driver needs an explicit directory");
+        }
+        MediaDriver driver = MediaDriver.launch(new MediaDriver.Context()
+            .aeronDirectoryName(aeronDir)
+            .threadingMode(ThreadingMode.SHARED)
+            .dirDeleteOnStart(true)
+            .dirDeleteOnShutdown(true));
+        log.info("[aeron-driver] embedded dir=" + driver.aeronDirectoryName());
+        return driver;
+    }
+
     public static void main(String[] args) throws Exception {
         // Gradle passes the directory as a system property; a shell launch uses --aeron-dir.
         String aeronDir = System.getProperty("qf.aeron.dir", "");

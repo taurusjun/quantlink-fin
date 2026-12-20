@@ -1,0 +1,71 @@
+package com.quantlink.fin.runner.centre;
+
+import com.quantlink.fin.aeron.AeronMediaDriverMain;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The centre stream over a real media driver, as the centre service and its readers use it. */
+class CentreStreamTest {
+    private static CentreFrame frame(long seq) {
+        return new CentreFrame("PL612", "pl", CentreFrame.SCHEME, CentreFrame.Status.SEEDING, seq, 1_000 + seq,
+            null, null, 0, 33_300, 0.002, 0.0003, 0.002, 0.5, "");
+    }
+
+    /** Polls until {@code count} frames arrived or {@code timeoutMs} passed. */
+    private static void await(CentreSubscriber reader, List<CentreFrame> got, int count, long timeoutMs)
+            throws InterruptedException {
+        long until = System.currentTimeMillis() + timeoutMs;
+        while (got.size() < count && System.currentTimeMillis() < until) {
+            if (reader.poll() == 0) Thread.sleep(10);
+        }
+    }
+
+    @Test
+    void framesReachAReaderThroughTheDriver(@TempDir Path dir) throws Exception {
+        String aeronDir = dir.resolve("aeron").toString();
+        List<CentreFrame> got = new CopyOnWriteArrayList<>();
+        try (AutoCloseable driver = AeronMediaDriverMain.embedded(aeronDir);
+             CentrePublisher publisher = new CentrePublisher(aeronDir);
+             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add)) {
+            reader.poll();
+            // the publication connects once the reader's image is up
+            long until = System.currentTimeMillis() + 5_000;
+            while (!publisher.publish(frame(1)) && System.currentTimeMillis() < until) Thread.sleep(10);
+            assertTrue(publisher.publish(frame(2)));
+            await(reader, got, 2, 5_000);
+            assertEquals(2, got.size(), got.toString());
+            assertEquals(2, got.get(got.size() - 1).seq());
+            assertEquals("PL612", got.get(0).chainId());
+        }
+    }
+
+    @Test
+    void neitherEndFailsWithoutADriverAndTheReaderConnectsWhenOneStarts(@TempDir Path dir) throws Exception {
+        String aeronDir = dir.resolve("aeron").toString();
+        List<CentreFrame> got = new CopyOnWriteArrayList<>();
+        try (CentrePublisher publisher = new CentrePublisher(aeronDir);
+             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add)) {
+            // no driver: nothing sent, nothing read, nobody throws
+            assertFalse(publisher.publish(frame(1)));
+            assertEquals(0, reader.poll());
+            try (AutoCloseable driver = AeronMediaDriverMain.embedded(aeronDir)) {
+                // both ends retry every five seconds
+                long until = System.currentTimeMillis() + 15_000;
+                while (got.isEmpty() && System.currentTimeMillis() < until) {
+                    publisher.publish(frame(2));
+                    reader.poll();
+                    Thread.sleep(20);
+                }
+                assertFalse(got.isEmpty(), "the reader never got a frame after the driver started");
+            }
+        }
+    }
+}

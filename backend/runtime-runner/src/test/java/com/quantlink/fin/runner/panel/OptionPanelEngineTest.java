@@ -4,11 +4,15 @@ import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.panel.TradingSessions;
+import com.quantlink.fin.runner.centre.CentreFrame;
+import com.quantlink.fin.runner.centre.CentreFrameCodec;
 import com.quantlink.fin.runtime.panel.center.IvPrior;
+import org.agrona.concurrent.UnsafeBuffer;
 import com.quantlink.fin.runtime.panel.fit.InstantCurve;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -659,6 +663,11 @@ class OptionPanelEngineTest {
     }
 
     private OptionPanelEngine smileEngine(long fitIntervalMs, CenterStore store) {
+        return smileEngine(fitIntervalMs, store, OptionPanelEngine.CentreMode.COMPUTE);
+    }
+
+    private OptionPanelEngine smileEngine(long fitIntervalMs, CenterStore store,
+                                          OptionPanelEngine.CentreMode mode) {
         List<Double> strikes = new ArrayList<>();
         for (int strike = 10600; strike <= 11400; strike += 50) strikes.add((double) strike);
         double[] array = new double[strikes.size()];
@@ -669,7 +678,7 @@ class OptionPanelEngineTest {
                 SHFE_METAL, FEED_LOST_MS, AG_TICK)),
             0.02, Set.of(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2),
                 LocalDate.of(2026, 12, 3), LocalDate.of(2026, 12, 4), LocalDate.of(2026, 12, 7),
-                LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9)), T0, fitIntervalMs, store);
+                LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 9)), T0, fitIntervalMs, store, mode);
         engine.onFeed(QuoteCenterFeed.State.UP, "", 1, T0);
         return engine;
     }
@@ -815,5 +824,56 @@ class OptionPanelEngineTest {
             OptionPanelEngine.productionTau(LocalDate.of(2027, 1, 25), LocalDate.of(2027, 1, 25)), 1e-12);
         assertEquals(0.0, OptionPanelEngine.productionTau(LocalDate.of(2027, 1, 25),
             LocalDate.of(2027, 1, 26)));
+    }
+
+    // ------------------------------------------------------------------ centre service (doc 33 §4)
+
+    @Test
+    void aDisplayPanelShowsTheCentreServicesFrameAsTheServiceDoes(@TempDir Path directory) {
+        OptionPanelEngine service = smileEngine(0, CenterStore.files(directory));
+        OptionPanelEngine panel = smileEngine(0, CenterStore.none(), OptionPanelEngine.CentreMode.RECEIVE);
+        service.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        panel.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        // the display panel never computes: running it does nothing
+        panel.runCenter(T0);
+        assertEquals("OFFLINE", center(chain(panel.snapshot(T0))).get("status"));
+        assertTrue(panel.centreFrames(T0, 1).isEmpty());
+
+        service.runCenter(T0);
+        List<CentreFrame> frames = service.centreFrames(T0, 1);
+        assertEquals(1, frames.size());
+        // over the wire, as the Aeron stream carries it
+        UnsafeBuffer buffer = new UnsafeBuffer(ByteBuffer.allocateDirect(CentreFrameCodec.MAX_LENGTH));
+        CentreFrameCodec codec = new CentreFrameCodec();
+        codec.encode(frames.get(0), buffer, 0);
+        panel.onCentreFrame(codec.decode(buffer, 0), T0 + 200);
+
+        Map<String, Object> shown = chain(panel.snapshot(T0 + 1_000));
+        Map<String, Object> own = chain(service.snapshot(T0 + 1_000));
+        Map<String, Object> shownCentre = center(shown);
+        Map<String, Object> ownCentre = center(own);
+        for (String key : List.of("status", "product", "halfLifeS", "floorLag", "floorLoo", "spreadRef", "atMs",
+            "tradingDay", "seedDay", "records", "forward", "tau", "z")) {
+            assertEquals(ownCentre.get(key), shownCentre.get(key), key);
+        }
+        assertArrayEquals((double[]) ownCentre.get("center"), (double[]) shownCentre.get("center"));
+        assertArrayEquals((double[]) ownCentre.get("thetaC"), (double[]) shownCentre.get("thetaC"));
+        assertEquals(option(own, "ag2702C11000").get("bandVol"), option(shown, "ag2702C11000").get("bandVol"));
+        assertEquals(false, shownCentre.get("stale"));
+
+        // the service went quiet: after three minutes the panel says so, and keeps the last centre
+        Map<String, Object> late = center(chain(panel.snapshot(T0 + 200 + 180_001)));
+        assertEquals(true, late.get("stale"));
+        assertEquals(ownCentre.get("atMs"), late.get("atMs"));
+    }
+
+    @Test
+    void aFrameOfAnotherAlgorithmIsNotShown() {
+        OptionPanelEngine panel = smileEngine(0, CenterStore.none(), OptionPanelEngine.CentreMode.RECEIVE);
+        panel.onCentreFrame(new CentreFrame("ag2702", "ag", "scheme-e", CentreFrame.Status.SEEDING, 1, T0, null,
+            null, 0, 1, 1, 1, 1, AG_TICK, ""), T0);
+        Map<String, Object> centre = center(chain(panel.snapshot(T0)));
+        assertEquals("UNSUPPORTED", centre.get("status"));
+        assertTrue(String.valueOf(centre.get("error")).contains("scheme-e"), centre.toString());
     }
 }

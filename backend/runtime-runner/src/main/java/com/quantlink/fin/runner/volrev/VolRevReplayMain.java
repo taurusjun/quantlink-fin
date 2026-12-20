@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.quantlink.fin.runner.panel.CenterStore;
+import com.quantlink.fin.runner.panel.OptionPanelEngine;
+import com.quantlink.fin.runner.panel.QuoteCenterFeed;
 import com.quantlink.fin.runner.panel.ReplayExport;
 import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 
@@ -26,8 +28,11 @@ import java.util.Map;
 /**
  * Offline backtest of the vol_reversion strategy: replays an export of
  * {@code tools/market-data/export_panel_replay.py} through the same
- * {@link VolRevEngine} and {@link ChainCenter} the live runner uses, with
- * {@link CrossMatcher} in place of the ORS.
+ * {@link VolRevEngine} the live runner uses, with {@link CrossMatcher} in place
+ * of the ORS. The centre comes from the centre service's own code
+ * ({@link OptionPanelEngine} in {@link OptionPanelEngine.CentreMode#COMPUTE}),
+ * run in-process minute by minute, so the backtest trades the centre live
+ * trading would get.</p>
  *
  * <pre>
  * VolRevReplayMain --csv build/replay/pl2612_volrev.csv --multiplier 20 --out build/replay/volrev-pl2612
@@ -125,7 +130,16 @@ public final class VolRevReplayMain {
         List<String> alerts = new ArrayList<>();
         VolRevEngine engine = new VolRevEngine("replay", config, List.of(spec), clock, matcher,
             (code, instrument, message) -> alerts.add(code + " " + instrument + " " + message));
-        ChainCenter center = new ChainCenter(underlying, product, export.expiry(), clock, store);
+        // the centre service's code, run on the replay clock; no display fits are needed
+        // keyed by the futures code, as the centre service names its chains and the strategy reads them
+        OptionPanelEngine.ChainSpec centreSpec = new OptionPanelEngine.ChainSpec(underlying, export.spec().terms(),
+            export.expiry(), export.phases(), 5_000, export.optionTick());
+        OptionPanelEngine centre = new OptionPanelEngine(List.of(centreSpec), 0.0, export.calendar(),
+            export.rows().isEmpty() ? 0 : export.rows().get(0).ts(), Long.MAX_VALUE / 4, store,
+            OptionPanelEngine.CentreMode.COMPUTE);
+        centre.onFeed(QuoteCenterFeed.State.UP, "", 1, export.rows().isEmpty() ? 0 : export.rows().get(0).ts());
+        long lastViewAt = Long.MIN_VALUE;
+        long seq = 0;
 
         List<Map<String, Object>> daily = new ArrayList<>();
         int views = 0;
@@ -160,21 +174,31 @@ public final class VolRevReplayMain {
                         engine.onPoolAnchor(underlying, LocalDate.parse(String.valueOf(day), DAY), s0);
                     }
                 }
-                SurfaceCenter.View view = research == null ? center.runDue(frameTs)
-                    : research.at(LocalDate.parse(String.valueOf(day), DAY), frameTs);
+                SurfaceCenter.View view;
+                if (research == null) {
+                    // the service publishes every minute; the strategy hears it whether or not the centre moved
+                    centre.runCenter(frameTs);
+                    view = centre.centreFrames(frameTs, ++seq).get(0).view();
+                    engine.onCentreFrame(underlying, view, frameTs);
+                    if (view != null && view.atMs() == lastViewAt) view = null;
+                    if (view != null) lastViewAt = view.atMs();
+                } else {
+                    view = research.at(LocalDate.parse(String.valueOf(day), DAY), frameTs);
+                    engine.onCentreFrame(underlying, view, frameTs);
+                }
                 if (view != null) {
-                    engine.onCenter(underlying, view);
                     views++;
                     if (firstWarm == null && view.warm()) firstWarm = String.valueOf(view.tradingDay());
                 }
                 double bid = row.forward() - 0.5 * futTick;
                 double ask = row.forward() + 0.5 * futTick;
-                center.onQuote(underlying, bid, ask, frameTs);
+                centre.onQuote(underlying, ReplayExport.quote(bid, ask, frameTs, row.tradingDay()), false, frameTs);
                 matcher.onQuote(underlying, bid, ask, frameTs);
                 engine.onQuote(underlying, bid, ask, frameTs);
                 matcher.drain(engine);
             }
-            center.onQuote(row.code(), row.bid(), row.ask(), row.ts());
+            centre.onQuote(row.code(), ReplayExport.quote(row.bid(), row.ask(), row.ts(), row.tradingDay()), false,
+                row.ts());
             matcher.onQuote(row.code(), row.bid(), row.ask(), row.ts());
             engine.onQuote(row.code(), row.bid(), row.ask(), row.ts());
             matcher.drain(engine);
