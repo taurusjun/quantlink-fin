@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import {
-  Alert, Box, Card, CardContent, Chip, Divider, Link, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Tooltip, Typography,
+  Alert, Box, Card, CardContent, Chip, Divider, IconButton, Link, MenuItem, Select, Stack, Table, TableBody,
+  TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from '@mui/material'
+import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import IvScatterChart from './IvScatterChart'
+import { useLegControls, type LegControlChange, type LegMode } from './legControls'
+import { changeOf, LegCells, LegDetailDialog, ReceiptCard, type LegView } from './LegControlParts'
 import { deskPalette } from '../vol-desk/theme'
 import { useOptionPanelChain, useSecondClock } from './useOptionPanel'
 import {
@@ -76,6 +79,17 @@ function volCell(value: number | null) {
   )
 }
 
+/**
+ * Where the market crossed the strategy's entry band, as the strategy itself
+ * measured it on its latest frame: bid IV above the upper edge (a sell signal)
+ * in red, ask IV below the lower edge (a buy signal) in green.
+ */
+function crossSx(excess: number | null | undefined, tone: string, soft: string) {
+  return excess != null && excess > 0
+    ? { bgcolor: soft, boxShadow: `inset 0 0 0 1px ${tone}`, '& span': { color: `${tone} !important`, fontWeight: 700 } }
+    : undefined
+}
+
 /** Rows grouped by strike so calls and puts of one strike sit side by side. */
 type StrikeRow = { strike: number; call?: OptionQuoteRow; put?: OptionQuoteRow }
 
@@ -100,17 +114,20 @@ function nearestStrike(strikes: StrikeRow[], forward: number | null) {
   return best
 }
 
-function OptionSide({ row, scale }: { row: OptionQuoteRow | undefined; scale: number }) {
+function OptionSide({ row, scale, leg }: { row: OptionQuoteRow | undefined; scale: number; leg?: LegView }) {
   if (!row) {
     return <><TableCell colSpan={4} align="center"
       sx={{ color: deskPalette.textSecondary }}>无报价</TableCell></>
   }
+  const status = leg?.status
   return (
     <>
       <TableCell align="right">{side(row.bid, row.bidQty, scale, deskPalette.buy)}</TableCell>
-      <TableCell align="right">{volCell(row.bidVol)}</TableCell>
+      <TableCell align="right" data-testid={`iv-bid-${row.instrumentId}`}
+        sx={crossSx(status?.excessSell, deskPalette.sell, deskPalette.sellSoft)}>{volCell(row.bidVol)}</TableCell>
       <TableCell align="right">{side(row.ask, row.askQty, scale, deskPalette.sell)}</TableCell>
-      <TableCell align="right">{volCell(row.askVol)}</TableCell>
+      <TableCell align="right" data-testid={`iv-ask-${row.instrumentId}`}
+        sx={crossSx(status?.excessBuy, deskPalette.buy, deskPalette.buySoft)}>{volCell(row.askVol)}</TableCell>
     </>
   )
 }
@@ -129,6 +146,50 @@ export default function OptionPanelChain() {
   const atmRow = useRef<HTMLTableRowElement | null>(null)
 
   const strikes = useMemo(() => byStrike(chain?.options ?? []), [chain])
+  const legControls = useLegControls(chainId)
+  const [reason, setReason] = useState('盘中人工调整')
+  const [detailStrike, setDetailStrike] = useState<number | null>(null)
+  const [receiptFilter, setReceiptFilter] = useState('')
+  const [submitError, setSubmitError] = useState('')
+  const controlled = legControls.state != null
+  const legs = useMemo(() => {
+    const state = legControls.state
+    const out = new Map<string, LegView>()
+    if (!state) return out
+    const controls = new Map(state.controls.map((row) => [row.instrumentId, row]))
+    const statuses = new Map(state.legs.map((row) => [row.instrumentId, row]))
+    const last = new Map<string, (typeof legControls.history)[number]>()
+    for (const row of legControls.history) {
+      const seen = last.get(row.instrumentId)
+      if (!seen || row.revision > seen.revision) last.set(row.instrumentId, row)
+    }
+    for (const row of chain?.options ?? []) {
+      const control = controls.get(row.instrumentId) ?? null
+      const pending = control != null && control.revision > state.appliedRevision
+      out.set(row.instrumentId, {
+        instrumentId: row.instrumentId,
+        control,
+        status: statuses.get(row.instrumentId) ?? null,
+        pending,
+        pendingSince: pending && control ? Date.parse(control.updatedAt) : null,
+        last: last.get(row.instrumentId) ?? null,
+      })
+    }
+    return out
+  }, [legControls.state, legControls.history, chain])
+
+  const submit = async (changes: LegControlChange[]) => {
+    setSubmitError('')
+    if (!reason.trim()) throw new Error('请填写原因')
+    await legControls.submit(changes, reason.trim())
+  }
+  const setMode = (view: LegView, mode: LegMode) => {
+    submit([changeOf(view, mode)]).catch((ex) => setSubmitError(ex instanceof Error ? ex.message : '提交失败'))
+  }
+  const detailLegs = useMemo(() => {
+    const row = strikes.find((item) => item.strike === detailStrike)
+    return [row?.call, row?.put].flatMap((item) => (item && legs.get(item.instrumentId) ? [legs.get(item.instrumentId)!] : []))
+  }, [strikes, detailStrike, legs])
   const scale = chain?.futures?.mid ?? chain?.options.find((row) => row.strike > 0)?.strike ?? 1
   // The one-second clock can tick before an event that arrived in the same
   // second, so the age of a fresh event is clamped instead of going negative.
@@ -265,6 +326,32 @@ export default function OptionPanelChain() {
 
       <Card variant="outlined" sx={{ borderColor: deskPalette.border }}>
         <CardContent sx={{ p: 0 }}>
+          <Stack direction="row" spacing={2} alignItems="center" data-testid="leg-toolbar"
+            sx={{ px: 2, py: 1, borderBottom: `1px solid ${deskPalette.border}`, minHeight: 48 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>T 型表 · 子策略</Typography>
+            {controlled ? (
+              <>
+                {legControls.strategies.length > 1 ? (
+                  <Select size="small" value={legControls.strategyId ?? ''}
+                    onChange={(event) => legControls.setStrategyId(event.target.value)}>
+                    {legControls.strategies.map((id) => <MenuItem key={id} value={id}>{id}</MenuItem>)}
+                  </Select>
+                ) : <Chip size="small" variant="outlined" label={`策略 ${legControls.strategyId}`} />}
+                <Chip size="small" variant="outlined"
+                  label={`rev ${legControls.state?.revision ?? 0} · 已生效 ${legControls.state?.appliedRevision ?? 0}`} />
+                <TextField size="small" label="原因（每次修改都记录）" value={reason}
+                  onChange={(event) => setReason(event.target.value)} sx={{ width: 260 }} />
+                <Typography variant="caption" color="text.secondary">
+                  红/绿底：策略最近一帧测得买价 IV 高于中枢上沿（卖出信号）/ 卖价 IV 低于下沿（买入信号）
+                </Typography>
+              </>
+            ) : (
+              <Typography variant="caption" color="text.secondary">
+                {legControls.error || '这个品种月份没有回报过状态的策略，只显示行情'}
+              </Typography>
+            )}
+          </Stack>
+          {submitError && <Alert severity="error" onClose={() => setSubmitError('')}>{submitError}</Alert>}
           <TableContainer ref={scrollBox}
             data-testid="panel-table-scroll"
             sx={{
@@ -276,11 +363,13 @@ export default function OptionPanelChain() {
             <Table size="small" stickyHeader>
               <TableHead>
                 <TableRow>
-                  <TableCell colSpan={4} align="center">看涨 Call</TableCell>
+                  <TableCell colSpan={controlled ? 7 : 4} align="center">看涨 Call</TableCell>
                   <TableCell align="center" sx={{ bgcolor: '#f8fafc', fontWeight: 700 }}>行权价</TableCell>
-                  <TableCell colSpan={4} align="center">看跌 Put</TableCell>
+                  <TableCell colSpan={controlled ? 7 : 4} align="center">看跌 Put</TableCell>
                 </TableRow>
                 <TableRow sx={{ bgcolor: '#f8fafc' }}>
+                  {controlled && <><TableCell align="center">启停</TableCell><TableCell>模式</TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>持仓</TableCell></>}
                   <TableCell align="right">买价</TableCell>
                   <TableCell align="right">买 IV</TableCell>
                   <TableCell align="right">卖价</TableCell>
@@ -290,6 +379,8 @@ export default function OptionPanelChain() {
                   <TableCell align="right">买 IV</TableCell>
                   <TableCell align="right">卖价</TableCell>
                   <TableCell align="right">卖 IV</TableCell>
+                  {controlled && <><TableCell align="right" sx={{ whiteSpace: "nowrap" }}>持仓</TableCell><TableCell>模式</TableCell>
+                    <TableCell align="center">启停</TableCell></>}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -303,11 +394,24 @@ export default function OptionPanelChain() {
                   return (
                     <TableRow key={row.strike} hover ref={atTheMoney ? atmRow : undefined}
                       sx={atTheMoney ? { bgcolor: deskPalette.primarySoft } : undefined}>
-                      <OptionSide row={row.call} scale={scale} />
+                      {controlled && (row.call && legs.get(row.call.instrumentId)
+                        ? <LegCells view={legs.get(row.call.instrumentId)!} now={now} disabled={false}
+                          onChange={(mode) => setMode(legs.get(row.call!.instrumentId)!, mode)} />
+                        : <TableCell colSpan={3} />)}
+                      <OptionSide row={row.call} scale={scale}
+                        leg={row.call ? legs.get(row.call.instrumentId) : undefined} />
                       <TableCell align="center"
                         sx={{ fontWeight: atTheMoney ? 700 : 600, fontVariantNumeric: 'tabular-nums',
                           bgcolor: atTheMoney ? deskPalette.primarySoft : '#fbfcfe' }}>
                         {row.strike}
+                        {controlled && (
+                          <Tooltip title="手数、带宽乘数等更多设置">
+                            <IconButton size="small" data-testid={`leg-more-${row.strike}`}
+                              onClick={() => setDetailStrike(row.strike)} sx={{ ml: 0.25, p: 0.25 }}>
+                              <MoreHorizIcon fontSize="inherit" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
                         {crossed && (
                           <Chip size="small" label="交叉" data-testid="panel-crossed"
                             sx={{ ml: 0.5, height: 18, bgcolor: deskPalette.warnSoft, color: deskPalette.warn }} />
@@ -318,7 +422,12 @@ export default function OptionPanelChain() {
                           龄 {age(rowAge)}
                         </Typography>
                       </TableCell>
-                      <OptionSide row={row.put} scale={scale} />
+                      <OptionSide row={row.put} scale={scale}
+                        leg={row.put ? legs.get(row.put.instrumentId) : undefined} />
+                      {controlled && (row.put && legs.get(row.put.instrumentId)
+                        ? <LegCells mirror view={legs.get(row.put.instrumentId)!} now={now} disabled={false}
+                          onChange={(mode) => setMode(legs.get(row.put!.instrumentId)!, mode)} />
+                        : <TableCell colSpan={3} />)}
                     </TableRow>
                   )
                 })}
@@ -327,6 +436,13 @@ export default function OptionPanelChain() {
           </TableContainer>
         </CardContent>
       </Card>
+
+      {controlled && (
+        <ReceiptCard history={legControls.history} filter={receiptFilter} onFilter={setReceiptFilter}
+          applied={legControls.state?.appliedRevision ?? 0} reportedAt={legControls.state?.reportedAt ?? null} />
+      )}
+      <LegDetailDialog strike={detailStrike ?? 0} legs={detailLegs} open={detailStrike != null}
+        onClose={() => setDetailStrike(null)} onSubmit={submit} />
 
       <Divider sx={{ my: 2 }} />
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ mb: 1 }}>

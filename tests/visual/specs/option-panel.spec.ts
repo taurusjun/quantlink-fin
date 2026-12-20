@@ -374,3 +374,100 @@ test.describe('option panel', () => {
     }
   })
 })
+
+/** A strategy trading ag2701 as its receipt reports it: one halted call, signals on two contracts. */
+function legState(applied = 3, revision = 3) {
+  const now = new Date().toISOString()
+  return {
+    strategyId: 'volrev-ag',
+    revision,
+    fetchedRevision: revision,
+    appliedRevision: applied,
+    reportedAt: now,
+    orsId: 'ors-simvenue-001',
+    chains: ['ag2701'],
+    controls: [{
+      instrumentId: 'ag2701C10900', mode: 'HALT', maxLots: null, lotQty: null, thetaMult: 1,
+      revision: 3, reason: '风控', operator: 'test_admin', updatedAt: now,
+    }],
+    legs: [
+      { instrumentId: 'ag2701C10900', underlying: 'ag2701', call: true, strike: 10_900, mode: 'HALT',
+        position: 2, pending: false, excessBuy: 0.002, excessSell: -0.01, block: 'HALTED' },
+      { instrumentId: 'ag2701P11000', underlying: 'ag2701', call: false, strike: 11_000, mode: 'ACTIVE',
+        position: -1, pending: false, excessBuy: -0.01, excessSell: 0.001, block: '' },
+    ],
+  }
+}
+
+async function installLegs(page: Page, puts: unknown[]) {
+  await page.route('**/api/v1/leg-controls?chain=ag2701', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify([{ strategyId: 'volrev-ag', revision: 3, appliedRevision: 3 }]),
+  }))
+  let state = legState()
+  await page.route('**/api/v1/strategies/volrev-ag/leg-controls', (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON()
+      puts.push(body)
+      // stored but not yet applied by the strategy
+      state = { ...legState(3, 4), controls: [...legState().controls, ...body.changes.map((change: object) => ({
+        ...change, revision: 4, reason: body.reason, operator: 'test_admin', updatedAt: new Date().toISOString(),
+      }))] }
+      return route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ strategyId: 'volrev-ag', revision: 4, changes: 1 }) })
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state) })
+  })
+  await page.route('**/api/v1/strategies/volrev-ag/leg-controls/history**', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([{
+      id: 1, revision: 3, instrumentId: 'ag2701C10900', before: null,
+      after: { mode: 'HALT', maxLots: null, lotQty: null, thetaMult: 1 }, reason: '风控', operator: 'test_admin',
+      requestId: 'r1', submittedAt: new Date().toISOString(), receivedAt: new Date().toISOString(),
+      appliedAt: new Date().toISOString(), rejectedReason: null, timeoutAt: null,
+    }]),
+  }))
+}
+
+test.describe('option panel sub-strategy controls', () => {
+  test('modes, positions and the strategy-measured crossings sit in the T table', async ({ page }) => {
+    await install(page, chain())
+    await installLegs(page, [])
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('leg-toolbar')).toContainText('volrev-ag', { timeout: 30_000 })
+    await expect(page.getByTestId('leg-mode-ag2701C10900')).toContainText('停止')
+    await expect(page.getByTestId('leg-mode-ag2701P10600')).toContainText('开平')
+    // ask IV under the band (buy) green, bid IV over it (sell) red, as the strategy reported
+    const askBg = await page.getByTestId('iv-ask-ag2701C10900').evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(askBg).toBe('rgb(227, 244, 234)')
+    const bidBg = await page.getByTestId('iv-bid-ag2701P11000').evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(bidBg).toBe('rgb(251, 234, 234)')
+    const plain = await page.getByTestId('iv-ask-ag2701P11000').evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(plain).not.toBe('rgb(227, 244, 234)')
+    await expect(page.getByTestId('leg-receipts')).toContainText('已生效')
+  })
+
+  test('the row button stops a contract, records the reason and waits for the receipt', async ({ page }) => {
+    const puts: { reason: string; changes: { instrumentId: string; mode: string }[] }[] = []
+    await install(page, chain())
+    await installLegs(page, puts)
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('leg-toggle-ag2701P10800')).toBeVisible({ timeout: 30_000 })
+    await page.getByTestId('leg-toggle-ag2701P10800').click()
+    await expect.poll(() => puts.length).toBe(1)
+    expect(puts[0].reason).toBe('盘中人工调整')
+    expect(puts[0].changes).toEqual([{ instrumentId: 'ag2701P10800', mode: 'HALT', maxLots: null, lotQty: null, thetaMult: 1 }])
+    // locked until the strategy confirms revision 4
+    await expect(page.getByTestId('leg-pending-ag2701P10800')).toContainText('待生效')
+    await expect(page.getByTestId('leg-mode-ag2701P10800').locator('input')).toBeDisabled()
+  })
+
+  test('the T table with controls does not widen the page at 1920', async ({ page }, info) => {
+    test.skip(info.project.name !== 'web-dark-1920x1080', 'layout checked at 1920x1080')
+    await install(page, chain())
+    await installLegs(page, [])
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('leg-toolbar')).toContainText('volrev-ag', { timeout: 30_000 })
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(1)
+  })
+})

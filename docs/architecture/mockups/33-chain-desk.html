@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>pl2612 链交易台（效果图）</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#f3f5f9;color:#16213a;font:13px/1.45 "Segoe UI","Microsoft YaHei",sans-serif}
+.app{display:grid;grid-template-rows:52px 1fr;height:100vh;min-height:1080px;max-height:1080px}
+.top{display:flex;align-items:center;gap:14px;padding:0 20px;background:#14233a;color:#e6e9ef}
+.top b{font-size:16px;font-weight:600}
+.top .k{color:#9aa6b8}
+.top .sp{flex:1}
+.pill{font-size:12px;padding:2px 9px;border-radius:10px;border:1px solid}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 560px;gap:12px;padding:12px;min-height:0}
+.left{display:grid;grid-template-rows:470px minmax(0,1fr);gap:12px;min-height:0}
+.right{display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:12px;min-height:0}
+.card{background:#fff;border:1px solid #e2e7ef;border-radius:10px;padding:12px 14px;min-height:0;display:flex;flex-direction:column}
+.hd{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.hd .t{font-size:14px;font-weight:600}
+.hd .sp{flex:1}
+.mt{color:#5d6b80;font-size:12px}
+.lg{display:inline-flex;align-items:center;gap:4px;margin-right:12px;color:#5d6b80;font-size:12px}
+svg{display:block}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th{font-weight:400;color:#5d6b80;font-size:12px;padding:5px 4px;border-bottom:1px solid #e2e7ef;text-align:right;position:sticky;top:0;background:#fff}
+td{padding:3px 4px;border-bottom:1px solid #eef1f5;text-align:right;font-family:Consolas,monospace;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+td.k{text-align:center;font-weight:600;cursor:pointer}
+tr.sel td{background:#eaf1fd}
+tr.adj td.k,tr.adj td.c{background:#efe9fd;color:#3c3489}
+td.xs{background:#fbeaea!important;color:#b42318;font-weight:600}
+td.xb{background:#e3f4ea!important;color:#1d7a4f;font-weight:600}
+.tw{overflow:auto;min-height:0;flex:1}
+button{font:inherit;font-size:12px;border:1px solid #c7ced8;background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer}
+button.pri{background:#1f5fc4;border-color:#1f5fc4;color:#fff}
+button.ob{padding:1px 6px;font-size:11.5px}
+button.ob.run{color:#b42318;border-color:#f0b4b4}
+button.ob.halt{color:#1d7a4f;border-color:#9fd5b8}
+input,select{font:inherit;font-size:12px;border:1px solid #c7ced8;border-radius:6px;padding:3px 6px;background:#fff}
+input.oi{width:60px;text-align:right}
+.sl{display:grid;grid-template-columns:72px 1fr 64px;align-items:center;gap:10px;margin:5px 0}
+.diff{font-family:Consolas,monospace;font-size:12px}
+.diff td{font-size:12px}
+.badge{font-size:11px;padding:1px 6px;border-radius:4px}
+.err{color:#b42318;font-size:12px;min-height:16px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <b>pl2612</b><span class="k">铂 · 上期所</span>
+    <span>F <b id="fv">9526.5</b></span><span class="k">τ 0.112</span>
+    <span class="pill" style="color:#5dcaa5;border-color:#1d9e75">中枢 READY · z 1.90</span>
+    <span class="pill" id="rev" style="color:#c4b5fd;border-color:#7c3aed">微调 3 档 · rev 7 · 已生效</span>
+    <span class="sp"></span>
+    <span class="k">vol_reversion · agent-simnow-01</span>
+    <span>组合 <b>7</b>/20 手</span><span>delta <b>+0.3</b></span><span>当期 PnL <b style="color:#5dcaa5">+12,480</b></span><span class="k">告警线 -30,000</span>
+    <button style="background:#2a3a55;color:#e6e9ef;border-color:#3b4d6b">策略运行中 · 停止</button>
+  </div>
+  <div class="main">
+    <div class="left">
+      <div class="card">
+        <div class="hd"><span class="t">隐含波动率</span>
+          <span class="lg"><span style="width:9px;height:9px;background:#2e9e6b;border-radius:2px"></span>C 买</span>
+          <span class="lg"><span style="width:9px;height:9px;background:#e08a1e;border-radius:2px"></span>C 卖</span>
+          <span class="lg"><span style="width:9px;height:9px;background:#1f5fc4;border-radius:2px"></span>P 买</span>
+          <span class="lg"><span style="width:9px;height:9px;background:#d64545;border-radius:2px"></span>P 卖</span>
+          <span class="lg"><span style="width:16px;border-top:2px solid #7c3aed"></span>中枢（交易用）</span>
+          <span class="lg"><span style="width:16px;border-top:2px dotted #7c3aed"></span>原始中枢</span>
+          <span class="lg"><span style="width:16px;border-top:1.5px dashed #7c3aed"></span>± θc</span>
+          <span class="lg"><span style="width:16px;border-top:2px dashed #ba7517"></span>预览</span>
+          <span class="lg"><span style="width:11px;height:11px;border-radius:50%;border:1.5px solid #16213a"></span>带外（触发）</span>
+          <span class="sp"></span><span class="mt">点选一档，Shift 点选区间</span>
+        </div>
+        <svg id="ch" viewBox="0 0 1300 400" preserveAspectRatio="none" style="width:100%;flex:1;cursor:crosshair"></svg>
+      </div>
+      <div class="card">
+        <div class="hd"><span class="t">T 型表 · 子策略</span><span class="sp"></span>
+          <span class="lg"><span style="width:11px;height:11px;background:#fbeaea"></span>买价高于中枢上沿（卖出信号）</span>
+          <span class="lg"><span style="width:11px;height:11px;background:#e3f4ea"></span>卖价低于中枢下沿（买入信号）</span>
+          <span class="lg"><span style="width:11px;height:11px;background:#efe9fd"></span>有偏移</span>
+        </div>
+        <div class="tw"><table>
+          <colgroup><col style="width:7%"><col style="width:7%"><col style="width:5%"><col style="width:6.5%"><col style="width:6.5%"><col style="width:6%"><col style="width:8%"><col style="width:10%"><col style="width:7%"><col style="width:6%"><col style="width:6.5%"><col style="width:6.5%"><col style="width:5%"><col style="width:7%"><col style="width:6%"></colgroup>
+          <thead><tr><th style="text-align:left">C 启停</th><th>C 模式</th><th>持仓</th><th>买 IV</th><th>卖 IV</th><th>超额</th><th style="text-align:center">行权价</th><th>中枢 ± θc</th><th>偏移</th><th>超额</th><th>买 IV</th><th>卖 IV</th><th>持仓</th><th>P 模式</th><th>P 启停</th></tr></thead>
+          <tbody id="tb"></tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="right">
+      <div class="card">
+        <div class="hd"><span class="t">中枢调整</span><span class="sp"></span><span id="sum" class="mt">未预览</span></div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+          <span class="mt">区间</span><select id="f"></select><span class="mt">至</span><select id="t"></select>
+          <span class="mt" style="margin-left:6px">叠加在现有偏移上</span><span class="sp" style="flex:1"></span><button id="rsel">重置选中区间</button><button id="rall">全部重置</button>
+        </div>
+        <div class="sl"><span class="mt">ATM 偏移</span><input type="range" id="lv" min="-3" max="3" step="0.1" value="0"><span id="lvo">0.0 vol</span></div>
+        <div class="sl"><span class="mt">偏度</span><input type="range" id="sk" min="-3" max="3" step="0.1" value="0"><span id="sko">0.0</span></div>
+        <div class="sl"><span class="mt">曲率</span><input type="range" id="cv" min="-3" max="3" step="0.1" value="0"><span id="cvo">0.0</span></div>
+        <div class="mt" style="margin:2px 0 8px">每档偏移 = ATM 偏移 + 偏度·x + 曲率·x²，x = ln(K/F) ÷ 10%。表里单档的偏移框也可直接改，同样先进预览。</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="mt">失效</span><select><option>今日收盘</option><option>指定交易日收盘</option><option>本期有效（到期自动结束）</option></select>
+          <input id="why" placeholder="原因（必填）" style="flex:1">
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><span id="err" class="err" style="flex:1"></span><button id="cancel">取消预览</button><button id="ok" class="pri">确认应用</button></div>
+        <div class="mt" style="margin-top:4px">重置 = 把偏移预览为 0（回到原始中枢），同样要确认才生效。只想让某档不交易用启停；只想更难触发用带宽乘数。</div>
+      </div>
+      <div class="card">
+        <div class="hd"><span class="t">预览变化</span><span class="sp"></span><span class="mt">只列偏移有变化的档</span></div>
+        <table class="diff"><thead><tr><th style="text-align:center">行权价</th><th>原偏移</th><th>新偏移</th><th>中枢 IV</th><th>预览后触发</th></tr></thead><tbody id="df"></tbody></table>
+      </div>
+      <div class="card">
+        <div class="hd"><span class="t">选中档 · <span id="selk"></span></span><span class="sp"></span><span class="mt">Call / Put 子策略</span></div>
+        <div id="det"></div>
+        <div class="hd" style="margin-top:12px"><span class="t">指令回执</span><span class="sp"></span><span class="mt">已提交 → 策略收到 → 已生效；15 秒未生效告警</span></div>
+        <div class="tw"><table class="diff"><thead><tr><th style="text-align:left;width:17%">对象</th><th style="text-align:left;width:22%">指令</th><th style="text-align:left">已提交</th><th style="text-align:left">收到</th><th style="text-align:left">生效</th><th style="text-align:left;width:22%">状态</th></tr></thead><tbody id="hist"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const F=9526,TH=1.1,K=[];for(let k=8600;k<=11000;k+=200)K.push(k);
+const raw=k=>{const m=Math.log(k/F);return 20.2+60*m*m+8*m};
+let off={10200:.3,10400:.5,10600:.3},prev=null,rev=7,selA=10400,selB=10400;
+const cmds=[{o:'中枢 10200–10600',w:'3 档偏移 rev 7',t:['14:02:03','14:02:04','14:02:04'],s:'已生效'},{o:'pl2612C11200',w:'最多手数 → 3',t:['11:20:41','11:20:44','—'],s:'被拒：不在报价池'},{o:'pl2612P8800',w:'开平 → 停止',t:['10:41:10','10:41:13','10:41:13'],s:'已生效'}];
+const now=()=>new Date().toTimeString().slice(0,8);
+function cmd(o,w,apply){const c={o,w,t:[now(),'…','…'],s:'待收到',t0:Date.now()};cmds.unshift(c);detail();
+ setTimeout(()=>{c.t[1]=now();c.s='策略已收到';detail()},900);
+ setTimeout(()=>{c.t[2]=now();c.s='已生效';apply();render()},1800)}
+const n1=[.2,-.3,.1,.4,-.2,0,.3,-.1,.6,.4,.5,.2,-.3],sp=[.5,.4,.45,.35,.45,.5,.4,.55,.45,.6,.5,.7,.8];
+const mk={};K.forEach((k,i)=>{const c=raw(k)+(off[k]||0)+n1[i]*.6;mk[k]={cb:c-sp[i],ca:c+sp[i],pb:c-sp[i]+.1,pa:c+sp[i]+.15}});
+mk[10400].cb=raw(10400)+.5+TH+.25;mk[10400].ca=mk[10400].cb+.6;mk[9000].pa=raw(9000)-TH-.25;mk[9000].pb=mk[9000].pa-.5;
+const st={};K.forEach(k=>{for(const s of 'CP')st[k+s]={m:'ACTIVE',p:0,pend:false,max:1,lot:1,tm:1}});
+st['9600C'].p=1;st['9200P'].p=-1;st['9200P'].m='CLOSE_ONLY';st['8800P'].m='HALT';st['8800P'].p=1;st['10400C'].p=-1;st['10000C'].tm=1.5;st['10000C'].max=2;
+const cen=(k,p)=>raw(k)+(((p===undefined?prev:p)||off)[k]||0);
+const L=50,R=1290,T=14,B=372,x0=8480,x1=11120,y0=17,y1=27;
+const X=k=>L+(k-x0)/(x1-x0)*(R-L),Y=v=>B-(Math.min(y1,Math.max(y0,v))-y0)/(y1-y0)*(B-T);
+const ln=(f,c,w,d)=>`<path d="${K.map((k,i)=>(i?'L':'M')+X(k).toFixed(1)+','+Y(f(k)).toFixed(1)).join('')}" fill="none" stroke="${c}" stroke-width="${w}" ${d?`stroke-dasharray="${d}"`:''} vector-effect="non-scaling-stroke"/>`;
+const lo=()=>Math.min(selA,selB),hi=()=>Math.max(selA,selB);
+const fx=v=>(v>0?'+':'')+v.toFixed(1);
+function draw(){
+ let h='';for(let v=17;v<=27;v+=2)h+=`<line x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eef1f5"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="#5d6b80">${v}</text>`;
+ K.forEach(k=>h+=`<text x="${X(k)}" y="${B+18}" text-anchor="middle" font-size="12" fill="#5d6b80">${k}</text>`);
+ h+=`<rect x="${X(lo())-22}" y="${T}" width="${X(hi())-X(lo())+44}" height="${B-T}" fill="#eaf1fd" opacity=".7"/>`;
+ K.forEach(k=>{if(off[k])h+=`<rect x="${X(k)-14}" y="${T}" width="28" height="${B-T}" fill="#efe9fd"/><text x="${X(k)}" y="${T+12}" text-anchor="middle" font-size="11" fill="#5b3fc4">${fx(off[k])}</text>`});
+ const ap=k=>raw(k)+(off[k]||0);
+ h+=ln(k=>ap(k)+TH,'#7c3aed',1.2,'6 4')+ln(k=>ap(k)-TH,'#7c3aed',1.2,'6 4')+ln(raw,'#7c3aed',1.8,'1.5 3.5')+ln(ap,'#7c3aed',2.2);
+ if(prev)h+=ln(k=>cen(k)+TH,'#ba7517',1.2,'3 3')+ln(k=>cen(k)-TH,'#ba7517',1.2,'3 3')+ln(cen,'#ba7517',2.6,'8 5');
+ K.forEach(k=>{const m=mk[k],c=cen(k);
+  [['cb','#2e9e6b',0,-6],['pb','#1f5fc4',0,6],['ca','#e08a1e',1,-6],['pa','#d64545',1,6]].forEach(([f,col,a,dx])=>{const v=m[f],x=X(k)+dx,y=Y(v);
+   h+=a?`<path d="M${x},${y-5} l5,9 h-10z" fill="${col}"/>`:`<circle cx="${x}" cy="${y}" r="4" fill="${col}"/>`;
+   if((!a&&v>c+TH)||(a&&v<c-TH))h+=`<circle cx="${x}" cy="${y}" r="9" fill="none" stroke="#16213a" stroke-width="1.6"/>`})});
+ h+=`<line x1="${X(F)}" x2="${X(F)}" y1="${T}" y2="${B}" stroke="#8a94a6" stroke-dasharray="3 3"/><text x="${X(F)+5}" y="${B-6}" font-size="12" fill="#5d6b80">F 9526</text>`;
+ h+=`<rect x="${L}" y="${T}" width="${R-L}" height="${B-T}" fill="transparent" id="hit"/>`;
+ const s=document.getElementById('ch');s.innerHTML=h;
+ s.querySelector('#hit').onclick=e=>{const r=s.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*1300;let b=K[0];K.forEach(k=>{if(Math.abs(X(k)-px)<Math.abs(X(b)-px))b=k});pick(b,e.shiftKey)};
+}
+const modeTag=m=>({ACTIVE:['#1d7a4f','#e3f4ea','开平'],CLOSE_ONLY:['#8a5a00','#fdf3e1','只平'],HALT:['#b42318','#fbeaea','停止'],FLATTEN:['#5d6b80','#eef1f5','平仓中']})[m];
+const tag=m=>{const [c,b,t]=modeTag(m);return `<span class="badge" style="color:${c};background:${b}">${t}</span>`};
+function btn(id){const s=st[id],run=s.m!='HALT';return s.pend?`<span style="color:#b7791f" class="el" data-t0="${s.t0}">待生效</span>`:`<button class="ob ${run?'run':'halt'}" data-id="${id}">${run?'■ 停':'▶ 启'}</button>`}
+const MODES=[['ACTIVE','开平'],['CLOSE_ONLY','只平'],['HALT','停止'],['FLATTEN','平仓']];
+function msel(id){const s=st[id],v=s.pend?s.to:s.m,[c,b]=modeTag(v);return `<select class="ms" data-id="${id}" style="color:${c};background:${b};border-color:${s.pend?'#ba7517':b};padding:1px 2px;font-size:11.5px">${MODES.map(([m,t])=>`<option value="${m}" ${m==v?'selected':''}>${t}</option>`).join('')}</select>`}
+function sig(m,c){const sb=m.b-(c+TH),bb=(c-TH)-m.a;return Math.max(sb,bb)}
+function table(){let h='';K.forEach(k=>{const m=mk[k],c=cen(k),o=off[k]||0,po=prev?(prev[k]||0):null,inS=k>=lo()&&k<=hi();
+ const cls=(inS?'sel ':'')+(o||po?'adj':'');
+ const cb=m.cb>c+TH?'xs':'',ca=m.ca<c-TH?'xb':'',pb=m.pb>c+TH?'xs':'',pa=m.pa<c-TH?'xb':'';
+ const ec=sig({b:m.cb,a:m.ca},c),ep=sig({b:m.pb,a:m.pa},c),chg=po!==null&&Math.abs(po-o)>1e-9;
+ const e=v=>`<span style="color:${v>0?'#16213a':'#8a94a6'}">${fx(v)}</span>`;
+ h+=`<tr class="${cls}"><td style="text-align:left">${btn(k+'C')}</td><td>${msel(k+'C')}</td><td>${st[k+'C'].p||''}</td><td class="${cb}">${m.cb.toFixed(2)}</td><td class="${ca}">${m.ca.toFixed(2)}</td><td>${e(ec)}</td><td class="k" data-k="${k}">${k}</td><td class="c">${c.toFixed(2)} ± ${TH}</td><td><input class="oi" type="number" step="0.1" data-k="${k}" value="${(po!==null?po:o).toFixed(1)}" style="${chg?'border-color:#ba7517;color:#854f0b;background:#fdf3e1':''}"></td><td>${e(ep)}</td><td class="${pb}">${m.pb.toFixed(2)}</td><td class="${pa}">${m.pa.toFixed(2)}</td><td>${st[k+'P'].p||''}</td><td>${msel(k+'P')}</td><td>${btn(k+'P')}</td></tr>`});
+ const tb=document.getElementById('tb');tb.innerHTML=h;
+ tb.querySelectorAll('td.k').forEach(td=>td.onclick=e=>pick(+td.dataset.k,e.shiftKey));
+ tb.querySelectorAll('input.oi').forEach(i=>i.onchange=()=>{const v=Math.max(-3,Math.min(3,+i.value||0));prev=Object.assign({},prev||off);prev[+i.dataset.k]=Math.round(v*10)/10;refresh()});
+ tb.querySelectorAll('button.ob').forEach(b=>b.onclick=()=>setMode(b.dataset.id,st[b.dataset.id].m=='HALT'?'ACTIVE':'HALT'));
+ tb.querySelectorAll('select.ms').forEach(x=>x.onchange=()=>setMode(x.dataset.id,x.value));
+}
+function setMode(id,to){const s=st[id];if(s.pend||to==s.m)return;const n=x=>MODES.find(m=>m[0]==x)[1];s.pend=true;s.to=to;s.t0=Date.now();render();
+ cmd('pl2612'+id.slice(-1)+id.slice(0,-1),`${n(s.m)} → ${n(to)}`,()=>{s.m=to;s.pend=false})}
+setInterval(()=>document.querySelectorAll('.el').forEach(e=>e.textContent=`待生效 ${Math.floor((Date.now()-+e.dataset.t0)/1000)}s`),300);
+function detail(){const k=selA;document.getElementById('selk').textContent=lo()==hi()?k:`${lo()} – ${hi()}`;
+ let h='<table class="diff"><thead><tr><th style="text-align:left">合约</th><th style="text-align:left">模式</th><th>最多手数</th><th>每次手数</th><th>带宽乘数</th><th></th></tr></thead><tbody>';
+ for(const s of 'CP'){const id=k+s,x=st[id];h+=`<tr><td style="text-align:left">pl2612${s}${k}</td><td style="text-align:left"><select><option ${x.m=='ACTIVE'?'selected':''}>ACTIVE 开平</option><option ${x.m=='CLOSE_ONLY'?'selected':''}>CLOSE_ONLY 只平</option><option ${x.m=='HALT'?'selected':''}>HALT 停止</option><option>FLATTEN 立即平仓</option></select></td><td><input class="oi" type="number" value="${x.max}"></td><td><input class="oi" type="number" value="${x.lot}"></td><td><input class="oi" type="number" step="0.1" value="${x.tm.toFixed(1)}"></td><td><button>保存</button></td></tr>`}
+ document.getElementById('det').innerHTML=h+'</tbody></table>';
+ const col=x=>x=='已生效'?'#1d7a4f':x.startsWith('被拒')||x.startsWith('超时')?'#b42318':'#b7791f';
+ document.getElementById('hist').innerHTML=cmds.slice(0,6).map(c=>`<tr><td style="text-align:left">${c.o}</td><td style="text-align:left;font-family:inherit">${c.w}</td><td style="text-align:left">${c.t[0]}</td><td style="text-align:left">${c.t[1]}</td><td style="text-align:left">${c.t[2]}</td><td style="text-align:left;font-family:inherit;color:${col(c.s)}">${c.s}</td></tr>`).join('');
+}
+function diffs(){const el=document.getElementById('df');if(!prev){el.innerHTML='<tr><td colspan="5" style="text-align:center;color:#8a94a6;font-family:inherit">拖动滑杆或改表里的偏移后显示</td></tr>';return}
+ const ch=K.filter(k=>Math.abs((prev[k]||0)-(off[k]||0))>1e-9);
+ el.innerHTML=ch.map(k=>{const m=mk[k],c=cen(k),t=[];if(m.cb>c+TH)t.push('C 卖');if(m.ca<c-TH)t.push('C 买');if(m.pb>c+TH)t.push('P 卖');if(m.pa<c-TH)t.push('P 买');
+  return `<tr><td style="text-align:center">${k}</td><td>${fx(off[k]||0)}</td><td style="color:#854f0b">${fx(prev[k]||0)}</td><td>${c.toFixed(2)}</td><td style="color:${t.length?'#b42318':'#8a94a6'}">${t.join('、')||'无'}</td></tr>`}).join('')||'<tr><td colspan="5" style="text-align:center;color:#8a94a6">没有变化</td></tr>';
+}
+const fS=document.getElementById('f'),tS=document.getElementById('t');K.forEach(k=>{fS.add(new Option(k,k));tS.add(new Option(k,k))});
+function pick(k,ext){if(ext)selB=k;else{selA=k;selB=k}fS.value=lo();tS.value=hi();batch()}
+fS.onchange=()=>{selA=+fS.value;batch()};tS.onchange=()=>{selB=+tS.value;batch()};
+const g=id=>+document.getElementById(id).value;
+function batch(){const lv=g('lv'),sk=g('sk'),cv=g('cv');
+ document.getElementById('lvo').textContent=fx(lv)+' vol';document.getElementById('sko').textContent=fx(sk);document.getElementById('cvo').textContent=fx(cv);
+ if(lv||sk||cv){prev=Object.assign({},off);K.forEach(k=>{if(k<lo()||k>hi())return;const x=Math.log(k/F)/.1;prev[k]=Math.round(((off[k]||0)+lv+sk*x+cv*x*x)*10)/10})}
+ render()}
+function render(){const s=document.getElementById('sum');
+ if(prev){const ch=K.filter(k=>Math.abs((prev[k]||0)-(off[k]||0))>1e-9);const mx=ch.length?Math.max(...ch.map(k=>Math.abs(prev[k]||0))):0;
+  s.innerHTML=`<span style="color:#854f0b">预览中：将改 ${ch.length} 档，最大偏移 ${mx.toFixed(1)} vol${mx>1?'（超过 1 vol，确认时二次确认）':''}</span>`}else s.textContent='未预览';
+ draw();table();diffs();detail()}
+document.getElementById('cancel').onclick=()=>{prev=null;['lv','sk','cv'].forEach(i=>document.getElementById(i).value=0);document.getElementById('err').textContent='';batch()};
+document.getElementById('why').oninput=()=>document.getElementById('err').textContent='';
+document.getElementById('ok').onclick=()=>{const e=document.getElementById('err'),why=document.getElementById('why');
+ if(!prev){e.textContent='先调出预览再确认';return}if(!why.value.trim()){e.textContent='填写原因后再确认';return}
+ const ch=K.filter(k=>Math.abs((prev[k]||0)-(off[k]||0))>1e-9);if(!ch.length){e.textContent='预览没有改动';return}
+ const next={};K.forEach(k=>{if(prev[k])next[k]=prev[k]});const r=++rev;prev=null;why.value='';['lv','sk','cv'].forEach(i=>document.getElementById(i).value=0);
+ const c=document.getElementById('rev'),setC=(t,col)=>{c.textContent=t;c.style.color=col};
+ setC(`微调 rev ${r} · 待生效`,'#fac775');
+ cmd(`中枢 ${ch[0]}${ch.length>1?'–'+ch[ch.length-1]:''}`,`${ch.length} 档偏移 rev ${r}`,()=>{off=next;setC(`${Object.keys(off).length?"微调 "+Object.keys(off).length+" 档":"无微调"} · rev ${r} · 已生效`,'#c4b5fd')});batch()};
+document.getElementById('rsel').onclick=()=>{prev=Object.assign({},prev||off);K.forEach(k=>{if(k>=lo()&&k<=hi())delete prev[k]});render()};
+document.getElementById('rall').onclick=()=>{prev={};render()};
+['lv','sk','cv'].forEach(i=>document.getElementById(i).oninput=batch);
+pick(10400,false);
+</script>
+</body>
+</html>

@@ -40,7 +40,8 @@ for name in \
   t063-option-panel \
   t064-option-panel-center \
   t065-instrument-tick-required \
-  t066-trade-id-per-day; do
+  t066-trade-id-per-day \
+  t067-strategy-leg-controls; do
   psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" \
     -f "$ROOT/tools/db/migrate-$name.sql" >/dev/null
 done
