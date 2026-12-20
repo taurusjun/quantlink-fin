@@ -158,6 +158,9 @@ final class VolRevEngine {
     private final Set<String> unknown = new HashSet<>();
     private final Map<Long, Pending> pending = new HashMap<>();
     private long nextLotId = 1;
+    /** The controls in force (docs/architecture/33 §3) and the contracts the last revision could not take. */
+    private LegControl.Controls controls = LegControl.Controls.NONE;
+    private List<Rejection> rejected = List.of();
     private boolean openBlocked;
     private boolean lossLatched;
     /** The latest clock any input carried: fills are handled on it, not on the wall clock. */
@@ -214,6 +217,32 @@ final class VolRevEngine {
         for (VolRevConfig.Chain chain : next.chains()) {
             OptionManager known = managers.get(chain.underlying());
             if (known != null) known.mode = chain.mode();
+        }
+    }
+
+    /**
+     * A new revision of the per-contract controls. A contract that is not an option of a
+     * configured chain is rejected and reported; the rest of the revision applies.
+     */
+    void onLegControls(LegControl.Controls next) {
+        if (next == null || next.revision() == controls.revision()) return;
+        Map<String, LegControl> accepted = new LinkedHashMap<>();
+        List<Rejection> rejections = new ArrayList<>();
+        for (Map.Entry<String, LegControl> entry : next.byInstrument().entrySet()) {
+            String id = entry.getKey();
+            OptionManager manager = managerOf(id);
+            if (manager == null || id.equals(manager.spec().underlying())) {
+                rejections.add(new Rejection(next.revision(), id, "not an option of a configured chain"));
+                continue;
+            }
+            accepted.put(id, entry.getValue());
+        }
+        controls = new LegControl.Controls(next.revision(), accepted);
+        rejected = List.copyOf(rejections);
+        for (OptionManager manager : managers.values()) manager.applyControls(controls, nowMs);
+        for (Rejection rejection : rejections) {
+            alerts.alert("VOLREV_CONTROL_REJECTED", rejection.instrumentId(), "control revision "
+                + rejection.revision() + ": " + rejection.reason());
         }
     }
 
@@ -316,6 +345,33 @@ final class VolRevEngine {
         return lossLatched;
     }
 
+    /** A contract of a control revision the strategy could not take. */
+    record Rejection(long revision, String instrumentId, String reason) {
+    }
+
+    /** One sub-strategy as the desk shows it; excess is over the entry band, null before a frame. */
+    record LegStatus(String instrumentId, String underlying, boolean call, double strike, String mode,
+                     int position, boolean pending, Double excessBuy, Double excessSell, String block) {
+    }
+
+    /** The receipt the runner sends: the revision applied, what it rejected, and every shown sub-strategy. */
+    record ControlStatus(long appliedRevision, List<Rejection> rejected, List<LegStatus> legs) {
+    }
+
+    ControlStatus controlStatus(long nowMs) {
+        List<LegStatus> legs = new ArrayList<>();
+        for (OptionManager manager : managers.values()) manager.legStatuses(legs, nowMs);
+        return new ControlStatus(controls.revision(), rejected, legs);
+    }
+
+    long controlRevision() {
+        return controls.revision();
+    }
+
+    LegControl.Controls controls() {
+        return controls;
+    }
+
     // ------------------------------------------------------------------ state
 
     record LotState(long id, String code, boolean call, double strike, int side, int qty, double entryPx,
@@ -327,14 +383,19 @@ final class VolRevEngine {
                       List<String> disarmedBuy, List<String> disarmedSell) {
     }
 
-    record State(int version, long nextLotId, boolean lossLatched, List<ChainState> chains) {
-        static final int VERSION = 1;
+    /**
+     * @param controlRevision the control revision in force, restored before any trading so a
+     *                        control plane that cannot be reached never means "no controls"
+     */
+    record State(int version, long nextLotId, boolean lossLatched, List<ChainState> chains,
+                 long controlRevision, Map<String, LegControl> controls) {
+        static final int VERSION = 2;
     }
 
     State snapshot() {
         List<ChainState> out = new ArrayList<>();
         for (OptionManager manager : managers.values()) out.add(manager.snapshot());
-        return new State(State.VERSION, nextLotId, lossLatched, out);
+        return new State(State.VERSION, nextLotId, lossLatched, out, controls.revision(), controls.byInstrument());
     }
 
     void restore(State state) {
@@ -345,6 +406,9 @@ final class VolRevEngine {
         }
         nextLotId = Math.max(nextLotId, state.nextLotId());
         lossLatched = state.lossLatched();
+        // controls first: the sub-strategies the lots recreate take theirs as they are created
+        onLegControls(new LegControl.Controls(state.controlRevision(),
+            state.controls() == null ? Map.of() : state.controls()));
         for (ChainState saved : state.chains()) {
             OptionManager manager = managers.get(saved.underlying());
             if (manager == null) {
@@ -399,11 +463,18 @@ final class VolRevEngine {
      */
     int entryQty(OptionQuotingStrategy leg) {
         if (leg.pendingEntry != 0) return 0;
+        Integer lotQty = leg.control.lotQty();
+        return Math.min(lotQty != null ? lotQty : config.lotQty(), entryRoom(leg));
+    }
+
+    /** Lots the contract may still add: its own limit (the control's, else the version's) and the strategy's. */
+    int entryRoom(OptionQuotingStrategy leg) {
         int total = 0;
         for (OptionManager manager : managers.values()) total += manager.heldLots();
         for (Pending order : pending.values()) if (order.kind == Kind.ENTRY) total += order.qty - order.filled;
-        int room = Math.min(config.maxLotsPerContract() - leg.lotQty(), config.maxLotsTotal() - total);
-        return Math.min(config.lotQty(), room);
+        Integer maxLots = leg.control.maxLots();
+        int perContract = maxLots != null ? maxLots : config.maxLotsPerContract();
+        return Math.min(perContract - leg.lotQty(), config.maxLotsTotal() - total);
     }
 
     /**

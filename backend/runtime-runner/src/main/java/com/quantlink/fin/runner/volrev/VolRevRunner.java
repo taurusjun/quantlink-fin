@@ -73,6 +73,9 @@ public final class VolRevRunner {
     private final BlockingQueue<Runnable> events = new LinkedBlockingQueue<>();
     private final ConcurrentLinkedQueue<String[]> alerts = new ConcurrentLinkedQueue<>();
     private final AtomicReference<VolRevEngine.State> latestState = new AtomicReference<>();
+    private final AtomicReference<VolRevEngine.ControlStatus> latestControls = new AtomicReference<>();
+    /** The control revision last handed to the strategy thread; the state file's at start. */
+    private volatile long fetchedControlRevision;
     private final Path stateFile;
     private final List<ChainCenter> centers = new ArrayList<>();
     private final Map<String, LocalDate> anchored = new HashMap<>();
@@ -140,6 +143,7 @@ public final class VolRevRunner {
         }, (code, instrument, message) -> alerts.add(new String[] {code, instrument, message}));
         VolRevEngine.State saved = loadState();
         engine.restore(saved);
+        fetchedControlRevision = engine.controlRevision();
         aeronGateway.addExecutionListener(new AeronOrderGateway.ExecutionListener() {
             @Override
             public void onOrderUpdate(OrderUpdateEnvelope update) {
@@ -207,6 +211,7 @@ public final class VolRevRunner {
                 if (now >= nextPublish) {
                     nextPublish = now + PUBLISH_MS;
                     publish(now);
+                    latestControls.set(engine.controlStatus(now));
                 }
                 if (now >= nextSnapshot) {
                     nextSnapshot = now + SNAPSHOT_MS;
@@ -263,7 +268,9 @@ public final class VolRevRunner {
                     boolean active = "ACTIVE".equals(client.deploymentState().status());
                     boolean block = reconcileBlocked || !active;
                     events.add(() -> engine.blockOpens(block));
+                    fetchLegControls();
                 }
+                reportLegControls();
                 fetchAnchors(now);
                 String[] alert;
                 while ((alert = alerts.poll()) != null) sendAlert(alert);
@@ -362,6 +369,41 @@ public final class VolRevRunner {
         } catch (Exception ex) {
             log.error("[volrev] config reload failed; keeping version {}", loadedVersion, ex);
         }
+    }
+
+    /**
+     * The controls in force. The database is the source: any revision other than the one last
+     * fetched is handed over, so a rebuilt control plane that starts again from 1 still applies.
+     * Unreachable: the strategy keeps what it has (never falls back to the defaults).
+     */
+    private void fetchLegControls() {
+        try {
+            LegControl.Controls next = LegControl.Controls.parse(JSON.readTree(client.legControls()));
+            if (next.revision() == fetchedControlRevision) return;
+            fetchedControlRevision = next.revision();
+            events.add(() -> engine.onLegControls(next));
+            log.info("[volrev] leg controls revision {} fetched: {}", next.revision(), next.byInstrument().keySet());
+        } catch (Exception ex) {
+            log.error("[volrev] leg controls not fetched; keeping revision {}", fetchedControlRevision, ex);
+        }
+    }
+
+    /** Which revision was fetched and applied, what was rejected, and the status of every shown contract. */
+    private void reportLegControls() throws Exception {
+        VolRevEngine.ControlStatus status = latestControls.get();
+        if (status == null) return;
+        Map<String, Object> receipt = new LinkedHashMap<>();
+        receipt.put("strategyId", strategyId);
+        receipt.put("orsId", config.orsId());
+        List<String> chains = new ArrayList<>();
+        for (ChainCenter center : centers) chains.add(center.underlying());
+        receipt.put("chains", chains);
+        // the strategy thread may not have taken the newest fetch yet: never report applied ahead of fetched
+        receipt.put("fetchedRevision", Math.max(fetchedControlRevision, status.appliedRevision()));
+        receipt.put("appliedRevision", status.appliedRevision());
+        receipt.put("rejected", status.rejected());
+        receipt.put("legs", status.legs());
+        client.ackLegControls(JSON.writeValueAsString(receipt));
     }
 
     /** Once per trading day and chain: the futures' previous settlement price from the depth snapshot. */

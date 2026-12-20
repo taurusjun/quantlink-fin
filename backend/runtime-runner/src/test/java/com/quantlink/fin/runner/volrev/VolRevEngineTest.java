@@ -16,6 +16,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -344,5 +345,128 @@ class VolRevEngineTest {
         cheapCall(breakEnd + 1_000);
         timer(breakEnd + 1_000);
         assertEquals(CALL, matcher.fills().get(0).instrumentId());
+    }
+
+    // ------------------------------------------------------------------ per-contract controls (doc 33 §3)
+
+    private static LegControl.Controls controls(long revision, String id, LegControl control) {
+        return new LegControl.Controls(revision, Map.of(id, control));
+    }
+
+    private static LegControl control(LegControl.Mode mode) {
+        return new LegControl(mode, null, null, 1.0);
+    }
+
+    @Test
+    void haltedContractDoesNotOpenAndReportsWhy() {
+        engine.onLegControls(controls(1, CALL, control(LegControl.Mode.HALT)));
+        cheapCall(t0);
+        timer(t0);
+        assertTrue(matcher.fills().isEmpty());
+        VolRevEngine.ControlStatus status = engine.controlStatus(t0);
+        assertEquals(1, status.appliedRevision());
+        VolRevEngine.LegStatus leg = status.legs().stream().filter(row -> row.instrumentId().equals(CALL))
+            .findFirst().orElseThrow();
+        assertEquals("HALT", leg.mode());
+        assertEquals("HALTED", leg.block());
+        // the frame still measured the deviation, so the desk sees why it would have traded
+        assertTrue(leg.excessBuy() != null && leg.excessBuy() > 0, String.valueOf(leg.excessBuy()));
+    }
+
+    @Test
+    void haltStopsExitsButTheLotsStayHedged() {
+        cheapCall(t0);
+        timer(t0);
+        assertEquals(-1, engine.positions().get(FUT));
+        engine.onLegControls(controls(1, CALL, control(LegControl.Mode.HALT)));
+        long later = t0 + 31_000;
+        quote(FUT, F - 1, F + 1, later);
+        quote(CALL, px(0.26), px(0.27), later);
+        timer(later);
+        // reverted, but halted: no exit, and the futures hedge stays on
+        assertEquals(2, engine.positions().get(CALL));
+        assertEquals(-1, engine.positions().get(FUT));
+        // back to ACTIVE: the next check closes it
+        engine.onLegControls(new LegControl.Controls(2, Map.of()));
+        timer(later + 31_000);
+        assertFalse(engine.positions().containsKey(CALL), engine.positions().toString());
+    }
+
+    @Test
+    void closeOnlyClosesButDoesNotOpen() {
+        cheapCall(t0);
+        timer(t0);
+        engine.onLegControls(controls(1, CALL, control(LegControl.Mode.CLOSE_ONLY)));
+        long later = t0 + 31_000;
+        quote(FUT, F - 1, F + 1, later);
+        quote(CALL, px(0.26), px(0.27), later);
+        timer(later);
+        assertFalse(engine.positions().containsKey(CALL), engine.positions().toString());
+        // cheap again: the gate re-armed on the way up, but CLOSE_ONLY opens nothing
+        int fills = matcher.fills().size();
+        quote(CALL, px(0.19), px(0.20), later + 1_000);
+        timer(later + 1_000);
+        assertEquals(fills, matcher.fills().size());
+    }
+
+    @Test
+    void flattenClosesAtTheOppositePriceWithoutWaitingForReversion() {
+        cheapCall(t0);
+        timer(t0);
+        engine.onLegControls(controls(1, CALL, control(LegControl.Mode.FLATTEN)));
+        matcher.drain(engine);
+        // still cheap (no reversion): FLATTEN sells at the bid anyway
+        assertFalse(engine.positions().containsKey(CALL), engine.positions().toString());
+        CrossMatcher.Fill exit = matcher.fills().get(2);
+        assertEquals(Side.SELL, exit.side());
+        assertEquals(px(0.19), exit.price());
+        assertEquals("CLOSE", exit.offset());
+        assertEquals("FLATTENED", engine.controlStatus(t0 + 1).legs().stream()
+            .filter(row -> row.instrumentId().equals(CALL)).findFirst().orElseThrow().block());
+    }
+
+    @Test
+    void contractLotsOverrideTheVersion() {
+        engine.onLegControls(controls(1, CALL, new LegControl(LegControl.Mode.ACTIVE, 1, 1, 1.0)));
+        cheapCall(t0);
+        timer(t0);
+        assertEquals(1, engine.positions().get(CALL));
+        assertEquals("LOTS_FULL", engine.controlStatus(t0).legs().stream()
+            .filter(row -> row.instrumentId().equals(CALL)).findFirst().orElseThrow().block());
+    }
+
+    @Test
+    void aWiderBandNeedsALargerDeviation() {
+        engine.onLegControls(controls(1, CALL, new LegControl(LegControl.Mode.ACTIVE, null, null, 50.0)));
+        cheapCall(t0);
+        timer(t0);
+        assertTrue(matcher.fills().isEmpty());
+    }
+
+    @Test
+    void aContractOutsideTheChainsIsRejectedAndTheRestApplies() {
+        engine.onLegControls(new LegControl.Controls(3, Map.of(
+            "au2702C600", control(LegControl.Mode.HALT), CALL, control(LegControl.Mode.HALT))));
+        VolRevEngine.ControlStatus status = engine.controlStatus(t0);
+        assertEquals(3, status.appliedRevision());
+        assertEquals(1, status.rejected().size());
+        assertEquals("au2702C600", status.rejected().get(0).instrumentId());
+        assertTrue(alerts.contains("VOLREV_CONTROL_REJECTED"), alerts.toString());
+        cheapCall(t0);
+        timer(t0);
+        assertTrue(matcher.fills().isEmpty());
+    }
+
+    @Test
+    void controlsSurviveARestart() {
+        engine.onLegControls(controls(4, CALL, control(LegControl.Mode.HALT)));
+        VolRevEngine.State state = engine.snapshot();
+        VolRevEngine restarted = engine("\"lotQty\":2,\"maxLotsPerContract\":2,\"warmupTicks\":0,\"maxLoss\":100");
+        restarted.restore(state);
+        engine = restarted;
+        assertEquals(4, engine.controlRevision());
+        cheapCall(t0);
+        timer(t0);
+        assertTrue(matcher.fills().isEmpty());
     }
 }

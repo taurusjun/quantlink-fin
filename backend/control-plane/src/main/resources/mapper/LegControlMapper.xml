@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.LegControlMapper">
+
+    <select id="nextRevision" resultType="long" flushCache="true" useCache="false">
+        INSERT INTO strategy_leg_control_state (strategy_id, revision)
+        VALUES (#{strategyId}, 1)
+        ON CONFLICT (strategy_id) DO UPDATE SET revision = strategy_leg_control_state.revision + 1
+        RETURNING revision
+    </select>
+
+    <select id="findState" resultType="java.util.Map">
+        SELECT strategy_id, revision, fetched_revision, applied_revision, ors_id,
+               array_to_string(chains, ',') AS chains, legs::text AS legs, reported_at
+        FROM strategy_leg_control_state
+        WHERE strategy_id = #{strategyId}
+    </select>
+
+    <select id="listControls" resultType="java.util.Map">
+        SELECT instrument_id, mode, max_lots, lot_qty, theta_mult, revision, reason, operator, updated_at
+        FROM strategy_leg_controls
+        WHERE strategy_id = #{strategyId}
+        ORDER BY instrument_id
+    </select>
+
+    <select id="findControl" resultType="java.util.Map">
+        SELECT instrument_id, mode, max_lots, lot_qty, theta_mult, revision
+        FROM strategy_leg_controls
+        WHERE strategy_id = #{strategyId} AND instrument_id = #{instrumentId}
+    </select>
+
+    <insert id="upsertControl">
+        INSERT INTO strategy_leg_controls
+            (strategy_id, instrument_id, mode, max_lots, lot_qty, theta_mult, revision, reason, operator, updated_at)
+        VALUES (#{strategyId}, #{instrumentId}, #{mode}, #{maxLots}, #{lotQty}, #{thetaMult}, #{revision},
+                #{reason}, #{operator}, now())
+        ON CONFLICT (strategy_id, instrument_id) DO UPDATE SET
+            mode = EXCLUDED.mode,
+            max_lots = EXCLUDED.max_lots,
+            lot_qty = EXCLUDED.lot_qty,
+            theta_mult = EXCLUDED.theta_mult,
+            revision = EXCLUDED.revision,
+            reason = EXCLUDED.reason,
+            operator = EXCLUDED.operator,
+            updated_at = now()
+    </insert>
+
+    <insert id="insertHistory">
+        INSERT INTO strategy_leg_control_history
+            (strategy_id, revision, instrument_id, before_value, after_value, reason, operator, request_id)
+        VALUES (#{strategyId}, #{revision}, #{instrumentId}, #{beforeValue}::jsonb, #{afterValue}::jsonb,
+                #{reason}, #{operator}, #{requestId})
+    </insert>
+
+    <select id="history" resultType="java.util.Map">
+        SELECT id, revision, instrument_id, before_value::text AS before_value, after_value::text AS after_value,
+               reason, operator, request_id, submitted_at, received_at, applied_at, rejected_reason, timeout_at
+        FROM strategy_leg_control_history
+        WHERE strategy_id = #{strategyId}
+        <if test="instrumentId != null">AND instrument_id = #{instrumentId}</if>
+        ORDER BY revision DESC, instrument_id
+        LIMIT #{limit}
+    </select>
+
+    <!-- Revisions only move forward: a late receipt never rolls the state back. -->
+    <update id="report">
+        INSERT INTO strategy_leg_control_state
+            (strategy_id, fetched_revision, applied_revision, ors_id, chains, legs, reported_at)
+        VALUES (#{strategyId}, #{fetchedRevision}, #{appliedRevision}, #{orsId},
+                string_to_array(#{chains}, ','), #{legs}::jsonb, now())
+        ON CONFLICT (strategy_id) DO UPDATE SET
+            fetched_revision = GREATEST(strategy_leg_control_state.fetched_revision, EXCLUDED.fetched_revision),
+            applied_revision = GREATEST(strategy_leg_control_state.applied_revision, EXCLUDED.applied_revision),
+            ors_id = EXCLUDED.ors_id,
+            chains = EXCLUDED.chains,
+            legs = EXCLUDED.legs,
+            reported_at = now()
+    </update>
+
+    <update id="markReceived">
+        UPDATE strategy_leg_control_history SET received_at = now()
+        WHERE strategy_id = #{strategyId} AND revision &lt;= #{revision} AND received_at IS NULL
+    </update>
+
+    <update id="markApplied">
+        UPDATE strategy_leg_control_history
+        SET applied_at = now(), received_at = COALESCE(received_at, now())
+        WHERE strategy_id = #{strategyId} AND revision &lt;= #{revision}
+          AND applied_at IS NULL AND rejected_reason IS NULL
+    </update>
+
+    <update id="markRejected">
+        UPDATE strategy_leg_control_history
+        SET rejected_reason = #{reason}, received_at = COALESCE(received_at, now())
+        WHERE strategy_id = #{strategyId} AND revision = #{revision} AND instrument_id = #{instrumentId}
+          AND applied_at IS NULL AND rejected_reason IS NULL
+    </update>
+
+    <select id="overdue" resultType="java.util.Map">
+        SELECT h.id, h.strategy_id, h.revision, h.instrument_id, s.ors_id
+        FROM strategy_leg_control_history h
+        LEFT JOIN strategy_leg_control_state s ON s.strategy_id = h.strategy_id
+        WHERE h.applied_at IS NULL AND h.rejected_reason IS NULL AND h.timeout_at IS NULL
+          AND h.submitted_at &lt; now() - make_interval(secs => #{seconds})
+        ORDER BY h.id
+    </select>
+
+    <update id="markTimeout">
+        UPDATE strategy_leg_control_history SET timeout_at = now() WHERE id = #{id}
+    </update>
+
+    <select id="statesOfChain" resultType="java.util.Map">
+        SELECT strategy_id, revision, fetched_revision, applied_revision, reported_at
+        FROM strategy_leg_control_state
+        WHERE #{chain} = ANY (chains)
+        ORDER BY strategy_id
+    </select>
+</mapper>

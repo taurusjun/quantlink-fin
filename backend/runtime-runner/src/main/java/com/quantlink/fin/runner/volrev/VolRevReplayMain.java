@@ -13,8 +13,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,7 +33,13 @@ import java.util.Map;
  * VolRevReplayMain --csv build/replay/pl2612_volrev.csv --multiplier 20 --out build/replay/volrev-pl2612
  *     [--config volrev.json] [--option-fee 1] [--futures-fee 3] [--trade-from 20261016] [--center-dir dir]
  *     [--centre-csv research_centre.csv]   (parity mode: the research's own centre frames)
+ *     [--leg-controls controls.json]       (per-contract controls taking effect at given times)
  * </pre>
+ *
+ * <p>{@code --leg-controls} is a JSON array of revisions as the control plane serves them, each
+ * with the local time it takes effect: {@code [{"at":"2026-10-20T10:00:00","revision":1,
+ * "controls":[{"instrumentId":"PL612P8800","mode":"HALT"}]}]}. A revision lists every
+ * controlled contract; the ones it leaves out go back to the default.</p>
  *
  * <p>The futures quote is the export's forward plus and minus half a futures
  * tick: the research hedges at the forward with half a tick of slippage.</p>
@@ -63,7 +71,9 @@ public final class VolRevReplayMain {
             ? CenterStore.files(Path.of(options.get("center-dir"))) : CenterStore.none();
         ResearchCentre research = options.containsKey("centre-csv")
             ? ResearchCentre.read(Path.of(options.get("centre-csv"))) : null;
-        Result result = run(csv, multiplier, optionFee, futuresFee, tradeFrom, configText, store, research);
+        List<TimedControls> controls = options.containsKey("leg-controls")
+            ? readControls(Path.of(options.get("leg-controls"))) : List.of();
+        Result result = run(csv, multiplier, optionFee, futuresFee, tradeFrom, configText, store, research, controls);
         write(out, result);
         VolRevEngine.Totals totals = result.totals();
         System.out.printf(Locale.ROOT, "centre views=%d warm from %s%n", result.centreViews(), result.firstWarm());
@@ -76,8 +86,23 @@ public final class VolRevReplayMain {
      * @param tradeFrom first trading day new positions may open (yyyymmdd), 0 for any: the research
      *                  only trades after its segment's warm-up days
      */
+    /** A control revision and the epoch millisecond it takes effect. */
+    record TimedControls(long atMs, LegControl.Controls controls) {
+    }
+
+    static List<TimedControls> readControls(Path file) throws IOException {
+        List<TimedControls> out = new ArrayList<>();
+        for (JsonNode entry : JSON.readTree(file.toFile())) {
+            long at = LocalDateTime.parse(entry.path("at").asText()).atZone(VolRevEngine.ZONE).toInstant().toEpochMilli();
+            out.add(new TimedControls(at, LegControl.Controls.parse(entry)));
+        }
+        out.sort(Comparator.comparingLong(TimedControls::atMs));
+        return out;
+    }
+
     static Result run(Path csv, double multiplier, double optionFee, double futuresFee, int tradeFrom,
-                      String configText, CenterStore store, ResearchCentre research) throws IOException {
+                      String configText, CenterStore store, ResearchCentre research,
+                      List<TimedControls> controls) throws IOException {
         ReplayExport export = ReplayExport.read(csv);
         JsonNode meta = JSON.readTree(csv.resolveSibling(csv.getFileName() + ".meta.json").toFile());
         // the futures code as the options name it (PL612 for PL612C8700), not the research's chain id
@@ -109,7 +134,12 @@ public final class VolRevReplayMain {
         long frame = Long.MIN_VALUE;
         long frameTs = 0;
         int fillsAtDayStart = 0;
+        int nextControl = 0;
         for (ReplayExport.Row row : export.rows()) {
+            while (nextControl < controls.size() && controls.get(nextControl).atMs() <= row.ts()) {
+                engine.onLegControls(controls.get(nextControl++).controls());
+                matcher.drain(engine);
+            }
             if (row.frame() != frame) {
                 if (frame != Long.MIN_VALUE) {
                     engine.onTimer(frameTs);

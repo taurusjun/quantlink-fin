@@ -77,7 +77,42 @@ final class OptionManager {
 
     /** The option sub-strategy of {@code term}, created on first sight. */
     OptionQuotingStrategy leg(VolRevEngine.OptionTerm term) {
-        return legs.computeIfAbsent(term.id(), id -> new OptionQuotingStrategy(this, term));
+        return legs.computeIfAbsent(term.id(), id -> {
+            OptionQuotingStrategy leg = new OptionQuotingStrategy(this, term);
+            leg.control = engine.controls().of(id);
+            return leg;
+        });
+    }
+
+    /** A new revision of the controls: every sub-strategy takes its own, unlisted ones the default. */
+    void applyControls(LegControl.Controls controls, long nowMs) {
+        for (OptionQuotingStrategy leg : legs.values()) leg.setControl(controls.of(leg.code()), nowMs);
+    }
+
+    /**
+     * Status of the sub-strategies the desk shows: quoted this session, holding, or
+     * under a control other than the default; by strike, calls first.
+     */
+    void legStatuses(List<VolRevEngine.LegStatus> out, long nowMs) {
+        List<OptionQuotingStrategy> shown = new ArrayList<>();
+        for (OptionQuotingStrategy leg : legs.values()) {
+            if (quoted.containsKey(leg.code()) || !leg.lots.isEmpty() || leg.control != LegControl.DEFAULT) {
+                shown.add(leg);
+            }
+        }
+        shown.sort((a, b) -> a.term.strike() != b.term.strike() ? Double.compare(a.term.strike(), b.term.strike())
+            : Boolean.compare(b.term.call(), a.term.call()));
+        for (OptionQuotingStrategy leg : shown) {
+            boolean pending = leg.pendingEntry != 0;
+            for (OptionQuotingStrategy.Lot lot : leg.lots) pending |= lot.pendingOrder != 0;
+            out.add(new VolRevEngine.LegStatus(leg.code(), spec.underlying(), leg.term.call(), leg.term.strike(),
+                leg.control.mode().name(), leg.netpos(), pending, finite(leg.lastExcessBuy),
+                finite(leg.lastExcessSell), leg.block(nowMs)));
+        }
+    }
+
+    private static Double finite(double value) {
+        return Double.isFinite(value) ? value : null;
     }
 
     void holding(OptionQuotingStrategy leg) {

@@ -63,6 +63,11 @@ final class OptionQuotingStrategy {
     final List<Lot> lots = new ArrayList<>();
     /** IV of the latest mid while a lot is held, NaN otherwise: the delta is taken at it. */
     double markIv = Double.NaN;
+    /** The trader's control of this contract (docs/architecture/33 §3). */
+    LegControl control = LegControl.DEFAULT;
+    /** The latest frame's excess over the entry band on each side, NaN before one: reported, not traded on. */
+    double lastExcessBuy = Double.NaN;
+    double lastExcessSell = Double.NaN;
 
     OptionQuotingStrategy(OptionManager manager, VolRevEngine.OptionTerm term) {
         this.manager = manager;
@@ -112,7 +117,12 @@ final class OptionQuotingStrategy {
         boolean held = !lots.isEmpty();
         if (held) refreshMarkIv(nowMs);
         if (!manager.live(nowMs)) return false;
-        if (held) {
+        if (control.mode() == LegControl.Mode.FLATTEN) {
+            retrySide = 0;
+            flatten();
+            return true;
+        }
+        if (held && control.exits()) {
             for (Lot lot : List.copyOf(lots)) {
                 if (lot.pendingOrder != 0) continue;
                 if (lot.retryExit) {
@@ -146,10 +156,12 @@ final class OptionQuotingStrategy {
     /** The frame's verdict on this contract: excess over the band on each side, through the gates. */
     void signal(double lnk, double ivBid, double ivAsk, double tau, long nowMs, boolean opens) {
         double cen = CenterBand.centerAt(manager.view().center(), lnk);
-        double theta = manager.theta(tau, lnk, robustHs);
+        double theta = manager.theta(tau, lnk, robustHs) * control.thetaMult();
         if (!Double.isFinite(cen) || !Double.isFinite(theta)) return;
         double excBuy = (cen - ivAsk) - theta;
         double excSell = (ivBid - cen) - theta;
+        lastExcessBuy = excBuy;
+        lastExcessSell = excSell;
         if (crossBuy(excBuy, theta)) entry(+1, nowMs, opens, ivAsk);
         if (crossSell(excSell, theta)) entry(-1, nowMs, opens, ivBid);
     }
@@ -183,7 +195,7 @@ final class OptionQuotingStrategy {
     }
 
     private void entry(int side, long nowMs, boolean opens, double iv) {
-        if (!opens) return;
+        if (!opens || !control.opens()) return;
         if (quote == null || !manager.inPool(term.strike())) return;
         if (nowMs - quote.atMs() > manager.config().maxQuoteAgeMs()) return;
         int qty = manager.engine().entryQty(this);
@@ -209,7 +221,7 @@ final class OptionQuotingStrategy {
         if (!CenterBand.inRange(lnk)) return;
         double hs = Double.isFinite(robustHs) ? robustHs : 0.5 * (ivAsk - ivBid);
         double cen = CenterBand.centerAt(manager.view().center(), lnk);
-        double theta = manager.theta(tau, lnk, hs);
+        double theta = manager.theta(tau, lnk, hs) * control.thetaMult();
         double excess = side > 0 ? (cen - ivAsk) - theta : (ivBid - cen) - theta;
         if (excess > manager.config().minExcess()) entry(side, nowMs, true, side > 0 ? ivAsk : ivBid);
     }
@@ -243,6 +255,11 @@ final class OptionQuotingStrategy {
         // keep the lot's own 30 s grid (research schedules check events at fixed offsets)
         long every = Math.max(1, manager.config().checkEveryMs());
         lot.nextCheckMs += ((nowMs - lot.nextCheckMs) / every + 1) * every;
+        if (control.mode() == LegControl.Mode.FLATTEN) {
+            flatten();
+            return;
+        }
+        if (!control.exits()) return;
         if (quote != null && manager.inPool(lot.strike) && manager.tooWide(quote)) {
             lot.awaitQuote = true;
         } else if (exitDue(lot, nowMs)) {
@@ -281,6 +298,50 @@ final class OptionQuotingStrategy {
         long id = manager.engine().send(manager, this, VolRevEngine.Kind.EXIT, lot.code, -lot.side, lot.qty,
             VolRevEngine.offset(netpos(), -lot.side), price, lot, Double.NaN);
         if (id > 0) lot.pendingOrder = id;
+    }
+
+    /**
+     * A new control. FLATTEN closes at once when the book allows; HALT and
+     * CLOSE_ONLY take effect on the next decision. Orders in flight are FAK and
+     * end by themselves: nothing is cancelled.
+     */
+    void setControl(LegControl next, long nowMs) {
+        control = next;
+        if (next.mode() == LegControl.Mode.FLATTEN && nowMs != Long.MIN_VALUE && manager.live(nowMs)) flatten();
+    }
+
+    /** FLATTEN: every lot not already closing goes at the opposite price, on an acceptable book. */
+    private void flatten() {
+        if (lots.isEmpty() || quote == null || manager.tooWide(quote) || manager.expired()) return;
+        for (Lot lot : List.copyOf(lots)) {
+            if (lot.pendingOrder == 0) sendExit(lot);
+        }
+    }
+
+    /**
+     * Why this contract would not open now, as a code the desk labels; empty when nothing
+     * holds it back (it opens once the excess crosses the band).
+     */
+    String block(long nowMs) {
+        switch (control.mode()) {
+            case HALT -> {
+                return "HALTED";
+            }
+            case FLATTEN -> {
+                return lots.isEmpty() ? "FLATTENED" : "FLATTENING";
+            }
+            case CLOSE_ONLY -> {
+                return "CLOSE_ONLY";
+            }
+            default -> {
+            }
+        }
+        if (!manager.live(nowMs)) return "NOT_LIVE";
+        if (!manager.opensAllowed()) return "OPENS_BLOCKED";
+        if (!manager.viewUsable()) return "NO_CENTRE";
+        if (!manager.inPool(term.strike())) return "OUT_OF_POOL";
+        if (manager.engine().entryRoom(this) <= 0) return "LOTS_FULL";
+        return "";
     }
 
     void applyExit(VolRevEngine.Pending order, double price, int fill) {

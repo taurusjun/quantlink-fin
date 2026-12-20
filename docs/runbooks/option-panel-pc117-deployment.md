@@ -68,7 +68,7 @@ cd web && npx vite build && cd ..
 
 ---
 
-## 3. 数据库迁移（t064、t065、t066）
+## 3. 数据库迁移（t064–t067）
 
 便携 PG 先起来（见 environments 文档 §6 第 1 步），然后：
 
@@ -82,14 +82,16 @@ $PSQL $DB -c "select count(*) from instruments where tick_size is null or tick_s
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t064-option-panel-center.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t065-instrument-tick-required.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t066-trade-id-per-day.sql
+$PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t067-strategy-leg-controls.sql
 
 # 验收
 $PSQL $DB -c "\d option_panel_center_state"
 $PSQL $DB -c "select conname from pg_constraint where conname = 'instruments_tick_size_positive'"
 $PSQL $DB -c "select indexname from pg_indexes where indexname = 'uq_trades_trade_id'"   # 应为 0 行
+$PSQL $DB -c "\dt strategy_leg_control*"   # 应为 3 张表
 ```
 
-三个迁移都可以重复执行。第一条查询不是 0 时，先把那些行的 `tick_size` 改成
+四个迁移都可以重复执行。第一条查询不是 0 时，先把那些行的 `tick_size` 改成
 正确值再执行 t065。
 
 > 便携 PG 的数据目录在 `%LOCALAPPDATA%\Temp` 下，12-11 关机时损坏过一次。

@@ -329,6 +329,27 @@ public final class ControlPlaneClient {
         }
     }
 
+    /** The per-contract controls in force for this strategy (docs/architecture/33 §3); state thread only. */
+    public String legControls() throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/strategies/" + encode(config.strategyId()) + "/leg-controls");
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("leg controls HTTP " + response.statusCode() + ": " + response.body());
+        }
+        return response.body();
+    }
+
+    /** The strategy's receipt of its controls and its per-contract status; a failed post is retried next time. */
+    public boolean ackLegControls(String json) {
+        try {
+            HttpResponse<String> response = post("/api/v1/strategy-runtime/leg-controls/ack", json);
+            if (response.statusCode() >= 200 && response.statusCode() < 300) return true;
+            log.error("[volrev] leg-control receipt HTTP {}: {}", response.statusCode(), response.body());
+        } catch (Exception ex) {
+            log.error("[volrev] leg-control receipt failed: {}", ex.toString());
+        }
+        return false;
+    }
+
     /** Publishes one option-panel chain snapshot; a failed post loses one update, not the panel. */
     public boolean publishOptionPanel(String json) {
         try {
