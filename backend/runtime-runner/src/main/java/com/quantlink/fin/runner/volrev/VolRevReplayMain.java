@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.quantlink.fin.runner.centre.CentreAdjustment;
+import com.quantlink.fin.runner.centre.CentreFrame;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.quantlink.fin.runner.panel.CenterStore;
@@ -212,16 +213,21 @@ public final class VolRevReplayMain {
                 if (research == null) {
                     // the service publishes every minute; the strategy hears it whether or not the centre moved
                     centre.runCenter(frameTs);
-                    view = centre.centreFrames(frameTs, ++seq).get(0).view();
-                    engine.onCentreFrame(underlying, view, frameTs);
+                    CentreFrame published = centre.centreFrames(frameTs, ++seq).get(0);
+                    view = published.view();
+                    engine.onCentreFrame(underlying, view, new VolRevEngine.CentreUse(underlying,
+                        published.adjustRevision(), published.seq(), frameTs), frameTs);
                     if (view != null && view.atMs() == lastViewAt) view = null;
                     if (view != null) lastViewAt = view.atMs();
                 } else {
                     view = research.at(LocalDate.parse(String.valueOf(day), DAY), frameTs);
+                    long revision = 0;
                     if (view != null && adjustment != null && adjustment.inForce(view.tradingDay())) {
                         view = adjustment.apply(view, strikes);
+                        revision = adjustment.revision();
                     }
-                    engine.onCentreFrame(underlying, view, frameTs);
+                    engine.onCentreFrame(underlying, view, new VolRevEngine.CentreUse(underlying, revision, ++seq,
+                        frameTs), frameTs);
                 }
                 if (view != null) {
                     views++;

@@ -1,6 +1,7 @@
 package com.quantlink.fin.runner.panel;
 
 import com.quantlink.fin.aeron.AeronStreams;
+import com.quantlink.fin.runner.centre.CentreAdjustLink;
 import com.quantlink.fin.runner.centre.CentreAdjustmentFiles;
 import com.quantlink.fin.runner.centre.CentreAdjustments;
 import com.quantlink.fin.runner.centre.CentreFrame;
@@ -14,11 +15,13 @@ import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.panel.TradingSessions;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -36,6 +39,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -132,11 +136,11 @@ public final class OptionPanelMain {
         /** Backs a chain's quote centre up to the live database; false when it did not arrive. */
         boolean backupCenterState(String chainId, String json);
 
-        /** The latest manual adjustment of each listed chain that has one, as a JSON array (33 §5). */
-        String centreAdjustments(List<String> chainIds) throws IOException, InterruptedException;
+        /** Opens the centre service's socket (33 §5.2): pushes of confirmed adjustments, heartbeats. */
+        CompletableFuture<WebSocket> dialCentreRuntime(WebSocket.Listener listener);
 
-        /** The centre service's receipt for one adjustment revision; false when it did not arrive. */
-        boolean ackCentreAdjustment(String chainId, long revision, String state);
+        /** One adjustment receipt of the centre service; the HTTP status, 0 when not reached. */
+        int sendCentreReceipt(String json);
     }
 
     /**
@@ -153,7 +157,7 @@ public final class OptionPanelMain {
                            String instrumentMaster, List<String> products, List<String> months,
                            double rate, long feedLossMs, long publishIntervalMs,
                            long fitIntervalMs, String centerStateDir, String stopFile,
-                           Role role, String centreAeronDir) {
+                           Role role, String centreAeronDir, String centreServiceId) {
 
         public static Settings fromEnvironment(Role role) {
             return from(System.getenv(), role);
@@ -191,7 +195,17 @@ public final class OptionPanelMain {
                 text(env, "QF_PANEL_CENTER_DIR", "var/panel-center"),
                 text(env, "QF_PANEL_STOP_FILE", ""),
                 role,
-                text(env, "QF_CENTRE_AERON_DIR", ""));
+                text(env, "QF_CENTRE_AERON_DIR", ""),
+                text(env, "QF_CENTRE_SERVICE_ID", "centre-" + hostName()));
+        }
+
+        private static String hostName() {
+            try {
+                String name = InetAddress.getLocalHost().getHostName();
+                return name.replaceAll("[^A-Za-z0-9_.:-]", "-");
+            } catch (IOException ex) {
+                return "local";
+            }
         }
 
         private static String text(Map<String, String> env, String key, String fallback) {
@@ -236,8 +250,8 @@ public final class OptionPanelMain {
 
     /** The display panel reads the centre stream this often; frames come once a minute. */
     private static final long CENTRE_POLL_MS = 200;
-    /** The centre service reads the confirmed adjustments this often (33 §5.2). */
-    private static final long ADJUST_POLL_MS = 5_000;
+    /** The centre service's link work: dial when down, heartbeat when up, send waiting receipts (33 §5.2). */
+    private static final long ADJUST_TICK_MS = 1_000;
 
     private final Settings settings;
     private final ControlPlane controlPlane;
@@ -375,35 +389,41 @@ public final class OptionPanelMain {
             centreLink = publisher;
             // the local copies first: an unreachable control plane never means "no adjustment"
             CentreAdjustments adjustments = new CentreAdjustments(
-                new CentreAdjustmentFiles(Path.of(settings.centerStateDir())), new CentreAdjustments.Source() {
-                    @Override
-                    public String fetch(List<String> chainIds) throws IOException, InterruptedException {
-                        return controlPlane.centreAdjustments(chainIds);
-                    }
-
-                    @Override
-                    public boolean ack(String chainId, long revision, String state) {
-                        return controlPlane.ackCentreAdjustment(chainId, revision, state);
-                    }
-                });
+                new CentreAdjustmentFiles(Path.of(settings.centerStateDir())), controlPlane::sendCentreReceipt,
+                settings.centreServiceId());
             adjustments.restore(pipeline.engine);
             centre.execute(() -> runCenter(running, publisher, seq, adjustments));
             scheduleCenter(centre, running, publisher, seq, adjustments);
-            adjust = Executors.newSingleThreadScheduledExecutor(task -> {
+            ScheduledExecutorService adjustThread = Executors.newSingleThreadScheduledExecutor(task -> {
                 Thread thread = new Thread(task, "qf-centre-adjust");
                 thread.setDaemon(true);
                 return thread;
             });
-            adjust.scheduleWithFixedDelay(() -> {
-                try {
-                    if (adjustments.sync(running.get().engine)) {
-                        // a new version is in the next frame at once, not at the next minute
-                        centre.execute(() -> publishFrames(running.get().engine, publisher, seq, adjustments));
+            adjust = adjustThread;
+            CentreAdjustLink link = new CentreAdjustLink(settings.centreServiceId(),
+                () -> running.get().engine.chainIds(), controlPlane::dialCentreRuntime,
+                node -> {
+                    try {
+                        adjustThread.execute(() -> {
+                            if (adjustments.offer(node, running.get().engine)) {
+                                // a new version is in the next frame at once, not at the next minute
+                                centre.execute(() -> publishFrames(running.get().engine, publisher, seq, adjustments));
+                            }
+                        });
+                    } catch (RejectedExecutionException ex) {
+                        // the process is stopping
                     }
+                });
+            System.out.println("[centre] service id " + settings.centreServiceId()
+                + ": adjustments pushed by the control plane, receipts and heartbeats sent back");
+            adjustThread.scheduleWithFixedDelay(() -> {
+                try {
+                    link.tick(System.currentTimeMillis());
+                    adjustments.flush(running.get().engine);
                 } catch (RuntimeException ex) {
-                    System.out.println("[centre] adjustment sync failed: " + describe(ex));
+                    System.out.println("[centre] adjustment link failed: " + describe(ex));
                 }
-            }, 0, ADJUST_POLL_MS, TimeUnit.MILLISECONDS);
+            }, 0, ADJUST_TICK_MS, TimeUnit.MILLISECONDS);
         } else {
             CentreSubscriber subscriber = new CentreSubscriber(settings.centreAeronDir(),
                 frame -> running.get().engine.onCentreFrame(frame, System.currentTimeMillis()));
@@ -492,7 +512,7 @@ public final class OptionPanelMain {
         long now = System.currentTimeMillis();
         int unsent = 0;
         for (CentreFrame frame : engine.centreFrames(now, seq.incrementAndGet())) {
-            adjustments.published(frame.chainId(), frame.adjustRevision());
+            adjustments.published(frame);
             if (!publisher.publish(frame)) unsent++;
         }
         if (unsent > 0) {
@@ -1204,39 +1224,33 @@ public final class OptionPanelMain {
         }
 
         @Override
-        public String centreAdjustments(List<String> chainIds) throws IOException, InterruptedException {
-            String chains = URLEncoder.encode(String.join(",", chainIds), StandardCharsets.UTF_8);
-            HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/v1/option-panel/centre-adjustments?chains=" + chains))
-                .timeout(Duration.ofSeconds(5))
-                .GET();
-            authorize(builder);
-            HttpResponse<String> response = http.send(builder.build(),
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IOException("centre adjustments HTTP " + response.statusCode());
+        public CompletableFuture<WebSocket> dialCentreRuntime(WebSocket.Listener listener) {
+            String ticket;
+            try {
+                ticket = JSON.readTree(get("/api/v1/ws-ticket")).path("ticket").asText("");
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return CompletableFuture.failedFuture(ex);
+            } catch (IOException ex) {
+                return CompletableFuture.failedFuture(ex);
             }
-            return response.body();
+            if (ticket.isEmpty()) return CompletableFuture.failedFuture(new IOException("no socket ticket issued"));
+            URI uri = URI.create(baseUrl.replaceFirst("^http", "ws") + "/ws/centre-runtime");
+            return http.newWebSocketBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .header("Cookie", "QF_WS_TICKET=" + ticket)
+                .buildAsync(uri, listener);
         }
 
         @Override
-        public boolean ackCentreAdjustment(String chainId, long revision, String state) {
+        public int sendCentreReceipt(String json) {
             try {
-                String body = JSON.writeValueAsString(Map.of("chainId", chainId, "revision", revision, "state", state));
-                HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + "/api/v1/centre-runtime/adjustments/ack"))
-                    .timeout(Duration.ofSeconds(5))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
-                authorize(builder);
-                HttpResponse<String> response = http.send(builder.build(),
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                return response.statusCode() >= 200 && response.statusCode() < 300;
+                return post("/api/v1/centre-runtime/adjustments/receipts", json).statusCode();
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
-                return false;
+                return 0;
             } catch (IOException ex) {
-                return false;
+                return 0;
             }
         }
 

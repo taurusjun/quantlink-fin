@@ -27,7 +27,8 @@ class LegControlControllerTest {
     private final LegControlMapper mapper = mock(LegControlMapper.class);
     private final AuditMapper audit = mock(AuditMapper.class);
     private final MarketDataBroadcaster broadcaster = mock(MarketDataBroadcaster.class);
-    private final LegControlController controller = new LegControlController(mapper, audit, broadcaster);
+    private final CentreAdjustmentController centreAdjustments = mock(CentreAdjustmentController.class);
+    private final LegControlController controller = new LegControlController(mapper, audit, broadcaster, centreAdjustments);
 
     private static LegControlController.Change change(String id, String mode) {
         return new LegControlController.Change(id, mode, null, null, null);
@@ -82,19 +83,24 @@ class LegControlControllerTest {
     void receiptStoresRejectionsBeforeMarkingAppliedRevisions() {
         controller.receipt(new LegControlController.Receipt("S1", "ORS1", List.of("pl2612"), 9, 9,
             List.of(new LegControlController.Rejection(9, "pl2612C11200", "not an option of a configured chain")),
-            List.of(Map.of("instrumentId", "pl2612P8800", "mode", "HALT"))));
+            List.of(Map.of("instrumentId", "pl2612P8800", "mode", "HALT")),
+            List.of(new LegControlController.CentreUse("pl2612", 7, 42L, 1_766_000_000_000L),
+                new LegControlController.CentreUse("ag2702", 3, 9L, 1_766_000_000_000L))));
         var order = inOrder(mapper);
         order.verify(mapper).report(eq("S1"), eq(9L), eq(9L), eq("ORS1"), eq("pl2612"),
             argThat(legs -> legs.contains("pl2612P8800")));
         order.verify(mapper).markRejected("S1", 9, "pl2612C11200", "not an option of a configured chain");
         order.verify(mapper).markReceived("S1", 9);
         order.verify(mapper).markApplied("S1", 9);
+        // the centre adjustment the strategy prices with; a chain it does not trade is ignored
+        verify(centreAdjustments).strategyApplied("pl2612", 7, "S1", 42L, 1_766_000_000_000L);
+        verify(centreAdjustments, never()).strategyApplied(eq("ag2702"), anyLong(), anyString(), any(), any());
     }
 
     @Test
     void aReceiptAppliedAheadOfFetchedIsRefused() {
         assertThrows(ResponseStatusException.class, () -> controller.receipt(new LegControlController.Receipt(
-            "S1", "ORS1", List.of("pl2612"), 3, 4, List.of(), List.of())));
+            "S1", "ORS1", List.of("pl2612"), 3, 4, List.of(), List.of(), List.of())));
         verify(mapper, never()).report(anyString(), anyLong(), anyLong(), any(), any(), any());
     }
 }

@@ -61,6 +61,7 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 | `QF_PANEL_PRODUCTS` | `ag,au,al` | 只能列 adapter 订阅过的品种 |
 | `QF_PANEL_CENTER_DIR` | `/var/lib/quantlink-fin/panel-center` | 只有中枢服务用。**190 现有文件里缺这一项，部署时补上** |
 | `QF_CENTRE_AERON_DIR` | `/var/lib/quantlink-fin/aeron` | 中枢帧（流 1101）的目录；面板、策略设同一个值 |
+| `QF_CENTRE_SERVICE_ID` | 不设（默认 `centre-<主机名>`） | 中枢服务的名字，出现在页面“中枢服务在线 · …”和回执来源里。中枢服务经 `QF_CONTROL_PLANE_URL` 连控制面的 `/ws/centre-runtime`（本机直连，不经 nginx） |
 | `QF_CENTRE_EMBEDDED_DRIVER` | `false` | 190 有媒体驱动，不内嵌 |
 | `QF_PANEL_STOP_FILE` | 留空 | Linux 用 SIGTERM 停 |
 | `QF_PANEL_CPUS` / `QF_CENTRE_CPUS` | 可选，如 `6` / `7` | 面板 / 中枢服务各自 `taskset` 绑核 |
@@ -264,7 +265,7 @@ schtasks /create /tn "quantlink_control_plane" /f /tr "\"<仓库目录>\deploy\r
 | `tools/db/migrate-t065-instrument-tick-required.sql` | `instruments.tick_size` 必须 > 0 | 先确认没有 tick ≤ 0 的行 |
 | `tools/db/migrate-t066-trade-id-per-day.sql` | 删除全局唯一索引 `uq_trades_trade_id` | — |
 | `tools/db/migrate-t067-strategy-leg-controls.sql` | 子策略控制三张表（当前值、回执状态、历史） | — |
-| `tools/db/migrate-t068-option-centre-adjustments.sql` | 中枢微调版本表 `option_centre_adjustments` | — |
+| `tools/db/migrate-t068-option-centre-adjustments.sql` | 中枢微调三张表：指令 `option_centre_adjustments`、回执 `option_centre_adjustment_events`、实际数值 `option_centre_adjustment_values` | — |
 | `tools/db/seed-option-tick.sql` | 每条链补一行期权的 `tick_size` | 换月后新链再跑一次 |
 
 完整的迁移列表由 `tools/db/apply-v2-migrations.sh` 维护。

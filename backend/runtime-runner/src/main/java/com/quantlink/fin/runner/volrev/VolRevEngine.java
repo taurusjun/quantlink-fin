@@ -251,15 +251,20 @@ final class VolRevEngine {
         this.openBlocked = blocked;
     }
 
+    /** The centre frame a chain is priced with: its adjustment revision, sequence and time (33 §5.2). */
+    record CentreUse(String underlying, long adjustRevision, long frameSeq, long frameTimeMs) {
+    }
+
     /**
      * A frame of the centre service (docs/architecture/33 §4): it proves the service alive,
-     * and its view, when it has one, is the centre from now on.
+     * and its view, when it has one, is the centre from now on; {@code use} says which frame
+     * that is, for the strategy's report.
      */
-    void onCentreFrame(String underlying, SurfaceCenter.View view, long nowMs) {
+    void onCentreFrame(String underlying, SurfaceCenter.View view, CentreUse use, long nowMs) {
         OptionManager manager = managers.get(underlying);
         if (manager == null) return;
         manager.onCentreSeen(nowMs);
-        if (view != null) manager.onCenter(view);
+        if (view != null) manager.onCenter(view, use);
     }
 
     /** The futures' previous settlement price of {@code day}: the anchor of that day's fixed pool. */
@@ -360,14 +365,22 @@ final class VolRevEngine {
                      int position, boolean pending, Double excessBuy, Double excessSell, String block) {
     }
 
-    /** The receipt the runner sends: the revision applied, what it rejected, and every shown sub-strategy. */
-    record ControlStatus(long appliedRevision, List<Rejection> rejected, List<LegStatus> legs) {
+    /**
+     * The receipt the runner sends: the revision applied, what it rejected, every shown
+     * sub-strategy, and the centre frame each chain is priced with.
+     */
+    record ControlStatus(long appliedRevision, List<Rejection> rejected, List<LegStatus> legs,
+                         List<CentreUse> centres) {
     }
 
     ControlStatus controlStatus(long nowMs) {
         List<LegStatus> legs = new ArrayList<>();
-        for (OptionManager manager : managers.values()) manager.legStatuses(legs, nowMs);
-        return new ControlStatus(controls.revision(), rejected, legs);
+        List<CentreUse> centres = new ArrayList<>();
+        for (OptionManager manager : managers.values()) {
+            manager.legStatuses(legs, nowMs);
+            if (manager.centreUse() != null) centres.add(manager.centreUse());
+        }
+        return new ControlStatus(controls.revision(), rejected, legs, centres);
     }
 
     long controlRevision() {

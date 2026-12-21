@@ -262,6 +262,16 @@ export default function OptionPanelChain() {
     return addOffsets(edits ?? confirmed, layer)
   }, [edits, batching, sliders, selection, chainStrikes, confirmed, chain?.center?.forward])
   const previewing = draft != null
+  // the version a draft started from: confirming sends it, so a version someone else confirmed
+  // meanwhile is a conflict to resolve, never silently overwritten (33 §5.4)
+  const [draftBase, setDraftBase] = useState<number | null>(null)
+  const latestRevision = adjust.current?.revision ?? 0
+  useEffect(() => {
+    if (previewing && draftBase == null) setDraftBase(latestRevision)
+    if (!previewing && draftBase != null) setDraftBase(null)
+  }, [previewing, draftBase, latestRevision])
+  const conflict = previewing && draftBase != null && draftBase !== latestRevision
+    ? { base: draftBase, latest: latestRevision, operator: adjust.current?.operator ?? '其他人' } : null
   const preview = useMemo(() => (draft && !sameOffsets(draft, frame) ? previewCurve(chain?.center, draft, chainStrikes) : null),
     [draft, frame, chain?.center, chainStrikes])
   const pickStrike = (strike: number, extend: boolean) => {
@@ -286,6 +296,7 @@ export default function OptionPanelChain() {
     setSliders(ZERO_SLIDERS)
   }
   const cancelPreview = () => { setEdits(null); setSliders(ZERO_SLIDERS) }
+  const rebase = () => { setEdits(null); setDraftBase(latestRevision) }
   const crossOf = (row: OptionQuoteRow | undefined) => (row && draft ? previewCross(row, frame, draft, chainStrikes) : null)
   const detailLegs = useMemo(() => {
     const row = strikes.find((item) => item.strike === detailStrike)
@@ -430,13 +441,14 @@ export default function OptionPanelChain() {
         </Card>
         <Stack spacing={2} sx={{ minWidth: 0 }}>
           {adjust.error && <Alert severity="warning">{adjust.error}</Alert>}
-          <CentreAdjustCard current={adjust.current} frameRevision={chain.center?.adjustRevision}
+          <CentreAdjustCard current={adjust.current} strategies={adjust.strategies} service={adjust.service}
+            frameRevision={chain.center?.adjustRevision} conflict={conflict} onRebase={rebase}
             chainStrikes={chainStrikes} forward={chain.center?.forward ?? null} tradingDay={chain.tradingDay}
             selection={selection} sliders={sliders} onSliders={setSliders} draft={draft} previewing={previewing}
             onResetRange={resetRange}
             onResetAll={() => { setEdits({}); setSliders(ZERO_SLIDERS) }}
             onCancel={cancelPreview}
-            onSubmit={async (change) => { await adjust.submit(change); cancelPreview() }}
+            onSubmit={async (change) => { await adjust.submit(change, draftBase ?? latestRevision); cancelPreview() }}
             now={now} />
         </Stack>
       </Box>
@@ -574,7 +586,7 @@ export default function OptionPanelChain() {
 
       <Box sx={{ display: 'grid', gap: 2, mt: 2, alignItems: 'start',
         gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: controlled ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,1fr)' } }}>
-        <AdjustHistoryCard history={adjust.history}
+        <AdjustHistoryCard history={adjust.history} loadValues={adjust.values}
           onRestore={(version) => { setEdits({ ...version.offsets }); setSliders(ZERO_SLIDERS) }} />
         {controlled && (
           <ReceiptCard history={legControls.history} filter={receiptFilter} onFilter={setReceiptFilter}

@@ -265,7 +265,9 @@ public final class VolRevRunner {
         }
         long now = System.currentTimeMillis();
         SurfaceCenter.View view = frame.view();
-        events.add(() -> engine.onCentreFrame(underlying, view, now));
+        VolRevEngine.CentreUse use = new VolRevEngine.CentreUse(underlying, frame.adjustRevision(), frame.seq(),
+            frame.publishedAt());
+        events.add(() -> engine.onCentreFrame(underlying, view, use, now));
     }
 
     private void stateLoop() {
@@ -423,6 +425,17 @@ public final class VolRevRunner {
         receipt.put("appliedRevision", status.appliedRevision());
         receipt.put("rejected", status.rejected());
         receipt.put("legs", status.legs());
+        // the centre adjustment each chain is priced with: the control plane's STRATEGY_APPLIED receipt
+        List<Map<String, Object>> centres = new ArrayList<>();
+        for (VolRevEngine.CentreUse use : status.centres()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("chainId", use.underlying());
+            item.put("adjustRevision", use.adjustRevision());
+            item.put("frameSeq", use.frameSeq());
+            item.put("frameTime", use.frameTimeMs());
+            centres.add(item);
+        }
+        receipt.put("centres", centres);
         client.ackLegControls(JSON.writeValueAsString(receipt));
     }
 

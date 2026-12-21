@@ -94,7 +94,7 @@ $PSQL $DB -c "\d option_panel_center_state"
 $PSQL $DB -c "select conname from pg_constraint where conname = 'instruments_tick_size_positive'"
 $PSQL $DB -c "select indexname from pg_indexes where indexname = 'uq_trades_trade_id'"   # 应为 0 行
 $PSQL $DB -c "\dt strategy_leg_control*"   # 应为 3 张表
-$PSQL $DB -c "\d option_centre_adjustments"
+$PSQL $DB -c "\dt option_centre_adjustment*"   # 应为 3 张表
 ```
 
 四个迁移都可以重复执行。第一条查询不是 0 时，先把那些行的 `tick_size` 改成
@@ -274,6 +274,10 @@ schtasks /delete /tn quantlink_option_panel /f
 | `centre of <链> not restored: its last update is outside the trading calendar; reseeding` | 旧状态太久远 | 正常，重新累计 |
 | `centre backup of <链> not stored; the file is current` | 控制面没收下备份 | 查控制面是否是新 jar、t064 是否执行 |
 | `[centre] centre frame failed: ...` | 某分钟中枢计算异常 | 记下全文反馈 |
+| `[centre] service id centre-...: adjustments pushed by the control plane, ...` | 中枢微调链路已启用 | 页面上显示的服务名就是这个 |
+| `[centre] control plane link not connected: ...; ... dialling again every few seconds` | 连不上控制面的 `/ws/centre-runtime` | 控制面没起、不是新 jar，或 `QF_CONTROL_PLANE_URL`/账号不对；连上后打印 `link up again` |
+| `[centre] N adjustment receipts wait for the control plane` | 回执积压，等控制面 | 控制面恢复后自动补发，打印 `receipts delivered` |
+| `[centre] adjustment of <链> revision N in force (...)` | 收到并用上了一版微调 | 页面该版本状态应在几秒内变为“已发布”/“已生效” |
 
 ### 7.2 页面
 
