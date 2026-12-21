@@ -61,7 +61,7 @@ class VolRevEngineTest {
         VolRevEngine built = new VolRevEngine("s1", config,
             List.of(new VolRevEngine.ChainSpec(FUT, "ag", EXPIRY, 1, MULT, MULT, SHFE_PHASES)),
             new TradingDayClock(days), matcher, (code, instrument, message) -> alerts.add(code));
-        built.onCentreFrame(FUT, view(DAY), at(DAY, 10, 0));
+        built.onCentreFrame(FUT, view(DAY), use(), at(DAY, 10, 0));
         return built;
     }
 
@@ -71,6 +71,20 @@ class VolRevEngineTest {
         double[] zero = new double[BandCalibration.NBK];
         return new SurfaceCenter.View(0, day, tau(), F, center, new BandProfile(1, zero, zero), DAY, true, 100,
             StrikeOffsets.NONE);
+    }
+
+    private static VolRevEngine.CentreUse use() {
+        return new VolRevEngine.CentreUse(FUT, 0, 1, 0);
+    }
+
+    @Test
+    void theStatusReportSaysWhichCentreFrameEachChainIsPricedWith() {
+        assertEquals(List.of(use()), engine.controlStatus(t0).centres());
+        VolRevEngine.CentreUse adjusted = new VolRevEngine.CentreUse(FUT, 7, 42, t0);
+        engine.onCentreFrame(FUT, view(DAY), adjusted, t0);
+        // a frame with no view proves the service alive but does not change what is priced with
+        engine.onCentreFrame(FUT, null, new VolRevEngine.CentreUse(FUT, 8, 43, t0 + 60_000), t0 + 60_000);
+        assertEquals(List.of(adjusted), engine.controlStatus(t0 + 60_000).centres());
     }
 
     private static long at(LocalDate day, int hour, int minute) {
@@ -90,14 +104,14 @@ class VolRevEngineTest {
     private boolean serviceUp = true;
 
     private void quote(String id, double bid, double ask, long at) {
-        if (serviceUp) engine.onCentreFrame(FUT, null, at);
+        if (serviceUp) engine.onCentreFrame(FUT, null, use(), at);
         matcher.onQuote(id, bid, ask, at);
         engine.onQuote(id, bid, ask, at);
         matcher.drain(engine);
     }
 
     private void timer(long at) {
-        if (serviceUp) engine.onCentreFrame(FUT, null, at);
+        if (serviceUp) engine.onCentreFrame(FUT, null, use(), at);
         engine.onTimer(at);
         matcher.drain(engine);
     }
@@ -252,7 +266,7 @@ class VolRevEngineTest {
         timer(t1);
         assertTrue(matcher.fills().isEmpty(), "yesterday's centre must not trigger");
 
-        engine.onCentreFrame(FUT, view(next), t1 + 1000);
+        engine.onCentreFrame(FUT, view(next), use(), t1 + 1000);
         timer(t1 + 1000);
         assertEquals(CALL, matcher.fills().get(0).instrumentId());
     }
@@ -268,7 +282,7 @@ class VolRevEngineTest {
         LocalDate next = DAY.plusDays(1);
         long t1 = at(next, 9, 0);
         engine.onPoolAnchor(FUT, next, F);
-        engine.onCentreFrame(FUT, view(next), t1);
+        engine.onCentreFrame(FUT, view(next), use(), t1);
         matcher.newSession();
         quote(FUT, F - 1, F + 1, t1);
         timer(t1 + 31_000);

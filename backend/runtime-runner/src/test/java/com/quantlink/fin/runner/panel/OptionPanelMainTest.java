@@ -5,6 +5,7 @@ import com.quantlink.fin.runtime.panel.TradingSessions;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.net.http.WebSocket;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
@@ -12,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -263,7 +265,7 @@ class OptionPanelMainTest {
         OptionPanelMain.Settings aeron = new OptionPanelMain.Settings("", 0, 0,
             "", "", "", "/var/lib/quantlink-fin/aeron", "aeron:ipc", 1001, "SIMVENUE", "",
             List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000, "build/panel-center-test", "",
-            OptionPanelMain.Role.CENTRE, "");
+            OptionPanelMain.Role.CENTRE, "", "centre-test");
         assertTrue(aeron.hasAeron());
         assertFalse(aeron.hasRedis());
         assertFalse(aeron.hasFeed());
@@ -382,7 +384,7 @@ class OptionPanelMainTest {
         return new OptionPanelMain.Settings("127.0.0.1", 1, 1_000, "", "", "",
             "", "aeron:ipc", 1001, "", "",
             List.of("ag"), List.of(), 0.02, 5_000, 1_000, 3_000, "build/panel-center-test", "",
-            OptionPanelMain.Role.CENTRE, "");
+            OptionPanelMain.Role.CENTRE, "", "centre-test");
     }
 
     /** Answers the calendar with January 2027 and the session phases with a day session. */
@@ -422,13 +424,13 @@ class OptionPanelMainTest {
         }
 
         @Override
-        public String centreAdjustments(List<String> chainIds) {
-            return "[]";
+        public CompletableFuture<WebSocket> dialCentreRuntime(WebSocket.Listener listener) {
+            return CompletableFuture.failedFuture(new IOException("no control plane in this test"));
         }
 
         @Override
-        public boolean ackCentreAdjustment(String chainId, long revision, String state) {
-            return true;
+        public int sendCentreReceipt(String json) {
+            return 200;
         }
     }
 }

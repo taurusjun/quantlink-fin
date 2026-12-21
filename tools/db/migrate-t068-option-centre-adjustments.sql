@@ -1,15 +1,18 @@
--- T-068 manual adjustments of a chain's quote centre, one row per version.
+-- T-068 manual adjustments of a chain's quote centre (docs/architecture/33 §5).
 -- Shadow DB migration. Safe to re-run. Review before production.
 --
--- docs/architecture/33-子策略控制与中枢服务.md §5. A trader shifts the centre
--- at some strikes; every confirmed change (new, edit, reset, rollback) is the
--- chain's next revision, stored whole and never updated except for the centre
--- service's receipt. The latest revision of a chain is the one in force until
--- it expires; an expired or reset revision stays in the table as history.
+-- Three tables, written by three different parties at three different times:
+--   option_centre_adjustments        the trader's instruction, written when it is confirmed
+--                                     and never changed afterwards;
+--   option_centre_adjustment_events  every receipt about an instruction, appended as it
+--                                     arrives (centre service received / published / expired /
+--                                     replaced, each strategy that took it, timeout, superseded);
+--   option_centre_adjustment_values  the numbers the centre service actually priced with: its
+--                                     first frame carrying the revision and its last one.
 --
--- Management plane boundary: the control plane validates and stores what the
--- trader entered and what the centre service reports. It never applies an
--- offset to a curve: the centre service does, and publishes both curves.
+-- Management plane boundary: the control plane validates and stores what the trader
+-- entered and what the runtime reports. It never applies an offset to a curve and never
+-- computes a centre: the centre service does, and reports the values it used.
 
 BEGIN;
 
@@ -30,20 +33,58 @@ CREATE TABLE IF NOT EXISTS option_centre_adjustments (
     reason        TEXT NOT NULL,
     operator      TEXT NOT NULL,
     request_id    TEXT NOT NULL DEFAULT '',
-    -- the revision this one replaced, as the trader saw it (optimistic concurrency)
+    -- the revision the trader's draft started from (optimistic concurrency)
     base_revision BIGINT NOT NULL DEFAULT 0,
     submitted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    -- the centre service's receipt: its frames carry this revision / it stopped applying it
-    applied_at    TIMESTAMPTZ,
-    expired_at    TIMESTAMPTZ,
-    -- set once the ack monitor found it not applied in time
-    timeout_at    TIMESTAMPTZ,
     UNIQUE (chain_id, revision),
     CHECK ((expiry_kind = 'DAY_CLOSE') = (expiry_day IS NOT NULL))
 );
 
-CREATE INDEX IF NOT EXISTS option_centre_adjustments_open
-    ON option_centre_adjustments (submitted_at)
-    WHERE applied_at IS NULL AND timeout_at IS NULL;
+CREATE TABLE IF NOT EXISTS option_centre_adjustment_events (
+    id          BIGSERIAL PRIMARY KEY,
+    chain_id    TEXT NOT NULL,
+    revision    BIGINT NOT NULL,
+    -- RECEIVED          the centre service holds it (saved to its local file)
+    -- APPLIED           the centre service published a frame carrying it
+    -- STRATEGY_APPLIED  a strategy prices with a frame carrying it (source = strategy id)
+    -- EXPIRED           it went out of force at its expiry
+    -- REPLACED          a newer revision took its place after it was applied
+    -- SUPERSEDED        a newer revision was confirmed before it was ever applied
+    -- TIMEOUT           not applied within the control plane's limit (it may still apply later)
+    -- REJECTED          the centre service could not read it (detail says why)
+    stage       TEXT NOT NULL CHECK (stage IN ('RECEIVED', 'APPLIED', 'STRATEGY_APPLIED', 'EXPIRED',
+                                               'REPLACED', 'SUPERSEDED', 'TIMEOUT', 'REJECTED')),
+    -- who reported it: the centre service id, a strategy id, or 'control-plane'
+    source      TEXT NOT NULL,
+    frame_seq   BIGINT,
+    frame_time  TIMESTAMPTZ,
+    detail      TEXT,
+    at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- a receipt sent twice (a retry) is stored once
+    UNIQUE (chain_id, revision, stage, source),
+    FOREIGN KEY (chain_id, revision) REFERENCES option_centre_adjustments (chain_id, revision) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS option_centre_adjustment_events_stage
+    ON option_centre_adjustment_events (stage, chain_id, revision);
+
+CREATE TABLE IF NOT EXISTS option_centre_adjustment_values (
+    chain_id        TEXT NOT NULL,
+    revision        BIGINT NOT NULL,
+    -- FIRST: the first frame that carried the revision; LAST: the last one before it went out
+    kind            TEXT NOT NULL CHECK (kind IN ('FIRST', 'LAST')),
+    frame_seq       BIGINT NOT NULL,
+    frame_time      TIMESTAMPTZ NOT NULL,
+    strike          DOUBLE PRECISION NOT NULL,
+    forward         DOUBLE PRECISION NOT NULL,
+    -- IVs as decimals: the fitted centre, the offset, the centre the strategies priced with,
+    -- and the band half-width around it
+    centre_raw      DOUBLE PRECISION NOT NULL,
+    offset_iv       DOUBLE PRECISION NOT NULL,
+    centre_adjusted DOUBLE PRECISION NOT NULL,
+    theta_c         DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (chain_id, revision, kind, strike),
+    FOREIGN KEY (chain_id, revision) REFERENCES option_centre_adjustments (chain_id, revision) ON DELETE CASCADE
+);
 
 COMMIT;

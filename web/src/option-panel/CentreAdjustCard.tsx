@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import {
   Alert, Box, Button, Card, CardContent, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControlLabel, MenuItem, Select, Slider, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
@@ -6,8 +6,9 @@ import {
 } from '@mui/material'
 import { deskPalette } from '../vol-desk/theme'
 import {
-  ADJUST_STAGE_LABELS, ADJUST_TIMEOUT_S, adjustStage, compact, CONFIRM_TWICE_OFFSET, MAX_OFFSET, offsetOf,
-  type AdjustSubmit, type BatchParams, type CentreAdjustmentVersion, type ExpiryKind, type Offsets,
+  ADJUST_TIMEOUT_S, adjustStatus, compact, CONFIRM_TWICE_OFFSET, historyStatus, MAX_OFFSET, offsetOf,
+  type AdjustSubmit, type AdjustTone, type AdjustValue, type BatchParams, type CentreAdjustmentVersion,
+  type CentreServiceStatus, type ChainStrategy, type ExpiryKind, type Offsets,
 } from './centreAdjust'
 
 export type Sliders = { atm: number; skew: number; curvature: number }
@@ -23,27 +24,41 @@ function dayOf(tradingDay: number | null) {
   return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
 }
 
-/** The chain's adjustment status as one chip: how many strikes, which revision, whether in force. */
-export function AdjustStatusChip({ current, frameRevision, now }: {
+const toneColor = (tone: AdjustTone) => tone === 'bad' ? deskPalette.sell : tone === 'wait' ? deskPalette.warn
+  : tone === 'ok' ? deskPalette.buy : deskPalette.textSecondary
+
+/** The chain's latest version as one chip: how many strikes, which revision, where it stands. */
+export function AdjustStatusChip({ current, strategies, service, now }: {
   current: CentreAdjustmentVersion | null
-  frameRevision: number | undefined
+  strategies: ChainStrategy[]
+  service: CentreServiceStatus | null
   now: number
 }) {
   if (!current) return <Chip size="small" variant="outlined" data-testid="adjust-status" label="无微调" />
   const strikes = Object.keys(compact(current.offsets)).length
-  const stage = adjustStage(current)
-  const waited = current.submittedAt ? Math.max(0, Math.floor((now - Date.parse(current.submittedAt)) / 1000)) : 0
-  const stageText = stage === 'SUBMITTED' ? `待生效 ${waited}s` : ADJUST_STAGE_LABELS[stage]
-  const tone = stage === 'TIMEOUT' ? deskPalette.sell : stage === 'SUBMITTED' ? deskPalette.warn
-    : stage === 'EXPIRED' ? deskPalette.textSecondary : deskPalette.buy
-  const inFrame = frameRevision === current.revision
+  const status = adjustStatus(current, strategies, service, now)
   return (
-    <Chip size="small" variant="outlined" data-testid="adjust-status"
-      title={inFrame ? '中枢帧已带上这个版本' : '中枢帧尚未带上这个版本'}
-      label={`${strikes === 0 ? '无微调' : `微调 ${strikes} 处`} · rev ${current.revision} · ${stageText}`}
-      sx={{ color: tone, borderColor: tone, fontWeight: 700 }} />
+    <Chip size="small" variant="outlined" data-testid="adjust-status" data-tone={status.tone}
+      label={`${strikes === 0 ? '无微调' : `微调 ${strikes} 处`} · rev ${current.revision} · ${status.label}`}
+      sx={{ color: toneColor(status.tone), borderColor: toneColor(status.tone), fontWeight: 700, maxWidth: '100%' }} />
   )
 }
+
+/** Whether the centre service serving the chain is heard from; its heartbeat comes every second. */
+export function CentreServiceChip({ service, now }: { service: CentreServiceStatus | null; now: number }) {
+  const online = service?.online === true
+  const away = service?.lastSeenAt ? Math.max(0, Math.floor((now - Date.parse(service.lastSeenAt)) / 1000)) : null
+  const label = online ? `中枢服务在线${service?.serviceId ? ` · ${service.serviceId}` : ''}`
+    : away == null ? '中枢服务未连接' : `中枢服务离线 ${away}s`
+  return (
+    <Chip size="small" variant="outlined" data-testid="centre-service" data-online={online} label={label}
+      sx={{ color: online ? deskPalette.buy : deskPalette.sell, borderColor: online ? deskPalette.buy : deskPalette.sell,
+        fontWeight: 700 }} />
+  )
+}
+
+/** Another trader confirmed a version after this draft started. */
+export type DraftConflict = { base: number; latest: number; operator: string }
 
 /**
  * docs/architecture/33 §5: the trader's side of a manual centre adjustment. Every change is a
@@ -51,10 +66,13 @@ export function AdjustStatusChip({ current, frameRevision, now }: {
  * centre service decides when it is in force.
  */
 export function CentreAdjustCard({
-  current, frameRevision, chainStrikes, forward, tradingDay, selection, sliders, onSliders, draft, previewing,
-  onResetRange, onResetAll, onCancel, onSubmit, now,
+  current, strategies, service, frameRevision, chainStrikes, forward, tradingDay, selection, sliders, onSliders,
+  draft, previewing, conflict, onRebase, onResetRange, onResetAll, onCancel, onSubmit, now,
 }: {
   current: CentreAdjustmentVersion | null
+  strategies: ChainStrategy[]
+  service: CentreServiceStatus | null
+  /** The version the published centre frame carries: what the strategies price with. */
   frameRevision: number | undefined
   chainStrikes: number[]
   forward: number | null
@@ -65,6 +83,10 @@ export function CentreAdjustCard({
   /** The full offsets the preview shows; null when nothing is being previewed. */
   draft: Offsets | null
   previewing: boolean
+  /** Set while the draft is based on an older version than the latest; confirming is locked. */
+  conflict: DraftConflict | null
+  /** Keeps the selection and sliders, drops the strike edits, and starts again from the latest. */
+  onRebase: () => void
   onResetRange: () => void
   onResetAll: () => void
   onCancel: () => void
@@ -138,11 +160,33 @@ export function CentreAdjustCard({
   return (
     <Card variant="outlined" data-testid="centre-adjust" sx={{ borderColor: previewing ? deskPalette.ask : deskPalette.border }}>
       <CardContent>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>中枢微调</Typography>
           <Box sx={{ flex: 1 }} />
-          <AdjustStatusChip current={current} frameRevision={frameRevision} now={now} />
+          <CentreServiceChip service={service} now={now} />
         </Stack>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1, minWidth: 0 }}>
+          <Typography variant="caption" data-testid="adjust-frame-revision" sx={{ whiteSpace: 'nowrap',
+            color: deskPalette.textSecondary }}>
+            交易中枢：{frameRevision ? `第 ${frameRevision} 版` : '无微调'}
+          </Typography>
+          <Box sx={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'flex-end' }}>
+            <AdjustStatusChip current={current} strategies={strategies} service={service} now={now} />
+          </Box>
+        </Stack>
+        {conflict && (
+          <Alert severity="warning" data-testid="adjust-conflict" sx={{ mb: 1 }}
+            action={(
+              <Stack direction="row" spacing={0.5}>
+                <Button size="small" color="inherit" onClick={onCancel} data-testid="adjust-discard">放弃草稿</Button>
+                <Button size="small" color="inherit" onClick={onRebase} data-testid="adjust-rebase">
+                  在第 {conflict.latest} 版上重做
+                </Button>
+              </Stack>
+            )}>
+            {conflict.operator} 已改为第 {conflict.latest} 版，你的预览基于第 {conflict.base} 版，不能直接确认。
+          </Alert>
+        )}
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
           <Typography variant="body2" data-testid="adjust-selection" sx={{ flex: 1 }}>
             {selection
@@ -189,7 +233,8 @@ export function CentreAdjustCard({
         <Stack direction="row" spacing={1} justifyContent="flex-end">
           <Button size="small" disabled={!previewing} onClick={onCancel} data-testid="adjust-cancel">取消预览</Button>
           <Button size="small" variant="contained" data-testid="adjust-apply"
-            disabled={!previewing || changes.length === 0 || tooLarge.length > 0} onClick={open}>确认应用</Button>
+            disabled={!previewing || changes.length === 0 || tooLarge.length > 0 || conflict != null}
+            onClick={open}>确认应用</Button>
         </Stack>
         <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 1 }}>
           重置 = 把偏移预览为 0（回到原始中枢），同样要确认才生效。只想让某档不交易用启停；只想更难触发用带宽乘数。
@@ -201,8 +246,14 @@ export function CentreAdjustCard({
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 1 }}>
             {changes.length} 档改动，失效：{expiryKind === 'PERIOD' ? '本期有效' : `${expiryDay} 收盘`}。
-            确认后由中枢服务带上新版本，{ADJUST_TIMEOUT_S} 秒内未生效会标为超时。
+            确认后推送给中枢服务；它用新版本发出中枢帧、策略都用上后才算已生效，
+            {ADJUST_TIMEOUT_S} 秒内中枢服务未用上会标为超时并告警。
           </Typography>
+          {!service?.online && (
+            <Alert severity="warning" data-testid="adjust-offline-warning" sx={{ mb: 1 }}>
+              中枢服务离线：提交后会存下，需等它重连才生效，在此之前策略按原中枢交易。
+            </Alert>
+          )}
           <TableContainer sx={{ maxHeight: 240 }}>
             <Table size="small" data-testid="adjust-confirm-table">
               <TableHead><TableRow><TableCell>行权价</TableCell><TableCell align="right">原偏移</TableCell>
@@ -236,11 +287,23 @@ export function CentreAdjustCard({
   )
 }
 
-/** Every version, newest first, with its receipt; "回到此版" loads one as a preview. */
-export function AdjustHistoryCard({ history, onRestore }: {
+/** Every version, newest first, with its outcome; "回到此版" loads one as a preview, "数值" shows what it priced with. */
+export function AdjustHistoryCard({ history, onRestore, loadValues }: {
   history: CentreAdjustmentVersion[]
   onRestore: (version: CentreAdjustmentVersion) => void
+  loadValues: (revision: number) => Promise<AdjustValue[]>
 }) {
+  const [open, setOpen] = useState<number | null>(null)
+  const [values, setValues] = useState<AdjustValue[] | null>(null)
+  const [valuesError, setValuesError] = useState('')
+  const toggle = (revision: number) => {
+    if (open === revision) { setOpen(null); return }
+    setOpen(revision)
+    setValues(null)
+    setValuesError('')
+    loadValues(revision).then(setValues).catch((ex) => setValuesError(ex instanceof Error ? ex.message : '读取失败'))
+  }
+  const iv = (value: number) => (value * 100).toFixed(2)
   return (
     <Card variant="outlined" sx={{ borderColor: deskPalette.border }}>
       <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
@@ -259,30 +322,74 @@ export function AdjustHistoryCard({ history, onRestore }: {
                 <TableRow><TableCell colSpan={8} sx={{ color: deskPalette.textSecondary }}>还没有微调过</TableCell></TableRow>
               )}
               {history.map((version) => {
-                const stage = adjustStage(version)
+                const status = historyStatus(version)
                 return (
-                  <TableRow key={version.revision} hover>
-                    <TableCell>{version.revision}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                      {version.submittedAt ? new Date(version.submittedAt).toLocaleString('zh-CN', { hour12: false }) : '—'}
-                    </TableCell>
-                    <TableCell>{version.operator}</TableCell>
-                    <TableCell align="right">{Object.keys(compact(version.offsets)).length}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                      {version.expiryKind === 'PERIOD' ? '本期' : version.expiryDay}
-                    </TableCell>
-                    <TableCell sx={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                      title={version.reason}>{version.reason}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 600,
-                      color: stage === 'TIMEOUT' ? deskPalette.sell : stage === 'SUBMITTED' ? deskPalette.warn
-                        : stage === 'APPLIED' ? deskPalette.buy : deskPalette.textSecondary }}>
-                      {ADJUST_STAGE_LABELS[stage]}
-                    </TableCell>
-                    <TableCell>
-                      <Button size="small" data-testid={`adjust-restore-${version.revision}`}
-                        onClick={() => onRestore(version)}>回到此版</Button>
-                    </TableCell>
-                  </TableRow>
+                  <Fragment key={version.revision}>
+                    <TableRow hover>
+                      <TableCell>{version.revision}</TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        {version.submittedAt ? new Date(version.submittedAt).toLocaleString('zh-CN', { hour12: false }) : '—'}
+                      </TableCell>
+                      <TableCell>{version.operator}</TableCell>
+                      <TableCell align="right">{Object.keys(compact(version.offsets)).length}</TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        {version.expiryKind === 'PERIOD' ? '本期' : version.expiryDay}
+                      </TableCell>
+                      <TableCell sx={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        title={version.reason}>{version.reason}</TableCell>
+                      <TableCell data-testid={`adjust-history-status-${version.revision}`}
+                        sx={{ whiteSpace: 'nowrap', fontWeight: 600, color: toneColor(status.tone) }}
+                        title={version.events.map((event) => `${event.stage} ${event.source}${event.at
+                          ? ` ${new Date(event.at).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}`).join('\n')}>
+                        {status.label}
+                      </TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        <Button size="small" data-testid={`adjust-values-${version.revision}`}
+                          onClick={() => toggle(version.revision)}>数值</Button>
+                        <Button size="small" data-testid={`adjust-restore-${version.revision}`}
+                          onClick={() => onRestore(version)}>回到此版</Button>
+                      </TableCell>
+                    </TableRow>
+                    {open === version.revision && (
+                      <TableRow>
+                        <TableCell colSpan={8} sx={{ bgcolor: deskPalette.canvas }} data-testid={`adjust-values-table-${version.revision}`}>
+                          {valuesError && <Alert severity="error">{valuesError}</Alert>}
+                          {values == null && !valuesError && <Typography variant="caption">读取中…</Typography>}
+                          {values != null && values.length === 0 && (
+                            <Typography variant="caption" color="text.secondary">中枢服务还没有用这一版发出过中枢帧</Typography>
+                          )}
+                          {values != null && values.length > 0 && (
+                            <Table size="small">
+                              <TableHead>
+                                <TableRow>
+                                  <TableCell>帧</TableCell><TableCell align="right">行权价</TableCell>
+                                  <TableCell align="right">F</TableCell><TableCell align="right">拟合中枢</TableCell>
+                                  <TableCell align="right">偏移</TableCell><TableCell align="right">实际中枢</TableCell>
+                                  <TableCell align="right">带宽</TableCell>
+                                </TableRow>
+                              </TableHead>
+                              <TableBody>
+                                {values.map((row) => (
+                                  <TableRow key={`${row.kind}-${row.strike}`}>
+                                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                      {row.kind === 'FIRST' ? '首帧' : '末帧'} #{row.frameSeq}{' '}
+                                      {new Date(row.frameTime).toLocaleTimeString('zh-CN', { hour12: false })}
+                                    </TableCell>
+                                    <TableCell align="right">{row.strike}</TableCell>
+                                    <TableCell align="right">{row.forward}</TableCell>
+                                    <TableCell align="right">{iv(row.centreRaw)}</TableCell>
+                                    <TableCell align="right">{volPoints(row.offset)}</TableCell>
+                                    <TableCell align="right" sx={{ fontWeight: 700 }}>{iv(row.centreAdjusted)}</TableCell>
+                                    <TableCell align="right">±{iv(row.thetaC)}</TableCell>
+                                  </TableRow>
+                                ))}
+                              </TableBody>
+                            </Table>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
                 )
               })}
             </TableBody>

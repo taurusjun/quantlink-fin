@@ -10,10 +10,10 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 
 /**
- * A centre adjustment the centre service has not applied in time is marked timed out
- * once, logged and pushed to the chain page: the centre service is not running, or it
- * cannot reach the control plane (docs/architecture/33 §5.1). There is no strategy to
- * file a strategy alert under; the page shows the timeout on the version itself.
+ * A centre adjustment the centre service has not applied in time gets a TIMEOUT receipt
+ * once, is logged and pushed to the chain page: the centre service is not running, or it
+ * cannot reach the control plane (docs/architecture/33 §5.2). The instruction stays: it
+ * applies when the service comes back, and the page shows both receipts.
  */
 @Component
 public class CentreAdjustmentAckMonitor {
@@ -33,15 +33,15 @@ public class CentreAdjustmentAckMonitor {
     @Scheduled(fixedDelay = 5_000)
     public void check() {
         for (Map<String, Object> row : mapper.overdue(timeoutSeconds)) {
-            long id = ((Number) row.get("id")).longValue();
-            if (mapper.markTimeout(id) == 0) continue;
             String chainId = String.valueOf(row.get("chain_id"));
-            log.error("[centre-adjust] {} revision {} not applied by the centre service within {}s",
-                chainId, row.get("revision"), timeoutSeconds);
+            long revision = ((Number) row.get("revision")).longValue();
             try {
-                controller.broadcast(chainId);
+                if (!controller.timedOut(chainId, revision, timeoutSeconds)) continue;
+                log.error("[centre-adjust] {} revision {} not applied by the centre service within {}s",
+                    chainId, revision, timeoutSeconds);
             } catch (RuntimeException ex) {
-                log.error("[centre-adjust] timeout of {} not pushed: {}", chainId, ex.getMessage());
+                log.error("[centre-adjust] timeout of {} revision {} not recorded: {}", chainId, revision,
+                    ex.getMessage());
             }
         }
     }

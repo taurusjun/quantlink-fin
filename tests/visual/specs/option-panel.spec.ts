@@ -178,7 +178,8 @@ async function install(page: Page, snapshot: ReturnType<typeof chain>) {
   // no centre adjustment unless a test installs one
   await page.route('**/api/v1/option-panel/centre-adjustments/**', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: route.request().url().includes('/history') ? '[]' : JSON.stringify({ chainId: 'ag2701', current: null }),
+    body: route.request().url().includes('/history') ? '[]'
+      : JSON.stringify({ chainId: 'ag2701', current: null, strategies: [], service: ONLINE }),
   }))
   // the panel never needs this page's other data; keep it offline
   await page.route('**/api/v1/**', (route) => {
@@ -486,13 +487,20 @@ test.describe('option panel sub-strategy controls', () => {
   })
 })
 
-/** A confirmed version as the control plane serves it. */
-function version(revision: number, offsets: Record<string, number>, applied = true) {
+const ONLINE = { online: true, serviceId: 'centre-pc117', lastSeenAt: new Date().toISOString() }
+
+type Stage = 'RECEIVED' | 'APPLIED' | 'STRATEGY_APPLIED' | 'EXPIRED' | 'REPLACED' | 'SUPERSEDED' | 'TIMEOUT'
+
+/** A confirmed version as the control plane serves it, with the receipts it has so far. */
+function version(revision: number, offsets: Record<string, number>, stages: Stage[] = ['RECEIVED', 'APPLIED'],
+                 operator = 'test_admin') {
   const now = new Date().toISOString()
   return {
     chainId: 'ag2701', revision, offsets, batch: null, expiryKind: 'PERIOD', expiryDay: null,
-    reason: '翼部拟合偏低', operator: 'test_admin', requestId: `r${revision}`, baseRevision: revision - 1,
-    submittedAt: now, appliedAt: applied ? now : null, expiredAt: null, timeoutAt: null,
+    reason: '翼部拟合偏低', operator, requestId: `r${revision}`, baseRevision: revision - 1,
+    submittedAt: now,
+    events: stages.map((stage) => ({ stage, source: stage === 'STRATEGY_APPLIED' ? 'volrev-ag' : 'centre-pc117',
+      frameSeq: 42, frameTime: now, detail: null, at: now })),
   }
 }
 
@@ -522,33 +530,60 @@ function adjustedChain() {
   return snapshot
 }
 
+type AdjustOptions = {
+  strategies?: { strategyId: string; revision: number; reportedAt: string | null }[]
+  service?: { online: boolean; serviceId: string | null; lastSeenAt: string | null }
+  /** The first PUT finds this version confirmed meanwhile by someone else: 409. */
+  confirmedMeanwhile?: ReturnType<typeof version>
+}
+
 async function installAdjust(page: Page, current: ReturnType<typeof version> | null,
-                             history: ReturnType<typeof version>[], puts: unknown[]) {
+                             history: ReturnType<typeof version>[], puts: unknown[], options: AdjustOptions = {}) {
   let served = current
+  let meanwhile = options.confirmedMeanwhile
   await page.route('**/api/v1/option-panel/centre-adjustments/ag2701**', (route) => {
     const request = route.request()
     if (request.url().includes('/history')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(history) })
     }
+    if (request.url().includes('/values')) {
+      const now = new Date().toISOString()
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { kind: 'FIRST', frameSeq: 42, frameTime: now, strike: 11_000, forward: FORWARD, centreRaw: 0.2312,
+          offset: 0.01, centreAdjusted: 0.2412, thetaC: 0.0123 },
+      ]) })
+    }
     if (request.method() === 'PUT') {
       const body = request.postDataJSON()
       puts.push(body)
-      served = { ...version((served?.revision ?? 0) + 1, body.offsets, false), expiryKind: body.expiryKind,
+      if (meanwhile) {
+        served = meanwhile
+        meanwhile = undefined
+        return route.fulfill({ status: 409, contentType: 'application/json',
+          body: JSON.stringify({ message: `revision ${served.revision} was confirmed meanwhile` }) })
+      }
+      served = { ...version((served?.revision ?? 0) + 1, body.offsets, []), expiryKind: body.expiryKind,
         expiryDay: body.expiryDay, reason: body.reason }
       return route.fulfill({ status: 200, contentType: 'application/json',
         body: JSON.stringify({ chainId: 'ag2701', revision: served.revision, strikes: 1 }) })
     }
     return route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify({ chainId: 'ag2701', current: served }) })
+      body: JSON.stringify({ chainId: 'ag2701', current: served, strategies: options.strategies ?? [],
+        service: options.service ?? ONLINE }) })
   })
 }
 
 test.describe('option panel centre adjustments', () => {
   test('an adjusted frame shows the fitted centre beside it and the offset at its strike', async ({ page }) => {
     await install(page, adjustedChain())
-    await installAdjust(page, version(2, { 11000: 0.01 }), [version(2, { 11000: 0.01 }), version(1, {})], [])
+    await installAdjust(page, version(2, { 11000: 0.01 }, ['RECEIVED', 'APPLIED', 'STRATEGY_APPLIED']),
+      [version(2, { 11000: 0.01 }), version(1, {}, ['RECEIVED', 'APPLIED', 'REPLACED'])], [],
+      { strategies: [{ strategyId: 'volrev-ag', revision: 2, reportedAt: null }] })
     await page.goto('/option-panel/ag2701')
+    // in force only once every running strategy prices with it
     await expect(page.getByTestId('adjust-status')).toContainText('微调 1 处 · rev 2 · 已生效', { timeout: 30_000 })
+    await expect(page.getByTestId('adjust-frame-revision')).toContainText('交易中枢：第 2 版')
+    await expect(page.getByTestId('centre-service')).toContainText('中枢服务在线 · centre-pc117')
     await expect(page.getByTestId('iv-scatter')).toContainText('原始中枢')
     await expect(page.getByTestId('iv-scatter')).toContainText('中枢（含微调）')
     await expect(page.getByTestId('centre-11000')).toContainText('（+1.0）')
@@ -593,8 +628,8 @@ test.describe('option panel centre adjustments', () => {
     expect(puts[0]).toMatchObject({ baseRevision: 0, offsets: { 10900: 0.03, 11000: 0.03 },
       expiryKind: 'DAY_CLOSE', expiryDay: '2026-12-08', reason: '平值附近拟合偏低' })
     expect(puts[0].batch).toMatchObject({ atm: 3, skew: 0, curvature: 0, forward: FORWARD, from: 10_900, to: 11_000 })
-    // stored, waiting for the centre service
-    await expect(page.getByTestId('adjust-status')).toContainText('rev 1 · 待生效')
+    // stored, not in force before the centre service says so
+    await expect(page.getByTestId('adjust-status')).toContainText('rev 1 · 未生效 · 等待中枢服务接收')
     await expect(page.getByTestId('adjust-summary')).toHaveCount(0)
   })
 
@@ -626,6 +661,74 @@ test.describe('option panel centre adjustments', () => {
     await page.getByTestId('adjust-confirm').click()
     await expect.poll(() => puts.length).toBe(1)
     expect(puts[0]).toMatchObject({ offsets: { 10800: -0.005 }, expiryKind: 'PERIOD' })
+  })
+
+  test('a version is in force only on receipts: offline, published, waiting for a strategy', async ({ page }) => {
+    await install(page, chain())
+    const away = new Date(Date.now() - 12_000).toISOString()
+    await installAdjust(page, version(3, { 11000: 0.01 }, []), [version(3, { 11000: 0.01 }, ['TIMEOUT']),
+      version(2, { 11000: 0.01 }, ['SUPERSEDED']), version(1, { 11000: 0.005 }, ['RECEIVED', 'APPLIED',
+        'STRATEGY_APPLIED', 'EXPIRED'])], [],
+      { service: { online: false, serviceId: 'centre-pc117', lastSeenAt: away } })
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('adjust-status')).toContainText('rev 3 · 未生效 · 中枢服务离线', { timeout: 30_000 })
+    await expect(page.getByTestId('adjust-status')).toHaveAttribute('data-tone', 'bad')
+    await expect(page.getByTestId('centre-service')).toContainText('中枢服务离线')
+    await expect(page.getByTestId('centre-service')).toHaveAttribute('data-online', 'false')
+    await expect(page.getByTestId('adjust-frame-revision')).toContainText('交易中枢：无微调')
+    await expect(page.getByTestId('adjust-history-status-3')).toContainText('超时未生效')
+    await expect(page.getByTestId('adjust-history-status-2')).toContainText('被取代·未生效')
+    await expect(page.getByTestId('adjust-history-status-1')).toContainText('已到期（1 个策略用上）')
+    // what the centre service priced revision 1 with
+    await page.getByTestId('adjust-values-1').click()
+    await expect(page.getByTestId('adjust-values-table-1')).toContainText('24.12')
+    await expect(page.getByTestId('adjust-values-table-1')).toContainText('±1.23')
+
+    // offline: a confirmation is still stored, and says it waits for the service
+    await page.getByTestId('offset-11200').fill('0.5')
+    await page.getByTestId('offset-11200').press('Enter')
+    await page.getByTestId('adjust-reason').fill('离线时提交')
+    await page.getByTestId('adjust-apply').click()
+    await expect(page.getByTestId('adjust-offline-warning')).toContainText('需等它重连才生效')
+  })
+
+  test('published but a strategy is behind: waiting for it by name', async ({ page }) => {
+    await install(page, adjustedChain())
+    await installAdjust(page, version(2, { 11000: 0.01 }, ['RECEIVED', 'APPLIED']), [], [],
+      { strategies: [{ strategyId: 'volrev-ag', revision: 1, reportedAt: null }] })
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('adjust-status')).toContainText('rev 2 · 已发布 · 等待策略确认（volrev-ag）',
+      { timeout: 30_000 })
+  })
+
+  test('a draft on a version someone else replaced cannot be confirmed until redone', async ({ page }) => {
+    const puts: { baseRevision: number; offsets: Record<string, number> }[] = []
+    await install(page, adjustedChain())
+    await installAdjust(page, version(2, { 11000: 0.01 }), [], puts,
+      { confirmedMeanwhile: version(3, { 11000: 0.02 }, [], 'trader_b') })
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('adjust-status')).toContainText('rev 2', { timeout: 30_000 })
+    await page.getByTestId('offset-11200').fill('0.5')
+    await page.getByTestId('offset-11200').press('Enter')
+    await page.getByTestId('adjust-reason').fill('翼部')
+    await page.getByTestId('adjust-apply').click()
+    await page.getByTestId('adjust-confirm').click()
+    await expect.poll(() => puts.length).toBe(1)
+    expect(puts[0].baseRevision).toBe(2)
+    await page.getByRole('button', { name: '返回' }).click()
+    // the stale draft is never sent again as it is
+    await expect(page.getByTestId('adjust-conflict')).toContainText('trader_b 已改为第 3 版，你的预览基于第 2 版')
+    await expect(page.getByTestId('adjust-apply')).toBeDisabled()
+    await page.getByTestId('adjust-rebase').click()
+    await expect(page.getByTestId('adjust-conflict')).toHaveCount(0)
+    await page.getByTestId('offset-11200').fill('0.5')
+    await page.getByTestId('offset-11200').press('Enter')
+    await expect(page.getByTestId('centre-11000')).toContainText('（+2.0）')
+    await page.getByTestId('adjust-apply').click()
+    await page.getByTestId('adjust-twice').check()
+    await page.getByTestId('adjust-confirm').click()
+    await expect.poll(() => puts.length).toBe(2)
+    expect(puts[1]).toMatchObject({ baseRevision: 3, offsets: { 11000: 0.02, 11200: 0.005 } })
   })
 
   test('the chart, the adjustment column and the side cards fit 1920 without scrolling sideways', async ({ page }, info) => {

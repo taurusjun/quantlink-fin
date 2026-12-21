@@ -31,6 +31,8 @@ final class OptionManager {
     private final List<OptionQuotingStrategy> holders = new ArrayList<>();
     final HedgingStrategy hedger;
     private SurfaceCenter.View view;
+    /** The frame {@link #view} came in; every sub-strategy prices with the same one. */
+    private VolRevEngine.CentreUse centreUse;
     private LocalDate tradingDay;
     private final Map<LocalDate, Double> anchors = new HashMap<>();
     private int ticksToday;
@@ -128,8 +130,13 @@ final class OptionManager {
 
     // ------------------------------------------------------------------ inputs
 
-    void onCenter(SurfaceCenter.View next) {
+    void onCenter(SurfaceCenter.View next, VolRevEngine.CentreUse use) {
         view = next;
+        centreUse = use;
+    }
+
+    VolRevEngine.CentreUse centreUse() {
+        return centreUse;
     }
 
     /** A centre frame arrived, with or without a view: the centre service is alive. */

@@ -48,8 +48,11 @@ public class LegControlController {
     private final LegControlMapper mapper;
     private final AuditMapper audit;
     private final MarketDataBroadcaster broadcaster;
+    private final CentreAdjustmentController centreAdjustments;
 
-    public LegControlController(LegControlMapper mapper, AuditMapper audit, MarketDataBroadcaster broadcaster) {
+    public LegControlController(LegControlMapper mapper, AuditMapper audit, MarketDataBroadcaster broadcaster,
+                                CentreAdjustmentController centreAdjustments) {
+        this.centreAdjustments = centreAdjustments;
         this.mapper = mapper;
         this.audit = audit;
         this.broadcaster = broadcaster;
@@ -65,9 +68,14 @@ public class LegControlController {
     public record Rejection(long revision, String instrumentId, String reason) {
     }
 
+    /** The centre frame a strategy prices one chain with: its adjustment revision, sequence and time (epoch ms). */
+    public record CentreUse(String chainId, long adjustRevision, Long frameSeq, Long frameTime) {
+    }
+
     /** What the strategy reports from its state thread. */
     public record Receipt(String strategyId, String orsId, List<String> chains, long fetchedRevision,
-                          long appliedRevision, List<Rejection> rejected, List<Map<String, Object>> legs) {
+                          long appliedRevision, List<Rejection> rejected, List<Map<String, Object>> legs,
+                          List<CentreUse> centres) {
     }
 
     /** The controls in force, the strategy's last receipt and its per-contract status. */
@@ -201,6 +209,14 @@ public class LegControlController {
         }
         mapper.markReceived(strategyId, receipt.fetchedRevision());
         mapper.markApplied(strategyId, receipt.appliedRevision());
+        if (receipt.centres() != null) {
+            // the centre adjustment each chain is priced with: a receipt of that adjustment (33 §5.2)
+            for (CentreUse use : receipt.centres()) {
+                if (use == null || !chains.contains(use.chainId())) continue;
+                centreAdjustments.strategyApplied(use.chainId(), use.adjustRevision(), strategyId, use.frameSeq(),
+                    use.frameTime());
+            }
+        }
         broadcast(strategyId);
         return Map.of("stored", true);
     }

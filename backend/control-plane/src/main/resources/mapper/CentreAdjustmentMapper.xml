@@ -5,7 +5,7 @@
 
     <sql id="columns">
         id, chain_id, revision, offsets::text AS offsets, batch::text AS batch, expiry_kind, expiry_day,
-        reason, operator, request_id, base_revision, submitted_at, applied_at, expired_at, timeout_at
+        reason, operator, request_id, base_revision, submitted_at
     </sql>
 
     <select id="latest" resultType="java.util.Map">
@@ -45,26 +45,84 @@
                 #{expiryDay}, #{reason}, #{operator}, #{requestId}, #{baseRevision})
     </insert>
 
-    <update id="markApplied">
-        UPDATE option_centre_adjustments SET applied_at = now()
-        WHERE chain_id = #{chainId} AND revision = #{revision} AND applied_at IS NULL
-    </update>
+    <!-- A receipt about a revision this database does not hold (it was rebuilt) is dropped;
+         a retried receipt is stored once. -->
+    <insert id="insertEvent">
+        INSERT INTO option_centre_adjustment_events (chain_id, revision, stage, source, frame_seq, frame_time, detail)
+        SELECT #{chainId}, #{revision}, #{stage}, #{source}, #{frameSeq}, #{frameTime}, #{detail}
+        WHERE EXISTS (SELECT 1 FROM option_centre_adjustments
+                      WHERE chain_id = #{chainId} AND revision = #{revision})
+        ON CONFLICT (chain_id, revision, stage, source) DO NOTHING
+    </insert>
 
-    <update id="markExpired">
-        UPDATE option_centre_adjustments SET expired_at = now()
-        WHERE chain_id = #{chainId} AND revision = #{revision} AND expired_at IS NULL
-    </update>
+    <insert id="insertValues">
+        INSERT INTO option_centre_adjustment_values
+            (chain_id, revision, kind, frame_seq, frame_time, strike, forward, centre_raw, offset_iv,
+             centre_adjusted, theta_c)
+        SELECT v.* FROM (VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{chainId}, CAST(#{revision} AS BIGINT), #{kind}, CAST(#{frameSeq} AS BIGINT),
+             CAST(#{frameTime} AS TIMESTAMPTZ), CAST(#{row.strike} AS DOUBLE PRECISION),
+             CAST(#{row.forward} AS DOUBLE PRECISION), CAST(#{row.centreRaw} AS DOUBLE PRECISION),
+             CAST(#{row.offset} AS DOUBLE PRECISION), CAST(#{row.centreAdjusted} AS DOUBLE PRECISION),
+             CAST(#{row.thetaC} AS DOUBLE PRECISION))
+        </foreach>
+        ) AS v
+        WHERE EXISTS (SELECT 1 FROM option_centre_adjustments
+                      WHERE chain_id = #{chainId} AND revision = #{revision})
+        ON CONFLICT (chain_id, revision, kind, strike) DO NOTHING
+    </insert>
 
-    <select id="overdue" resultType="java.util.Map">
-        SELECT a.id, a.chain_id, a.revision
+    <!-- Every earlier revision that was never applied: a newer one took its place unseen. -->
+    <insert id="supersedeUnapplied">
+        INSERT INTO option_centre_adjustment_events (chain_id, revision, stage, source)
+        SELECT a.chain_id, a.revision, 'SUPERSEDED', 'control-plane'
         FROM option_centre_adjustments a
-        WHERE a.applied_at IS NULL AND a.timeout_at IS NULL
-          AND a.submitted_at &lt; now() - make_interval(secs => #{seconds})
-          AND a.revision = (SELECT max(b.revision) FROM option_centre_adjustments b WHERE b.chain_id = a.chain_id)
+        WHERE a.chain_id = #{chainId} AND a.revision &lt; #{revision}
+          AND NOT EXISTS (SELECT 1 FROM option_centre_adjustment_events e
+                          WHERE e.chain_id = a.chain_id AND e.revision = a.revision
+                            AND e.stage IN ('APPLIED', 'SUPERSEDED'))
+        ON CONFLICT (chain_id, revision, stage, source) DO NOTHING
+    </insert>
+
+    <!-- The receipts of the listed revisions of one chain, in one query. -->
+    <select id="eventsOf" resultType="java.util.Map">
+        SELECT revision, stage, source, frame_seq, frame_time, detail, at
+        FROM option_centre_adjustment_events
+        WHERE chain_id = #{chainId} AND revision IN
+        <foreach collection="revisions" item="revision" open="(" separator="," close=")">#{revision}</foreach>
+        ORDER BY at, id
     </select>
 
-    <update id="markTimeout">
-        UPDATE option_centre_adjustments SET timeout_at = now()
-        WHERE id = #{id} AND timeout_at IS NULL AND applied_at IS NULL
-    </update>
+    <select id="valuesOf" resultType="java.util.Map">
+        SELECT kind, frame_seq, frame_time, strike, forward, centre_raw, offset_iv, centre_adjusted, theta_c
+        FROM option_centre_adjustment_values
+        WHERE chain_id = #{chainId} AND revision = #{revision}
+        ORDER BY kind, strike
+    </select>
+
+    <!-- The strategies trading the chain that reported within the window, and the newest
+         revision each has taken (0 when none). -->
+    <select id="strategiesOfChain" resultType="java.util.Map">
+        SELECT s.strategy_id, s.reported_at,
+               COALESCE((SELECT max(e.revision) FROM option_centre_adjustment_events e
+                         WHERE e.chain_id = #{chainId} AND e.stage = 'STRATEGY_APPLIED'
+                           AND e.source = s.strategy_id), 0) AS revision
+        FROM strategy_leg_control_state s
+        WHERE #{chainId} = ANY (s.chains)
+          AND s.reported_at &gt; now() - make_interval(secs => #{seconds})
+        ORDER BY s.strategy_id
+    </select>
+
+    <!-- The latest revision of each chain not applied after {seconds}: not applied, not
+         superseded, not flagged yet. -->
+    <select id="overdue" resultType="java.util.Map">
+        SELECT a.chain_id, a.revision
+        FROM option_centre_adjustments a
+        WHERE a.submitted_at &lt; now() - make_interval(secs => #{seconds})
+          AND a.revision = (SELECT max(b.revision) FROM option_centre_adjustments b WHERE b.chain_id = a.chain_id)
+          AND NOT EXISTS (SELECT 1 FROM option_centre_adjustment_events e
+                          WHERE e.chain_id = a.chain_id AND e.revision = a.revision
+                            AND e.stage IN ('APPLIED', 'TIMEOUT', 'SUPERSEDED', 'REJECTED'))
+    </select>
 </mapper>
