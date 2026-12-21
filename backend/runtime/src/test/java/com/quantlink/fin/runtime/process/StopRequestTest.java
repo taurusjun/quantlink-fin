@@ -1,4 +1,4 @@
-package com.quantlink.fin.runner.panel;
+package com.quantlink.fin.runtime.process;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

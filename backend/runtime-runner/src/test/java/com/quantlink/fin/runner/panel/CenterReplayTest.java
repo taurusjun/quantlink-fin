@@ -20,6 +20,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
 
 /**
  * Replays several trading days of real quotes through the panel engine with

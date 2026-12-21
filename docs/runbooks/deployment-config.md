@@ -63,7 +63,7 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 | `QF_CENTRE_AERON_DIR` | `/var/lib/quantlink-fin/aeron` | 中枢帧（流 1101）的目录；面板、策略设同一个值 |
 | `QF_CENTRE_SERVICE_ID` | 不设（默认 `centre-<主机名>`） | 中枢服务的名字，出现在页面“中枢服务在线 · …”和回执来源里。中枢服务经 `QF_CONTROL_PLANE_URL` 连控制面的 `/ws/centre-runtime`（本机直连，不经 nginx） |
 | `QF_CENTRE_EMBEDDED_DRIVER` | `false` | 190 有媒体驱动，不内嵌 |
-| `QF_PANEL_STOP_FILE` | 留空 | Linux 用 SIGTERM 停 |
+| `QF_STOP_FILE` | 留空 | Linux 用 SIGTERM 停 |
 | `QF_PANEL_CPUS` / `QF_CENTRE_CPUS` | 可选，如 `6` / `7` | 面板 / 中枢服务各自 `taskset` 绑核 |
 
 策略（`vol_reversion`）读中枢帧的目录是 `QF_CENTRE_AERON_DIR`，不设时用策略自己的 Aeron 目录，
@@ -204,13 +204,26 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 | Git Bash | 默认 `C:\Program Files\Git\bin\bash.exe`，不在时用 `-Bash` / `QF_BASH` |
 | 日志 | `%LOCALAPPDATA%\quantlink-fin\centre-service.log`、`option-panel.log`、`option-panel-session.log` |
 | 停止 / 暂停文件 | `<仓库目录>\var\centre.stop`、`<仓库目录>\var\panel.stop`、`<仓库目录>\var\panel-keepalive.paused` |
-| 行情会话 | 中枢服务与面板各连一路 quote-center（两条会话） |
+| 行情会话 | 中枢服务与面板各连一路 quote-center（两条会话）；模拟交易时 SimVenue 与策略再各连一路（四条） |
+
+#### 模拟交易（`-Paper`，`volrev-paper-pc117.md`）
+
+| 项 | 取值 |
+|---|---|
+| 媒体驱动 | `deploy/run-aeron-driver.sh`，手工常驻，先于控制面启动；`QF_AERON_DIR=D:/quantlink-fin/var/aeron` |
+| 中枢帧 | 改用独立驱动：`QF_CENTRE_AERON_DIR=$QF_AERON_DIR`、`QF_CENTRE_EMBEDDED_DRIVER=false` |
+| 控制面 | 另加 `QF_AERON_ENABLED=true`、`QF_AERON_DIR`、`QF_RECON_SIMVENUE_SNAPSHOT`、`QF_RECON_SIMVENUE_HEALTH` 和两个 `--add-opens`（命令见该 runbook §4） |
+| 策略 | `QF_DB_URL/USER/PASSWORD`、`QF_VOLREV_DEPLOYMENT_ID`、`QF_RUN_DIR`、`QF_RUNNER_DIR`、`QF_VOLREV_STATE_DIR` |
+| SimVenue | `QF_SIM_VENUE_UNDERLYINGS`、`QF_SIM_VENUE_STATE_DIR`；撮合规则 CROSS（交叉即按订单价全部成交） |
+| 库 | `seed-option-tick.sql`、`seed-chain-options.sql`、`seed-pc117-volrev-paper.sql`，每次换月重做 |
+| 日志 | `%LOCALAPPDATA%\quantlink-fin\sim-venue-paper.log`、`volrev-paper.log` |
+| 停止文件 | `<仓库目录>\var\sim-venue.stop`、`<仓库目录>\var\volrev.stop` |
 
 ### 5.2 计划任务
 
 | 任务名 | 时刻 | 内容 | 来源 |
 |---|---|---|---|
-| `quantlink_option_panel` | 每 2 分钟 | 中枢服务与面板按时段启停，时段同 §3.2 | `deploy/option-panel-session.ps1` |
+| `quantlink_option_panel` | 每 2 分钟 | 中枢服务与面板按时段启停，时段同 §3.2；加 `-Paper` 时还启停 SimVenue 与策略 | `deploy/option-panel-session.ps1` |
 | `option_expiry_dump` | 一至五 19:15 | 导出期权到期日到 `var\instrument_master.csv` | `tools/market-data/run_expiry_dump.bat` |
 | `dbtrade_email_import` | 一至五 16:15，每 5 分钟重试 2 小时 | 收 5.7 导出的交易数据 | 已有，不归本仓库 |
 | `dbtrade_auto_import` | 一至五 16:15 | 同上（企微兜底） | 已有，不归本仓库 |

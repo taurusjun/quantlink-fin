@@ -1,4 +1,4 @@
-package com.quantlink.fin.runner.panel;
+package com.quantlink.fin.runtime.process;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -17,10 +17,10 @@ import java.nio.file.Path;
  * <p>A request older than the process is removed on start: a file left behind
  * by an earlier stop must not end the run that was just started.</p>
  */
-final class StopRequest {
+public final class StopRequest {
     private final Path file;
 
-    StopRequest(Path file) {
+    public StopRequest(Path file) {
         this.file = file;
         try {
             Files.deleteIfExists(file);
@@ -29,18 +29,41 @@ final class StopRequest {
         }
     }
 
-    Path file() {
+    public Path file() {
         return file;
     }
 
     /** True once the file appears; the file is consumed so the request counts once. */
-    boolean requested() {
+    public boolean requested() {
         if (!Files.exists(file)) return false;
         try {
             Files.deleteIfExists(file);
         } catch (IOException ex) {
-            System.err.println("[panel] cannot remove stop file " + file + ": " + ex.getMessage());
+            System.err.println("[stop] cannot remove stop file " + file + ": " + ex.getMessage());
         }
         return true;
+    }
+
+    /**
+     * Watches {@code file} on a daemon thread and exits the process normally (shutdown hooks run)
+     * once it appears. {@code who} names the process in the two log lines.
+     */
+    public static void watch(Path file, String who) {
+        StopRequest stop = new StopRequest(file);
+        System.out.println("[" + who + "] stops when " + file + " appears");
+        Thread watcher = new Thread(() -> {
+            try {
+                while (!stop.requested()) {
+                    Thread.sleep(500);
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            System.out.println("[" + who + "] stop requested by " + file + "; exiting normally");
+            System.exit(0);
+        }, "qf-stop-file");
+        watcher.setDaemon(true);
+        watcher.start();
     }
 }

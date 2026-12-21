@@ -101,4 +101,4 @@ INSERT INTO trades (trade_id, account_id, client_order_id, instrument_id, side, 
 VALUES
     ('TR0001', 'TEST-001', 900000001, 'au2612C920', 'B', 15.82, 2, 0.02),
     ('TR0002', 'TEST-001', 900000003, 'au2612', 'S', 918.40, 1, 0.09)
-ON CONFLICT (trade_id) DO NOTHING;
+ON CONFLICT (account_id, trading_day, trade_id) DO NOTHING;

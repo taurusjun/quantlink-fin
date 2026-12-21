@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runner.db.DeploymentMapper;
 import com.quantlink.fin.runner.db.RunnerDatabase;
 
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +63,14 @@ public final class DeploymentConfigLoader {
         put(out, "controlPlanePassword", env("QF_CONTROL_PLANE_PASSWORD", null, "test"));
         put(out, "aeronDir", env("QF_AERON_DIR", null,
             "/var/lib/quantlink-fin/aeron"));
+        // the runner's local files; unset keeps the Linux layout under /var/lib/quantlink-fin
+        String runnerDir = env("QF_RUNNER_DIR", null, "");
+        if (!runnerDir.isBlank()) {
+            String safe = String.valueOf(value(row, "strategy_id")).replaceAll("[^A-Za-z0-9_.-]", "_");
+            put(out, "cacheDir", Path.of(runnerDir, "runner-cache", safe).toString());
+            put(out, "tradeDedupFile", Path.of(runnerDir, "runner-" + safe + ".trades").toString());
+            put(out, "localKillFile", Path.of(runnerDir, "KILL").toString());
+        }
         // strategies with a nested config (vol_reversion) parse the whole document themselves
         put(out, "strategyConfigJson", value(row, "config_json"));
         Map<String, Object> config = parse(value(row, "config_json"));

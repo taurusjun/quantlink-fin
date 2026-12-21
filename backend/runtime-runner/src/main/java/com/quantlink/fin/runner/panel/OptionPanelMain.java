@@ -50,6 +50,11 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.quantlink.fin.runtime.process.StopRequest;
+import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
+import com.quantlink.fin.runtime.quote.QuoteCenterMessageParser;
+import com.quantlink.fin.runtime.quote.RedisRecordParser;
+import com.quantlink.fin.runtime.quote.RedisSnapshotClient;
 
 /**
  * The option panel process: Redis snapshot at start, quote center from then on,
@@ -193,7 +198,7 @@ public final class OptionPanelMain {
                 Long.parseLong(text(env, "QF_PANEL_PUBLISH_MS", "1000")),
                 Long.parseLong(text(env, "QF_PANEL_FIT_MS", "3000")),
                 text(env, "QF_PANEL_CENTER_DIR", "var/panel-center"),
-                text(env, "QF_PANEL_STOP_FILE", ""),
+                text(env, "QF_STOP_FILE", ""),
                 role,
                 text(env, "QF_CENTRE_AERON_DIR", ""),
                 text(env, "QF_CENTRE_SERVICE_ID", "centre-" + hostName()));
@@ -331,24 +336,6 @@ public final class OptionPanelMain {
      * centres exactly as on SIGTERM. The check is a file lookup every half second
      * on its own daemon thread, away from the feed and the centre.
      */
-    private static void watchStopFile(StopRequest stop) {
-        System.out.println("[panel] stops when " + stop.file() + " appears");
-        Thread watcher = new Thread(() -> {
-            try {
-                while (!stop.requested()) {
-                    Thread.sleep(500);
-                }
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-            System.out.println("[panel] stop requested by " + stop.file() + "; saving the centres and exiting");
-            System.exit(0);
-        }, "qf-panel-stop-file");
-        watcher.setDaemon(true);
-        watcher.start();
-    }
-
     /** Reads the chains and starts publishing; runs until the process is stopped. */
     void run() throws Exception {
         // An Aeron host has no quote cache: the adapter's stream fills the books.
@@ -372,7 +359,7 @@ public final class OptionPanelMain {
             }, "qf-panel-center-save"));
         }
         if (!settings.stopFile().isBlank()) {
-            watchStopFile(new StopRequest(Path.of(settings.stopFile())));
+            StopRequest.watch(Path.of(settings.stopFile()), "panel");
         }
         // the centre has its own thread: a slow publish or a burst of quotes
         // must not move or skip its minute

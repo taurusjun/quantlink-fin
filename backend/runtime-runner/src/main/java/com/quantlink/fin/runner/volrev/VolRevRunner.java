@@ -15,8 +15,13 @@ import com.quantlink.fin.runner.RunnerConfig;
 import com.quantlink.fin.runner.StrategyPnlPublisher;
 import com.quantlink.fin.runner.centre.CentreFrame;
 import com.quantlink.fin.runner.centre.CentreSubscriber;
-import com.quantlink.fin.runner.panel.RedisRecordParser;
-import com.quantlink.fin.runner.panel.RedisSnapshotClient;
+import com.quantlink.fin.runtime.panel.OptionQuote;
+import com.quantlink.fin.runtime.process.StopRequest;
+import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
+import com.quantlink.fin.runtime.quote.QuoteCenterMessageParser;
+import com.quantlink.fin.runtime.quote.QuoteContracts;
+import com.quantlink.fin.runtime.quote.RedisRecordParser;
+import com.quantlink.fin.runtime.quote.RedisSnapshotClient;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
@@ -27,6 +32,7 @@ import io.aeron.Aeron;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -76,6 +82,9 @@ public final class VolRevRunner {
     private final ControlPlaneClient client;
     private final String strategyId;
     private final BlockingQueue<Runnable> events = new LinkedBlockingQueue<>();
+    private AeronOrderGateway aeronGateway;
+    /** Latest price of each contract as received, for the gateway's price cage; written by the feed threads. */
+    private final Map<String, Double> referencePrices = new ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<String[]> alerts = new ConcurrentLinkedQueue<>();
     private final AtomicReference<VolRevEngine.State> latestState = new AtomicReference<>();
     private final AtomicReference<VolRevEngine.ControlStatus> latestControls = new AtomicReference<>();
@@ -95,6 +104,8 @@ public final class VolRevRunner {
     private Aeron mdAeron;
     private AeronVenueMarketDataPort mdPort;
     private RedisSnapshotClient redis;
+    /** Set when quotes come from the quote service instead of a local adapter over Aeron. */
+    private QuoteCenterFeed quoteFeed;
     private volatile boolean running = true;
     private volatile boolean reconcileBlocked;
     private volatile String chainsKey;
@@ -134,6 +145,9 @@ public final class VolRevRunner {
         if (!(gateway instanceof AeronOrderGateway aeronGateway)) {
             throw new IllegalStateException("vol_reversion needs the Aeron order gateway");
         }
+        this.aeronGateway = aeronGateway;
+        // the price cage checks an order against the quotes this strategy trades on
+        aeronGateway.useReferencePrices(id -> referencePrices.getOrDefault(id, 0.0));
         engine = new VolRevEngine(strategyId, volConfig, specs, clock, new VolRevEngine.Orders() {
             @Override
             public long submit(OrderIntent intent) throws Exception {
@@ -192,6 +206,9 @@ public final class VolRevRunner {
             }
             writeState();
         }, "qf-volrev-shutdown"));
+        // Windows: the session task cannot signal a console process; it leaves this file instead
+        String stopFile = env("QF_STOP_FILE", "");
+        if (!stopFile.isBlank()) StopRequest.watch(Path.of(stopFile), "volrev");
         centreThread.start();
         stateThread.start();
         strategyThread.start();
@@ -283,6 +300,12 @@ public final class VolRevRunner {
                     running = false;
                     break;
                 }
+                if (aeronGateway.aeronClosed()) {
+                    // no order, update or fill moves any more; the session task starts the strategy
+                    // again, and the start reconciles its state file against the venue
+                    log.error("[volrev] the Aeron client is closed (the media driver stopped or timed it out): exiting");
+                    System.exit(1);
+                }
                 if (reconcileAt > 0 && now >= reconcileAt) {
                     reconcileAt = 0;
                     reconcile();
@@ -309,7 +332,17 @@ public final class VolRevRunner {
 
     // ------------------------------------------------------------------ pieces
 
-    private void subscribeMarketData(List<VolRevEngine.ChainSpec> specs) {
+    /**
+     * Quotes from a local CTP adapter over Aeron (190), or, when {@code QF_MD_URL} is set, from the
+     * quote service this process logs in to itself (pc117, which has no adapter). Either way every
+     * quote reaches the strategy thread through the event queue; nothing here blocks that thread.
+     */
+    private void subscribeMarketData(List<VolRevEngine.ChainSpec> specs) throws IOException {
+        String quoteService = env("QF_MD_URL", "");
+        if (!quoteService.isBlank()) {
+            subscribeQuoteService(quoteService);
+            return;
+        }
         Set<String> prefixes = new HashSet<>();
         for (VolRevEngine.ChainSpec spec : specs) prefixes.add(spec.underlying());
         Aeron.Context context = new Aeron.Context();
@@ -318,6 +351,41 @@ public final class VolRevRunner {
         mdPort = new AeronVenueMarketDataPort(mdAeron, config.mdChannel(), config.mdStream());
         String venue = config.get("counterpartyId", "*");
         mdPort.subscribe(venue.isBlank() ? "*" : venue, "*", message -> onMarketData(message, prefixes));
+    }
+
+    /**
+     * Subscribes every contract of the traded chains, as the quote cache lists them. The cache is
+     * read for the list only: the service resends each contract's current state right after the
+     * subscription, and that state is what the strategy starts from, as with the adapter.
+     */
+    private void subscribeQuoteService(String url) throws IOException {
+        if (redis == null) {
+            throw new IllegalStateException("QF_MD_URL needs QF_REDIS_HOST: the quote cache lists the chains' contracts");
+        }
+        List<String> contracts = new ArrayList<>(QuoteContracts.discover(redis, underlyings).keySet());
+        quoteFeed = new QuoteCenterFeed(url, env("QF_MD_USER", ""), env("QF_MD_PWD", ""),
+            new QuoteCenterFeed.Listener() {
+                @Override
+                public void onSnapshot() {
+                    // the resent states arrive as quotes
+                }
+
+                @Override
+                public void onQuote(QuoteCenterMessageParser.Parsed message) {
+                    if (message.isMarketData()) offerQuote(message.instrumentId(), message.quote());
+                }
+            });
+        quoteFeed.start(contracts);
+        log.info("[volrev] quotes from the quote service {}: {} contracts of {}", url, contracts.size(), underlyings);
+    }
+
+    private void offerQuote(String id, OptionQuote quote) {
+        double bid = quote.hasBid() ? quote.bid() : 0;
+        double ask = quote.hasAsk() ? quote.ask() : 0;
+        if (bid <= 0 && ask <= 0) return;
+        referencePrices.put(id, reference(bid, ask));
+        long now = System.currentTimeMillis();
+        events.add(() -> engine.onQuote(id, bid, ask, now));
     }
 
     private void onMarketData(MarketDataEnvelope message, Set<String> prefixes) {
@@ -333,8 +401,15 @@ public final class VolRevRunner {
         double bid = level(message.bidPrices());
         double ask = level(message.askPrices());
         if (bid <= 0 && ask <= 0) return;
+        referencePrices.put(id, reference(bid, ask));
         long now = System.currentTimeMillis();
         events.add(() -> engine.onQuote(id, bid, ask, now));
+    }
+
+    /** The mid of a two-sided quote, else its one side. */
+    static double reference(double bid, double ask) {
+        if (bid > 0 && ask > 0) return 0.5 * (bid + ask);
+        return bid > 0 ? bid : ask;
     }
 
     private void publish(long now) {
@@ -502,6 +577,7 @@ public final class VolRevRunner {
 
     private void close() {
         try {
+            if (quoteFeed != null) quoteFeed.close();
             if (mdPort != null) mdPort.close();
             if (mdAeron != null) mdAeron.close();
         } catch (Exception ignored) {

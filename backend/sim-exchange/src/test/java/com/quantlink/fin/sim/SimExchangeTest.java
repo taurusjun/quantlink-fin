@@ -242,4 +242,67 @@ class SimExchangeTest {
     ) {
         return new SimOrderRequest(id, "au2612", side, price, qty, market, tif);
     }
+
+    // ------------------------------------------------------------------ CROSS rule (real quotes, size ignored)
+
+    private static SimExchange crossExchange() {
+        SimExchange cross = new SimExchange(1_000_000, 0.0, SimExchange.MatchRule.CROSS);
+        cross.updateMarketData(new SimMarketData("ag2702C11000",
+            new double[]{100.0}, new int[]{1}, new double[]{101.0}, new int[]{1}));
+        return cross;
+    }
+
+    @Test
+    void crossFillsTheWholeOrderAtItsOwnPriceWhateverTheSizeOnTheBook() {
+        SimExchange cross = crossExchange();
+        SimOrderUpdate update = cross.submit(new SimOrderRequest(21L, "ag2702C11000", SimSide.BUY, 102.0, 7,
+            false, SimTimeInForce.FAK), 1L);
+        assertEquals(SimOrderStatus.FILLED, update.status());
+        assertEquals(7, update.filledQty());
+        assertEquals(102.0, update.avgPrice(), 1e-9);
+        assertEquals(7, cross.position("ag2702C11000").netQty());
+        // the book is not used up: the next order crosses again
+        SimOrderUpdate again = cross.submit(new SimOrderRequest(22L, "ag2702C11000", SimSide.SELL, 100.0, 3,
+            false, SimTimeInForce.FAK), 2L);
+        assertEquals(SimOrderStatus.FILLED, again.status());
+        assertEquals(100.0, again.avgPrice(), 1e-9);
+        assertEquals(4, cross.position("ag2702C11000").netQty());
+    }
+
+    @Test
+    void crossCancelsAFakThatDoesNotReachTheOppositeBest() {
+        SimExchange cross = crossExchange();
+        SimOrderUpdate buy = cross.submit(new SimOrderRequest(23L, "ag2702C11000", SimSide.BUY, 100.5, 1,
+            false, SimTimeInForce.FAK), 1L);
+        assertEquals(SimOrderStatus.CANCELED, buy.status());
+        assertEquals(0, buy.filledQty());
+        SimOrderUpdate fok = cross.submit(new SimOrderRequest(24L, "ag2702C11000", SimSide.SELL, 100.5, 1,
+            false, SimTimeInForce.FOK), 2L);
+        assertEquals(SimOrderStatus.CANCELED, fok.status());
+        assertEquals(0, cross.position("ag2702C11000").netQty());
+    }
+
+    @Test
+    void crossNeedsAQuotedOppositeSide() {
+        SimExchange cross = new SimExchange(1_000_000, 0.0, SimExchange.MatchRule.CROSS);
+        cross.updateMarketData(new SimMarketData("ag2702P9000",
+            new double[]{5.0}, new int[]{3}, new double[]{0.0}, new int[]{0}));
+        SimOrderUpdate buy = cross.submit(new SimOrderRequest(25L, "ag2702P9000", SimSide.BUY, 50.0, 1,
+            false, SimTimeInForce.FAK), 1L);
+        assertEquals(SimOrderStatus.CANCELED, buy.status());
+    }
+
+    @Test
+    void crossFillsARestingDayOrderWhenTheQuoteComesToIt() {
+        SimExchange cross = crossExchange();
+        SimOrderUpdate resting = cross.submit(new SimOrderRequest(26L, "ag2702C11000", SimSide.BUY, 100.5, 2,
+            false, SimTimeInForce.DAY), 1L);
+        assertEquals(SimOrderStatus.OPEN, resting.status());
+        var results = cross.updateMarketData(new SimMarketData("ag2702C11000",
+            new double[]{99.0}, new int[]{1}, new double[]{100.5}, new int[]{1}));
+        assertEquals(1, results.size());
+        assertEquals(SimOrderStatus.FILLED, results.get(0).update().status());
+        assertEquals(100.5, results.get(0).fills().get(0).price(), 1e-9);
+        assertEquals(2, cross.position("ag2702C11000").netQty());
+    }
 }

@@ -7,6 +7,15 @@ import java.util.List;
 import java.util.Map;
 
 public final class SimExchange {
+    /**
+     * How an order meets the book.
+     * DEPTH: against the quoted levels, at their prices, using up their lots (the default).
+     * CROSS: in full, at the order's own price, once it reaches the opposite best price; lots are
+     * ignored. The rule the vol_reversion replay uses, for a venue fed by real quotes whose depth
+     * it cannot consume.
+     */
+    public enum MatchRule { DEPTH, CROSS }
+
     public record SimPosition(String instrumentId, int netQty, double avgPrice,
                               int todayLong, int todayShort,
                               int yesterdayLong, int yesterdayShort) {
@@ -74,12 +83,32 @@ public final class SimExchange {
     private final Map<String, PositionState> positions = new HashMap<>();
     private final Map<Long, RestingOrder> resting = new LinkedHashMap<>();
     private final double feeRate;
+    private final MatchRule rule;
     private double cash;
     private double fees;
 
     public SimExchange(double initialCash, double feeRate) {
+        this(initialCash, feeRate, MatchRule.DEPTH);
+    }
+
+    public SimExchange(double initialCash, double feeRate, MatchRule rule) {
         this.cash = initialCash;
         this.feeRate = feeRate;
+        this.rule = rule;
+    }
+
+    /** CROSS: the whole {@code qty} at the order's price when it reaches the opposite best; null otherwise. */
+    private static SimFill crossFill(SimOrderRequest request, Book book, int qty, long timestampNanos) {
+        boolean buy = request.side() == SimSide.BUY;
+        double[] prices = buy ? book.askPrices : book.bidPrices;
+        int[] qtys = buy ? book.askQtys : book.bidQtys;
+        if (prices.length == 0 || !(prices[0] > 0) || qtys[0] <= 0) return null;
+        double best = prices[0];
+        boolean crossed = request.market() || (buy ? request.price() >= best : request.price() <= best);
+        if (!crossed) return null;
+        double price = request.market() ? best : request.price();
+        return new SimFill(request.clientOrderId(), request.instrumentId(), request.side(), price, qty,
+            timestampNanos, request.requestId(), request.strategyKey());
     }
 
     public synchronized List<SimResult> updateMarketData(SimMarketData data) {
@@ -132,7 +161,13 @@ public final class SimExchange {
             }
             List<SimFill> fills = new ArrayList<>();
             int remaining = order.remaining;
-            if (order.request.side() == SimSide.BUY) {
+            if (rule == MatchRule.CROSS) {
+                SimFill fill = crossFill(order.request, book, remaining, timestamp);
+                if (fill != null) {
+                    fills.add(fill);
+                    remaining = 0;
+                }
+            } else if (order.request.side() == SimSide.BUY) {
                 for (int i = 0; i < book.askPrices.length && remaining > 0; i++) {
                     double price = book.askPrices[i];
                     if (book.askQtys[i] <= 0 || (!order.request.market() && order.request.price() < price)) {
@@ -197,7 +232,7 @@ public final class SimExchange {
                 request.requestId(), request.strategyKey());
             return new SimResult(rejected, List.of());
         }
-        if (request.timeInForce() == SimTimeInForce.FOK
+        if (rule == MatchRule.DEPTH && request.timeInForce() == SimTimeInForce.FOK
             && availableQty(book, request) < request.qty()) {
             SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), request.instrumentId(),
                 request.side(), SimOrderStatus.CANCELED, 0, request.qty(), 0.0,
@@ -208,7 +243,13 @@ public final class SimExchange {
         List<SimFill> fills = new ArrayList<>();
         int remaining = request.qty();
 
-        if (request.side() == SimSide.BUY) {
+        if (rule == MatchRule.CROSS) {
+            SimFill fill = crossFill(request, book, remaining, timestampNanos);
+            if (fill != null) {
+                fills.add(fill);
+                remaining = 0;
+            }
+        } else if (request.side() == SimSide.BUY) {
             for (int i = 0; i < book.askPrices.length && remaining > 0; i++) {
                 double price = book.askPrices[i];
                 if (book.askQtys[i] <= 0) {

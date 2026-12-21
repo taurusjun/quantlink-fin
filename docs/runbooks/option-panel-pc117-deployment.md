@@ -18,6 +18,9 @@ pc117
 
 面板不读 ClickHouse：首屏从 Redis 取，之后从行情服务收逐笔。
 
+在此基础上让 vol_reversion 策略用实盘行情做模拟交易（SimVenue 撮合），见
+`docs/runbooks/volrev-paper-pc117.md`。那时媒体驱动改为独立常驻，中枢服务不再内嵌驱动。
+
 ---
 
 ## 0. 这次升级改了什么（与 12-14 那版相比）

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
 
 /**
  * Builds a chain's quote centre from historical quotes and writes it where the

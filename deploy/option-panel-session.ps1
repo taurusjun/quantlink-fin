@@ -9,8 +9,9 @@
 #
 # The centre service (deploy/run-centre-service.sh) computes the quote centre
 # and publishes it, the panel (deploy/run-option-panel.sh) shows it; the centre
-# service starts first and stops last. pc117 runs no media driver of its own:
-# set QF_CENTRE_EMBEDDED_DRIVER=true and QF_CENTRE_AERON_DIR in the env file.
+# service starts first and stops last. Without -Paper pc117 runs no media driver
+# of its own: set QF_CENTRE_EMBEDDED_DRIVER=true and QF_CENTRE_AERON_DIR in the
+# env file. With -Paper the standalone driver is used: QF_CENTRE_EMBEDDED_DRIVER=false.
 #
 # Session windows (Asia/Shanghai, Mon=1), overridable by environment:
 #   day    QF_PANEL_DAY_START  - QF_PANEL_DAY_STOP     Mon-Fri   default 08:45-15:10
@@ -19,15 +20,23 @@
 #
 # Stopping: a script cannot send Ctrl+C to another console, and ending the
 # process skips the shutdown hook that saves the quote centre. Each process is
-# therefore started with its own QF_PANEL_STOP_FILE (<root>\var\centre.stop,
+# therefore started with its own QF_STOP_FILE (<root>\var\centre.stop,
 # <root>\var\panel.stop) and exits normally when that file appears. Only a
 # process still alive after -StopWait seconds is ended by force, and that is logged.
 #
 # While <root>\var\panel-keepalive.paused exists this script does nothing
 # (upgrades, debugging outside the session hours).
 #
+# -Paper adds paper trading of the vol_reversion strategy on pc117
+# (docs/runbooks/volrev-paper-pc117.md): SimVenue on real quotes
+# (deploy/run-sim-venue-paper.sh) and the strategy (deploy/run-volrev-paper.sh),
+# started after the panel and stopped before it, the strategy first. They and the
+# centre service need the standalone media driver (deploy/run-aeron-driver.sh),
+# which runs all the time; this script only checks it is there.
+#
 # Usage:
 #   option-panel-session.ps1 -EnvFile D:\quantlink-fin\panel.env
+#   option-panel-session.ps1 -EnvFile D:\quantlink-fin\panel.env -Paper
 #   option-panel-session.ps1 -InSession -Now '3 1000'     # answers yes/no
 param(
     [string]$EnvFile = $env:QF_PANEL_ENV,
@@ -36,6 +45,7 @@ param(
     [string]$CentreLauncher = $env:QF_CENTRE_LAUNCHER,
     [string]$Now = $env:QF_PANEL_NOW,
     [int]$StopWait = 30,
+    [switch]$Paper,
     [switch]$InSession
 )
 $ErrorActionPreference = 'Stop'
@@ -56,6 +66,18 @@ $Processes = @(
        Saved = ''; Lost = '' }
 )
 if ($CentreLauncher -eq 'none') { $Processes = @($Processes[1]) }
+if ($Paper) {
+    $Processes += @(
+        @{ Name = 'sim-venue'; Main = 'com.quantlink.fin.venue.SimVenueMain'
+           Launcher = Join-Path $Root 'deploy\run-sim-venue-paper.sh'
+           Log = Join-Path $LogDir 'sim-venue-paper.log'; StopFile = Join-Path $Var 'sim-venue.stop'
+           Saved = ', positions saved'; Lost = ' (it saves after every fill: nothing is lost)' },
+        @{ Name = 'vol_reversion'; Main = 'com.quantlink.fin.runner.RuntimeRunnerMain'
+           Launcher = Join-Path $Root 'deploy\run-volrev-paper.sh'
+           Log = Join-Path $LogDir 'volrev-paper.log'; StopFile = Join-Path $Var 'volrev.stop'
+           Saved = ', state saved'; Lost = ' (state since its last 2-second save is lost)' }
+    )
+}
 
 function Get-Hhmm([string]$Name, [int]$Default) {
     $value = [Environment]::GetEnvironmentVariable($Name)
@@ -110,12 +132,15 @@ if (Test-InSession $dow $hhmm) {
         exit 2
     }
     function ConvertTo-BashPath([string]$Path) { (Resolve-Path $Path).Path -replace '\\', '/' }
+    if ($Paper -and -not (Get-Running 'com.quantlink.fin.aeron.AeronMediaDriverMain')) {
+        Write-SessionLog "media driver not running (deploy/run-aeron-driver.sh): the centre service, SimVenue and the strategy cannot start"
+    }
     foreach ($p in $Processes) {
         if (Get-Running $p.Main) { continue }
         Write-SessionLog "session open, $($p.Name) not running: starting it"
         New-Item -ItemType Directory -Force (Split-Path -Parent $p.StopFile) | Out-Null
         # the process inherits this and removes a stale stop file on start
-        $env:QF_PANEL_STOP_FILE = $p.StopFile
+        $env:QF_STOP_FILE = $p.StopFile
         $command = "exec '{0}' '{1}' >> '{2}' 2>&1" -f (ConvertTo-BashPath $p.Launcher),
             (ConvertTo-BashPath $EnvFile), ($p.Log -replace '\\', '/')
         Start-Process -FilePath $Bash -ArgumentList @('-c', "`"$command`"") `

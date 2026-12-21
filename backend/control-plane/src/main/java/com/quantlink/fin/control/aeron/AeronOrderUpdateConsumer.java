@@ -24,8 +24,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -54,6 +56,7 @@ public class AeronOrderUpdateConsumer {
     private final List<Subscription> tradeSubscriptions = new ArrayList<>();
     private Thread worker;
     private volatile boolean running;
+    private volatile boolean stopped;
     private volatile long lastCheckpointMs;
 
     private record PendingUpdate(String status, int filledQty, String reason,
@@ -98,13 +101,33 @@ public class AeronOrderUpdateConsumer {
         if (!enabled) {
             return;
         }
+        if (connect()) return;
+        // The media driver may come up after the control plane (a Windows host starts
+        // both at logon): keep trying instead of recording no execution at all.
+        Thread retry = new Thread(() -> {
+            while (!stopped && !running) {
+                try {
+                    Thread.sleep(10_000);
+                } catch (InterruptedException ex) {
+                    return;
+                }
+                if (!stopped) connect();
+            }
+        }, "qf-order-updates-connect");
+        retry.setDaemon(true);
+        retry.start();
+    }
+
+    /** Connects to the media driver and starts the worker; false (logged) when the driver is not there. */
+    private synchronized boolean connect() {
+        if (running || stopped) return running;
         try {
             Aeron.Context context = new Aeron.Context();
             if (aeronDir != null && !aeronDir.isBlank()) {
                 context.aeronDirectoryName(aeronDir);
             }
             aeron = Aeron.connect(context);
-            java.util.Set<String> seen = new java.util.HashSet<>();
+            Set<String> seen = new HashSet<>();
             updates = subscribe(aeron, updateSubscriptions, seen,
                 AeronStreams.CHANNEL, AeronStreams.ORDER_UPDATE);
             trades = subscribe(aeron, tradeSubscriptions, seen,
@@ -123,8 +146,23 @@ public class AeronOrderUpdateConsumer {
             worker = new Thread(this::run, "qf-order-updates");
             worker.setDaemon(true);
             worker.start();
+            log.info("[order-update] connected to the media driver at "
+                + (aeronDir == null || aeronDir.isBlank() ? "(default dir)" : aeronDir)
+                + ": " + updateSubscriptions.size() + " update / " + tradeSubscriptions.size() + " trade streams");
+            return true;
         } catch (Exception ex) {
-            running = false;
+            orderSubscriptions.forEach(Subscription::close);
+            updateSubscriptions.forEach(Subscription::close);
+            tradeSubscriptions.forEach(Subscription::close);
+            orderSubscriptions.clear();
+            updateSubscriptions.clear();
+            tradeSubscriptions.clear();
+            if (aeron != null) aeron.close();
+            aeron = null;
+            log.error("[order-update] no media driver at "
+                + (aeronDir == null || aeronDir.isBlank() ? "(default dir)" : aeronDir)
+                + ", orders and fills are not recorded; retrying every 10s: " + ex.getMessage());
+            return false;
         }
     }
 
@@ -525,7 +563,7 @@ public class AeronOrderUpdateConsumer {
     }
 
     private static Subscription subscribe(Aeron aeron, List<Subscription> target,
-                                          java.util.Set<String> seen,
+                                          Set<String> seen,
                                           String channel, int stream) {
         if (aeron == null || stream <= 0) return null;
         String key = (channel == null || channel.isBlank() ? AeronStreams.CHANNEL : channel)
@@ -554,7 +592,8 @@ public class AeronOrderUpdateConsumer {
     }
 
     @PreDestroy
-    public void stop() {
+    public synchronized void stop() {
+        stopped = true;
         running = false;
         if (!AeronWorker.stop(worker, 5000, log, "order-update")) return;
         orderSubscriptions.forEach(Subscription::close);
