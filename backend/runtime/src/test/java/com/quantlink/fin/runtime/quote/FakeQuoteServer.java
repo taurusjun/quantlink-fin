@@ -1,4 +1,4 @@
-package com.quantlink.fin.runner.panel;
+package com.quantlink.fin.runtime.quote;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;

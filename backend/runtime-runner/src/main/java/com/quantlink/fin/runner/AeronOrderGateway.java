@@ -145,6 +145,8 @@ public final class AeronOrderGateway implements OrderGateway {
     private volatile long lastRiskReportMs;
     private volatile long lastRiskRefreshMs;
     private volatile Map<String, Object> risk = Map.of();
+    /** The runner's own latest prices for the price cage; null takes the risk snapshot's market. */
+    private volatile ReferencePrices referencePrices;
     /** Refreshed by the risk thread; submit() only reads it, never calls HTTP. */
     private final IndicatorGateCache indicatorGate = new IndicatorGateCache();
     private volatile long tradedQtyAtSnapshot;
@@ -153,6 +155,21 @@ public final class AeronOrderGateway implements OrderGateway {
     private final java.util.concurrent.atomic.AtomicLong backpressure = new java.util.concurrent.atomic.AtomicLong();
     private volatile long controlPlaneLagMs;
     private volatile long orderPublicationDisconnectedSince;
+
+    /** A contract's latest price as the runner itself receives it; 0 when it has none yet. */
+    @FunctionalInterface
+    public interface ReferencePrices {
+        double of(String instrumentId);
+    }
+
+    /**
+     * Prices the price cage against the runner's own quotes, for a runner that receives them
+     * itself (vol_reversion logs in to the quote service): the control plane may carry no
+     * market data at all on such a host.
+     */
+    public void useReferencePrices(ReferencePrices prices) {
+        this.referencePrices = prices;
+    }
 
     public AeronOrderGateway(RunnerConfig config, ControlPlaneClient client) {
         this.config = config;
@@ -460,6 +477,14 @@ public final class AeronOrderGateway implements OrderGateway {
         return Math.max(rule.tickSize(), aligned * rule.tickSize());
     }
 
+    /**
+     * True once the Aeron client is closed for good: the media driver stopped, or timed the
+     * client out after a long pause of this process. Nothing is sent or received after that.
+     */
+    public boolean aeronClosed() {
+        return aeron.isClosed();
+    }
+
     @Override
     public boolean ready() {
         return riskLoaded && System.currentTimeMillis() - lastRiskRefreshMs <= riskMaxAgeMillis;
@@ -542,8 +567,10 @@ public final class AeronOrderGateway implements OrderGateway {
         }
         double maxDeviation = config.getDouble("maxPriceDeviationPct", 0);
         if (maxDeviation > 0) {
-            Map<String, Object> quote = map(map(risk.get("market")).get(intent.instrumentId()));
-            double reference = number(quote.get("lastPrice"), 0);
+            ReferencePrices own = referencePrices;
+            double reference = own != null
+                ? own.of(intent.instrumentId())
+                : number(map(map(risk.get("market")).get(intent.instrumentId())).get("lastPrice"), 0);
             if (reference <= 0) {
                 throw new IllegalStateException("no reference price for price cage: "
                     + intent.instrumentId());

@@ -53,8 +53,13 @@ final class OptionQuotingStrategy {
     /** Today's book; null until the contract quotes in the current session. */
     VolRevEngine.Quote quote;
     /** Research {@code _first_crossing} gates: true once a side fired, until it re-arms. */
+    /** How long a contract waits to retry an entry the gateway refused. */
+    static final long REFUSED_RETRY_MS = 60_000;
+
     boolean disarmedBuy;
     boolean disarmedSell;
+    /** After the gateway refused an entry, no new one before this: signals are sampled every second. */
+    long refusedUntilMs = Long.MIN_VALUE;
     /** The frame's robust half spread of this contract, NaN before one. */
     double robustHs = Double.NaN;
     /** +1 buy / -1 sell: an entry whose FAK came back short, retried on the next tick; 0 none. */
@@ -196,6 +201,11 @@ final class OptionQuotingStrategy {
 
     private void entry(int side, long nowMs, boolean opens, double iv) {
         if (!opens || !control.opens()) return;
+        if (nowMs < refusedUntilMs) {
+            // still waiting out a refusal: the crossing stays unused for the retry
+            rearm(side);
+            return;
+        }
         if (quote == null || !manager.inPool(term.strike())) return;
         if (nowMs - quote.atMs() > manager.config().maxQuoteAgeMs()) return;
         int qty = manager.engine().entryQty(this);
@@ -203,7 +213,19 @@ final class OptionQuotingStrategy {
         double price = side > 0 ? quote.ask() : quote.bid();
         long id = manager.engine().send(manager, this, VolRevEngine.Kind.ENTRY, code(), side, qty,
             VolRevEngine.offset(netpos(), side), price, null, iv);
-        if (id > 0) pendingEntry = id;
+        if (id > 0) {
+            pendingEntry = id;
+            return;
+        }
+        // the order never left (local risk refused it, already alerted): the crossing is not used
+        // up, so the signal is tried again once the refusal may be cleared, a minute on
+        refusedUntilMs = nowMs + REFUSED_RETRY_MS;
+        rearm(side);
+    }
+
+    private void rearm(int side) {
+        if (side > 0) disarmedBuy = false;
+        else disarmedSell = false;
     }
 
     /** An entry whose FAK came back short: try again on this tick if the signal still holds. */

@@ -31,6 +31,9 @@ set -a; source "$ENV_FILE"; set +a
 
 JAVA="${JAVA_HOME:+$JAVA_HOME/bin/java}"
 JAVA="${JAVA:-java}"
+# Aeron/Agrona need these on Java 17+ (the Gradle start scripts pass the same)
+AERON_JVM=(--add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED
+           --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED)
 LIBS="${QF_PANEL_LIBS:-$ROOT/backend/runtime-runner/build/install/runtime-runner/lib/*}"
 
 # Optional CPU pinning. QF_PANEL_CPUS takes taskset's list form ("6" or
@@ -46,4 +49,4 @@ if [[ -n "${QF_PANEL_CPUS:-}" ]]; then
   PIN=(taskset -c "$QF_PANEL_CPUS")
 fi
 
-exec ${PIN[@]+"${PIN[@]}"} "$JAVA" -cp "$LIBS" com.quantlink.fin.runner.panel.OptionPanelMain
+exec ${PIN[@]+"${PIN[@]}"} "$JAVA" "${AERON_JVM[@]}" -cp "$LIBS" com.quantlink.fin.runner.panel.OptionPanelMain

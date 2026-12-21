@@ -1,13 +1,20 @@
 package com.quantlink.fin.runner.centre;
 
 import com.quantlink.fin.aeron.AeronMediaDriverMain;
+import com.quantlink.fin.runtime.panel.center.BandCalibration;
+import com.quantlink.fin.runtime.panel.center.BandProfile;
+import com.quantlink.fin.runtime.panel.center.StrikeOffsets;
+import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,6 +51,42 @@ class CentreStreamTest {
             assertEquals(2, got.size(), got.toString());
             assertEquals(2, got.get(got.size() - 1).seq());
             assertEquals("PL612", got.get(0).chainId());
+        }
+    }
+
+    /** A frame as the centre service sends it once fitted: the full grid and band arrays, several MTUs long. */
+    private static CentreFrame fittedFrame(long seq) {
+        double[] center = new double[SurfaceCenter.KGRID.length];
+        for (int i = 0; i < center.length; i++) center[i] = 0.2 + i * 1e-4;
+        double[] lag = new double[BandCalibration.NBK];
+        double[] loo = new double[BandCalibration.NBK];
+        Arrays.fill(lag, 0.004);
+        Arrays.fill(loo, 0.001);
+        SurfaceCenter.View view = new SurfaceCenter.View(1_796_000_000_000L, LocalDate.of(2026, 12, 22), 0.09,
+            11_868.5, center, new BandProfile(2.1, lag, loo), LocalDate.of(2026, 12, 22), false, 12,
+            StrikeOffsets.NONE);
+        return new CentreFrame("ag2702", "ag", CentreFrame.SCHEME, CentreFrame.Status.WARMING, seq, 1_000 + seq,
+            view, 0, 33_300, 0.002, 0.0003, 0.002, 0.5, "");
+    }
+
+    @Test
+    void aFittedFrameLargerThanOneMtuArrivesWhole(@TempDir Path dir) throws Exception {
+        String aeronDir = dir.resolve("aeron").toString();
+        List<CentreFrame> got = new CopyOnWriteArrayList<>();
+        CentreFrame sent = fittedFrame(7);
+        try (AutoCloseable driver = AeronMediaDriverMain.embedded(aeronDir);
+             CentrePublisher publisher = new CentrePublisher(aeronDir);
+             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add)) {
+            reader.poll();
+            long until = System.currentTimeMillis() + 5_000;
+            while (!publisher.publish(sent) && System.currentTimeMillis() < until) Thread.sleep(10);
+            await(reader, got, 1, 5_000);
+            assertEquals(1, got.size(), "a fragmented frame never reached the reader");
+            CentreFrame frame = got.get(0);
+            assertEquals(CentreFrame.Status.WARMING, frame.status());
+            assertArrayEquals(sent.view().center(), frame.view().center(), 0);
+            assertArrayEquals(sent.view().profile().sLag(), frame.view().profile().sLag(), 0);
+            assertEquals(LocalDate.of(2026, 12, 22), frame.view().tradingDay());
         }
     }
 

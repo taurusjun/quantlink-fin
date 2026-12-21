@@ -1,4 +1,4 @@
-package com.quantlink.fin.runner.panel;
+package com.quantlink.fin.runtime.quote;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -123,7 +123,7 @@ public final class QuoteCenterFeed implements AutoCloseable {
     public synchronized void start(List<String> contractList) {
         contracts = List.copyOf(contractList);
         if (worker != null) return;
-        worker = Thread.ofPlatform().name("qf-panel-feed").daemon(true).start(this::run);
+        worker = Thread.ofPlatform().name("qf-quote-feed").daemon(true).start(this::run);
     }
 
     private void run() {

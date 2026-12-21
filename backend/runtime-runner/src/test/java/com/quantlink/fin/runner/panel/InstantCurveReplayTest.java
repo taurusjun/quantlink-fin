@@ -12,6 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
 
 /**
  * Replays a whole trading day of one product through the panel, tick by tick,

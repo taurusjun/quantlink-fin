@@ -2,6 +2,7 @@ package com.quantlink.fin.runner.centre;
 
 import com.quantlink.fin.aeron.AeronStreams;
 import io.aeron.Aeron;
+import io.aeron.FragmentAssembler;
 import io.aeron.Subscription;
 import io.aeron.logbuffer.FragmentHandler;
 
@@ -21,10 +22,12 @@ public final class CentreSubscriber extends CentreLink {
     public CentreSubscriber(String aeronDir, Consumer<CentreFrame> listener) {
         super(aeronDir, "centre reader");
         CentreFrameCodec codec = new CentreFrameCodec();
-        this.handler = (buffer, offset, length, header) -> {
+        // a frame with a fitted centre (grid and band arrays) is larger than one MTU: Aeron delivers
+        // it in fragments, and only the reassembled message decodes
+        this.handler = new FragmentAssembler((buffer, offset, length, header) -> {
             CentreFrame frame = codec.decode(buffer, offset);
             if (frame != null) listener.accept(frame);
-        };
+        });
     }
 
     @Override

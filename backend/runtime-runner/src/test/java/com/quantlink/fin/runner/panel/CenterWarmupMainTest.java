@@ -24,6 +24,7 @@ import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
 
 /**
  * The warm-up builds a READY centre from history and the live panel takes it

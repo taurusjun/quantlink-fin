@@ -12,6 +12,7 @@ import com.quantlink.fin.sbe.Offset;
 import com.quantlink.fin.sbe.OrderRequestV2Decoder;
 import com.quantlink.fin.sim.SimExchange;
 import com.quantlink.fin.sim.SimFill;
+import com.quantlink.fin.sim.SimMarketData;
 import com.quantlink.fin.sim.SimOrderCodec;
 import com.quantlink.fin.sim.SimOrderRequest;
 import com.quantlink.fin.sim.SimOrderStatus;
@@ -31,7 +32,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 
 /** Formal Aeron/SBE boundary of a standalone simulated venue. */
@@ -65,7 +69,9 @@ public final class SimVenueGateway implements AutoCloseable {
     private final Config config;
     private final SimExchange exchange;
     private final VenueStore store;
+    /** Null when quotes are handed in with {@link #offerMarketData} (the venue reads a quote service itself). */
     private final MarketDataSubscriber marketData;
+    private final Queue<SimMarketData> offered = new ConcurrentLinkedQueue<>();
     private final Subscription orderRequests;
     private final Subscription cancelRequests;
     private final Publication orderUpdates;
@@ -111,7 +117,8 @@ public final class SimVenueGateway implements AutoCloseable {
         this.sequence = store == null || store.latest() == null ? 0 : store.latest().sequence();
         this.updateSequence = new java.util.concurrent.atomic.AtomicLong(
             this.sequence * 1_000_000L);
-        this.marketData = new MarketDataSubscriber(aeron, config.mdChannel(), config.mdStream());
+        this.marketData = config.mdStream() > 0
+            ? new MarketDataSubscriber(aeron, config.mdChannel(), config.mdStream()) : null;
         this.orderRequests = aeron.addSubscription(config.orderChannel(), config.orderStream());
         this.cancelRequests = aeron.addSubscription(config.cancelChannel(), config.cancelStream());
         this.orderUpdates = aeron.addPublication(config.updateChannel(), config.updateStream());
@@ -139,13 +146,13 @@ public final class SimVenueGateway implements AutoCloseable {
     }
 
     public boolean isConnected() {
-        return marketData.isConnected() && orderRequests.isConnected()
+        return (marketData == null || marketData.isConnected()) && orderRequests.isConnected()
             && cancelRequests.isConnected() && orderUpdates.isConnected()
             && trades.isConnected();
     }
 
     public int poll(int fragmentLimit) {
-        int work = marketData.poll(this::onMarketData, fragmentLimit);
+        int work = marketData != null ? marketData.poll(this::onMarketData, fragmentLimit) : drainOffered(fragmentLimit);
         int[] orders = {0};
         orderRequests.poll((b, offset, length, header) -> {
             OrderRequestV2Decoder request = new OrderRequestV2Decoder()
@@ -252,7 +259,8 @@ public final class SimVenueGateway implements AutoCloseable {
         seqs.next().streamId(config.accountStream()).lastSeq(0);
         seqs.next().streamId(config.sessionStream()).lastSeq(0);
         long result = sessionSnapshots.offer(buffer, 0, encoder.encodedLength());
-        if (result < 0) {
+        // a status broadcast: no reader is normal (nothing on pc117 reads it), not a failure
+        if (result < 0 && result != Publication.NOT_CONNECTED) {
             log.warn("[sim-venue] session snapshot offer failed: {}", result);
         }
     }
@@ -280,13 +288,33 @@ public final class SimVenueGateway implements AutoCloseable {
             5000);
     }
 
+    /**
+     * A quote from a source outside Aeron (the quote service the venue logs in to). Any thread may
+     * call it; the quote is applied on the polling thread, as a quote from the stream is.
+     */
+    public void offerMarketData(SimMarketData data) {
+        offered.add(data);
+    }
+
+    private int drainOffered(int limit) {
+        int work = 0;
+        SimMarketData data;
+        while (work < limit && (data = offered.poll()) != null) {
+            applyMarketData(data);
+            work++;
+        }
+        return work;
+    }
+
     private void onMarketData(MarketDataMessage message) {
+        applyMarketData(new SimMarketData(message.instrumentId(), message.bidPrices(), message.bidQtys(),
+            message.askPrices(), message.askQtys()));
+    }
+
+    private void applyMarketData(SimMarketData data) {
         marketDataTicks++;
         long matchStart = System.nanoTime();
-        java.util.List<SimExchange.SimResult> results = exchange.updateMarketData(
-            new com.quantlink.fin.sim.SimMarketData(
-                message.instrumentId(), message.bidPrices(), message.bidQtys(),
-                message.askPrices(), message.askQtys()));
+        List<SimExchange.SimResult> results = exchange.updateMarketData(data);
         for (SimExchange.SimResult result : results) {
             remember(result.update());
             DeployCtx ctx = ctx(result.update().clientOrderId());
@@ -423,7 +451,7 @@ public final class SimVenueGateway implements AutoCloseable {
                 + ",\"journalLagMs\":0"
                 + ",\"lastEventAgeMs\":" + Math.max(0, now - lastEventAt)
                 + ",\"healthAt\":" + now
-                + ",\"connected\":" + marketData.isConnected()
+                + ",\"connected\":" + (marketData == null || marketData.isConnected())
                 + ",\"reportConnected\":" + orderUpdates.isConnected()
                 + ",\"orders\":" + exchange.openOrders().size()
                 + ",\"positions\":" + exchange.positionsSnapshot().size()
@@ -514,7 +542,7 @@ public final class SimVenueGateway implements AutoCloseable {
 
     @Override
     public void close() {
-        marketData.close();
+        if (marketData != null) marketData.close();
         orderRequests.close();
         cancelRequests.close();
         orderUpdates.close();

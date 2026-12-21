@@ -1,6 +1,7 @@
 package com.quantlink.fin.runner.volrev;
 
 import com.quantlink.fin.runtime.option.OptionPricing;
+import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.panel.TradingSessions;
 import com.quantlink.fin.runtime.panel.center.BandCalibration;
@@ -41,6 +42,8 @@ class VolRevEngineTest {
 
     private final List<String> alerts = new ArrayList<>();
     private CrossMatcher matcher;
+    /** When set, the gateway refuses every order, as local risk does for a contract it does not know. */
+    private boolean refuse;
     private VolRevEngine engine;
     private long t0;
 
@@ -60,7 +63,18 @@ class VolRevEngineTest {
         matcher = new CrossMatcher(FUT, 0, 0);
         VolRevEngine built = new VolRevEngine("s1", config,
             List.of(new VolRevEngine.ChainSpec(FUT, "ag", EXPIRY, 1, MULT, MULT, SHFE_PHASES)),
-            new TradingDayClock(days), matcher, (code, instrument, message) -> alerts.add(code));
+            new TradingDayClock(days), new VolRevEngine.Orders() {
+                @Override
+                public long submit(OrderIntent intent) throws Exception {
+                    if (refuse) throw new IllegalStateException("inactive or unknown instrument for local risk");
+                    return matcher.submit(intent);
+                }
+
+                @Override
+                public double alignPrice(String instrumentId, Side side, double price) {
+                    return matcher.alignPrice(instrumentId, side, price);
+                }
+            }, (code, instrument, message) -> alerts.add(code));
         built.onCentreFrame(FUT, view(DAY), use(), at(DAY, 10, 0));
         return built;
     }
@@ -150,6 +164,23 @@ class VolRevEngineTest {
         int fills = matcher.fills().size();
         timer(t0 + 1000);
         assertEquals(fills, matcher.fills().size());
+    }
+
+    @Test
+    void aRefusedEntryLeavesTheCrossingArmedSoTheNextFrameTriesAgain() {
+        refuse = true;
+        cheapCall(t0);
+        timer(t0);
+        assertTrue(matcher.fills().isEmpty());
+        assertEquals(List.of("VOLREV_ORDER_REJECTED"), alerts);
+        // signals are sampled every second: no retry, and no new alert, inside the minute
+        timer(t0 + 30_000);
+        assertEquals(List.of("VOLREV_ORDER_REJECTED"), alerts);
+        // the refusal is fixed (the contract registered); the signal still holds a minute on
+        refuse = false;
+        timer(t0 + 60_000);
+        assertEquals(CALL, matcher.fills().get(0).instrumentId());
+        assertEquals(2, engine.positions().get(CALL));
     }
 
     @Test

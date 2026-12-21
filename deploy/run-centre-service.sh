@@ -14,7 +14,8 @@
 # (cron) and deploy/option-panel-session.ps1 (Windows task) start and stop it.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Git Bash on Windows: the Windows form of the path (D:/...), which java understands in -cp
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })"
 ENV_FILE="${1:-/etc/quantlink-fin/panel.env}"
 
 if [[ ! -r "$ENV_FILE" ]]; then
@@ -39,6 +40,9 @@ fi
 
 JAVA="${JAVA_HOME:+$JAVA_HOME/bin/java}"
 JAVA="${JAVA:-java}"
+# Aeron/Agrona need these on Java 17+ (the Gradle start scripts pass the same)
+AERON_JVM=(--add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED
+           --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED)
 if [[ -n "${QF_PANEL_LIBS:-}" ]]; then
   LIBS="$QF_PANEL_LIBS"
 elif [[ -d "$ROOT/backend/runtime-runner/build/install/runtime-runner/lib" ]]; then
@@ -57,4 +61,4 @@ if [[ -n "${QF_CENTRE_CPUS:-}" ]]; then
   PIN=(taskset -c "$QF_CENTRE_CPUS")
 fi
 
-exec ${PIN[@]+"${PIN[@]}"} "$JAVA" -cp "$LIBS" com.quantlink.fin.runner.centre.CentreServiceMain
+exec ${PIN[@]+"${PIN[@]}"} "$JAVA" "${AERON_JVM[@]}" -cp "$LIBS" com.quantlink.fin.runner.centre.CentreServiceMain
