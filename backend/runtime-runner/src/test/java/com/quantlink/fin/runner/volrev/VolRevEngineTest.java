@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner.volrev;
 
+import com.quantlink.fin.runner.centre.InstantCurveFrame;
 import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
@@ -153,6 +154,91 @@ class VolRevEngineTest {
         assertEquals(Side.SELL, fills.get(1).side());
         assertEquals("OPEN", fills.get(1).offset());
         assertEquals(1, fills.get(1).qty());
+        assertEquals(2, engine.positions().get(CALL));
+        assertEquals(-1, engine.positions().get(FUT));
+    }
+
+    /** An instant curve of {@code atm} plus {@code slope} per unit of ln(K/F), solved at a 2% rate. */
+    private static InstantCurveFrame curve(double atm, double slope, long at) {
+        double[] iv = new double[SurfaceCenter.KGRID.length];
+        for (int i = 0; i < iv.length; i++) iv[i] = atm + slope * SurfaceCenter.KGRID[i];
+        return new InstantCurveFrame(FUT, 1, at, at, F, tau(), 0.02, iv);
+    }
+
+    private static double bs(double forward, double iv) {
+        return OptionPricing.price(forward, 8000, tau(), 0.02, iv, true);
+    }
+
+    @Test
+    void optionsAreMarkedOnTheInstantCurveAndAtMidOnlyWithoutOne() {
+        cheapCall(t0);
+        timer(t0);
+        double entry = px(0.20);
+        double midMark = 0.5 * (px(0.19) + px(0.20));
+        double midPnl = 2 * MULT * (midMark - entry);
+
+        VolRevEngine.Totals before = engine.groupTotals(t0);
+        assertEquals(1, before.offCurve());
+        assertEquals(before.pnlMid(), before.pnl(), 1e-9);
+
+        engine.onInstantCurve(curve(0.25, 0, t0), t0);
+        VolRevEngine.Totals on = engine.groupTotals(t0);
+        assertEquals(0, on.offCurve());
+        assertTrue(on.marked());
+        assertEquals(before.pnl(), on.pnlMid(), 1e-9);
+        double onCurve = 2 * MULT * (bs(F, 0.25) - entry);
+        assertEquals(onCurve - midPnl, on.pnl() - on.pnlMid(), 1e-6);
+
+        // the service went quiet, or its last fit failed: back to mid, and counted
+        long late = t0 + VolRevEngine.INSTANT_MAX_AGE_MS + 1;
+        assertEquals(1, engine.groupTotals(late).offCurve());
+        assertEquals(before.pnl(), engine.groupTotals(late).pnl(), 1e-9);
+        engine.onInstantCurve(new InstantCurveFrame(FUT, 2, late, late, F, tau(), 0.02, new double[0]), late);
+        assertEquals(1, engine.groupTotals(late).offCurve());
+    }
+
+    @Test
+    void theStressTestIsTheStressedValueMinusTheCurrentOne() {
+        cheapCall(t0);
+        timer(t0);
+        assertEquals("no instant C curve", engine.stress(new StressTest.Request("r", FUT, 0, 0, 0, 0, false), t0)
+            .error().substring(0, 18));
+        engine.onInstantCurve(curve(0.25, 0.4, t0), t0);
+
+        StressTest.Result none = engine.stress(new StressTest.Request("r0", FUT, 0, 0, 0, 0, false), t0);
+        assertEquals("", none.error());
+        assertEquals(0, none.pnlChange(), 0);
+
+        // vol only: the futures hedge does not move
+        StressTest.Result vol = engine.stress(new StressTest.Request("r1", FUT, 0, 5, 3, 2, false), t0);
+        assertEquals(2 * MULT * (bs(F, 0.30) - bs(F, 0.25)), vol.pnlChange(), 1e-6);
+
+        // futures up 3%, the curve moves along: the strike is now at ln(K/F1)
+        double up = F * 1.03;
+        double lnk = Math.log(8000 / up);
+        double x = lnk / 0.10;
+        StressTest.Result moving = engine.stress(new StressTest.Request("r2", FUT, 3, 4, -1, 0.5, false), t0);
+        double iv = 0.25 + 0.4 * lnk + (4 - x + 0.5 * x * x) / 100;
+        double options = 2 * MULT * (bs(up, iv) - bs(F, 0.25));
+        double futures = -1 * MULT * (up - F);
+        assertEquals(2, moving.rows().size());
+        assertEquals(options, moving.rows().get(0).pnlChange(), 1e-3);
+        assertEquals(iv, moving.rows().get(0).ivStress(), 1e-6);
+        assertEquals(futures, moving.rows().get(1).pnlChange(), 1e-6);
+        assertEquals(options + futures, moving.pnlChange(), 1e-3);
+
+        // sticky strike: the strike keeps today's vol
+        StressTest.Result sticky = engine.stress(new StressTest.Request("r3", FUT, 3, 0, 0, 0, true), t0);
+        assertEquals(0.25, sticky.rows().get(0).ivStress(), 1e-9);
+
+        // outside the curve or floored: computed, and marked
+        assertTrue(engine.stress(new StressTest.Request("r4", FUT, -30, 0, 0, 0, false), t0).rows().get(0).clamped());
+        StressTest.Row floored = engine.stress(new StressTest.Request("r5", FUT, 0, -90, 0, 0, false), t0).rows().get(0);
+        assertEquals(StressTest.MIN_IV, floored.ivStress());
+        assertTrue(floored.clamped());
+
+        assertFalse(engine.stress(new StressTest.Request("r6", "au2702", 0, 0, 0, 0, false), t0).error().isEmpty());
+        // a stress test reads the position and changes nothing
         assertEquals(2, engine.positions().get(CALL));
         assertEquals(-1, engine.positions().get(FUT));
     }

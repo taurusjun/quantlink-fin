@@ -75,7 +75,7 @@ public class LegControlController {
     /** What the strategy reports from its state thread. */
     public record Receipt(String strategyId, String orsId, List<String> chains, long fetchedRevision,
                           long appliedRevision, List<Rejection> rejected, List<Map<String, Object>> legs,
-                          List<CentreUse> centres) {
+                          List<CentreUse> centres, List<Map<String, Object>> pnl) {
     }
 
     /** The controls in force, the strategy's last receipt and its per-contract status. */
@@ -91,6 +91,7 @@ public class LegControlController {
         out.put("orsId", state == null ? null : state.get("ors_id"));
         out.put("chains", state == null ? List.of() : split(state.get("chains")));
         out.put("legs", state == null ? List.of() : parse(state.get("legs")));
+        out.put("pnl", state == null ? List.of() : parse(state.get("pnl")));
         List<Map<String, Object>> controls = new ArrayList<>();
         for (Map<String, Object> row : mapper.listControls(strategyId)) controls.add(control(row));
         out.put("controls", controls);
@@ -200,7 +201,8 @@ public class LegControlController {
         }
         String strategyId = receipt.strategyId();
         mapper.report(strategyId, receipt.fetchedRevision(), receipt.appliedRevision(), receipt.orsId(),
-            String.join(",", chains), json(receipt.legs() == null ? List.of() : receipt.legs()));
+            String.join(",", chains), json(receipt.legs() == null ? List.of() : receipt.legs()),
+            json(receipt.pnl() == null ? List.of() : receipt.pnl()));
         if (receipt.rejected() != null) {
             for (Rejection rejection : receipt.rejected()) {
                 mapper.markRejected(strategyId, rejection.revision(), rejection.instrumentId(),

@@ -13,8 +13,10 @@ import com.quantlink.fin.runner.OrderGateway;
 import com.quantlink.fin.runner.OrderGatewayFactory;
 import com.quantlink.fin.runner.RunnerConfig;
 import com.quantlink.fin.runner.StrategyPnlPublisher;
+import com.quantlink.fin.sbe.MarkSource;
 import com.quantlink.fin.runner.centre.CentreFrame;
 import com.quantlink.fin.runner.centre.CentreSubscriber;
+import com.quantlink.fin.runner.centre.InstantCurveFrame;
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.process.StopRequest;
 import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
@@ -50,6 +52,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -75,6 +78,8 @@ public final class VolRevRunner {
     private static final long CONFIG_MS = 5_000;
     private static final long ANCHOR_RETRY_MS = 30_000;
     private static final long CENTRE_POLL_MS = 100;
+    /** The strategy thread answers a stress request within one queue drain. */
+    private static final long STRESS_WAIT_MS = 5_000;
     /** The gateway's position book loads from the control plane after start. */
     private static final long RECONCILE_AFTER_MS = 15_000;
 
@@ -191,11 +196,12 @@ public final class VolRevRunner {
             config.fingerprint(), "UP");
 
         String centreDir = env("QF_CENTRE_AERON_DIR", config.aeronDir() == null ? "" : config.aeronDir());
-        centres = new CentreSubscriber(centreDir, this::onCentreFrame);
+        centres = new CentreSubscriber(centreDir, this::onCentreFrame, this::onInstantCurve);
         log.info("[volrev] centre frames from Aeron stream {} in {}", AeronStreams.CENTRE_FRAME,
             centreDir.isBlank() ? "the default Aeron dir" : centreDir);
         Thread centreThread = daemon("qf-volrev-centre", this::centreLoop);
         Thread stateThread = daemon("qf-volrev-state", this::stateLoop);
+        Thread stressThread = daemon("qf-volrev-stress", this::stressLoop);
         Thread strategyThread = new Thread(this::strategyLoop, "qf-volrev-strategy");
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             running = false;
@@ -211,6 +217,7 @@ public final class VolRevRunner {
         if (!stopFile.isBlank()) StopRequest.watch(Path.of(stopFile), "volrev");
         centreThread.start();
         stateThread.start();
+        stressThread.start();
         strategyThread.start();
         strategyThread.join();
         close();
@@ -285,6 +292,46 @@ public final class VolRevRunner {
         VolRevEngine.CentreUse use = new VolRevEngine.CentreUse(underlying, frame.adjustRevision(), frame.seq(),
             frame.publishedAt());
         events.add(() -> engine.onCentreFrame(underlying, view, use, now));
+    }
+
+    private void onInstantCurve(InstantCurveFrame frame) {
+        if (!underlyings.contains(frame.chainId())) return;
+        long now = System.currentTimeMillis();
+        events.add(() -> engine.onInstantCurve(frame, now));
+    }
+
+    /**
+     * Stress tests the desk asks for: a long poll of the control plane, so a request arrives at once.
+     * The strategy thread computes it between two quotes (tens of option prices); this thread waits
+     * and sends the result back.
+     */
+    private void stressLoop() {
+        boolean failing = false;
+        while (running) {
+            try {
+                String body = client.nextStressRequest();
+                failing = false;
+                if (body == null) continue;
+                StressTest.Request request = JSON.readValue(body, StressTest.Request.class);
+                CompletableFuture<StressTest.Result> result = new CompletableFuture<>();
+                events.add(() -> {
+                    try {
+                        result.complete(engine.stress(request, System.currentTimeMillis()));
+                    } catch (RuntimeException ex) {
+                        result.completeExceptionally(ex);
+                    }
+                });
+                client.sendStressResult(JSON.writeValueAsString(result.get(STRESS_WAIT_MS, TimeUnit.MILLISECONDS)));
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception ex) {
+                // once per outage: the control plane may be down for a while
+                if (!failing) log.error("[volrev] stress request failed; retrying", ex);
+                failing = true;
+                sleep(2_000);
+            }
+        }
     }
 
     private void stateLoop() {
@@ -422,7 +469,8 @@ public final class VolRevRunner {
         long deploymentId = config.getLong("deploymentId", 0);
         publisher.publish(strategyId, config.get("accountId", ""), gateway.counterpartyId(), deploymentId, 0, 0,
             new StrategyPnlPublisher.Totals(0, totals.realized(), totals.unrealized(), totals.fees(),
-                totals.pnl(), totals.marked()),
+                totals.pnl(), !totals.marked() ? MarkSource.NONE
+                    : totals.offCurve() > 0 ? MarkSource.INSTANT_CURVE_AND_MID : MarkSource.INSTANT_CURVE),
             positions, gateway::exchangeFor);
     }
 
@@ -511,6 +559,20 @@ public final class VolRevRunner {
             centres.add(item);
         }
         receipt.put("centres", centres);
+        // period PnL per chain: on the instant C curve, and at quote mids for comparison
+        List<Map<String, Object>> pnl = new ArrayList<>();
+        status.pnl().forEach((chain, totals) -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("chainId", chain);
+            item.put("pnl", totals.pnl());
+            item.put("pnlMid", totals.pnlMid());
+            item.put("realized", totals.realized());
+            item.put("fees", totals.fees());
+            item.put("marked", totals.marked());
+            item.put("offCurve", totals.offCurve());
+            pnl.add(item);
+        });
+        receipt.put("pnl", pnl);
         client.ackLegControls(JSON.writeValueAsString(receipt));
     }
 

@@ -62,6 +62,12 @@ public interface ApiMapper {
                                          @Param("limit") int limit,
                                          @Param("offset") int offset);
 
+    /** Fills of a chain's futures and options since {@code startTs}, newest first. */
+    List<Map<String, Object>> sessionTrades(@Param("startTs") Timestamp startTs,
+                                            @Param("strategyId") String strategyId,
+                                            @Param("chain") String chain,
+                                            @Param("limit") int limit);
+
     List<Map<String, Object>> listStrategies();
 
     List<Map<String, Object>> recentAudit();

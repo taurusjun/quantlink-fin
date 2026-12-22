@@ -329,6 +329,29 @@ public final class ControlPlaneClient {
         }
     }
 
+    /** Waits for the desk's next stress request of this strategy (33 §8); null when none came. Stress thread only. */
+    public String nextStressRequest() throws IOException, InterruptedException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(config.controlPlaneUrl()
+                + "/api/v1/strategy-runtime/stress/next?strategyId=" + encode(config.strategyId())))
+            // the control plane answers 204 after 20 s without a request
+            .timeout(Duration.ofSeconds(30))
+            .GET();
+        authorize(builder);
+        HttpResponse<String> response = http.send(builder.build(),
+            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (response.statusCode() == 204) return null;
+        if (response.statusCode() != 200) throw new IOException("stress request HTTP " + response.statusCode());
+        return response.body();
+    }
+
+    /** The strategy's stress result; the control plane hands it to the waiting page. */
+    public void sendStressResult(String json) throws IOException, InterruptedException {
+        HttpResponse<String> response = post("/api/v1/strategy-runtime/stress/result", json);
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("stress result HTTP " + response.statusCode() + ": " + response.body());
+        }
+    }
+
     /** The per-contract controls in force for this strategy (docs/architecture/33 §3); state thread only. */
     public String legControls() throws IOException, InterruptedException {
         HttpResponse<String> response = get("/api/v1/strategies/" + encode(config.strategyId()) + "/leg-controls");

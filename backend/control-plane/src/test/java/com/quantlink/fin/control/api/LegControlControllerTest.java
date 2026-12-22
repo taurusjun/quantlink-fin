@@ -85,10 +85,11 @@ class LegControlControllerTest {
             List.of(new LegControlController.Rejection(9, "pl2612C11200", "not an option of a configured chain")),
             List.of(Map.of("instrumentId", "pl2612P8800", "mode", "HALT")),
             List.of(new LegControlController.CentreUse("pl2612", 7, 42L, 1_766_000_000_000L),
-                new LegControlController.CentreUse("ag2702", 3, 9L, 1_766_000_000_000L))));
+                new LegControlController.CentreUse("ag2702", 3, 9L, 1_766_000_000_000L)),
+            List.of(Map.of("chainId", "pl2612", "pnl", 120.5))));
         var order = inOrder(mapper);
         order.verify(mapper).report(eq("S1"), eq(9L), eq(9L), eq("ORS1"), eq("pl2612"),
-            argThat(legs -> legs.contains("pl2612P8800")));
+            argThat(legs -> legs.contains("pl2612P8800")), argThat(pnl -> pnl.contains("120.5")));
         order.verify(mapper).markRejected("S1", 9, "pl2612C11200", "not an option of a configured chain");
         order.verify(mapper).markReceived("S1", 9);
         order.verify(mapper).markApplied("S1", 9);
@@ -100,7 +101,7 @@ class LegControlControllerTest {
     @Test
     void aReceiptAppliedAheadOfFetchedIsRefused() {
         assertThrows(ResponseStatusException.class, () -> controller.receipt(new LegControlController.Receipt(
-            "S1", "ORS1", List.of("pl2612"), 3, 4, List.of(), List.of(), List.of())));
-        verify(mapper, never()).report(anyString(), anyLong(), anyLong(), any(), any(), any());
+            "S1", "ORS1", List.of("pl2612"), 3, 4, List.of(), List.of(), List.of(), List.of())));
+        verify(mapper, never()).report(anyString(), anyLong(), anyLong(), any(), any(), any(), any());
     }
 }

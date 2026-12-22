@@ -86,6 +86,8 @@
             <validValue name="LAST">1</validValue>
             <validValue name="SETTLEMENT">2</validValue>
             <validValue name="SCOPED_TICK">3</validValue>
+            <validValue name="INSTANT_CURVE" description="options at the instant C curve's vol, Black-76">4</validValue>
+            <validValue name="INSTANT_CURVE_AND_MID" description="some options had no curve value and are at mid">5</validValue>
         </enum>
 
         <enum name="GatewayState" encodingType="uint8">
@@ -555,6 +557,19 @@
         </group>
         <group name="sLoo" id="60" dimensionType="groupSizeEncoding">
             <field name="value" id="61" type="double"/>
+        </group>
+    </sbe:message>
+
+    <sbe:message name="InstantCurveFrame" id="31" description="One chain's single-frame (instant C) curve, on every refit and at least every five seconds (docs/architecture/33 §4.4)">
+        <field name="chainId" id="1" type="InstrumentId"/>
+        <field name="seq" id="2" type="uint64"/>
+        <field name="publishedAt" id="3" type="uint64" description="epoch ms"/>
+        <field name="fittedAt" id="4" type="uint64" description="when the curve was fitted, epoch ms; 0 before the first fit"/>
+        <field name="forward" id="5" type="double"/>
+        <field name="tau" id="6" type="double" description="years the vols were solved with"/>
+        <field name="rate" id="7" type="double" description="rate the vols were solved with"/>
+        <group name="iv" id="30" dimensionType="groupSizeEncoding" description="vol on SurfaceCenter.KGRID; empty when the last fit gave no curve">
+            <field name="value" id="31" type="double"/>
         </group>
     </sbe:message>
 </sbe:messageSchema>

@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner.volrev;
 
+import com.quantlink.fin.runner.centre.InstantCurveFrame;
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
@@ -37,6 +38,8 @@ final class VolRevEngine {
     static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     /** A futures mid older than this is no forward: no frame, exit check or hedge on it. */
     static final long FORWARD_MAX_AGE_MS = 60_000;
+    /** The centre service repeats its curve every few seconds; older than this, options are marked at mid. */
+    static final long INSTANT_MAX_AGE_MS = 60_000;
     /** The loss alert re-arms only once the group PnL is back above this share of {@code -maxLoss}. */
     static final double LOSS_REARM_SHARE = 0.9;
 
@@ -102,15 +105,27 @@ final class VolRevEngine {
         }
     }
 
-    /** One period's PnL, or the group's. */
-    record Totals(double realized, double unrealized, double fees, boolean marked) {
+    /**
+     * One period's PnL, or the group's.
+     *
+     * @param unrealized    options at the instant C curve's vol, the PnL shown and alerted on
+     * @param unrealizedMid the same position at quote mids, for comparison
+     * @param offCurve      option contracts {@code unrealized} holds at mid because the curve had no value
+     */
+    record Totals(double realized, double unrealized, double unrealizedMid, double fees, boolean marked,
+                  int offCurve) {
         double pnl() {
             return realized - fees + unrealized;
         }
 
+        double pnlMid() {
+            return realized - fees + unrealizedMid;
+        }
+
         Totals plus(Totals other) {
             return new Totals(realized + other.realized, unrealized + other.unrealized,
-                fees + other.fees, marked && other.marked);
+                unrealizedMid + other.unrealizedMid, fees + other.fees, marked && other.marked,
+                offCurve + other.offCurve);
         }
     }
 
@@ -267,6 +282,20 @@ final class VolRevEngine {
         if (view != null) manager.onCenter(view, use);
     }
 
+    /** The centre service's instant C curve of a chain: options are marked with it from now on (33 §4.5). */
+    void onInstantCurve(InstantCurveFrame frame, long nowMs) {
+        OptionManager manager = managers.get(frame.chainId());
+        if (manager != null) manager.onInstantCurve(frame, nowMs);
+    }
+
+    /** What the chain's position would gain on a shifted curve; reads the position, changes nothing. */
+    StressTest.Result stress(StressTest.Request request, long nowMs) {
+        OptionManager manager = managers.get(request.chainId());
+        return manager == null
+            ? StressTest.Result.failed(request, nowMs, request.chainId() + " is not a chain of this strategy")
+            : manager.stress(request, nowMs);
+    }
+
     /** The futures' previous settlement price of {@code day}: the anchor of that day's fixed pool. */
     void onPoolAnchor(String underlying, LocalDate day, double s0) {
         OptionManager manager = managers.get(underlying);
@@ -321,16 +350,16 @@ final class VolRevEngine {
     /** Every chain's period PnL, keyed by underlying. */
     Map<String, Totals> periodTotals(long nowMs) {
         Map<String, Totals> out = new LinkedHashMap<>();
-        for (OptionManager manager : managers.values()) out.put(manager.spec().underlying(), manager.totals());
+        for (OptionManager manager : managers.values()) out.put(manager.spec().underlying(), manager.totals(nowMs));
         return out;
     }
 
     /** The strategy group's PnL: every period that has not ended. */
     Totals groupTotals(long nowMs) {
-        Totals sum = new Totals(0, 0, 0, true);
+        Totals sum = new Totals(0, 0, 0, 0, true, 0);
         for (OptionManager manager : managers.values()) {
             if (manager.periodEnded()) continue;
-            sum = sum.plus(manager.totals());
+            sum = sum.plus(manager.totals(nowMs));
         }
         return sum;
     }
@@ -367,10 +396,10 @@ final class VolRevEngine {
 
     /**
      * The receipt the runner sends: the revision applied, what it rejected, every shown
-     * sub-strategy, and the centre frame each chain is priced with.
+     * sub-strategy, the centre frame each chain is priced with, and each chain's period PnL.
      */
     record ControlStatus(long appliedRevision, List<Rejection> rejected, List<LegStatus> legs,
-                         List<CentreUse> centres) {
+                         List<CentreUse> centres, Map<String, Totals> pnl) {
     }
 
     ControlStatus controlStatus(long nowMs) {
@@ -380,7 +409,7 @@ final class VolRevEngine {
             manager.legStatuses(legs, nowMs);
             if (manager.centreUse() != null) centres.add(manager.centreUse());
         }
-        return new ControlStatus(controls.revision(), rejected, legs, centres);
+        return new ControlStatus(controls.revision(), rejected, legs, centres, periodTotals(nowMs));
     }
 
     long controlRevision() {

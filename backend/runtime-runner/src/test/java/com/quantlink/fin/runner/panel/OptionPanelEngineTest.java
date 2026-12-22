@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner.panel;
 
+import com.quantlink.fin.runner.centre.InstantCurveFrame;
 import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.panel.OptionPanelModel;
 import com.quantlink.fin.runtime.panel.OptionQuote;
@@ -727,6 +728,37 @@ class OptionPanelEngineTest {
         }
         assertTrue(atTheMoney >= 5);
         assertTrue(worst < 0.02, "skeleton off by " + worst + " vol near the money");
+    }
+
+    @Test
+    void theInstantCurveGoesOutOnEachFitAndIsRepeatedForALateSubscriber() {
+        OptionPanelEngine engine = smileEngine(0);
+        // quotes but no fit is possible: an empty curve says so
+        engine.onBootstrap(Map.of("ag2702", quote(10999, 5, 11001, 5, T0)), 5, T0);
+        for (InstantCurveFrame frame : engine.instantCurves(T0, 1)) assertEquals(0, frame.iv().length);
+
+        engine.onBootstrap(smiledQuotes(0.0008, T0 + 1_000), 6, T0 + 1_000);
+        List<InstantCurveFrame> frames = engine.instantCurves(T0 + 1_000, 2);
+        assertEquals(1, frames.size());
+        InstantCurveFrame frame = frames.get(0);
+        assertEquals("ag2702", frame.chainId());
+        assertEquals(T0 + 1_000, frame.fittedAt());
+        // the very curve the panel shows
+        Map<String, Object> shown = fit(chain(engine.snapshot(T0 + 1_000)));
+        assertArrayEquals((double[]) shown.get("instant"), frame.iv(), 1e-12);
+        assertEquals((Double) shown.get("forward"), frame.forward(), 1e-9);
+
+        // nothing new: silent, then repeated with its original fit time
+        assertEquals(0, engine.instantCurves(T0 + 2_000, 3).size());
+        List<InstantCurveFrame> repeated = engine.instantCurves(T0 + 6_000, 4);
+        assertEquals(1, repeated.size());
+        assertEquals(T0 + 1_000, repeated.get(0).fittedAt());
+        assertEquals(T0 + 6_000, repeated.get(0).publishedAt());
+
+        // a panel that only displays centres publishes none
+        OptionPanelEngine panel = smileEngine(0, CenterStore.none(), OptionPanelEngine.CentreMode.RECEIVE);
+        panel.onBootstrap(smiledQuotes(0.0008, T0), 5, T0);
+        assertEquals(0, panel.instantCurves(T0, 1).size());
     }
 
     @Test

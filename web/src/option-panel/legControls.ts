@@ -51,6 +51,19 @@ export type LegStatus = {
   block: string
 }
 
+/** Options at the instant C curve's vol ({@code pnl}) and at quote mids ({@code pnlMid}), fees deducted. */
+export type ChainPnl = {
+  chainId: string
+  pnl: number
+  pnlMid: number
+  realized: number
+  fees: number
+  /** false: a position has no price at all, the numbers leave it out */
+  marked: boolean
+  /** option contracts valued at mid because the curve had no value for them */
+  offCurve: number
+}
+
 export type LegControlState = {
   strategyId: string
   revision: number
@@ -60,6 +73,8 @@ export type LegControlState = {
   orsId: string | null
   chains: string[]
   legs: LegStatus[]
+  /** Each chain's period PnL as the strategy computed it. */
+  pnl: ChainPnl[]
   controls: LegControlRow[]
 }
 
