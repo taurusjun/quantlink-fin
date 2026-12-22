@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import {
   Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, MenuItem, Select, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField,
@@ -47,11 +47,11 @@ function modeOf(view: LegView): LegMode {
  * cells. While a change waits for the strategy's receipt the row is locked:
  * one command at a time per contract, never a burst that overwrites itself.
  */
-export function LegCells({ view, now, disabled, onChange, mirror }: {
+export const LegCells = memo(function LegCells({ view, now, disabled, onChange, mirror }: {
   view: LegView
   now: number
   disabled: boolean
-  onChange: (mode: LegMode) => void
+  onChange: (view: LegView, mode: LegMode) => void
   /** put side: position first, then mode, then the button, so the buttons sit at the row's ends */
   mirror?: boolean
 }) {
@@ -72,7 +72,7 @@ export function LegCells({ view, now, disabled, onChange, mirror }: {
         <Tooltip title={running ? '停止（不再开平，已有仓位继续对冲）' : '启动（开平）'}>
           <span>
             <IconButton size="small" disabled={locked} data-testid={`leg-toggle-${view.instrumentId}`}
-              onClick={() => onChange(running ? 'HALT' : 'ACTIVE')}
+              onClick={() => onChange(view, running ? 'HALT' : 'ACTIVE')}
               sx={{ color: running ? deskPalette.sell : deskPalette.buy }}>
               {running ? <PauseIcon fontSize="inherit" /> : <PlayArrowIcon fontSize="inherit" />}
             </IconButton>
@@ -87,7 +87,7 @@ export function LegCells({ view, now, disabled, onChange, mirror }: {
         : view.status?.block ? (LEG_BLOCK_LABELS[view.status.block] ?? view.status.block) : ''}>
         <Select size="small" variant="standard" disableUnderline value={mode} disabled={locked}
           data-testid={`leg-mode-${view.instrumentId}`}
-          onChange={(event) => onChange(event.target.value as LegMode)}
+          onChange={(event) => onChange(view, event.target.value as LegMode)}
           sx={{
             fontSize: 12, px: 0.5, borderRadius: 1,
             border: `1px solid ${rejected || overdue ? deskPalette.sell : view.pending ? deskPalette.ask : 'transparent'}`,
@@ -106,7 +106,7 @@ export function LegCells({ view, now, disabled, onChange, mirror }: {
     </TableCell>
   )
   return mirror ? <>{position}{select}{button}</> : <>{button}{select}{position}</>
-}
+})
 
 /** Lots and band of both legs of one strike; mode too. Applies as one revision. */
 export function LegDetailDialog({ strike, legs, open, onClose, onSubmit }: {
@@ -231,7 +231,7 @@ function describe(value: Partial<LegControlRow> | null) {
  * the strategy, applied; or rejected / not confirmed in time. Kept in the
  * database, so this is also the history of who changed what and why.
  */
-export function ReceiptCard({ history, filter, onFilter, applied, reportedAt }: {
+export const ReceiptCard = memo(function ReceiptCard({ history, filter, onFilter, applied, reportedAt }: {
   history: LegControlHistory[]
   filter: string
   onFilter: (value: string) => void
@@ -295,4 +295,4 @@ export function ReceiptCard({ history, filter, onFilter, applied, reportedAt }: 
       </CardContent>
     </Card>
   )
-}
+})

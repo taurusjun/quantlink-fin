@@ -75,7 +75,7 @@ cd web && npx vite build && cd ..
 
 ---
 
-## 3. 数据库迁移（t064–t068）
+## 3. 数据库迁移（t064–t069）
 
 便携 PG 先起来（见 environments 文档 §6 第 1 步），然后：
 
@@ -91,6 +91,7 @@ $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t065-instrument-tick-required.s
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t066-trade-id-per-day.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t067-strategy-leg-controls.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t068-option-centre-adjustments.sql
+$PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t069-audit-hash-escapes.sql
 
 # 验收
 $PSQL $DB -c "\d option_panel_center_state"
@@ -197,8 +198,8 @@ deploy/run-centre-service.sh <pc117 的 panel.env 路径>
 # 3. 面板（再开一个终端，等中枢服务日志出现 "[aeron-driver] embedded" 之后）
 deploy/run-option-panel.sh <pc117 的 panel.env 路径>
 
-# 4. 前端（开发）
-cd web && npx vite --host 127.0.0.1 --port 5173
+# 4. 前端：运行 §2 构建好的版本；开发模式（npx vite）慢 4 倍以上，不要用来盯盘
+cd web && npx vite preview --host 127.0.0.1 --port 5173
 ```
 
 ### 6.1 按交易时段启停（计划任务）

@@ -378,6 +378,26 @@ test.describe('option panel', () => {
     expect(scrolled).toBeGreaterThan(0)
   })
 
+  test('a pushed quote reaches its row, and only the pushed values change', async ({ page }) => {
+    await install(page, chain())
+    let push: (message: string) => void = () => {}
+    await page.routeWebSocket(/ws\/market/, (socket) => { push = (message) => socket.send(message) })
+    await page.goto('/option-panel/ag2701')
+    const cell = page.getByTestId('iv-bid-ag2701C10900')
+    await expect(cell).toBeVisible({ timeout: 30_000 })
+    const other = await page.getByTestId('iv-bid-ag2701P11200').textContent()
+    for (const vol of [0.6123, 0.6234]) {
+      const next = chain()
+      next.options.find((row) => row.instrumentId === 'ag2701C10900')!.bidVol = vol
+      // the socket may still be connecting: push until the page shows it
+      await expect(async () => {
+        push(JSON.stringify(next))
+        await expect(cell).toHaveText(`${(vol * 100).toFixed(2)}%`, { timeout: 500 })
+      }).toPass({ timeout: 15_000 })
+    }
+    await expect(page.getByTestId('iv-bid-ag2701P11200')).toHaveText(other!)
+  })
+
   test('neither page scrolls horizontally', async ({ page }) => {
     await install(page, chain())
     for (const path of ['/option-panel', '/option-panel/ag2701']) {
