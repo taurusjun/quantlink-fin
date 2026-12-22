@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner.volrev;
 
+import com.quantlink.fin.runner.centre.InstantCurveFrame;
 import com.quantlink.fin.runtime.option.OptionPricing;
 import com.quantlink.fin.runtime.panel.TradingSessions;
 import com.quantlink.fin.runtime.panel.center.CenterBand;
@@ -8,6 +9,7 @@ import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +35,9 @@ final class OptionManager {
     private SurfaceCenter.View view;
     /** The frame {@link #view} came in; every sub-strategy prices with the same one. */
     private VolRevEngine.CentreUse centreUse;
+    /** The centre service's latest instant C curve and when it arrived: what options are marked with. */
+    private InstantCurveFrame instant;
+    private long instantAtMs;
     private LocalDate tradingDay;
     private final Map<LocalDate, Double> anchors = new HashMap<>();
     private int ticksToday;
@@ -133,6 +138,17 @@ final class OptionManager {
     void onCenter(SurfaceCenter.View next, VolRevEngine.CentreUse use) {
         view = next;
         centreUse = use;
+    }
+
+    void onInstantCurve(InstantCurveFrame frame, long nowMs) {
+        instant = frame;
+        instantAtMs = nowMs;
+    }
+
+    /** The instant curve options are priced with now, or null: none, no fit, or the service went quiet. */
+    private InstantCurveFrame curve(long nowMs) {
+        return instant != null && instant.hasCurve() && instant.tau() > 0
+            && nowMs - instantAtMs <= VolRevEngine.INSTANT_MAX_AGE_MS ? instant : null;
     }
 
     VolRevEngine.CentreUse centreUse() {
@@ -425,30 +441,103 @@ final class OptionManager {
 
     // ------------------------------------------------------------------ PnL
 
-    VolRevEngine.Totals totals() {
+    /**
+     * The period PnL. Options are marked at the Black-76 price of the instant C curve's vol, at the
+     * current futures mid and the tau and rate that curve was solved with. Without a fresh curve, or
+     * for a strike outside it, an option falls back to {@link #optionMark}, and is counted.
+     */
+    VolRevEngine.Totals totals(long nowMs) {
         VolRevEngine.Quote futures = hedger.quote;
         double forward = futures != null && futures.twoSided() ? futures.mid() : Double.NaN;
         double tau = tau();
         double unrealized = 0;
+        double unrealizedMid = 0;
         boolean marked = true;
+        int offCurve = 0;
+        InstantCurveFrame curve = curve(nowMs);
         for (OptionQuotingStrategy leg : holders) {
+            double onCurve = curveMark(curve, leg.term, forward);
+            if (!Double.isFinite(onCurve)) offCurve++;
             for (OptionQuotingStrategy.Lot lot : leg.lots) {
-                double mark = optionMark(leg, lot, forward, tau);
-                if (!Double.isFinite(mark)) {
+                double mid = optionMark(leg, lot, forward, tau);
+                double mark = Double.isFinite(onCurve) ? onCurve : mid;
+                if (!Double.isFinite(mark) || !Double.isFinite(mid)) {
                     marked = false;
                     continue;
                 }
-                unrealized += lot.side * (mark - lot.entryPx) * lot.qty * spec.optionMultiplier();
+                double size = lot.side * lot.qty * spec.optionMultiplier();
+                unrealized += (mark - lot.entryPx) * size;
+                unrealizedMid += (mid - lot.entryPx) * size;
             }
         }
         if (hedger.netpos != 0) {
             if (Double.isFinite(forward)) {
-                unrealized += (forward - hedger.avgPx) * hedger.netpos * spec.futuresMultiplier();
+                double futuresPnl = (forward - hedger.avgPx) * hedger.netpos * spec.futuresMultiplier();
+                unrealized += futuresPnl;
+                unrealizedMid += futuresPnl;
             } else {
                 marked = false;
             }
         }
-        return new VolRevEngine.Totals(realized, unrealized, fees, marked);
+        return new VolRevEngine.Totals(realized, unrealized, unrealizedMid, fees, marked, offCurve);
+    }
+
+    /** The option at the instant curve's vol, or NaN without a curve, a futures mid, or a point at its strike. */
+    private static double curveMark(InstantCurveFrame curve, VolRevEngine.OptionTerm term, double forward) {
+        if (curve == null || !(forward > 0)) return Double.NaN;
+        double lnk = Math.log(term.strike() / forward);
+        if (!CenterBand.inRange(lnk)) return Double.NaN;
+        double iv = CenterBand.centerAt(curve.iv(), lnk);
+        return iv > 0 ? OptionPricing.price(forward, term.strike(), curve.tau(), curve.rate(), iv, term.call())
+            : Double.NaN;
+    }
+
+    /**
+     * The held contracts on {@code request}'s curve minus on the current instant C curve. With every
+     * parameter zero the result is exactly zero. A strike outside the curve takes its end value.
+     */
+    StressTest.Result stress(StressTest.Request request, long nowMs) {
+        InstantCurveFrame curve = curve(nowMs);
+        if (curve == null) return StressTest.Result.failed(request, nowMs, "no instant C curve: the centre service "
+            + "has published none in the last " + VolRevEngine.INSTANT_MAX_AGE_MS / 1000 + " s, or its last fit failed");
+        VolRevEngine.Quote futures = hedger.quote;
+        if (futures == null || !futures.twoSided()) {
+            return StressTest.Result.failed(request, nowMs, "no two-sided futures quote of " + spec.underlying());
+        }
+        double before = futures.mid();
+        double after = before * (1 + request.forwardPct() / 100);
+        List<StressTest.Row> rows = new ArrayList<>();
+        double total = 0;
+        List<OptionQuotingStrategy> held = new ArrayList<>(holders);
+        held.sort(Comparator.<OptionQuotingStrategy>comparingDouble(leg -> leg.term.strike())
+            .thenComparing(leg -> !leg.term.call()));
+        for (OptionQuotingStrategy leg : held) {
+            double strike = leg.term.strike();
+            double lnkNow = Math.log(strike / before);
+            double lnkAfter = Math.log(strike / after);
+            double lnkBase = request.stickyStrike() ? lnkNow : lnkAfter;
+            double ivNow = CenterBand.centerAt(curve.iv(), lnkNow);
+            double x = lnkAfter / StressTest.SLOPE_UNIT;
+            double shifted = CenterBand.centerAt(curve.iv(), lnkBase)
+                + (request.atm() + request.skew() * x + request.curvature() * x * x) / 100;
+            double ivStress = Math.max(StressTest.MIN_IV, shifted);
+            boolean clamped = !CenterBand.inRange(lnkNow) || !CenterBand.inRange(lnkBase) || ivStress != shifted;
+            double priceNow = OptionPricing.price(before, strike, curve.tau(), curve.rate(), ivNow, leg.term.call());
+            double priceStress = OptionPricing.price(after, strike, curve.tau(), curve.rate(), ivStress,
+                leg.term.call());
+            double change = (priceStress - priceNow) * leg.netpos() * spec.optionMultiplier();
+            total += change;
+            rows.add(new StressTest.Row(leg.code(), leg.term.call(), strike, leg.netpos(), ivNow, ivStress, priceNow,
+                priceStress, change, clamped));
+        }
+        if (hedger.netpos != 0) {
+            double change = (after - before) * hedger.netpos * spec.futuresMultiplier();
+            total += change;
+            rows.add(new StressTest.Row(spec.underlying(), null, null, hedger.netpos, null, null, before, after,
+                change, false));
+        }
+        return new StressTest.Result(request.requestId(), spec.underlying(), nowMs, curve.fittedAt(), before, after,
+            total, rows, "");
     }
 
     /** Mid; without a two-sided quote the centre's Black-76 price; without a centre the intrinsic value. */

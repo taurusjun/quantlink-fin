@@ -356,6 +356,8 @@ test.describe('option panel', () => {
     await install(page, snapshot)
     await page.goto('/option-panel/ag2701')
     await expect(page.getByTestId('option-panel-chain')).toBeVisible({ timeout: 30_000 })
+    // the page shows before its rows are laid out when the machine is busy
+    await expect(page.getByTestId('strike-11000')).toBeVisible()
     // the atm strike (11,000 against a 10,910 forward) is inside the scroll
     // viewport right after load, while the highest strike is not
     const atmVisible = await page.evaluate(() => {
@@ -421,6 +423,7 @@ function legState(applied = 3, revision = 3) {
     reportedAt: now,
     orsId: 'ors-simvenue-001',
     chains: ['ag2701'],
+    pnl: [{ chainId: 'ag2701', pnl: 1234.4, pnlMid: 1100.2, realized: 500, fees: 36, marked: true, offCurve: 1 }],
     controls: [{
       instrumentId: 'ag2701C10900', mode: 'HALT', maxLots: null, lotQty: null, thetaMult: 1,
       revision: 3, reason: '风控', operator: 'test_admin', updatedAt: now,
@@ -435,6 +438,15 @@ function legState(applied = 3, revision = 3) {
 }
 
 async function installLegs(page: Page, puts: unknown[]) {
+  await page.route('**/api/v1/option-panel/ag2701/session-trades**', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ chainId: 'ag2701', sessionStart: Date.parse('2026-12-21T08:45:00+08:00'),
+      nextSessionStart: Date.now() + 3_600_000, truncated: false, items: [
+        { trade_id: 't2', client_order_id: 2, strategy_id: 'volrev-ag', instrument_id: 'ag2701', side: 'SELL',
+          price: 10937, qty: 1, fee: 5.5, traded_at: Date.parse('2026-12-21T09:31:46+08:00') },
+        { trade_id: 't1', client_order_id: 1, strategy_id: 'volrev-ag', instrument_id: 'ag2701C10900', side: 'BUY',
+          price: 805, qty: 2, fee: 6, traded_at: Date.parse('2026-12-21T09:31:45+08:00') }] }),
+  }))
   await page.route('**/api/v1/leg-controls?chain=ag2701', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify([{ strategyId: 'volrev-ag', revision: 3, appliedRevision: 3 }]),
@@ -494,6 +506,88 @@ test.describe('option panel sub-strategy controls', () => {
     // locked until the strategy confirms revision 4
     await expect(page.getByTestId('leg-pending-ag2701P10800')).toContainText('待生效')
     await expect(page.getByTestId('leg-mode-ag2701P10800').locator('input')).toBeDisabled()
+  })
+
+  test('positions stand on both sides of the strike, long red and short green, with the chain PnL', async ({ page }) => {
+    await install(page, chain())
+    await installLegs(page, [])
+    await page.goto('/option-panel/ag2701')
+    const long = page.getByTestId('position-ag2701C10900')
+    await expect(long).toHaveText('+2', { timeout: 30_000 })
+    await expect(long).toHaveCSS('color', 'rgb(214, 69, 69)')
+    const short = page.getByTestId('position-ag2701P11000')
+    await expect(short).toHaveText('-1')
+    await expect(short).toHaveCSS('color', 'rgb(46, 158, 107)')
+    await expect(page.getByTestId('position-ag2701P10900')).toHaveText('')
+    // the cells touching the strike: the call's position before it, the put's after it
+    const neighbours = await page.getByTestId('strike-10900').evaluate((el) => {
+      const cell = el.closest('td')!
+      return [cell.previousElementSibling, cell.nextElementSibling].map((item) => item?.getAttribute('data-testid'))
+    })
+    expect(neighbours).toEqual(['position-ag2701C10900', 'position-ag2701P10900'])
+    // header and body have the same number of columns
+    const columns = await page.getByTestId('panel-table-scroll').evaluate((el) =>
+      [...el.querySelectorAll('tr')].slice(0, 3).map((row) => [...row.children]
+        .reduce((sum, cell) => sum + (cell as HTMLTableCellElement).colSpan, 0)))
+    expect(new Set(columns).size, columns.join()).toBe(1)
+    await expect(page.getByTestId('chain-pnl')).toContainText('+1234')
+    await expect(page.getByTestId('chain-pnl')).toContainText('中间价口径 +1100')
+    await expect(page.getByTestId('chain-pnl')).toContainText('1 个合约没有即时 C')
+  })
+
+  test('the fills tab lists this session and leaves the adjustment draft alone', async ({ page }) => {
+    await install(page, chain())
+    await installLegs(page, [])
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('tab-trades')).toContainText('成交 2', { timeout: 30_000 })
+    await page.getByTestId('offset-10900').fill('0.5')
+    await page.getByTestId('offset-10900').press('Enter')
+    await page.getByTestId('tab-trades').click()
+    const table = page.getByTestId('session-trades')
+    await expect(table).toContainText('09:31:45')
+    await expect(table).toContainText('ag2701C10900')
+    await expect(page.getByText('本 session 自 12/21 08:45 起')).toBeVisible()
+    await page.getByTestId('tab-adjust').click()
+    await expect(page.getByTestId('offset-10900')).toHaveValue('0.50')
+  })
+
+  test('the stress tab sends the sliders to the strategy and shows its answer', async ({ page }, info) => {
+    await install(page, chain())
+    await installLegs(page, [])
+    const sent: Record<string, unknown>[] = []
+    await page.route('**/api/v1/strategies/volrev-ag/stress', (route) => {
+      sent.push(route.request().postDataJSON())
+      if (sent.length > 1) {
+        return route.fulfill({ status: 503, contentType: 'application/json',
+          body: JSON.stringify({ message: '策略 volrev-ag 不在线，压力测试由策略进程计算' }) })
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        requestId: 'r', chainId: 'ag2701', asOf: 1, curveAt: 1, forwardNow: 10937.5, forwardStress: 10937.5,
+        pnlChange: -2650.4, error: '', rows: [
+          { instrumentId: 'ag2701C10900', call: true, strike: 10900, position: 2, ivNow: 0.4, ivStress: 0.41,
+            priceNow: 800, priceStress: 812.5, pnlChange: 375, clamped: false },
+          { instrumentId: 'ag2701', call: null, strike: null, position: -1, ivNow: null, ivStress: null,
+            priceNow: 10937.5, priceStress: 10937.5, pnlChange: 0, clamped: false }] }) })
+    })
+    await page.goto('/option-panel/ag2701')
+    await expect(page.getByTestId('tab-trades')).toContainText('成交 2', { timeout: 30_000 })
+    await page.getByTestId('tab-stress').click()
+    await expect(page.getByTestId('stress-chart')).toContainText('C +2')
+    await expect(page.getByTestId('stress-chart')).toContainText('P -1')
+    const atm = page.getByTestId('stress-atm').locator('input')
+    await atm.focus()
+    for (let i = 0; i < 2; i++) await atm.press('ArrowRight')
+    await page.getByTestId('stress-run').click()
+    await expect(page.getByTestId('stress-total')).toHaveText('-2650')
+    await expect(page.getByTestId('stress-result')).toContainText('40.0→41.0')
+    expect(sent[0]).toEqual({ chainId: 'ag2701', forwardPct: 0, atm: 1, skew: 0, curvature: 0, stickyStrike: false })
+    if (info.project.name.includes('1920')) await page.screenshot({ path: info.outputPath('stress.png') })
+    await atm.press('ArrowRight')
+    await expect(page.getByTestId('stress-result')).toContainText('参数已改')
+    // a strategy that is not there is an error, not an old number
+    await page.getByTestId('stress-run').click()
+    await expect(page.getByText('不在线')).toBeVisible()
+    await expect(page.getByTestId('stress-total')).toHaveCount(0)
   })
 
   test('the T table with controls does not widen the page at 1920', async ({ page }, info) => {

@@ -75,7 +75,7 @@ cd web && npx vite build && cd ..
 
 ---
 
-## 3. 数据库迁移（t064–t069）
+## 3. 数据库迁移（t064–t070）
 
 便携 PG 先起来（见 environments 文档 §6 第 1 步），然后：
 
@@ -92,6 +92,7 @@ $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t066-trade-id-per-day.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t067-strategy-leg-controls.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t068-option-centre-adjustments.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t069-audit-hash-escapes.sql
+$PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t070-strategy-chain-pnl.sql
 
 # 验收
 $PSQL $DB -c "\d option_panel_center_state"

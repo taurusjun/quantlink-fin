@@ -53,7 +53,8 @@ public interface LegControlMapper {
                @Param("appliedRevision") long appliedRevision,
                @Param("orsId") String orsId,
                @Param("chains") String chains,
-               @Param("legs") String legs);
+               @Param("legs") String legs,
+               @Param("pnl") String pnl);
 
     int markReceived(@Param("strategyId") String strategyId, @Param("revision") long revision);
 

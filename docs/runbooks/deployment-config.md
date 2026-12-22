@@ -71,6 +71,7 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 
 面板启停时刻不写在 `panel.env`，默认值在脚本里（§3.2）；要改就写在 cron 行前
 （`QF_PANEL_DAY_START=0845` 这类 `hhmm`）。
+控制面用同名变量 `QF_PANEL_DAY_START` / `QF_PANEL_NIGHT_START` 划分“本 session 成交”，改了时刻要在 `control.env` 里同步设。
 
 ### 2.2 control.env（190）
 
@@ -176,7 +177,7 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 | quantlink-fin 定时任务 | **一条都没有**（`/etc/cron.d` 里没有 quantlink-fin，quantlink 用户也没有 crontab） | 按 §3.3 安装 |
 | `/opt/quantlink-fin/deploy/` | 只有 `run-option-panel.sh` | 按 §3.3 拷入脚本（含 `run-centre-service.sh`） |
 | `panel.env` | 没有 `QF_PANEL_CENTER_DIR`、`QF_CENTRE_AERON_DIR` | 加 `QF_PANEL_CENTER_DIR=/var/lib/quantlink-fin/panel-center`、`QF_CENTRE_AERON_DIR=/var/lib/quantlink-fin/aeron` |
-| 数据库迁移 | 未核对 | 按 §8 执行 t064–t069 |
+| 数据库迁移 | 未核对 | 按 §8 执行 t064–t070 |
 
 ### 4.1 CTP agent 启动器
 
@@ -280,6 +281,7 @@ schtasks /create /tn "quantlink_control_plane" /f /tr "\"<仓库目录>\deploy\r
 | `tools/db/migrate-t067-strategy-leg-controls.sql` | 子策略控制三张表（当前值、回执状态、历史） | — |
 | `tools/db/migrate-t068-option-centre-adjustments.sql` | 中枢微调三张表：指令 `option_centre_adjustments`、回执 `option_centre_adjustment_events`、实际数值 `option_centre_adjustment_values` | — |
 | `tools/db/migrate-t069-audit-hash-escapes.sql` | 审计表哈希触发器：内容含引号、换行时不再报错 | 库的 `server_encoding` 应为 UTF8 |
+| `tools/db/migrate-t070-strategy-chain-pnl.sql` | `strategy_leg_control_state.pnl`：策略回报的每条链当期 PnL（即时 C 与中间价两种口径） | t067 |
 | `tools/db/seed-option-tick.sql` | 每条链补一行期权的 `tick_size` | 换月后新链再跑一次 |
 
 完整的迁移列表由 `tools/db/apply-v2-migrations.sh` 维护。

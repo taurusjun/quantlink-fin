@@ -5,6 +5,7 @@ import com.quantlink.fin.runtime.panel.center.CenterBand;
 import com.quantlink.fin.runner.centre.CentreAdjustment;
 import com.quantlink.fin.runner.centre.CentreAdjustments;
 import com.quantlink.fin.runner.centre.CentreFrame;
+import com.quantlink.fin.runner.centre.InstantCurveFrame;
 import com.quantlink.fin.runtime.panel.center.CenterTrack;
 import com.quantlink.fin.runtime.panel.center.IvPrior;
 import com.quantlink.fin.runtime.panel.center.StrikeOffsets;
@@ -132,6 +133,8 @@ public final class OptionPanelEngine implements CentreAdjustments.Target {
     private static final int MAX_FITS_PER_SNAPSHOT = 4;
     /** A curve every three seconds is faster than a market maker changes shape. */
     static final long DEFAULT_FIT_INTERVAL_MS = 3_000;
+    /** An unchanged instant curve is published again this often: its readers tell quiet from dead. */
+    static final long INSTANT_REPEAT_MS = 5_000;
 
     private long version;
     private boolean dirty = true;
@@ -240,6 +243,9 @@ public final class OptionPanelEngine implements CentreAdjustments.Target {
         long lastFitAt;
         InstantCurve.Result fit;
         SviFit.Svi fitPrevious;
+        /** {@link CentreMode#COMPUTE}: the fit last published to the strategies, and when. */
+        long instantSentFit = -1;
+        long instantSentAt;
         /** The chain's centre, null when the research has none for its product ({@link #centerError}). */
         CenterTrack center;
         String centerError = "";
@@ -440,6 +446,29 @@ public final class OptionPanelEngine implements CentreAdjustments.Target {
         if (centreMode != CentreMode.COMPUTE) return List.of();
         List<CentreFrame> out = new ArrayList<>(chains.size());
         for (Chain chain : chains.values()) out.add(frameOf(chain, nowMs, seq));
+        return out;
+    }
+
+    /**
+     * {@link CentreMode#COMPUTE}: refits the chains that are due and returns the instant curves to
+     * publish: every new fit, and an unchanged one again every {@link #INSTANT_REPEAT_MS}. The
+     * strategies mark their options with them (33 §4.5). A chain whose last fit gave no curve is
+     * published without one, so nobody keeps pricing with the curve before it.
+     */
+    public synchronized List<InstantCurveFrame> instantCurves(long nowMs, long seq) {
+        if (centreMode != CentreMode.COMPUTE) return List.of();
+        refitDue(nowMs);
+        List<InstantCurveFrame> out = new ArrayList<>();
+        for (Chain chain : chains.values()) {
+            if (chain.book == null) continue;
+            if (chain.lastFitAt == chain.instantSentFit && nowMs - chain.instantSentAt < INSTANT_REPEAT_MS) continue;
+            chain.instantSentFit = chain.lastFitAt;
+            chain.instantSentAt = nowMs;
+            InstantCurve.Result fit = chain.fit;
+            double[] iv = fit != null && fit.valid() ? fit.instant() : new double[0];
+            out.add(new InstantCurveFrame(chain.spec.underlyingId(), seq, nowMs, chain.lastFitAt, forward(chain),
+                chain.years, rate, iv));
+        }
         return out;
     }
 

@@ -109,7 +109,7 @@ class LegControlMapperIT {
         mapper.nextRevision(STRATEGY);
         write(2, "pl2612C11200", "ACTIVE", 1);
 
-        mapper.report(STRATEGY, 2, 2, "ORS1", "pl2612,ag2702", "[{\"instrumentId\":\"pl2612P8800\"}]");
+        mapper.report(STRATEGY, 2, 2, "ORS1", "pl2612,ag2702", "[{\"instrumentId\":\"pl2612P8800\"}]", "[]");
         mapper.markRejected(STRATEGY, 2, "pl2612C11200", "not in a configured chain");
         mapper.markReceived(STRATEGY, 2);
         mapper.markApplied(STRATEGY, 2);
@@ -121,11 +121,13 @@ class LegControlMapperIT {
         assertEquals("not in a configured chain", byId.get("pl2612C11200").get("rejected_reason"));
 
         // a late receipt of an older revision does not roll the state back
-        mapper.report(STRATEGY, 1, 1, "ORS1", "pl2612", "[]");
+        mapper.report(STRATEGY, 1, 1, "ORS1", "pl2612", "[]",
+            "[{\"chainId\": \"pl2612\"}]");
         Map<String, Object> state = mapper.findState(STRATEGY);
         assertEquals(2L, ((Number) state.get("applied_revision")).longValue());
         assertEquals(1, mapper.statesOfChain("pl2612").size());
         assertEquals(0, mapper.statesOfChain("ag2702").size());
+        assertEquals("[{\"chainId\": \"pl2612\"}]", state.get("pnl"));
         assertEquals("ORS1", state.get("ors_id"));
     }
 

@@ -7,6 +7,7 @@ import com.quantlink.fin.runner.centre.CentreAdjustments;
 import com.quantlink.fin.runner.centre.CentreFrame;
 import com.quantlink.fin.runner.centre.CentrePublisher;
 import com.quantlink.fin.runner.centre.CentreSubscriber;
+import com.quantlink.fin.runner.centre.InstantCurveFrame;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runtime.panel.OptionExpiry;
@@ -369,11 +370,14 @@ public final class OptionPanelMain {
             return thread;
         });
         AutoCloseable centreLink;
+        CentrePublisher curves = null;
+        AtomicLong curveSeq = new AtomicLong();
         ScheduledExecutorService adjust = null;
         if (centreRole) {
             CentrePublisher publisher = new CentrePublisher(settings.centreAeronDir());
             AtomicLong seq = new AtomicLong();
             centreLink = publisher;
+            curves = publisher;
             // the local copies first: an unreachable control plane never means "no adjustment"
             CentreAdjustments adjustments = new CentreAdjustments(
                 new CentreAdjustmentFiles(Path.of(settings.centerStateDir())), controlPlane::sendCentreReceipt,
@@ -413,7 +417,9 @@ public final class OptionPanelMain {
             }, 0, ADJUST_TICK_MS, TimeUnit.MILLISECONDS);
         } else {
             CentreSubscriber subscriber = new CentreSubscriber(settings.centreAeronDir(),
-                frame -> running.get().engine.onCentreFrame(frame, System.currentTimeMillis()));
+                frame -> running.get().engine.onCentreFrame(frame, System.currentTimeMillis()),
+                // the panel fits its own display curve, with the same code on the same quotes
+                curve -> { });
             centreLink = subscriber;
             centre.scheduleWithFixedDelay(() -> {
                 try {
@@ -439,7 +445,15 @@ public final class OptionPanelMain {
                     running.set(pipeline);
                 }
                 if (centreRole) {
-                    // the centre service shows nothing; its frames go out on the centre thread
+                    // the centre service shows nothing; its frames go out on the centre thread, which
+                    // owns the publisher. The fits run here: they must not hold up the centre's minute
+                    CentrePublisher out = curves;
+                    List<InstantCurveFrame> frames = pipeline.engine.instantCurves(now, curveSeq.incrementAndGet());
+                    if (!frames.isEmpty()) {
+                        centre.execute(() -> {
+                            for (InstantCurveFrame frame : frames) out.publish(frame);
+                        });
+                    }
                     sleep(settings.publishIntervalMs());
                     continue;
                 }

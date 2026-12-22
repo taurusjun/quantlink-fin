@@ -9,7 +9,7 @@ import io.aeron.logbuffer.FragmentHandler;
 import java.util.function.Consumer;
 
 /**
- * Reads centre frames from {@link AeronStreams#CENTRE_FRAME}. {@link #poll} runs on the
+ * Reads centre and instant-curve frames from {@link AeronStreams#CENTRE_FRAME}. {@link #poll} runs on the
  * caller's own reader thread, which hands each frame on; a missing driver only means no
  * frames until it is back.
  */
@@ -19,14 +19,20 @@ public final class CentreSubscriber extends CentreLink {
     private final FragmentHandler handler;
     private Subscription subscription;
 
-    public CentreSubscriber(String aeronDir, Consumer<CentreFrame> listener) {
+    public CentreSubscriber(String aeronDir, Consumer<CentreFrame> listener, Consumer<InstantCurveFrame> instant) {
         super(aeronDir, "centre reader");
         CentreFrameCodec codec = new CentreFrameCodec();
+        InstantCurveFrameCodec instantCodec = new InstantCurveFrameCodec();
         // a frame with a fitted centre (grid and band arrays) is larger than one MTU: Aeron delivers
         // it in fragments, and only the reassembled message decodes
         this.handler = new FragmentAssembler((buffer, offset, length, header) -> {
             CentreFrame frame = codec.decode(buffer, offset);
-            if (frame != null) listener.accept(frame);
+            if (frame != null) {
+                listener.accept(frame);
+                return;
+            }
+            InstantCurveFrame curve = instantCodec.decode(buffer, offset);
+            if (curve != null) instant.accept(curve);
         });
     }
 

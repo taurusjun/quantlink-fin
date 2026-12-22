@@ -51,13 +51,14 @@ public final class StrategyPnlPublisher implements AutoCloseable {
         // never as a valid zero.
         publish(strategyId, accountId, counterpartyId, deploymentId, generation, positionEpoch,
             new Totals(portfolio.cashFlow(), portfolio.realized(), portfolio.unrealized(),
-                portfolio.fees(), portfolio.pnl(), portfolio.allMarked()),
+                portfolio.fees(), portfolio.pnl(),
+                portfolio.allMarked() ? MarkSource.SCOPED_TICK : MarkSource.NONE),
             positions, exchangeOf);
     }
 
-    /** The ledger's figures as the strategy computed them. */
+    /** The ledger's figures as the strategy computed them; {@code NONE}: a position has no mark. */
     public record Totals(double cashFlow, double realized, double unrealized, double fees,
-                         double pnl, boolean marked) {
+                         double pnl, MarkSource markSource) {
     }
 
     /** One instrument's net position and average price. */
@@ -69,7 +70,6 @@ public final class StrategyPnlPublisher implements AutoCloseable {
                         Totals totals, Map<String, Position> positions,
                         Function<String, String> exchangeOf) {
         long timestamp = System.currentTimeMillis() * 1_000_000L;
-        boolean marked = totals.marked();
         StrategyPnlEncoder pnlEncoder = new StrategyPnlEncoder()
             .wrapAndApplyHeader(pnlBuffer, 0, new MessageHeaderEncoder())
             .strategyId(strategyId)
@@ -81,8 +81,8 @@ public final class StrategyPnlPublisher implements AutoCloseable {
             .unrealized(totals.unrealized())
             .fees(totals.fees())
             .pnl(totals.pnl())
-            .markSource(marked ? MarkSource.SCOPED_TICK : MarkSource.NONE)
-            .stale((short) (marked ? 0 : 1))
+            .markSource(totals.markSource())
+            .stale((short) (totals.markSource() == MarkSource.NONE ? 1 : 0))
             .timestamp(timestamp);
         offer(pnlPublication, pnlBuffer, pnlEncoder.encodedLength());
 

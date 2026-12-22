@@ -2,7 +2,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRe
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import {
   Alert, Box, Card, CardContent, Chip, Divider, IconButton, Link, MenuItem, Select, Stack, Table, TableBody,
-  TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  TableCell, TableContainer, TableHead, TableRow, Tab, Tabs, TextField, Tooltip, Typography,
 } from '@mui/material'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import IvScatterChart, { PREVIEW_COLOR } from './IvScatterChart'
@@ -12,7 +12,10 @@ import {
   strikeKey, useCentreAdjustments, type CentreAdjustmentVersion, type Offsets,
 } from './centreAdjust'
 import { useLegControls, type LegControlChange, type LegMode } from './legControls'
-import { changeOf, LegCells, LegDetailDialog, ReceiptCard, type LegView } from './LegControlParts'
+import { changeOf, LegCells, LegDetailDialog, PositionCell, ReceiptCard, type LegView } from './LegControlParts'
+import { SessionTradesCard, useSessionTrades } from './SessionTradesCard'
+import { signed, StressCard, StressChart, type HeldOption } from './StressPanel'
+import { ZERO_STRESS, type StressParams } from './stress'
 import { deskPalette } from '../vol-desk/theme'
 import { useOptionPanelChain, useSecondClock } from './useOptionPanel'
 import {
@@ -284,9 +287,10 @@ const StrikeTableRow = memo(function StrikeTableRow({
       {controlled && (callLeg
         ? <LegCells view={callLeg} now={pendingNow} disabled={false}
           onChange={onMode} />
-        : <TableCell colSpan={3} />)}
+        : <TableCell colSpan={2} />)}
       <OptionSide row={call} scale={scale} preview={callCross}
         leg={callLeg} />
+      {controlled && <PositionCell view={callLeg} />}
       <TableCell align="center"
         sx={{ fontWeight: atTheMoney ? 700 : 600, fontVariantNumeric: 'tabular-nums',
           bgcolor: inSelection ? 'rgba(224,138,30,0.16)' : atTheMoney ? deskPalette.primarySoft : '#fbfcfe' }}>
@@ -313,6 +317,7 @@ const StrikeTableRow = memo(function StrikeTableRow({
         )}
         <RowAge callMs={call?.eventTimeMs} putMs={put?.eventTimeMs} />
       </TableCell>
+      {controlled && <PositionCell view={putLeg} />}
       <CentreCell strike={strike} centre={centreVol}
         offset={offset} draftOffset={draftOffset}
         previewing={previewing} onOffset={onOffset} />
@@ -321,7 +326,7 @@ const StrikeTableRow = memo(function StrikeTableRow({
       {controlled && (putLeg
         ? <LegCells mirror view={putLeg} now={pendingNow} disabled={false}
           onChange={onMode} />
-        : <TableCell colSpan={3} />)}
+        : <TableCell colSpan={2} />)}
     </TableRow>
   )
 }, (before, after) => (Object.keys(after) as (keyof StrikeTableRowProps)[]).every((key) =>
@@ -350,6 +355,9 @@ export default function OptionPanelChain() {
   const [submitError, setSubmitError] = useState('')
   const controlled = legControls.state != null
   const adjust = useCentreAdjustments(chainId)
+  const sessionTrades = useSessionTrades(chainId, legControls.strategyId)
+  const [tab, setTab] = useState<'adjust' | 'trades' | 'stress'>('adjust')
+  const [stress, setStress] = useState<StressParams>(ZERO_STRESS)
   const [selection, setSelection] = useState<[number, number] | null>(null)
   const [anchor, setAnchor] = useState<number | null>(null)
   const [sliders, setSliders] = useState<Sliders>(ZERO_SLIDERS)
@@ -380,6 +388,10 @@ export default function OptionPanelChain() {
     }
     return out
   }, [legControls.state, legControls.history, chain]), legContent)
+
+  const held = useMemo<HeldOption[]>(() => (legControls.state?.legs ?? [])
+    .filter((row) => row.underlying === chainId && row.position !== 0), [legControls.state, chainId])
+  const pnl = legControls.state?.pnl.find((row) => row.chainId === chainId) ?? null
 
   const submit = async (changes: LegControlChange[]) => {
     setSubmitError('')
@@ -582,12 +594,27 @@ export default function OptionPanelChain() {
         gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) 560px' } }}>
         <Card variant="outlined" sx={{ borderColor: deskPalette.border, minWidth: 0 }}>
           <CardContent>
-            <IvScatterChart rows={chain.options} forward={chain.futures?.mid ?? null}
-              fit={chain.fit ?? null} center={chain.center ?? null}
-              preview={preview} selected={selection} onPick={pickStrike} />
+            {tab === 'stress'
+              ? <StressChart fit={chain.fit ?? null} params={stress} held={held} strikes={chainStrikes} />
+              : <IvScatterChart rows={chain.options} forward={chain.futures?.mid ?? null}
+                fit={chain.fit ?? null} center={chain.center ?? null}
+                preview={preview} selected={selection} onPick={pickStrike} />}
           </CardContent>
         </Card>
-        <Stack spacing={2} sx={{ minWidth: 0 }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="fullWidth"
+            sx={{ minHeight: 36, mb: 1, '& .MuiTab-root': { minHeight: 36, py: 0.5 } }}>
+            <Tab value="adjust" label={previewing ? '曲面修改 · 有未确认预览' : '曲面修改'} data-testid="tab-adjust" />
+            <Tab value="trades" label={`成交 ${sessionTrades.trades?.items.length ?? ''}`} data-testid="tab-trades" />
+            <Tab value="stress" label="压力测试" data-testid="tab-stress" />
+          </Tabs>
+          {tab === 'trades' && <SessionTradesCard {...sessionTrades} />}
+          {/* hidden, not unmounted: leaving the tab keeps the reason, the expiry, the sliders and the last result */}
+          <Box hidden={tab !== 'stress'}>
+            <StressCard key={chain.chainId} chainId={chain.chainId} strategyId={legControls.strategyId}
+              params={stress} onParams={setStress} />
+          </Box>
+          <Stack spacing={2} sx={{ display: tab === 'adjust' ? undefined : 'none' }}>
           {adjust.error && <Alert severity="warning">{adjust.error}</Alert>}
           <CentreAdjustCard current={adjust.current} strategies={adjust.strategies} service={adjust.service}
             frameRevision={chain.center?.adjustRevision} conflict={conflict} onRebase={rebase}
@@ -598,7 +625,8 @@ export default function OptionPanelChain() {
             onCancel={cancelPreview}
             onSubmit={async (change) => { await adjust.submit(change, draftBase ?? latestRevision); cancelPreview() }}
             now={now} />
-        </Stack>
+          </Stack>
+        </Box>
       </Box>
 
       <Card variant="outlined" sx={{ borderColor: deskPalette.border }}>
@@ -616,6 +644,16 @@ export default function OptionPanelChain() {
                 ) : <Chip size="small" variant="outlined" label={`策略 ${legControls.strategyId}`} />}
                 <Chip size="small" variant="outlined"
                   label={`rev ${legControls.state?.revision ?? 0} · 已生效 ${legControls.state?.appliedRevision ?? 0}`} />
+                {pnl && (
+                  <Tooltip title={`期权按即时 C 曲线的 IV 算 BS 价，期货按中间价；已扣手续费。已实现 ${signed(pnl.realized)}，手续费 ${pnl.fees.toFixed(0)}。最大亏损告警用这个口径`}>
+                    <Typography variant="body2" data-testid="chain-pnl" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                      本期 PnL <b>{signed(pnl.pnl)}</b>
+                      <span style={{ color: deskPalette.textSecondary }}>（中间价口径 {signed(pnl.pnlMid)}）</span>
+                      {pnl.offCurve > 0 && <span style={{ color: deskPalette.warn }}> · {pnl.offCurve} 个合约没有即时 C，按中间价</span>}
+                      {!pnl.marked && <span style={{ color: deskPalette.sell }}> · 有持仓没有价格，未计入</span>}
+                    </Typography>
+                  </Tooltip>
+                )}
                 <TextField size="small" label="原因（每次修改都记录）" value={reason}
                   onChange={(event) => setReason(event.target.value)} sx={{ width: 260 }} />
                 <Typography variant="caption" color="text.secondary">
@@ -642,23 +680,26 @@ export default function OptionPanelChain() {
                 <TableRow>
                   <TableCell colSpan={controlled ? 7 : 4} align="center">看涨 Call</TableCell>
                   <TableCell align="center" sx={{ bgcolor: '#f8fafc', fontWeight: 700 }}>行权价</TableCell>
+                  {controlled && <TableCell sx={{ bgcolor: '#f8fafc' }} />}
                   <TableCell align="center" sx={{ bgcolor: '#f8fafc', fontWeight: 700, whiteSpace: 'nowrap' }}>中枢 IV（偏移）</TableCell>
-                  <TableCell colSpan={controlled ? 7 : 4} align="center">看跌 Put</TableCell>
+                  <TableCell colSpan={controlled ? 6 : 4} align="center">看跌 Put</TableCell>
                 </TableRow>
                 <TableRow sx={{ bgcolor: '#f8fafc' }}>
                   {controlled && <><TableCell align="center">启停</TableCell><TableCell>模式</TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>持仓</TableCell></>}
+</>}
                   <TableCell align="right">买价</TableCell>
                   <TableCell align="right">买 IV</TableCell>
                   <TableCell align="right">卖价</TableCell>
                   <TableCell align="right">卖 IV</TableCell>
+                  {controlled && <TableCell align="center" sx={{ whiteSpace: 'nowrap', px: 0.5 }}>持仓</TableCell>}
                   <TableCell align="center" />
+                  {controlled && <TableCell align="center" sx={{ whiteSpace: 'nowrap', px: 0.5 }}>持仓</TableCell>}
                   <TableCell align="center" sx={{ fontSize: 11, color: deskPalette.textSecondary }}>% · vol</TableCell>
                   <TableCell align="right">买价</TableCell>
                   <TableCell align="right">买 IV</TableCell>
                   <TableCell align="right">卖价</TableCell>
                   <TableCell align="right">卖 IV</TableCell>
-                  {controlled && <><TableCell align="right" sx={{ whiteSpace: "nowrap" }}>持仓</TableCell><TableCell>模式</TableCell>
+                  {controlled && <><TableCell>模式</TableCell>
                     <TableCell align="center">启停</TableCell></>}
                 </TableRow>
               </TableHead>

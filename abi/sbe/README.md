@@ -23,6 +23,7 @@
 | 23 | CancelRequestV2 | V2 撤单 |
 | 24 | PositionSnapshotV2 | V2 持仓快照 |
 | 30 | CentreFrame | 报价中枢帧（每链每分钟，33 §4.2） |
+| 31 | InstantCurveFrame | 即时 C 曲线帧（每次重拟合，至少 5 秒一帧，33 §4.4） |
 
 ## 规则
 

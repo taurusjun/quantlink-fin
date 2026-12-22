@@ -7,6 +7,7 @@ import {
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import PauseIcon from '@mui/icons-material/Pause'
 import { deskPalette } from '../vol-desk/theme'
+import { positionColor, signed } from './StressPanel'
 import {
   LEG_BLOCK_LABELS, LEG_MODE_LABELS, receiptStage,
   type LegControlChange, type LegControlHistory, type LegControlRow, type LegMode, type LegStatus,
@@ -43,8 +44,7 @@ function modeOf(view: LegView): LegMode {
 }
 
 /**
- * Start/stop, mode and position of one option sub-strategy, as two table
- * cells. While a change waits for the strategy's receipt the row is locked:
+ * Start/stop and mode of one option sub-strategy, as two table cells. While a change waits for the strategy's receipt the row is locked:
  * one command at a time per contract, never a burst that overwrites itself.
  */
 export const LegCells = memo(function LegCells({ view, now, disabled, onChange, mirror }: {
@@ -52,7 +52,7 @@ export const LegCells = memo(function LegCells({ view, now, disabled, onChange, 
   now: number
   disabled: boolean
   onChange: (view: LegView, mode: LegMode) => void
-  /** put side: position first, then mode, then the button, so the buttons sit at the row's ends */
+  /** put side: mode first, so the buttons sit at the row's ends */
   mirror?: boolean
 }) {
   const mode = modeOf(view)
@@ -98,15 +98,20 @@ export const LegCells = memo(function LegCells({ view, now, disabled, onChange, 
       </Tooltip>
     </TableCell>
   )
-  const position = (
-    <TableCell align="right" sx={{ width: 40, fontVariantNumeric: 'tabular-nums', fontWeight: 600,
-      color: !view.status?.position ? deskPalette.textSecondary
-        : view.status.position > 0 ? deskPalette.buy : deskPalette.sell }}>
-      {view.status?.position ? (view.status.position > 0 ? `+${view.status.position}` : view.status.position) : '—'}
+  return mirror ? <>{select}{button}</> : <>{button}{select}</>
+})
+
+/** The strategy's net position in one contract, right beside the strike; empty when flat. */
+export function PositionCell({ view }: { view: LegView | undefined }) {
+  const position = view?.status?.position ?? 0
+  return (
+    <TableCell align="center" data-testid={view ? `position-${view.instrumentId}` : undefined}
+      sx={{ width: 44, px: 0.5, fontVariantNumeric: 'tabular-nums', fontWeight: 700, fontSize: 14,
+        color: positionColor(position) }}>
+      {position === 0 ? '' : signed(position)}
     </TableCell>
   )
-  return mirror ? <>{position}{select}{button}</> : <>{button}{select}{position}</>
-})
+}
 
 /** Lots and band of both legs of one strike; mode too. Applies as one revision. */
 export function LegDetailDialog({ strike, legs, open, onClose, onSubmit }: {

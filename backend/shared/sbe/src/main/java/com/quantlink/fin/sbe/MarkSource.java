@@ -12,6 +12,18 @@ public enum MarkSource
 
     SCOPED_TICK((short)3),
 
+
+    /**
+     * options at the instant C curve's vol, Black-76
+     */
+    INSTANT_CURVE((short)4),
+
+
+    /**
+     * some options had no curve value and are at mid
+     */
+    INSTANT_CURVE_AND_MID((short)5),
+
     /**
      * To be used to represent not present or null.
      */
@@ -48,6 +60,8 @@ public enum MarkSource
             case 1: return LAST;
             case 2: return SETTLEMENT;
             case 3: return SCOPED_TICK;
+            case 4: return INSTANT_CURVE;
+            case 5: return INSTANT_CURVE_AND_MID;
             case 255: return NULL_VAL;
         }
 

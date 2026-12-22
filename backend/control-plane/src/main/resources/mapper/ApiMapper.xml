@@ -128,6 +128,20 @@
         ORDER BY created_at DESC, trade_id DESC LIMIT #{limit} OFFSET #{offset}
     </select>
 
+    <!-- An option's id is its futures' code, an optional dash, C or P and the strike. -->
+    <select id="sessionTrades" resultType="java.util.Map">
+        SELECT btrim(trade_id) AS trade_id, client_order_id, strategy_id, instrument_id, side, price, qty, fee,
+               (extract(epoch FROM created_at) * 1000)::bigint AS traded_at
+        FROM trades
+        WHERE created_at &gt;= #{startTs}
+          AND (instrument_id = #{chain}
+               OR (left(instrument_id, length(#{chain})) = #{chain}
+                   AND substr(instrument_id, length(#{chain}) + 1) ~ '^-?[CP]-?[0-9]'))
+          <if test="strategyId != null">AND strategy_id = #{strategyId}</if>
+        ORDER BY created_at DESC, trade_id DESC
+        LIMIT #{limit}
+    </select>
+
     <select id="listStrategies" resultType="java.util.Map">
         SELECT s.id, s.name, s.strategy_type, s.status, s.version,
                s.config_json::text AS config_json,

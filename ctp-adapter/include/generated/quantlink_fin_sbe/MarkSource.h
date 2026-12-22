@@ -34,6 +34,8 @@ public:
         LAST = static_cast<std::uint8_t>(1),
         SETTLEMENT = static_cast<std::uint8_t>(2),
         SCOPED_TICK = static_cast<std::uint8_t>(3),
+        INSTANT_CURVE = static_cast<std::uint8_t>(4),
+        INSTANT_CURVE_AND_MID = static_cast<std::uint8_t>(5),
         NULL_VALUE = static_cast<std::uint8_t>(255)
     };
 
@@ -45,6 +47,8 @@ public:
             case static_cast<std::uint8_t>(1): return LAST;
             case static_cast<std::uint8_t>(2): return SETTLEMENT;
             case static_cast<std::uint8_t>(3): return SCOPED_TICK;
+            case static_cast<std::uint8_t>(4): return INSTANT_CURVE;
+            case static_cast<std::uint8_t>(5): return INSTANT_CURVE_AND_MID;
             case static_cast<std::uint8_t>(255): return NULL_VALUE;
         }
 
@@ -59,6 +63,8 @@ public:
             case LAST: return "LAST";
             case SETTLEMENT: return "SETTLEMENT";
             case SCOPED_TICK: return "SCOPED_TICK";
+            case INSTANT_CURVE: return "INSTANT_CURVE";
+            case INSTANT_CURVE_AND_MID: return "INSTANT_CURVE_AND_MID";
             case NULL_VALUE: return "NULL_VALUE";
         }
 

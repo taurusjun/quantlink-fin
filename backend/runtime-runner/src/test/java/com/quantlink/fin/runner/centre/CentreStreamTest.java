@@ -36,12 +36,49 @@ class CentreStreamTest {
     }
 
     @Test
+    void aCentreFrameAndAnInstantCurveOnTheSameStreamReachTheirOwnListeners(@TempDir Path dir) throws Exception {
+        String aeronDir = dir.resolve("aeron").toString();
+        List<CentreFrame> got = new CopyOnWriteArrayList<>();
+        List<InstantCurveFrame> curves = new CopyOnWriteArrayList<>();
+        double[] iv = new double[SurfaceCenter.KGRID.length];
+        for (int i = 0; i < iv.length; i++) iv[i] = 0.2 + i * 1e-4;
+        try (AutoCloseable driver = AeronMediaDriverMain.embedded(aeronDir);
+             CentrePublisher publisher = new CentrePublisher(aeronDir);
+             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add, curves::add)) {
+            InstantCurveFrame curve = new InstantCurveFrame("PL612", 9, 5_000, 4_000, 8650.5, 0.05, 0.02, iv);
+            InstantCurveFrame none = new InstantCurveFrame("PL612", 10, 6_000, 5_500, Double.NaN, 0.05, 0.02,
+                new double[0]);
+            long until = System.currentTimeMillis() + 10_000;
+            while (!publisher.publish(curve) && System.currentTimeMillis() < until) {
+                reader.poll();
+                Thread.sleep(10);
+            }
+            assertTrue(publisher.publish(frame(1)));
+            assertTrue(publisher.publish(none));
+            while ((curves.size() < 2 || got.isEmpty()) && System.currentTimeMillis() < until) {
+                if (reader.poll() == 0) Thread.sleep(10);
+            }
+        }
+        assertEquals(1, got.size());
+        assertEquals(2, curves.size());
+        InstantCurveFrame back = curves.get(0);
+        assertEquals("PL612", back.chainId());
+        assertEquals(9, back.seq());
+        assertEquals(4_000, back.fittedAt());
+        assertEquals(8650.5, back.forward());
+        assertEquals(0.05, back.tau());
+        assertEquals(0.02, back.rate());
+        assertArrayEquals(iv, back.iv());
+        assertFalse(curves.get(1).hasCurve());
+    }
+
+    @Test
     void framesReachAReaderThroughTheDriver(@TempDir Path dir) throws Exception {
         String aeronDir = dir.resolve("aeron").toString();
         List<CentreFrame> got = new CopyOnWriteArrayList<>();
         try (AutoCloseable driver = AeronMediaDriverMain.embedded(aeronDir);
              CentrePublisher publisher = new CentrePublisher(aeronDir);
-             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add)) {
+             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add, curve -> { })) {
             reader.poll();
             // the publication connects once the reader's image is up
             long until = System.currentTimeMillis() + 5_000;
@@ -76,7 +113,7 @@ class CentreStreamTest {
         CentreFrame sent = fittedFrame(7);
         try (AutoCloseable driver = AeronMediaDriverMain.embedded(aeronDir);
              CentrePublisher publisher = new CentrePublisher(aeronDir);
-             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add)) {
+             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add, curve -> { })) {
             reader.poll();
             long until = System.currentTimeMillis() + 5_000;
             while (!publisher.publish(sent) && System.currentTimeMillis() < until) Thread.sleep(10);
@@ -95,7 +132,7 @@ class CentreStreamTest {
         String aeronDir = dir.resolve("aeron").toString();
         List<CentreFrame> got = new CopyOnWriteArrayList<>();
         try (CentrePublisher publisher = new CentrePublisher(aeronDir);
-             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add)) {
+             CentreSubscriber reader = new CentreSubscriber(aeronDir, got::add, curve -> { })) {
             // no driver: nothing sent, nothing read, nobody throws
             assertFalse(publisher.publish(frame(1)));
             assertEquals(0, reader.poll());

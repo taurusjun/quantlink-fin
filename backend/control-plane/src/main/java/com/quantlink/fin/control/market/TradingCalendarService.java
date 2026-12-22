@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -50,6 +52,8 @@ public class TradingCalendarService {
     }
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    /** Longer than the longest holiday. */
+    private static final int SESSION_SPAN_DAYS = 20;
     private final String configuredPath;
     private volatile Set<LocalDate> days = Set.of();
     private volatile String error = "";
@@ -117,6 +121,44 @@ public class TradingCalendarService {
         return new Status(true, "", today.toString(), todayTrading,
             next == null ? "" : next.toString(), gap, nightOk,
             first.toString(), last.toString(), sorted.size(), expired);
+    }
+
+    /**
+     * The latest scheduled start of a trading session at or before {@code now}: the day start of a
+     * trading day, or its night start when a night session follows (no holiday right after it).
+     */
+    public LocalDateTime sessionStart(LocalDateTime now, LocalTime dayStart, LocalTime nightStart) {
+        LocalDateTime latest = null;
+        for (LocalDateTime start : sessionStarts(now.toLocalDate().minusDays(SESSION_SPAN_DAYS),
+            now.toLocalDate(), dayStart, nightStart)) {
+            if (!start.isAfter(now)) latest = start;
+        }
+        if (latest == null) throw new IllegalStateException("no trading session in the calendar before " + now);
+        return latest;
+    }
+
+    /** The first scheduled start after {@code now}, null when the calendar does not reach it. */
+    public LocalDateTime nextSessionStart(LocalDateTime now, LocalTime dayStart, LocalTime nightStart) {
+        for (LocalDateTime start : sessionStarts(now.toLocalDate(),
+            now.toLocalDate().plusDays(SESSION_SPAN_DAYS), dayStart, nightStart)) {
+            if (start.isAfter(now)) return start;
+        }
+        return null;
+    }
+
+    /** Every scheduled start from {@code from} to {@code to}, ascending. */
+    private List<LocalDateTime> sessionStarts(LocalDate from, LocalDate to, LocalTime dayStart, LocalTime nightStart) {
+        if (days.isEmpty()) throw new IllegalStateException("trading calendar unavailable: " + error);
+        List<LocalDateTime> out = new ArrayList<>();
+        for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+            if (!days.contains(day)) continue;
+            out.add(day.atTime(dayStart));
+            LocalDate date = day;
+            // as status(): Friday's night session runs, the one before a holiday does not
+            boolean night = days.stream().anyMatch(next -> next.isAfter(date) && !next.isAfter(date.plusDays(3)));
+            if (night) out.add(day.atTime(nightStart));
+        }
+        return out;
     }
 
     /** CTP night session belongs to the next trading day. */
