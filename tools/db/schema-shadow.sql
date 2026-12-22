@@ -617,11 +617,13 @@ BEGIN
     NEW.created_at := COALESCE(NEW.created_at, now());
     SELECT entry_hash INTO previous FROM audit_log ORDER BY id DESC LIMIT 1;
     NEW.prev_hash := COALESCE(previous, '');
-    NEW.entry_hash := encode(sha256((
+    -- convert_to, not ::bytea: the cast reads backslashes as escapes, so a \" or \n inside
+    -- payload_json made the insert (and the request writing it) fail.
+    NEW.entry_hash := encode(sha256(convert_to(
         COALESCE(NEW.prev_hash, '') || NEW.id::text || '|' ||
         COALESCE(NEW.actor, '') || '|' || COALESCE(NEW.action, '') || '|' ||
         COALESCE(NEW.target, '') || '|' || COALESCE(NEW.payload_json::text, '{}') || '|' ||
-        COALESCE(NEW.request_id, '') || '|' || NEW.created_at::text)::bytea), 'hex');
+        COALESCE(NEW.request_id, '') || '|' || NEW.created_at::text, 'UTF8')), 'hex');
     RETURN NEW;
 END;
 $audit_hash$ LANGUAGE plpgsql;

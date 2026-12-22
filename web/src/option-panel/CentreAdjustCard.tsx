@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, memo, useMemo, useState } from 'react'
 import {
   Alert, Box, Button, Card, CardContent, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControlLabel, MenuItem, Select, Slider, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
@@ -288,7 +288,7 @@ export function CentreAdjustCard({
 }
 
 /** Every version, newest first, with its outcome; "回到此版" loads one as a preview, "数值" shows what it priced with. */
-export function AdjustHistoryCard({ history, onRestore, loadValues }: {
+export const AdjustHistoryCard = memo(function AdjustHistoryCard({ history, onRestore, loadValues }: {
   history: CentreAdjustmentVersion[]
   onRestore: (version: CentreAdjustmentVersion) => void
   loadValues: (revision: number) => Promise<AdjustValue[]>
@@ -398,4 +398,4 @@ export function AdjustHistoryCard({ history, onRestore, loadValues }: {
       </CardContent>
     </Card>
   )
-}
+})

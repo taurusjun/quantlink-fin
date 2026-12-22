@@ -176,7 +176,7 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 | quantlink-fin 定时任务 | **一条都没有**（`/etc/cron.d` 里没有 quantlink-fin，quantlink 用户也没有 crontab） | 按 §3.3 安装 |
 | `/opt/quantlink-fin/deploy/` | 只有 `run-option-panel.sh` | 按 §3.3 拷入脚本（含 `run-centre-service.sh`） |
 | `panel.env` | 没有 `QF_PANEL_CENTER_DIR`、`QF_CENTRE_AERON_DIR` | 加 `QF_PANEL_CENTER_DIR=/var/lib/quantlink-fin/panel-center`、`QF_CENTRE_AERON_DIR=/var/lib/quantlink-fin/aeron` |
-| 数据库迁移 | 未核对 | 按 §8 执行 t064–t068 |
+| 数据库迁移 | 未核对 | 按 §8 执行 t064–t069 |
 
 ### 4.1 CTP agent 启动器
 
@@ -279,6 +279,7 @@ schtasks /create /tn "quantlink_control_plane" /f /tr "\"<仓库目录>\deploy\r
 | `tools/db/migrate-t066-trade-id-per-day.sql` | 删除全局唯一索引 `uq_trades_trade_id` | — |
 | `tools/db/migrate-t067-strategy-leg-controls.sql` | 子策略控制三张表（当前值、回执状态、历史） | — |
 | `tools/db/migrate-t068-option-centre-adjustments.sql` | 中枢微调三张表：指令 `option_centre_adjustments`、回执 `option_centre_adjustment_events`、实际数值 `option_centre_adjustment_values` | — |
+| `tools/db/migrate-t069-audit-hash-escapes.sql` | 审计表哈希触发器：内容含引号、换行时不再报错 | 库的 `server_encoding` 应为 UTF8 |
 | `tools/db/seed-option-tick.sql` | 每条链补一行期权的 `tick_size` | 换月后新链再跑一次 |
 
 完整的迁移列表由 `tools/db/apply-v2-migrations.sh` 维护。

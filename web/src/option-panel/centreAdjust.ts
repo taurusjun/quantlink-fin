@@ -189,20 +189,15 @@ export function addOffsets(base: Offsets, layer: Offsets): Offsets {
 }
 
 /**
- * The offset at {@code strike} as the centre service applies it: linear in ln K between the
- * chain's strikes (an unlisted strike counts as 0), flat beyond the outermost.
+ * The offset at any strike as the centre service applies it: linear in ln K between the
+ * chain's strikes (an unlisted strike counts as 0), flat beyond the outermost. The knots are
+ * sorted once per curve, not once per strike asked: a preview asks for hundreds.
  */
-export function offsetAt(offsets: Offsets, chainStrikes: number[], strike: number) {
+export function offsetCurve(offsets: Offsets, chainStrikes: number[]): (strike: number) => number {
   const knots = [...new Set([...chainStrikes, ...Object.keys(offsets).map(Number)])].sort((a, b) => a - b)
-  if (knots.length === 0) return 0
-  const value = (k: number) => offsets[strikeKey(k)] ?? 0
-  if (strike <= knots[0]) return value(knots[0])
-  if (strike >= knots[knots.length - 1]) return value(knots[knots.length - 1])
-  let hi = 1
-  while (knots[hi] < strike) hi++
-  const lo = knots[hi - 1]
-  const w = (Math.log(strike) - Math.log(lo)) / (Math.log(knots[hi]) - Math.log(lo))
-  return value(lo) + w * (value(knots[hi]) - value(lo))
+  if (knots.length === 0) return () => 0
+  const values = knots.map((k) => offsets[strikeKey(k)] ?? 0)
+  return (strike) => interpLog(knots, values, strike)
 }
 
 /** The published adjustment of the frame, as knots. */
@@ -220,8 +215,12 @@ function interpLog(xs: number[], ys: number[], x: number) {
   if (n === 0) return NaN
   if (x <= xs[0]) return ys[0]
   if (x >= xs[n - 1]) return ys[n - 1]
-  let hi = 1
-  while (xs[hi] < x) hi++
+  let hi = n - 1
+  for (let lo = 0; hi - lo > 1;) {
+    const mid = (lo + hi) >> 1
+    if (xs[mid] < x) lo = mid
+    else hi = mid
+  }
   const w = (Math.log(x) - Math.log(xs[hi - 1])) / (Math.log(xs[hi]) - Math.log(xs[hi - 1]))
   return ys[hi - 1] + w * (ys[hi] - ys[hi - 1])
 }
@@ -242,10 +241,11 @@ export function previewCurve(center: PanelCenter | null | undefined, draft: Offs
   const raw = center?.centerRaw ?? shown
   const lo = strikes[0]
   const hi = strikes[strikes.length - 1]
+  const offset = offsetCurve(draft, chainStrikes)
   const points = [...new Set([...strikes, ...chainStrikes.filter((k) => k >= lo && k <= hi)])].sort((a, b) => a - b)
   return {
     strikes: points,
-    center: points.map((k) => interpLog(strikes, raw, k) + offsetAt(draft, chainStrikes, k)),
+    center: points.map((k) => interpLog(strikes, raw, k) + offset(k)),
     theta: points.map((k) => interpLog(strikes, theta, k)),
   }
 }
@@ -254,9 +254,9 @@ export function previewCurve(center: PanelCenter | null | undefined, draft: Offs
  * Whether a quote crosses the band of a draft centre: the row's published centre with the
  * frame's offset taken out and the draft's put in. {@code sell}: bid IV above the upper edge.
  */
-export function previewCross(row: OptionQuoteRow, frame: Offsets, draft: Offsets, chainStrikes: number[]) {
+export function previewCross(row: OptionQuoteRow, frameOffset: number, draftOffset: number) {
   if (row.centerVol == null || row.bandVol == null) return { sell: false, buy: false }
-  const centre = row.centerVol - offsetAt(frame, chainStrikes, row.strike) + offsetAt(draft, chainStrikes, row.strike)
+  const centre = row.centerVol - frameOffset + draftOffset
   return {
     sell: row.bidVol != null && row.bidVol - centre > row.bandVol,
     buy: row.askVol != null && centre - row.askVol > row.bandVol,
