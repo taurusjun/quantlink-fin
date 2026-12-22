@@ -1,5 +1,5 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type Ref } from 'react'
-import { Link as RouterLink, useParams } from 'react-router-dom'
+import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom'
 import {
   Alert, Box, Card, CardContent, Chip, Divider, IconButton, Link, MenuItem, Select, Stack, Table, TableBody,
   TableCell, TableContainer, TableHead, TableRow, Tab, Tabs, TextField, Tooltip, Typography,
@@ -356,7 +356,16 @@ export default function OptionPanelChain() {
   const controlled = legControls.state != null
   const adjust = useCentreAdjustments(chainId)
   const sessionTrades = useSessionTrades(chainId, legControls.strategyId)
-  const [tab, setTab] = useState<'adjust' | 'trades' | 'stress'>('adjust')
+  const [searchParams] = useSearchParams()
+  const [tab, setTab] = useState<'adjust' | 'trades' | 'stress'>(() => {
+    const wanted = searchParams.get('tab')
+    return wanted === 'trades' || wanted === 'stress' ? wanted : 'adjust'
+  })
+  // the trade notice links here with ?tab=adjust; switching without a remount must honour it
+  useEffect(() => {
+    const wanted = searchParams.get('tab')
+    if (wanted === 'adjust' || wanted === 'trades' || wanted === 'stress') setTab(wanted)
+  }, [searchParams])
   const [stress, setStress] = useState<StressParams>(ZERO_STRESS)
   const [selection, setSelection] = useState<[number, number] | null>(null)
   const [anchor, setAnchor] = useState<number | null>(null)

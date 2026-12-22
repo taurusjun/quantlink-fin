@@ -4,6 +4,7 @@ import { AppBar, Box, Button, Chip, Container, Toolbar, Typography } from '@mui/
 import { ThemeProvider } from '@mui/material/styles'
 import { buildDeskTheme, deskPalette } from '../vol-desk/theme'
 import { OptionPanelProvider } from './useOptionPanel'
+import { TradeAlertToast } from './TradeAlertToast'
 export const PANEL_TITLE = '期权行情面板'
 
 /** Navigation labels of the panel, also used for the document title. */
@@ -50,6 +51,7 @@ export default function OptionPanelLayout() {
           <Container maxWidth={false} sx={{ maxWidth: 1560, py: { xs: 2, md: 3 } }}>
             <Outlet />
           </Container>
+          <TradeAlertToast />
           <Box sx={{ borderTop: `1px solid ${deskPalette.border}`, py: 2, mt: 3 }}>
             <Container maxWidth={false} sx={{ maxWidth: 1560 }}>
               <Typography variant="caption" color="text.secondary">
