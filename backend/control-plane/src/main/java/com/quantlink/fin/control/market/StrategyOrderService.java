@@ -13,6 +13,8 @@ import com.quantlink.fin.control.indicator.IndicatorGateService;
 import com.quantlink.fin.control.mapper.RiskThresholdMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.TradingCalendarService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -35,6 +37,7 @@ import java.util.Map;
  */
 @Service
 public class StrategyOrderService {
+    private static final Logger LOG = LoggerFactory.getLogger(StrategyOrderService.class);
     public record Request(
         String strategyId,
         String orsId,
@@ -329,8 +332,7 @@ public class StrategyOrderService {
                     request.instrumentId(), side, request.price(),
                     ((Number) duplicate.get("client_order_id")).longValue());
             } catch (RuntimeException ex) {
-                org.slf4j.LoggerFactory.getLogger(StrategyOrderService.class)
-                    .warn("[risk-threshold] duplicate event not recorded: {}", ex.getMessage());
+                LOG.warn("[risk-threshold] duplicate event not recorded: {}", ex.getMessage());
             }
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("clientOrderId", duplicate.get("client_order_id"));
