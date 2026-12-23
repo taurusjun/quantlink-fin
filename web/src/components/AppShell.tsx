@@ -5,6 +5,7 @@ import { useConfirm } from './ConfirmDialog'
 import { useRole } from '../hooks/useRole'
 import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import { useAppUpdate } from '../hooks/useAppUpdate'
+import { RiskThresholdBanner } from './RiskThresholdBanner'
 import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -74,6 +75,7 @@ const NAV_GROUPS = [
       { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/execution', label: '执行拓扑', icon: <MonitorHeartIcon fontSize="small" /> },
       { to: '/system-alerts', label: '系统告警', icon: <WarningAmberIcon fontSize="small" /> },
+      { to: '/risk-thresholds', label: '风控阈值', icon: <WarningAmberIcon fontSize="small" /> },
     ],
   },
   {
@@ -574,6 +576,7 @@ export default function AppShell() {
             只减仓模式已开启：禁止开仓，仅允许平仓与撤单。
           </Alert>
         )}
+        <RiskThresholdBanner />
         <Outlet />
       </Box>
 
