@@ -57,7 +57,7 @@
     </insert>
 
     <update id="applyOrderUpdate">
-        UPDATE orders SET status = #{status},
+        UPDATE orders SET status = #{status}, updated_at = now(),
             exchange_order_id = CASE
                 WHEN #{exchangeOrderId} IS NULL OR #{exchangeOrderId} = ''
                 THEN exchange_order_id ELSE #{exchangeOrderId} END,
@@ -91,7 +91,7 @@
 
     <update id="markRejectedUpdate">
         UPDATE orders
-        SET status = #{status}, error_msg = #{reason}
+        SET status = #{status}, error_msg = #{reason}, updated_at = now()
         WHERE client_order_id = #{clientOrderId}
           AND status NOT IN ('FILLED', 'CANCELED', 'REJECTED', 'FAILED')
     </update>

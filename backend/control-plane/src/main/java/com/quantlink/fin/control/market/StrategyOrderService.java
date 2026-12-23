@@ -10,6 +10,7 @@ import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.indicator.IndicatorGateService;
+import com.quantlink.fin.control.mapper.RiskThresholdMapper;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.TradingCalendarService;
 import org.slf4j.MDC;
@@ -63,6 +64,7 @@ public class StrategyOrderService {
     private final ReconciliationGateService reconciliationGate;
     private final IndicatorGateService indicatorGate;
     private final AccountAccessService accountAccess;
+    private final RiskThresholdMapper riskThresholdMapper;
     private final boolean requireAccountLimits;
 
     public StrategyOrderService(StrategyOrderMapper mapper,
@@ -78,6 +80,7 @@ public class StrategyOrderService {
                                 ReconciliationGateService reconciliationGate,
                                 IndicatorGateService indicatorGate,
                                 AccountAccessService accountAccess,
+                                RiskThresholdMapper riskThresholdMapper,
                                 @org.springframework.beans.factory.annotation.Value(
                                     "${qf.risk.require-account-limits:true}")
                                 boolean requireAccountLimits) {
@@ -94,6 +97,7 @@ public class StrategyOrderService {
         this.reconciliationGate = reconciliationGate;
         this.indicatorGate = indicatorGate;
         this.accountAccess = accountAccess;
+        this.riskThresholdMapper = riskThresholdMapper;
         this.requireAccountLimits = requireAccountLimits;
     }
 
@@ -320,6 +324,14 @@ public class StrategyOrderService {
         Map<String, Object> duplicate = mapper.findDuplicateOrder(
             request.strategyId(), request.instrumentId(), side, request.price());
         if (duplicate != null) {
+            try {
+                riskThresholdMapper.insertEvent("DUPLICATE_ORDER_COUNT", request.strategyId(),
+                    request.instrumentId(), side, request.price(),
+                    ((Number) duplicate.get("client_order_id")).longValue());
+            } catch (RuntimeException ex) {
+                org.slf4j.LoggerFactory.getLogger(StrategyOrderService.class)
+                    .warn("[risk-threshold] duplicate event not recorded: {}", ex.getMessage());
+            }
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("clientOrderId", duplicate.get("client_order_id"));
             out.put("strategyId", request.strategyId());

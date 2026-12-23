@@ -125,7 +125,7 @@
     </insert>
 
     <update id="updateOrderStatus">
-        UPDATE orders SET status = #{status}
+        UPDATE orders SET status = #{status}, updated_at = now()
         <if test="filledQty != null">, filled_qty = #{filledQty}</if>
         WHERE client_order_id = #{clientOrderId}
     </update>

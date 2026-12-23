@@ -114,6 +114,10 @@ public class ManualOrderPublisher {
             log.error("no RUNNING ORS route for account={}", accountId);
             return new Result(false, 0);
         }
+        Map<String, Object> order = routeMapper.findOrder(clientOrderId);
+        long deploymentId = order == null ? 0 : number(order.get("deployment_id"));
+        long deploymentGeneration = order == null ? 0 : number(order.get("deployment_generation"));
+        long orderEpoch = order == null ? 0 : number(order.get("order_epoch"));
         OrderRequestV2Encoder encoder = new OrderRequestV2Encoder()
             .wrapAndApplyHeader(buffer, 0, new MessageHeaderEncoder())
             .clientOrderId(clientOrderId)
@@ -133,6 +137,9 @@ public class ManualOrderPublisher {
             .requestId(requestId == null ? "" : requestId)
             .strategyKey(strategyKey == null ? "" : strategyKey)
             .counterpartyId(route.venueId())
+            .deploymentId(deploymentId)
+            .deploymentGeneration(deploymentGeneration)
+            .orderEpoch(orderEpoch)
             .environment("SHADOW");
         Publication target = targetPublication(route.orderChannel(), route.orderStream(), true);
         if (target == null || !target.isConnected()) {
@@ -189,6 +196,10 @@ public class ManualOrderPublisher {
     public boolean cancelConnected() {
         return enabled() && cancelPublication != null
             && (cancelPublication.isConnected() || cancelPublications.values().stream().anyMatch(Publication::isConnected));
+    }
+
+    private static long number(Object value) {
+        return value instanceof Number n ? n.longValue() : 0;
     }
 
     private RouteInfo routeInfo(String accountId) {

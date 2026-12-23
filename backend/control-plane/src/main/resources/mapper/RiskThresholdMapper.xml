@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.RiskThresholdMapper">
+    <select id="list" resultType="java.util.Map">
+        SELECT metric, threshold, window_seconds, enabled, severity, updated_at
+        FROM risk_thresholds
+        ORDER BY CASE metric
+            WHEN 'ORDER_COUNT' THEN 1
+            WHEN 'CANCEL_COUNT' THEN 2
+            WHEN 'DUPLICATE_ORDER_COUNT' THEN 3
+            ELSE 4
+        END
+    </select>
+
+    <select id="find" resultType="java.util.Map">
+        SELECT metric, threshold, window_seconds, enabled, severity, updated_at
+        FROM risk_thresholds WHERE metric = #{metric}
+    </select>
+
+    <update id="update">
+        UPDATE risk_thresholds
+        SET threshold = #{threshold}, window_seconds = #{windowSeconds},
+            enabled = #{enabled}, updated_at = now()
+        WHERE metric = #{metric}
+    </update>
+
+    <insert id="insertEvent">
+        INSERT INTO risk_metric_events
+            (metric, strategy_id, instrument_id, side, price, client_order_id)
+        VALUES (#{metric}, #{strategyId}, #{instrumentId}, #{side}, #{price}, #{clientOrderId})
+    </insert>
+
+    <select id="countEvents" resultType="int">
+        SELECT count(*) FROM risk_metric_events
+        WHERE metric = #{metric}
+          AND created_at >= now() - make_interval(secs => #{windowSeconds})
+    </select>
+
+    <select id="countOrders" resultType="int">
+        SELECT count(*) FROM orders
+        WHERE created_at >= now() - make_interval(secs => #{windowSeconds})
+    </select>
+
+    <select id="countCancels" resultType="int">
+        SELECT count(*) FROM orders
+        WHERE status IN ('CANCELED', 'CANCEL_REQUESTED', 'CANCEL_FAILED')
+          AND updated_at >= now() - make_interval(secs => #{windowSeconds})
+    </select>
+
+    <select id="countTrades" resultType="int">
+        SELECT count(*) FROM trades
+        WHERE created_at >= now() - make_interval(secs => #{windowSeconds})
+    </select>
+</mapper>

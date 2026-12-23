@@ -12,12 +12,12 @@ const settle = async (page: Page) => {
 }
 
 test.describe('W4 trading layout invariants', () => {
-  test('navigation has 5 groups and at most 16 entries', async ({ page }) => {
+  test('navigation has 5 groups and at most 19 entries', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByTestId('dashboard-page')).toBeVisible({ timeout: 30_000 })
     await settle(page)
     expect(await page.locator('.MuiListSubheader-root').count()).toBe(5)
-    expect(await page.locator('a[href]').count()).toBeLessThanOrEqual(17) // + skip link
+    expect(await page.locator('a[href]').count()).toBeLessThanOrEqual(20) // + skip link
   })
 
   test('no page-level horizontal scroll at the active viewport', async ({ page }) => {

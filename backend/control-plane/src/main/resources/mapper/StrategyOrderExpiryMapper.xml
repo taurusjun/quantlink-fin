@@ -14,10 +14,10 @@
     </select>
 
     <update id="cancelOrder">
-        UPDATE orders SET status = 'CANCELED' WHERE client_order_id = #{clientOrderId}
+        UPDATE orders SET status = 'CANCELED', updated_at = now() WHERE client_order_id = #{clientOrderId}
     </update>
 
     <update id="updateOrderStatus">
-        UPDATE orders SET status = #{status} WHERE client_order_id = #{clientOrderId}
+        UPDATE orders SET status = #{status}, updated_at = now() WHERE client_order_id = #{clientOrderId}
     </update>
 </mapper>
