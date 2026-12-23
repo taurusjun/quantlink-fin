@@ -24,12 +24,4 @@ public interface RiskThresholdMapper {
                     @Param("price") double price,
                     @Param("clientOrderId") Long clientOrderId);
 
-    int countEvents(@Param("metric") String metric,
-                    @Param("windowSeconds") int windowSeconds);
-
-    int countOrders(@Param("windowSeconds") int windowSeconds);
-
-    int countCancels(@Param("windowSeconds") int windowSeconds);
-
-    int countTrades(@Param("windowSeconds") int windowSeconds);
 }

@@ -77,7 +77,7 @@ public class RiskThresholdService {
         boolean enabled = Boolean.TRUE.equals(row.get("enabled"));
         String severity = row.get("severity") == null ? "P1" : String.valueOf(row.get("severity"));
         String label = label(metric);
-        int count = countFor(metric, windowSeconds);
+        int count = num(row.get("window_count"));
         boolean hit = enabled && threshold > 0 && count >= threshold;
         boolean was = firing.contains(metric);
         if (hit == was) return;
@@ -133,7 +133,7 @@ public class RiskThresholdService {
         String metric = String.valueOf(row.get("metric"));
         int threshold = num(row.get("threshold"));
         int windowSeconds = num(row.get("window_seconds"));
-        int count = countFor(metric, windowSeconds);
+        int count = num(row.get("window_count"));
         boolean enabled = Boolean.TRUE.equals(row.get("enabled"));
         boolean hit = enabled && threshold > 0 && count >= threshold;
         Map<String, Object> out = new LinkedHashMap<>();
@@ -149,15 +149,6 @@ public class RiskThresholdService {
         return out;
     }
 
-    private int countFor(String metric, int windowSeconds) {
-        return switch (metric) {
-            case ORDER_COUNT -> mapper.countOrders(windowSeconds);
-            case CANCEL_COUNT -> mapper.countCancels(windowSeconds);
-            case DUPLICATE_ORDER_COUNT -> mapper.countEvents(metric, windowSeconds);
-            case TRADE_COUNT -> mapper.countTrades(windowSeconds);
-            default -> 0;
-        };
-    }
 
     private static String label(String metric) {
         return LABELS.getOrDefault(metric, metric);

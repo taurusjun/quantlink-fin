@@ -2,10 +2,31 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.quantlink.fin.control.mapper.RiskThresholdMapper">
+    <sql id="thresholdRow">
+        SELECT t.metric, t.threshold, t.window_seconds, t.enabled, t.severity, t.updated_at,
+            CASE t.metric
+                WHEN 'ORDER_COUNT' THEN (
+                    SELECT count(*) FROM orders o
+                    WHERE o.created_at >= now() - make_interval(secs => t.window_seconds))
+                WHEN 'CANCEL_COUNT' THEN (
+                    SELECT count(*) FROM orders o
+                    WHERE o.status IN ('CANCELED', 'CANCEL_REQUESTED', 'CANCEL_FAILED')
+                      AND o.updated_at >= now() - make_interval(secs => t.window_seconds))
+                WHEN 'DUPLICATE_ORDER_COUNT' THEN (
+                    SELECT count(*) FROM risk_metric_events e
+                    WHERE e.metric = t.metric
+                      AND e.created_at >= now() - make_interval(secs => t.window_seconds))
+                WHEN 'TRADE_COUNT' THEN (
+                    SELECT count(*) FROM trades tr
+                    WHERE tr.created_at >= now() - make_interval(secs => t.window_seconds))
+                ELSE 0
+            END AS window_count
+        FROM risk_thresholds t
+    </sql>
+
     <select id="list" resultType="java.util.Map">
-        SELECT metric, threshold, window_seconds, enabled, severity, updated_at
-        FROM risk_thresholds
-        ORDER BY CASE metric
+        <include refid="thresholdRow"/>
+        ORDER BY CASE t.metric
             WHEN 'ORDER_COUNT' THEN 1
             WHEN 'CANCEL_COUNT' THEN 2
             WHEN 'DUPLICATE_ORDER_COUNT' THEN 3
@@ -14,8 +35,8 @@
     </select>
 
     <select id="find" resultType="java.util.Map">
-        SELECT metric, threshold, window_seconds, enabled, severity, updated_at
-        FROM risk_thresholds WHERE metric = #{metric}
+        <include refid="thresholdRow"/>
+        WHERE t.metric = #{metric}
     </select>
 
     <update id="update">
@@ -30,26 +51,4 @@
             (metric, strategy_id, instrument_id, side, price, client_order_id)
         VALUES (#{metric}, #{strategyId}, #{instrumentId}, #{side}, #{price}, #{clientOrderId})
     </insert>
-
-    <select id="countEvents" resultType="int">
-        SELECT count(*) FROM risk_metric_events
-        WHERE metric = #{metric}
-          AND created_at >= now() - make_interval(secs => #{windowSeconds})
-    </select>
-
-    <select id="countOrders" resultType="int">
-        SELECT count(*) FROM orders
-        WHERE created_at >= now() - make_interval(secs => #{windowSeconds})
-    </select>
-
-    <select id="countCancels" resultType="int">
-        SELECT count(*) FROM orders
-        WHERE status IN ('CANCELED', 'CANCEL_REQUESTED', 'CANCEL_FAILED')
-          AND updated_at >= now() - make_interval(secs => #{windowSeconds})
-    </select>
-
-    <select id="countTrades" resultType="int">
-        SELECT count(*) FROM trades
-        WHERE created_at >= now() - make_interval(secs => #{windowSeconds})
-    </select>
 </mapper>
