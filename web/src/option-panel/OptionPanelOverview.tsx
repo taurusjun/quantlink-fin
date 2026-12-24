@@ -1,15 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import {
   Alert, Box, Card, CardContent, Chip, CircularProgress, Stack, Table, TableBody, TableCell,
   TableHead, TableRow, Typography,
 } from '@mui/material'
-import { fetchChains } from './api'
 import { deskPalette } from '../vol-desk/theme'
-import { useSecondClock } from './useOptionPanel'
-import { PANEL_LIVE_TTL_MS, type OptionPanelChainSummary } from './types'
-
-const REFRESH_MS = 10_000
+import { useMonths, useSecondClock } from './useOptionPanel'
+import { PANEL_LIVE_TTL_MS } from './types'
 
 function seconds(ms: number) {
   return `${Math.max(0, ms / 1000).toFixed(1)}s`
@@ -24,24 +20,7 @@ function day(value: number | null) {
 /** Which chains the runner has published; the entry point of the panel. */
 export default function OptionPanelOverview() {
   const now = useSecondClock()
-  const [chains, setChains] = useState<OptionPanelChainSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  const load = useCallback(() => {
-    fetchChains()
-      .then((rows) => { setChains(rows); setError('') })
-      .catch((ex) => setError(ex instanceof Error ? ex.message : '面板列表加载失败'))
-      .finally(() => setLoading(false))
-  }, [])
-
-  useEffect(() => {
-    load()
-    // The list itself is a safety net: the chains' contents arrive over the
-    // socket, but a chain appearing or disappearing is a storage query.
-    const timer = window.setInterval(load, REFRESH_MS)
-    return () => window.clearInterval(timer)
-  }, [load])
+  const { chains, loading, error } = useMonths()
 
   return (
     <Box data-testid="option-panel-overview">

@@ -13,6 +13,11 @@ import java.util.Map;
  */
 @Mapper
 public interface LegControlMapper {
+    int recordFill(@Param("strategyId") String strategyId, @Param("accountId") String accountId,
+                   @Param("clientOrderId") long clientOrderId, @Param("tradeId") String tradeId,
+                   @Param("iv") double iv);
+    List<Map<String, Object>> deskOrders(@Param("strategyId") String strategyId);
+
     /** Takes the strategy's next revision; the row lock serializes concurrent changes. */
     long nextRevision(@Param("strategyId") String strategyId);
 

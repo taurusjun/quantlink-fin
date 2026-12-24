@@ -1,5 +1,6 @@
+import { MonthMonitor } from './MonthMonitor'
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type Ref } from 'react'
-import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom'
+import { Link as RouterLink, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import {
   Alert, Box, Card, CardContent, Chip, Divider, IconButton, Link, MenuItem, Select, Stack, Table, TableBody,
   TableCell, TableContainer, TableHead, TableRow, Tab, Tabs, TextField, Tooltip, Typography,
@@ -137,17 +138,21 @@ const OptionSide = memo(function OptionSide({ row, scale, leg, preview }: {
     return <><TableCell colSpan={4} align="center"
       sx={{ color: deskPalette.textSecondary }}>无报价</TableCell></>
   }
+  const own = (buy: boolean) => leg?.orders?.filter(order => order.side.startsWith('B') === buy)
+    .map(order => <div key={order.order_key} style={{ color: deskPalette.primary, fontWeight: 700 }}>
+      {buy ? '我买' : '我卖'} {price(order.price, scale)} {order.status === 'CANCEL_REQUESTED' && '撤单中'}
+    </div>)
   const status = leg?.status
   // while previewing, the draft centre decides; otherwise the strategy's own last frame
   const sell = preview ? (preview.sell ? 1 : 0) : status?.excessSell
   const buy = preview ? (preview.buy ? 1 : 0) : status?.excessBuy
   return (
     <>
-      <TableCell align="right">{side(row.bid, row.bidQty, scale, deskPalette.buy)}</TableCell>
+      <TableCell align="right">{side(row.bid, row.bidQty, scale, deskPalette.buy)}{own(true)}</TableCell>
       <TableCell align="right" data-testid={`iv-bid-${row.instrumentId}`}
         data-cross={sell != null && sell > 0 ? 'sell' : undefined}
         sx={crossSx(sell, deskPalette.sell, deskPalette.sellSoft)}>{volCell(row.bidVol)}</TableCell>
-      <TableCell align="right">{side(row.ask, row.askQty, scale, deskPalette.sell)}</TableCell>
+      <TableCell align="right">{side(row.ask, row.askQty, scale, deskPalette.sell)}{own(false)}</TableCell>
       <TableCell align="right" data-testid={`iv-ask-${row.instrumentId}`}
         data-cross={buy != null && buy > 0 ? 'buy' : undefined}
         sx={crossSx(buy, deskPalette.buy, deskPalette.buySoft)}>{volCell(row.askVol)}</TableCell>
@@ -337,9 +342,17 @@ const StrikeTableRow = memo(function StrikeTableRow({
  * with the vol each side implies. Quotes are shown exactly as they are; a
  * crossed or one-sided quote is marked, never dropped.
  */
+export type DeskDraft = {
+  edits: Offsets | null
+  sliders: Sliders
+  selection: [number, number] | null
+  base: number
+}
+
 export default function OptionPanelChain() {
   const { chainId } = useParams<{ chainId: string }>()
   const { chain, receivedAt, error } = useOptionPanelChain(chainId)
+  const [chartWidth, setChartWidth] = useState(32)
   const now = useSecondClock()
   // MUI's stickyHeader scrolls the TableContainer's own div, not the tbody
   const scrollBox = useRef<HTMLDivElement | null>(null)
@@ -348,7 +361,11 @@ export default function OptionPanelChain() {
   const quotes = useUnchanged(
     useMemo(() => new Map((chain?.options ?? []).map((row) => [row.instrumentId, row])), [chain]), quoteContent)
   const strikes = useMemo(() => byStrike([...quotes.values()]), [quotes])
-  const legControls = useLegControls(chainId)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const drafts = useOutletContext<Map<string, DeskDraft>>()
+  const draftKey = JSON.stringify([chainId, searchParams.get('strategy')])
+  const [saved] = useState(() => drafts.get(draftKey))
+  const legControls = useLegControls(chainId, searchParams.get('strategy'))
   const [reason, setReason] = useState('盘中人工调整')
   const [detailStrike, setDetailStrike] = useState<number | null>(null)
   const [receiptFilter, setReceiptFilter] = useState('')
@@ -356,22 +373,28 @@ export default function OptionPanelChain() {
   const controlled = legControls.state != null
   const adjust = useCentreAdjustments(chainId)
   const sessionTrades = useSessionTrades(chainId, legControls.strategyId)
-  const [searchParams] = useSearchParams()
   const [tab, setTab] = useState<'adjust' | 'trades' | 'stress'>(() => {
     const wanted = searchParams.get('tab')
-    return wanted === 'trades' || wanted === 'stress' ? wanted : 'adjust'
+    return wanted === 'adjust' || wanted === 'stress' ? wanted : 'trades'
   })
   // the trade notice links here with ?tab=adjust; switching without a remount must honour it
   useEffect(() => {
     const wanted = searchParams.get('tab')
-    if (wanted === 'adjust' || wanted === 'trades' || wanted === 'stress') setTab(wanted)
+    setTab(wanted === 'adjust' || wanted === 'stress' ? wanted : 'trades')
   }, [searchParams])
+  const focus = quotes.get(searchParams.get('instrument') ?? '')?.strike
+  useEffect(() => {
+    if (focus != null && !saved) {
+      setSelection([focus, focus])
+      setAnchor(focus)
+    }
+  }, [focus, searchParams, saved])
   const [stress, setStress] = useState<StressParams>(ZERO_STRESS)
-  const [selection, setSelection] = useState<[number, number] | null>(null)
+  const [selection, setSelection] = useState<[number, number] | null>(saved?.selection ?? null)
   const [anchor, setAnchor] = useState<number | null>(null)
-  const [sliders, setSliders] = useState<Sliders>(ZERO_SLIDERS)
+  const [sliders, setSliders] = useState<Sliders>(saved?.sliders ?? ZERO_SLIDERS)
   /** Offsets edited strike by strike, reset or restored; null: start from the confirmed version. */
-  const [edits, setEdits] = useState<Offsets | null>(null)
+  const [edits, setEdits] = useState<Offsets | null>(saved?.edits ?? null)
   const legs = useUnchanged(useMemo(() => {
     const state = legControls.state
     const out = new Map<string, LegView>()
@@ -383,12 +406,20 @@ export default function OptionPanelChain() {
       const seen = last.get(row.instrumentId)
       if (!seen || row.revision > seen.revision) last.set(row.instrumentId, row)
     }
+    const orders = new Map<string, typeof state.orders>()
+    for (const order of state.orders ?? []) {
+      if (!['OPEN', 'PARTIAL', 'CANCEL_REQUESTED'].includes(order.status)) continue
+      const group = orders.get(order.instrument_id) ?? []
+      group.push(order)
+      orders.set(order.instrument_id, group)
+    }
     for (const row of chain?.options ?? []) {
       const control = controls.get(row.instrumentId) ?? null
       const pending = control != null && control.revision > state.appliedRevision
       out.set(row.instrumentId, {
         instrumentId: row.instrumentId,
         control,
+        orders: orders.get(row.instrumentId),
         status: statuses.get(row.instrumentId) ?? null,
         pending,
         pendingSince: pending && control ? Date.parse(control.updatedAt) : null,
@@ -424,7 +455,12 @@ export default function OptionPanelChain() {
   const previewing = draft != null
   // the version a draft started from: confirming sends it, so a version someone else confirmed
   // meanwhile is a conflict to resolve, never silently overwritten (33 §5.4)
-  const [draftBase, setDraftBase] = useState<number | null>(null)
+  const [draftBase, setDraftBase] = useState<number | null>(saved?.base ?? null)
+  useEffect(() => {
+    if (!chain) return
+    if (!previewing) drafts.delete(draftKey)
+    else if (draftBase != null) drafts.set(draftKey, { edits, sliders, selection, base: draftBase })
+  }, [chain, drafts, draftKey, previewing, draftBase, edits, sliders, selection])
   const latestRevision = adjust.current?.revision ?? 0
   useEffect(() => {
     if (previewing && draftBase == null) setDraftBase(latestRevision)
@@ -488,13 +524,13 @@ export default function OptionPanelChain() {
     // centre the at-the-money row in the visible part of the scroll box
     const target = row.offsetTop - box.clientHeight / 2 + row.clientHeight / 2
     box.scrollTop = Math.max(0, target)
-  }, [atmStrike, chain?.chainId])
+  }, [atmStrike, focus, chain?.chainId])
 
   if (!chain) {
     return (
       <Box data-testid="option-panel-chain">
         <Typography variant="caption" color="text.secondary">期权行情 / 品种月份</Typography>
-        <Typography variant="h4" sx={{ mt: 0.5, mb: 2 }}>{chainId}</Typography>
+        <Typography variant="h6" sx={{ mt: 0.5, mb: 2 }}>{chainId}</Typography>
         {error ? <Alert severity="error">{error}</Alert> : (
           <Alert severity="info">还没有这个品种月份的报价，等待运行侧发布。</Alert>
         )}
@@ -510,14 +546,14 @@ export default function OptionPanelChain() {
   return (
     <Box data-testid="option-panel-chain">
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between"
-        alignItems={{ xs: 'stretch', md: 'center' }} spacing={2} sx={{ mb: 2 }}>
-        <Box>
+        alignItems={{ xs: 'stretch', md: 'center' }} spacing={2} sx={{ mb: 1 }}>
+        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
           <Typography variant="caption" color="text.secondary">
             <Link component={RouterLink} to="/option-panel"
               sx={{ color: deskPalette.textSecondary, textDecoration: 'none' }}>品种月份</Link>
             {' / '}{chain.chainId}
           </Typography>
-          <Typography variant="h4" sx={{ mt: 0.5 }}>
+          <Typography variant="h6">
             {chain.chainId} 期权报价
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -561,8 +597,8 @@ export default function OptionPanelChain() {
         </Box>
       </Stack>
 
-      <Card variant="outlined" sx={{ borderColor: deskPalette.border, mb: 2 }}>
-        <CardContent>
+      <Card variant="outlined" sx={{ borderColor: deskPalette.border, mb: 1 }}>
+        <CardContent sx={{ py: 0.5, '&:last-child': { pb: 0.5 } }}>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} alignItems="flex-start">
             <Box sx={{ minWidth: 220 }}>
               <Typography variant="caption" color="text.secondary">期货（标的）</Typography>
@@ -598,10 +634,20 @@ export default function OptionPanelChain() {
         </CardContent>
       </Card>
 
-      {/* chart and adjustment side by side, the T table full width under both (33 §5 mockup) */}
-      <Box sx={{ display: 'grid', gap: 2, mb: 2, alignItems: 'stretch',
-        gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) 560px' } }}>
-        <Card variant="outlined" sx={{ borderColor: deskPalette.border, minWidth: 0 }}>
+      <div className="desk-grid" style={{ '--chart-width': chartWidth + '%' } as React.CSSProperties}>
+        <MonthMonitor selected={chain.chainId} strategy={legControls.strategyId} orders={legControls.state?.orders} initial={legControls.state} />
+        <button className="desk-divider" aria-label="拖动调整曲线宽度"
+          onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+          onKeyDown={e => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+              setChartWidth(w => Math.min(45, Math.max(25, w + (e.key === 'ArrowLeft' ? 1 : -1))))
+          }}
+          onPointerMove={e => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+            const rect = e.currentTarget.parentElement!.getBoundingClientRect()
+            setChartWidth(Math.min(45, Math.max(25, 100 * (rect.right - e.clientX) / rect.width)))
+          }} />
+        <Card className="chart-pane" variant="outlined" sx={{ borderColor: deskPalette.border }}>
           <CardContent>
             {tab === 'stress'
               ? <StressChart fit={chain.fit ?? null} params={stress} held={held} strikes={chainStrikes} />
@@ -610,11 +656,11 @@ export default function OptionPanelChain() {
                 preview={preview} selected={selection} onPick={pickStrike} />}
           </CardContent>
         </Card>
-        <Box sx={{ minWidth: 0 }}>
+        <Box className={tab === 'trades' ? 'desk-tabs' : 'desk-tabs editing'}>
           <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="fullWidth"
             sx={{ minHeight: 36, mb: 1, '& .MuiTab-root': { minHeight: 36, py: 0.5 } }}>
-            <Tab value="adjust" label={previewing ? '曲面修改 · 有未确认预览' : '曲面修改'} data-testid="tab-adjust" />
             <Tab value="trades" label={`成交 ${sessionTrades.trades?.items.length ?? ''}`} data-testid="tab-trades" />
+            <Tab value="adjust" label={previewing ? '曲面修改 · 有未确认预览' : '曲面修改'} data-testid="tab-adjust" />
             <Tab value="stress" label="压力测试" data-testid="tab-stress" />
           </Tabs>
           {tab === 'trades' && <SessionTradesCard {...sessionTrades} />}
@@ -636,9 +682,7 @@ export default function OptionPanelChain() {
             now={now} />
           </Stack>
         </Box>
-      </Box>
-
-      <Card variant="outlined" sx={{ borderColor: deskPalette.border }}>
+        <Card className="chain-book" variant="outlined" sx={{ borderColor: deskPalette.border }}>
         <CardContent sx={{ p: 0 }}>
           <Stack direction="row" spacing={2} alignItems="center" data-testid="leg-toolbar"
             sx={{ px: 2, py: 1, borderBottom: `1px solid ${deskPalette.border}`, minHeight: 48 }}>
@@ -647,7 +691,7 @@ export default function OptionPanelChain() {
               <>
                 {legControls.strategies.length > 1 ? (
                   <Select size="small" value={legControls.strategyId ?? ''}
-                    onChange={(event) => legControls.setStrategyId(event.target.value)}>
+                    onChange={(event) => setSearchParams({ strategy: event.target.value, tab })}>
                     {legControls.strategies.map((id) => <MenuItem key={id} value={id}>{id}</MenuItem>)}
                   </Select>
                 ) : <Chip size="small" variant="outlined" label={`策略 ${legControls.strategyId}`} />}
@@ -681,7 +725,7 @@ export default function OptionPanelChain() {
             sx={{
               // the whole chain is present; the view starts at the money and
               // the trader scrolls for the rest
-              maxHeight: 560,
+              maxHeight: { xs: 560, lg: 'calc(55vh - 90px)' },
               '& .MuiTableHead-root': { bgcolor: '#f8fafc' },
             }}>
             <ClockContext.Provider value={now}><Table size="small" stickyHeader>
@@ -723,7 +767,7 @@ export default function OptionPanelChain() {
                       callCross={crossOf(row.call)} putCross={crossOf(row.put)}
                       offset={offset} draftOffset={draft ? offsetOf(draft, row.strike) : offset}
                       previewing={previewing} controlled={controlled} scale={rowScale}
-                      atTheMoney={row.strike === atmStrike} rowRef={row.strike === atmStrike ? atmRow : undefined}
+                      atTheMoney={row.strike === atmStrike} rowRef={row.strike === (focus ?? atmStrike) ? atmRow : undefined}
                       inSelection={selection != null && row.strike >= selection[0] && row.strike <= selection[1]}
                       pendingNow={callLeg?.pending || putLeg?.pending ? now : 0}
                       onMode={setMode} onPick={pickStrike} onDetail={setDetailStrike} onOffset={setStrikeOffset} />
@@ -734,6 +778,7 @@ export default function OptionPanelChain() {
           </TableContainer>
         </CardContent>
       </Card>
+      </div>
 
       <Box sx={{ display: 'grid', gap: 2, mt: 2, alignItems: 'start',
         gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: controlled ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,1fr)' } }}>

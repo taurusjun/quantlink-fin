@@ -32,6 +32,22 @@ final class OptionManager {
     /** Sub-strategies holding lots, in the order they took their first one. */
     private final List<OptionQuotingStrategy> holders = new ArrayList<>();
     final HedgingStrategy hedger;
+    // Keep receipt-time quotes so a delayed fill never uses a newer forward.
+    private final java.util.ArrayDeque<VolRevEngine.Quote> forwards = new java.util.ArrayDeque<>();
+
+    double fillIv(String instrument, double price, long atMs) {
+        var term = VolRevEngine.optionTerm(instrument, spec.underlying());
+        if (term == null) return Double.NaN;
+        var iter = forwards.descendingIterator();
+        while (iter.hasNext()) {
+            var q = iter.next();
+            if (q.atMs() > atMs) continue;
+            if (!q.twoSided() || q.bid() > q.ask() || atMs - q.atMs() > VolRevEngine.FORWARD_MAX_AGE_MS)
+                return Double.NaN;
+            return ResearchIv.solve(price, q.mid(), term.strike(), tau(), term.call());
+        }
+        return Double.NaN;
+    }
     private SurfaceCenter.View view;
     /** The frame {@link #view} came in; every sub-strategy prices with the same one. */
     private VolRevEngine.CentreUse centreUse;
@@ -173,6 +189,9 @@ final class OptionManager {
     void onQuote(String instrumentId, VolRevEngine.Quote quote, long nowMs) {
         if (instrumentId.equals(spec.underlying())) {
             hedger.quote = quote;
+            forwards.addLast(quote);
+            while (forwards.size() > 4096 || nowMs - forwards.getFirst().atMs() > VolRevEngine.FORWARD_MAX_AGE_MS)
+                forwards.removeFirst();
             if (!dayOpened) {
                 dayOpened = true;
                 for (OptionQuotingStrategy leg : holders) {

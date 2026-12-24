@@ -14,6 +14,7 @@ for name in \
   t053-position-ledger \
   t062-vol-desk \
   t063-option-panel \
+  option-fill-iv \
   t064-option-panel-center t065-instrument-tick-required \
   t066-trade-id-per-day t067-strategy-leg-controls t068-option-centre-adjustments \
   t069-audit-hash-escapes t070-strategy-chain-pnl t071-risk-thresholds; do

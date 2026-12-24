@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>QuantLink · 期权面板评审</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#16213a;font:14px "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header,h3,nav,footer,.bar{display:flex;align-items:center;gap:16px}header{background:#14233a;color:white;height:50px;padding:0 20px}header strong{font-size:17px}header a{color:#b6c8e2;text-decoration:none;padding:14px 3px}header a.on{color:white;border-bottom:3px solid #65adff}em{font-style:normal;color:#91e2be;margin-left:auto}
+main{display:grid;gap:12px;padding:16px;grid-template-columns:minmax(410px,1fr) 560px;max-width:1560px;margin:auto}
+section,aside{border:1px solid #dce3ed;background:white;border-radius:6px;overflow:hidden}
+h3,nav,footer,.bar{margin:0;padding:0 14px;height:42px;font-size:14px;border-bottom:1px solid #e2e7ef}small,footer,nav,.bar{color:#5d6b80;font-size:13px}small{margin-left:auto}nav{justify-content:space-around}nav b{border-bottom:3px solid;padding:10px 18px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font:13px Arial,"Microsoft YaHei"}td,th{height:32px;padding:0 6px;text-align:right;border-bottom:1px solid #e8edf4}th{background:#f6f8fb;color:#58697e;font:12px "Microsoft YaHei"}td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}td:first-child,th:first-child{padding-left:10px}td:last-child,th:last-child{padding-right:10px}b,.blue{color:#1f5fc4}.buy{color:#177c51}.sell{color:#c73939}.warn{color:#a36710}.selected,.key{background:#eaf1fd;color:#164f9e}.key{font-weight:bold}footer{border:0;font-size:12px}button{border:0;border-radius:4px;padding:7px 13px;color:#1f5fc4;background:#eaf1fd;font:13px "Microsoft YaHei";cursor:pointer}button.primary{color:white;background:#1f5fc4}
+aside{position:fixed;bottom:16px;right:16px;width:320px;border-color:#bf8b3a;box-shadow:0 6px 26px #14233a24;padding:14px}aside h3{padding:0;height:28px;border:0}aside p{margin:10px 0}aside .bar{padding:0 9px;background:#f3f6fb;border:0;justify-content:space-between}aside small{font-size:12px}
+.wide main{max-width:none;grid-template-columns:274px minmax(660px,1fr) minmax(360px,29%);padding:10px;gap:9px}.wide aside{display:none}.wide .fills{grid-column:1/-1}.wide td{height:27px}.wide .chart{grid-column:3;grid-row:1}.wide .chain{grid-column:2;grid-row:1}.wide tr[data-id]{cursor:pointer}.wide tr[data-id]:hover{background:#edf4ff}.wide .monitor td{padding:0 7px}.wide .monitor th{padding:0 7px}.wide .monitor{border-right:3px double #c4cfdd}
+svg{width:100%;display:block} .legend{display:flex;justify-content:center;gap:15px;font-size:12px;margin:14px} .adjust{padding:12px 16px;line-height:34px;border-top:1px solid #e2e7ef}.adjust button{margin-left:8px} .adjust span{float:right}
+</style>
+<header><strong>QuantLink　期权面板</strong><a href="#fills">成交窗口</a><a href="#desk">多月份工作台</a><em>●　SIMVENUE-001</em> 模拟数据　|　评审稿</header><main></main>
+<script>
+const months=['MO2701','MO2702','MO2703','MO2706','IO2701','IO2702','IO2703','HO2701','HO2702','HO2703']
+const tbl=(cols,rows)=>'<table><thead><tr>'+cols.split('|').map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table>'
+const row=(a,cl='',id='')=>'<tr class="'+cl+'" '+id+'>'+a.map(x=>'<td>'+x+'</td>').join('')+'</tr>'
+function show(i=0){
+const wide=location.hash=='#desk',m=months[i],k=[6500,6500,6500,6500,4200,4200,4200,2800,2800,2800][i]
+document.body.className=wide?'wide':''
+document.querySelectorAll('a').forEach((a,n)=>a.className=n==+wide?'on':'')
+document.querySelector('aside')?.remove()
+const fills=[['10:25:35','C',0,'买','开',125.4,2,'22.15%',4],['10:25:33','P',-50,'卖','平',98.6,1,'22.48%',2],['10:24:56','C',50,'卖','开',102.2,3,'22.31%',6],['10:24:28','P',0,'买','平今',124.8,1,'22.26%',2],['10:23:09','P',100,'卖','平昨',187.2,2,'22.69%',4],['10:21:12','C',150,'买','开',67.6,1,'—',2]]
+const trades='<section class="fills">'+(wide?'<h3>当前月份成交 · 6 <small>'+m+'　 /　 MM-0'+(i+1)+'　　自 09:30 起</small></h3>':'<nav>曲面修改 <b>成交 · 6</b> 压力测试</nav><div class="bar">'+m+'　 /　 MM-01　 ·　 本时段自 09:30 起</div>')+tbl('时间|合约|买卖|开/平|价格|手数|成交时 IV|手续费',fills.map(([t,c,d,s,o,p,q,v,f],n)=>row([t,m+'-'+c+'-'+(k+d),'<strong class="'+(s=='买'?'buy':'sell')+'">'+s+'</strong>',o,p,q,'<strong>'+v+'</strong>',f.toFixed(2)],n?'':'selected')).join(''))+'<footer>—　成交时 IV 不可用</footer></section>'
+let svg='<svg viewBox="0 0 580 240">'
+for(let j=0;j<5;j++)svg+='<path stroke="#e2e7ef" d="M45 '+(22+j*45)+'h515"/><text x="8" y="'+(26+j*45)+'" fill="#687990" font-size="12">'+(25-j)+'%</text>'
+for(let j=0;j<21;j++){
+let x=55+j*24.5,y=150-(j-10)**2*1.04
+for(let a of [-1,1])svg+='<circle cx="'+x+'" cy="'+(y+a*(11+5*Math.sin(j*7)))+'" r="3" fill="'+(a==1?'#2e9e6b':'#e08a1e')+'"/>'
+if(j%4==0)svg+='<text x="'+(x-15)+'" y="226" fill="#687990" font-size="12">'+(k+(j-10)*50)+'</text>'
+}
+svg+='<path fill="none" stroke="#1f5fc4" stroke-width="2" d="M55 46Q300 254 545 46"/></svg>'
+const chart='<section class="chart"><h3>'+m+'　波动率曲线 <small>原样保留 · 示意</small></h3><div class="legend"><span class="buy">● 买 IV</span><span class="warn">● 卖 IV</span><b>━ 即时 C</b></div>'+svg+(wide?'<nav><b>曲面修改</b>压力测试</nav><div class="adjust">当前行权价 <span>'+k+'</span><br>中枢偏移 <span>−　 0.00　 ＋</span><br>调整状态 <span>无修改</span><br><button disabled>预览</button><button disabled>提交调整</button></div>':'')+'</section>'
+const monitor='<section class="monitor"><h3>月份监控 <small>10 个组合</small></h3>'+tbl('品种月份|报价腿|状态|行情龄',months.map((x,n)=>row([x,n==3?'0/36':'32/36',n==3?'<span class="sell">行情过期</span>':n==6?'<span class="warn">仅平</span>':'<span class="buy">报价中</span>',n==3?'3.2 s':(34+n*3)+' ms'],n==i?'selected':'','data-id="'+n+'" onclick="show('+n+')"')).join(''))+'<footer>点击月份切换期权链与成交</footer><h3>委托回执 <small>最近两条</small></h3><div class="bar">'+m+' · C · '+k+'　 <b>撤单中</b></div><div class="bar">'+m+' · P · '+(k-50)+'　 <span class="sell">拒单 · 超限</span></div></section>'
+const chain='<section class="chain"><h3>'+m+'　期权链 <small>MM-0'+(i+1)+'　　标的 '+k+'　　'+(i==3?'行情过期 · 以下为快照':i==6?'仅平':'报价中')+'</small></h3>'+tbl('涨仓|我买|市买|市卖|我卖|行权价|我买|市买|市卖|我卖|跌仓',Array.from({length:15},(_,j)=>{
+let d=(j-7)*50,p=Math.round(Math.sqrt(125**2+d*d/4)*10)/10
+function prices(x){return [-.6,-.2,.2,.6].map((v,n)=>n==0||n==3?'<b>'+(i==3?'—':(x+v).toFixed(1))+'</b>':(x+v).toFixed(1))}
+return row([j==7?'+2':'—',...prices(p-d/2),'<strong>'+(k+d)+'</strong>',...prices(p+d/2),j==6?'-1':'—'],j==7?'selected':'')
+}).join(''))+'<footer>我买、我卖为已确认挂单　 ·　 高亮行为平值行权价</footer></section>'
+document.querySelector('main').innerHTML=wide?monitor+chain+chart+trades:chart+trades
+if(!wide)document.body.insertAdjacentHTML('beforeend','<aside><h3>新成交 · 10:25:35 <small>MM-01</small></h3><p><strong>MO2701-C-6500</strong>　　 <strong class="buy">买</strong>　开</p><div class="bar">125.4 × 2 手 <span>成交时 IV　<b>22.15%</b></span></div><p><small>策略不会自动对价平，请手动核对中枢</small></p><button class="primary" onclick="location.hash=\'desk\'">去调中枢</button>　<button onclick="this.parentNode.remove()">关闭</button></aside>')
+}
+onhashchange=()=>show();show()
+</script></html>

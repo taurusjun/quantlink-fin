@@ -4,6 +4,8 @@ import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.LegControlMapper;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -80,13 +82,29 @@ class LegControlControllerTest {
     }
 
     @Test
+    void fillIsWrittenWithItsOrderAndOnlyNotifiedAfterCommit() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            controller.receipt(new LegControlController.Receipt("S1", "ORS1", List.of("ag2701"), 1, 1,
+                List.of(), List.of(), List.of(), List.of(),
+                List.of(new LegControlController.FillIv("SIMVENUE-001", "t1", 12L, 0.2215))));
+            verify(mapper).recordFill("S1", "SIMVENUE-001", 12L, "t1", 0.2215);
+            verify(broadcaster, never()).broadcast(argThat(event -> event.contains("fill_iv")));
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            verify(broadcaster).broadcast(argThat(event -> event.contains("fill_iv")));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
     void receiptStoresRejectionsBeforeMarkingAppliedRevisions() {
         controller.receipt(new LegControlController.Receipt("S1", "ORS1", List.of("pl2612"), 9, 9,
             List.of(new LegControlController.Rejection(9, "pl2612C11200", "not an option of a configured chain")),
             List.of(Map.of("instrumentId", "pl2612P8800", "mode", "HALT")),
             List.of(new LegControlController.CentreUse("pl2612", 7, 42L, 1_766_000_000_000L),
                 new LegControlController.CentreUse("ag2702", 3, 9L, 1_766_000_000_000L)),
-            List.of(Map.of("chainId", "pl2612", "pnl", 120.5))));
+            List.of(Map.of("chainId", "pl2612", "pnl", 120.5)), List.of()));
         var order = inOrder(mapper);
         order.verify(mapper).report(eq("S1"), eq(9L), eq(9L), eq("ORS1"), eq("pl2612"),
             argThat(legs -> legs.contains("pl2612P8800")), argThat(pnl -> pnl.contains("120.5")));
@@ -101,7 +119,7 @@ class LegControlControllerTest {
     @Test
     void aReceiptAppliedAheadOfFetchedIsRefused() {
         assertThrows(ResponseStatusException.class, () -> controller.receipt(new LegControlController.Receipt(
-            "S1", "ORS1", List.of("pl2612"), 3, 4, List.of(), List.of(), List.of(), List.of())));
+            "S1", "ORS1", List.of("pl2612"), 3, 4, List.of(), List.of(), List.of(), List.of(), List.of())));
         verify(mapper, never()).report(anyString(), anyLong(), anyLong(), any(), any(), any(), any());
     }
 }
