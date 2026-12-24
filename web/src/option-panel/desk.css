@@ -26,3 +26,27 @@
  .desk-grid .chain-book :is(td,th){padding:3px 5px;white-space:nowrap;font-size:12px}
  .desk-grid [data-testid=leg-toolbar]{flex-wrap:wrap;row-gap:4px}
 }
+
+.chain-book .strike-offset {
+  margin-left: 4px;
+  padding: 2px 4px;
+  width: 54px;
+  height: 22px;
+  font: inherit;
+  font-size: 12px;
+  text-align: right;
+  border: 1px solid #c6cdd6;
+  border-radius: 10px;
+}
+.chain-book .leg-mode, .chain-book .leg-toggle {
+  font: inherit;
+  font-size: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+}
+.chain-book .leg-toggle { display: inline-flex; font-size: 18px; border-radius: 50%; }
+.chain-book .leg-mode:hover, .chain-book .leg-toggle:hover { background: #eaf1fd; }
+.chain-book button:disabled { cursor: default; opacity: .6; }

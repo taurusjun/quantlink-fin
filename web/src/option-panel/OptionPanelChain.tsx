@@ -1,9 +1,10 @@
+import { StrikeWindow } from './StrikeWindow'
 import { MonthMonitor } from './MonthMonitor'
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { Link as RouterLink, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import {
-  Alert, Box, Card, CardContent, Chip, Divider, IconButton, Link, MenuItem, Select, Stack, Table, TableBody,
-  TableCell, TableContainer, TableHead, TableRow, Tab, Tabs, TextField, Tooltip, Typography,
+  Alert, Box, Card, CardContent, Chip, Divider, IconButton, Link, MenuItem, Select, Stack,
+  TableCell, TableHead, TableRow, Tab, Tabs, TextField, Tooltip, Typography,
 } from '@mui/material'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import IvScatterChart, { PREVIEW_COLOR } from './IvScatterChart'
@@ -100,7 +101,7 @@ function crossSx(excess: number | null | undefined, tone: string, soft: string) 
 }
 
 /** Rows grouped by strike so calls and puts of one strike sit side by side. */
-type StrikeRow = { strike: number; call?: OptionQuoteRow; put?: OptionQuoteRow }
+export type StrikeRow = { strike: number; call?: OptionQuoteRow; put?: OptionQuoteRow }
 
 function byStrike(rows: OptionQuoteRow[]): StrikeRow[] {
   const map = new Map<number, StrikeRow>()
@@ -192,11 +193,11 @@ const CentreCell = memo(function CentreCell({ strike, centre, offset, draftOffse
         {centreShown == null ? '—' : (centreShown * 100).toFixed(1)}
         {shown !== 0 && <span style={{ fontSize: 11 }}>（{shown > 0 ? '+' : ''}{(shown * 100).toFixed(1)}）</span>}
       </span>
-      <TextField size="small" variant="outlined" value={value} placeholder="0"
+      <input className="strike-offset" aria-label={`行权价 ${strike} 中枢偏移`} value={value} placeholder="0"
+        data-testid={`offset-${strike}`} inputMode="decimal"
         onChange={(event) => setText(event.target.value)} onBlur={commit}
         onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }}
-        inputProps={{ 'data-testid': `offset-${strike}`, inputMode: 'decimal', style: { padding: '2px 4px', width: 44, fontSize: 12, textAlign: 'right' } }}
-        sx={{ ml: 0.5, '& fieldset': { borderColor: changed ? PREVIEW_COLOR : undefined, borderWidth: changed ? 2 : 1 } }} />
+        style={changed ? { border: '2px solid ' + PREVIEW_COLOR } : undefined} />
     </TableCell>
   )
 })
@@ -267,6 +268,7 @@ type StrikeTableRowProps = {
   scale: number
   /** The clock while a control of this row waits for its receipt, otherwise 0. */
   pendingNow: number
+  index: number
   rowRef: Ref<HTMLTableRowElement> | undefined
   onMode: (view: LegView, mode: LegMode) => void
   onPick: (strike: number, extend: boolean) => void
@@ -280,12 +282,12 @@ type StrikeTableRowProps = {
  */
 const StrikeTableRow = memo(function StrikeTableRow({
   strike, call, put, callLeg, putLeg, callCross, putCross, offset, draftOffset, previewing, controlled,
-  atTheMoney, inSelection, scale, pendingNow, rowRef, onMode, onPick, onDetail, onOffset,
+  atTheMoney, inSelection, scale, pendingNow, index, rowRef, onMode, onPick, onDetail, onOffset,
 }: StrikeTableRowProps) {
   const crossed = call?.crossed || put?.crossed
   const centreVol = call?.centerVol ?? put?.centerVol ?? null
   return (
-    <TableRow hover ref={rowRef}
+    <TableRow hover ref={rowRef} data-index={index}
       data-selected={inSelection ? 'true' : undefined}
       sx={inSelection ? { bgcolor: 'rgba(224,138,30,0.10)' }
         : atTheMoney ? { bgcolor: deskPalette.primarySoft } : undefined}>
@@ -296,9 +298,9 @@ const StrikeTableRow = memo(function StrikeTableRow({
       <OptionSide row={call} scale={scale} preview={callCross}
         leg={callLeg} />
       {controlled && <PositionCell view={callLeg} />}
-      <TableCell align="center"
+      <TableCell align="center" data-strike-column
         sx={{ fontWeight: atTheMoney ? 700 : 600, fontVariantNumeric: 'tabular-nums',
-          bgcolor: inSelection ? 'rgba(224,138,30,0.16)' : atTheMoney ? deskPalette.primarySoft : '#fbfcfe' }}>
+          bgcolor: inSelection ? '#faecd9' : atTheMoney ? deskPalette.primarySoft : '#fbfcfe' }}>
         <span role="button" tabIndex={0} data-testid={`strike-${strike}`}
           title="点击选中，Shift 再点选区间"
           // shift-click selects a range of strikes, not the text between them
@@ -354,9 +356,7 @@ export default function OptionPanelChain() {
   const { chain, receivedAt, error } = useOptionPanelChain(chainId)
   const [chartWidth, setChartWidth] = useState(32)
   const now = useSecondClock()
-  // MUI's stickyHeader scrolls the TableContainer's own div, not the tbody
-  const scrollBox = useRef<HTMLDivElement | null>(null)
-  const atmRow = useRef<HTMLTableRowElement | null>(null)
+
 
   const quotes = useUnchanged(
     useMemo(() => new Map((chain?.options ?? []).map((row) => [row.instrumentId, row])), [chain]), quoteContent)
@@ -513,18 +513,7 @@ export default function OptionPanelChain() {
   const staleFor = receivedAt == null ? Number.POSITIVE_INFINITY : Math.max(0, now - receivedAt)
   const stale = receivedAt == null || staleFor > PANEL_LIVE_TTL_MS
 
-  // The strikes near the money are what a trader looks at first, so the table
-  // opens with the at-the-money row centred instead of at the highest strike.
-  // Only the scroll position moves; no row is hidden or reordered.
   const atmStrike = useMemo(() => nearestStrike(strikes, chain?.futures?.mid ?? null), [strikes, chain])
-  useEffect(() => {
-    const box = scrollBox.current
-    const row = atmRow.current
-    if (!box || !row) return
-    // centre the at-the-money row in the visible part of the scroll box
-    const target = row.offsetTop - box.clientHeight / 2 + row.clientHeight / 2
-    box.scrollTop = Math.max(0, target)
-  }, [atmStrike, focus, chain?.chainId])
 
   if (!chain) {
     return (
@@ -720,19 +709,12 @@ export default function OptionPanelChain() {
             )}
           </Stack>
           {submitError && <Alert severity="error" onClose={() => setSubmitError('')}>{submitError}</Alert>}
-          <TableContainer ref={scrollBox}
-            data-testid="panel-table-scroll"
-            sx={{
-              // the whole chain is present; the view starts at the money and
-              // the trader scrolls for the rest
-              maxHeight: { xs: 560, lg: 'calc(55vh - 90px)' },
-              '& .MuiTableHead-root': { bgcolor: '#f8fafc' },
-            }}>
-            <ClockContext.Provider value={now}><Table size="small" stickyHeader>
-              <TableHead>
+          <ClockContext.Provider value={now}>
+            <StrikeWindow rows={strikes} legs={legs} controlled={controlled} atm={atmStrike} focus={focus}
+              orders={legControls.state?.orders} header={<TableHead>
                 <TableRow>
                   <TableCell colSpan={controlled ? 7 : 4} align="center">看涨 Call</TableCell>
-                  <TableCell align="center" sx={{ bgcolor: '#f8fafc', fontWeight: 700 }}>行权价</TableCell>
+                  <TableCell align="center" data-strike-column sx={{ bgcolor: '#f8fafc', fontWeight: 700 }}>行权价</TableCell>
                   {controlled && <TableCell sx={{ bgcolor: '#f8fafc' }} />}
                   <TableCell align="center" sx={{ bgcolor: '#f8fafc', fontWeight: 700, whiteSpace: 'nowrap' }}>中枢 IV（偏移）</TableCell>
                   <TableCell colSpan={controlled ? 6 : 4} align="center">看跌 Put</TableCell>
@@ -745,7 +727,7 @@ export default function OptionPanelChain() {
                   <TableCell align="right">卖价</TableCell>
                   <TableCell align="right">卖 IV</TableCell>
                   {controlled && <TableCell align="center" sx={{ whiteSpace: 'nowrap', px: 0.5 }}>持仓</TableCell>}
-                  <TableCell align="center" />
+                  <TableCell align="center" data-strike-column sx={{ bgcolor: '#f8fafc' }} />
                   {controlled && <TableCell align="center" sx={{ whiteSpace: 'nowrap', px: 0.5 }}>持仓</TableCell>}
                   <TableCell align="center" sx={{ fontSize: 11, color: deskPalette.textSecondary }}>% · vol</TableCell>
                   <TableCell align="right">买价</TableCell>
@@ -755,9 +737,8 @@ export default function OptionPanelChain() {
                   {controlled && <><TableCell>模式</TableCell>
                     <TableCell align="center">启停</TableCell></>}
                 </TableRow>
-              </TableHead>
-              <TableBody>
-                {strikes.map((row) => {
+              </TableHead>}>
+                {(row, index, measure) => {
                   const callLeg = row.call && legs.get(row.call.instrumentId)
                   const putLeg = row.put && legs.get(row.put.instrumentId)
                   const offset = frameOffset(row.strike)
@@ -767,15 +748,14 @@ export default function OptionPanelChain() {
                       callCross={crossOf(row.call)} putCross={crossOf(row.put)}
                       offset={offset} draftOffset={draft ? offsetOf(draft, row.strike) : offset}
                       previewing={previewing} controlled={controlled} scale={rowScale}
-                      atTheMoney={row.strike === atmStrike} rowRef={row.strike === (focus ?? atmStrike) ? atmRow : undefined}
+                      atTheMoney={row.strike === atmStrike} index={index} rowRef={measure}
                       inSelection={selection != null && row.strike >= selection[0] && row.strike <= selection[1]}
                       pendingNow={callLeg?.pending || putLeg?.pending ? now : 0}
                       onMode={setMode} onPick={pickStrike} onDetail={setDetailStrike} onOffset={setStrikeOffset} />
                   )
-                })}
-              </TableBody>
-            </Table></ClockContext.Provider>
-          </TableContainer>
+                }}
+            </StrikeWindow>
+          </ClockContext.Provider>
         </CardContent>
       </Card>
       </div>

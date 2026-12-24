@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import * as echarts from 'echarts'
+import { useMemo, useState } from 'react'
+import { useDeskChart } from './useDeskChart'
 import { Box, Chip, Stack, Typography } from '@mui/material'
 import { deskPalette } from '../vol-desk/theme'
 import type { OptionQuoteRow, PanelCenter, PanelFit } from './types'
@@ -49,8 +49,6 @@ export default function IvScatterChart({
   /** A click on a point; {@code extend}: shift was held, to select a range. */
   onPick?: (strike: number, extend: boolean) => void
 }) {
-  const host = useRef<HTMLDivElement | null>(null)
-  const chart = useRef<echarts.ECharts | null>(null)
   // The full range keeps extreme out-of-the-money quotes from flattening the
   // middle of the chart; the toggle is off by default and the points are always
   // in the data, never filtered out of it.
@@ -60,34 +58,10 @@ export default function IvScatterChart({
   const option = useMemo(
     () => buildOption(points, forward, fullRange, fit, center, preview, selected),
     [points, forward, fullRange, fit, center, preview, selected])
-  const pick = useRef(onPick)
-  pick.current = onPick
+  const host = useDeskChart(option.option, onPick)
   const hidden = useMemo(
     () => countOutside(points, option.strikes, option.vols), [points, option.strikes, option.vols])
 
-  useEffect(() => {
-    if (!host.current) return
-    chart.current = echarts.init(host.current, undefined, { renderer: 'svg' })
-    chart.current.on('click', (params) => {
-      const value = (params as { value?: unknown; event?: { event?: MouseEvent } }).value
-      const strike = Array.isArray(value) ? Number(value[0]) : NaN
-      const extend = (params as { event?: { event?: MouseEvent } }).event?.event?.shiftKey === true
-      if (Number.isFinite(strike) && (params as { seriesType?: string }).seriesType === 'scatter') {
-        pick.current?.(strike, extend)
-      }
-    })
-    const onResize = () => chart.current?.resize()
-    window.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('resize', onResize)
-      chart.current?.dispose()
-      chart.current = null
-    }
-  }, [])
-
-  useEffect(() => {
-    chart.current?.setOption(option.option, { notMerge: true })
-  }, [option])
 
   return (
     <Box data-testid="iv-scatter">
@@ -379,6 +353,7 @@ function curveSeries(fit: PanelFit | null, window: [number, number]) {
   // like it only exists on the sparse wings. The halo is the same hue as the
   // curve so the pair reads as one thick line rather than a white band.
   series.push({
+    id: 'instant-halo',
     name: '即时C',
     type: 'line',
     symbol: 'none',
@@ -545,6 +520,7 @@ function buildOption(points: Point[], forward: number | null, full: boolean,
         ...selectionSeries(selected),
         {
           // the futures mid the vols were solved against
+          id: 'forward',
           name: forward == null ? '' : '期货中间价',
           type: 'line',
           silent: true,
