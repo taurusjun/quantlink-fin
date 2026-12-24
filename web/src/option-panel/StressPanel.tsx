@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeskChart } from './useDeskChart'
+import { useMemo, useState } from 'react'
 import * as echarts from 'echarts'
 import {
   Alert, Box, Button, Card, CardContent, MenuItem, Select, Slider, Stack, Table, TableBody, TableCell,
@@ -144,21 +145,8 @@ export function StressChart({ fit, params, held, strikes }: {
   held: HeldOption[]
   strikes: number[]
 }) {
-  const host = useRef<HTMLDivElement | null>(null)
-  const chart = useRef<echarts.ECharts | null>(null)
   const option = useMemo(() => buildOption(fit, params, held, strikes), [fit, params, held, strikes])
-  useEffect(() => {
-    if (!host.current) return
-    chart.current = echarts.init(host.current, undefined, { renderer: 'svg' })
-    const onResize = () => chart.current?.resize()
-    window.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('resize', onResize)
-      chart.current?.dispose()
-      chart.current = null
-    }
-  }, [])
-  useEffect(() => { if (option) chart.current?.setOption(option, { notMerge: true }) }, [option])
+  const host = useDeskChart(option)
   return (
     <Box data-testid="stress-chart">
       <Typography variant="caption" color="text.secondary">

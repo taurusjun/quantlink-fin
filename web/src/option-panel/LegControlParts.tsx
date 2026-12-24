@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react'
 import {
   Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  IconButton, MenuItem, Select, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField,
+  Menu, MenuItem, Select, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField,
   Tooltip, Typography,
 } from '@mui/material'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
@@ -62,6 +62,7 @@ export const LegCells = memo(function LegCells({ view, now, disabled, onChange, 
   const rejected = stage === 'REJECTED'
   const overdue = view.pending && (stage === 'TIMEOUT' || waited >= RECEIPT_TIMEOUT_S)
   const locked = disabled || (view.pending && !overdue && !rejected)
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const running = mode === 'ACTIVE'
 
   const button = (
@@ -70,33 +71,36 @@ export const LegCells = memo(function LegCells({ view, now, disabled, onChange, 
         <Typography data-testid={`leg-pending-${view.instrumentId}`}
           sx={{ fontSize: 11, color: deskPalette.warn, whiteSpace: 'nowrap' }}>待生效 {waited}s</Typography>
       ) : (
-        <Tooltip title={running ? '停止（不再开平，已有仓位继续对冲）' : '启动（开平）'}>
-          <span>
-            <IconButton size="small" disabled={locked} data-testid={`leg-toggle-${view.instrumentId}`}
-              onClick={() => onChange(view, running ? 'HALT' : 'ACTIVE')}
-              sx={{ color: running ? deskPalette.sell : deskPalette.buy }}>
-              {running ? <PauseIcon fontSize="inherit" /> : <PlayArrowIcon fontSize="inherit" />}
-            </IconButton>
-          </span>
-        </Tooltip>
+        <button type="button" className="leg-toggle" disabled={locked}
+          title={running ? '停止（不再开平，已有仓位继续对冲）' : '启动（开平）'}
+          aria-label={running ? '停止' : '启动'} data-testid={`leg-toggle-${view.instrumentId}`}
+          onClick={() => onChange(view, running ? 'HALT' : 'ACTIVE')}
+          style={{ color: running ? deskPalette.sell : deskPalette.buy }}>
+          {running ? <PauseIcon fontSize="inherit" /> : <PlayArrowIcon fontSize="inherit" />}
+        </button>
       )}
     </TableCell>
   )
   const select = (
     <TableCell padding="none" sx={{ width: 74 }}>
-      <Tooltip title={rejected ? `被拒：${view.last?.rejectedReason}` : overdue ? '策略未在 15 秒内确认，已告警'
-        : view.status?.block ? (LEG_BLOCK_LABELS[view.status.block] ?? view.status.block) : ''}>
-        <Select size="small" variant="standard" disableUnderline value={mode} disabled={locked}
-          data-testid={`leg-mode-${view.instrumentId}`}
-          onChange={(event) => onChange(view, event.target.value as LegMode)}
-          sx={{
-            fontSize: 12, px: 0.5, borderRadius: 1,
-            border: `1px solid ${rejected || overdue ? deskPalette.sell : view.pending ? deskPalette.ask : 'transparent'}`,
-            color: mode === 'ACTIVE' ? deskPalette.text : mode === 'CLOSE_ONLY' ? deskPalette.warn : deskPalette.sell,
-          }}>
-          {MODES.map((item) => <MenuItem key={item} value={item} sx={{ fontSize: 13 }}>{LEG_MODE_LABELS[item]}</MenuItem>)}
-        </Select>
-      </Tooltip>
+      <button type="button" className="leg-mode" disabled={locked}
+        aria-haspopup="menu" aria-expanded={!!anchor} data-testid={`leg-mode-${view.instrumentId}`}
+        title={rejected ? `被拒：${view.last?.rejectedReason}` : overdue ? '策略未在 15 秒内确认，已告警'
+        : view.status?.block ? (LEG_BLOCK_LABELS[view.status.block] ?? view.status.block) : ''}
+        onClick={event => setAnchor(event.currentTarget)}
+        style={{
+          borderColor: rejected || overdue ? deskPalette.sell : view.pending ? deskPalette.ask : 'transparent',
+          color: mode === 'ACTIVE' ? deskPalette.text : mode === 'CLOSE_ONLY' ? deskPalette.warn : deskPalette.sell,
+        }}>
+        {LEG_MODE_LABELS[mode]}　▾
+      </button>
+      {anchor && <Menu open anchorEl={anchor} onClose={() => setAnchor(null)}>
+        {MODES.map(item => <MenuItem key={item} selected={item === mode} disabled={locked}
+          onClick={() => {
+            setAnchor(null)
+            if (item !== mode) onChange(view, item)
+          }} sx={{ fontSize: 13 }}>{LEG_MODE_LABELS[item]}</MenuItem>)}
+      </Menu>}
     </TableCell>
   )
   return mirror ? <>{select}{button}</> : <>{button}{select}</>

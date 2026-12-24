@@ -211,6 +211,7 @@ test.describe('option panel', () => {
     await expect(page.getByText('骨架 SVI', { exact: true })).toBeVisible()
     await expect(page.getByText('即时C', { exact: true })).toBeVisible()
     // and both are actually painted: the skeleton dashed grey, the instant teal
+    await expect(page.getByTestId('iv-scatter-canvas').locator('svg path').first()).toBeAttached()
     const strokes = await page.getByTestId('iv-scatter').evaluate((host) => {
       const out: Record<string, number> = {}
       for (const path of Array.from(host.querySelectorAll('svg path'))) {
@@ -231,6 +232,7 @@ test.describe('option panel', () => {
     // the gated frame publishes the skeleton as its instant curve; only the
     // skeleton legend remains and no teal line is drawn
     await expect(page.getByText('即时C', { exact: true })).toHaveCount(0)
+    await expect(page.getByTestId('iv-scatter-canvas').locator('svg path').first()).toBeAttached()
     const teal = await page.getByTestId('iv-scatter').evaluate((host) =>
       Array.from(host.querySelectorAll('svg path'))
         .filter((path) => (path.getAttribute('stroke') ?? '').toLowerCase() === '#0f766e').length)
@@ -245,6 +247,7 @@ test.describe('option panel', () => {
     await expect(page.getByText('中枢', { exact: true })).toBeVisible()
     await expect(page.getByText('中枢 ± θc', { exact: true })).toBeVisible()
     // one solid centre line and two dashed band lines, all violet
+    await expect(page.getByTestId('iv-scatter-canvas').locator('svg path').first()).toBeAttached()
     const violet = await page.getByTestId('iv-scatter').evaluate((host) =>
       Array.from(host.querySelectorAll('svg path'))
         .filter((path) => (path.getAttribute('stroke') ?? '').toLowerCase() === '#7c3aed').length)
@@ -261,6 +264,7 @@ test.describe('option panel', () => {
       await page.goto('/option-panel/ag2701')
       await expect(page.getByTestId('iv-center-chip')).toHaveText(label, { timeout: 30_000 })
       await expect(page.getByText('中枢 ± θc', { exact: true })).toHaveCount(0)
+      await expect(page.getByTestId('iv-scatter-canvas').locator('svg path').first()).toBeAttached()
       const violet = await page.getByTestId('iv-scatter').evaluate((host) =>
         Array.from(host.querySelectorAll('svg path'))
           .filter((path) => (path.getAttribute('stroke') ?? '').toLowerCase() === '#7c3aed').length)
@@ -349,8 +353,7 @@ test.describe('option panel', () => {
       await expect(scatter.getByText(label, { exact: true })).toBeVisible()
     }
     // the chart is drawn: the svg it renders has point marks
-    const marks = await page.getByTestId('iv-scatter-canvas').locator('svg path').count()
-    expect(marks).toBeGreaterThan(0)
+    await expect(page.getByTestId('iv-scatter-canvas').locator('svg path').first()).toBeAttached()
   })
 
   test('the quote table opens at the money, not at the highest strike', async ({ page }) => {
@@ -361,20 +364,10 @@ test.describe('option panel', () => {
     await expect(page.getByTestId('option-panel-chain')).toBeVisible({ timeout: 30_000 })
     // the page shows before its rows are laid out when the machine is busy
     await expect(page.getByTestId('strike-11000')).toBeVisible()
-    // the atm strike (11,000 against a 10,910 forward) is inside the scroll
+    // the atm strike (10,900 against a 10,910 forward) is inside the scroll
     // viewport right after load, while the highest strike is not
-    const atmVisible = await page.evaluate(() => {
-      const rows = [...document.querySelectorAll('tbody tr')]
-      const body = document.querySelector('tbody')
-      if (!body) return false
-      const viewport = body.getBoundingClientRect()
-      return rows.some((row) => {
-        const rect = row.getBoundingClientRect()
-        const text = (row.textContent ?? '').replace(/[^0-9]/g, '')
-        return rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1
-      })
-    })
-    expect(atmVisible).toBe(true)
+    await expect(page.getByTestId('strike-10900')).toBeInViewport()
+    await expect(page.getByTestId('strike-13300')).not.toBeInViewport()
     // the scroll position is not at the top: the chain opened at the money
     const scrolled = await page.evaluate(() => {
       const box = document.querySelector('[data-testid=\"panel-table-scroll\"]')
@@ -500,6 +493,24 @@ test.describe('option panel sub-strategy controls', () => {
     await expect(page.getByTestId('leg-receipts')).toContainText('已生效')
   })
 
+  test('a mode menu opens on demand and only sends an explicit selection', async ({ page }) => {
+    const puts: { changes: { instrumentId: string; mode: string }[] }[] = []
+    await install(page, chain())
+    await installLegs(page, puts)
+    await page.goto('/option-panel/ag2701')
+    const mode = page.getByTestId('leg-mode-ag2701P10800')
+    await mode.click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    expect(puts).toHaveLength(0)
+    await mode.click()
+    await page.getByRole('menuitem', { name: '只平' }).click()
+    await expect.poll(() => puts.length).toBe(1)
+    expect(puts[0].changes[0]).toMatchObject({ instrumentId: 'ag2701P10800', mode: 'CLOSE_ONLY' })
+    await expect(mode).toBeDisabled()
+  })
+
   test('the row button stops a contract, records the reason and waits for the receipt', async ({ page }) => {
     const puts: { reason: string; changes: { instrumentId: string; mode: string }[] }[] = []
     await install(page, chain())
@@ -512,7 +523,7 @@ test.describe('option panel sub-strategy controls', () => {
     expect(puts[0].changes).toEqual([{ instrumentId: 'ag2701P10800', mode: 'HALT', maxLots: null, lotQty: null, thetaMult: 1 }])
     // locked until the strategy confirms revision 4
     await expect(page.getByTestId('leg-pending-ag2701P10800')).toContainText('待生效')
-    await expect(page.getByTestId('leg-mode-ag2701P10800').locator('input')).toBeDisabled()
+    await expect(page.getByTestId('leg-mode-ag2701P10800')).toBeDisabled()
   })
 
   test('positions stand on both sides of the strike, long red and short green, with the chain PnL', async ({ page }) => {
@@ -907,4 +918,57 @@ test('fill notice enriches the same trade and targets its strategy and strike', 
   await expect(page.getByTestId('tab-adjust')).toHaveAttribute('aria-selected', 'true')
   await expect(page).toHaveURL(/instrument=ag2701C10900&strategy=volrev-ag/)
   await expect(notice).toHaveCount(0)
+})
+
+test('150 strikes window, pin the editor, reveal remote exposures and filter', async ({ page }) => {
+  const strikes = Array.from({ length: 150 }, (_, i) => 3500 + i * 100)
+  const snapshot = chain(strikes)
+  snapshot.options[0].crossed = true
+  await install(page, snapshot)
+  await installLegs(page, [])
+  await page.goto('/option-panel/ag2701')
+  const box = page.getByTestId('panel-table-scroll')
+  const tools = page.getByTestId('strike-filters')
+  const editor = page.getByTestId('offset-10900')
+  await expect(editor).toBeInViewport({ timeout: 30000 })
+  await expect(page.getByTestId('leg-toolbar')).toContainText('volrev-ag')
+  await editor.fill('0.77')
+  await box.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect(page.getByTestId('strike-3500')).toBeInViewport()
+  await expect(editor).toBeFocused()
+  await expect(editor).toHaveValue('0.77')
+  expect(await box.locator('tbody tr[data-index]').count()).toBeLessThan(35)
+  await expect(tools).toContainText('范围外关注')
+  await tools.getByText('回到 ATM').click()
+  await expect(editor).toBeInViewport()
+  await expect(editor).toHaveValue('0.77')
+  for (const [name, count] of [['持仓', 2], ['挂单', 1], ['异常', 2], ['ATM±10', 21], ['全部', 150]] as const) {
+    await tools.getByText(name, { exact: true }).click()
+    await expect(box.locator('table')).toHaveAttribute('aria-rowcount', String(count + 2))
+  }
+})
+
+test('curve updates retain the SVG and remove unavailable series', async ({ page }) => {
+  await install(page, chain())
+  let push: (message: string) => void = () => {}
+  await page.routeWebSocket(/ws\/market/, socket => { push = message => socket.send(message) })
+  await page.goto('/option-panel/ag2701')
+  const host = page.getByTestId('iv-scatter-canvas')
+  const teal = host.locator('path[stroke="#0f766e"]')
+  await expect(teal.first()).toBeAttached({ timeout: 30000 })
+  const original = await host.locator('svg').elementHandle()
+  for (const normal of [false, true]) {
+    push(JSON.stringify(chain(STRIKES, normal)))
+    await expect.poll(() => teal.count()).toBe(normal ? 1 : 0)
+    expect(await original!.evaluate(el => el.isConnected)).toBe(true)
+  }
+  await host.evaluate(node => { node.style.display = 'none' })
+  const gated = chain(STRIKES, false)
+  push(JSON.stringify(gated))
+  await expect(page.getByTestId('iv-fit-chip')).toContainText('仅骨架')
+  await expect(teal).toHaveCount(1)
+  await host.evaluate(node => { node.style.display = '' })
+  await expect(teal).toHaveCount(0)
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await expect.poll(() => host.evaluate(el => Math.abs(el.clientWidth - Number(el.querySelector('svg')?.getAttribute('width'))))).toBeLessThan(2)
 })
