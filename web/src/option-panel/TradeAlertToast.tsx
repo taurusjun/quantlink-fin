@@ -1,3 +1,4 @@
+import { fillIv, offsetLabel, type FillDetails } from './fill'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box, Button, Card, CardContent, IconButton, Stack, Typography } from '@mui/material'
@@ -7,7 +8,8 @@ import { useMarketEvent } from '../hooks/useMarketData'
 import { deskPalette } from '../vol-desk/theme'
 
 /** One fill as GET /api/v1/trades/page returns it. */
-type TradeRow = {
+type TradeRow = FillDetails & {
+  account_id: string
   trade_id: string
   client_order_id: number
   strategy_id: string | null
@@ -19,6 +21,8 @@ type TradeRow = {
   /** Asia/Shanghai, 'YYYY-MM-DD HH:MM:SS'. */
   created_at: string
 }
+
+const tradeKey = (row: TradeRow) => JSON.stringify([row.account_id, row.trade_id])
 
 type TradePage = { items: TradeRow[]; total: number }
 
@@ -54,22 +58,20 @@ export function TradeAlertToast() {
         const baseline = seen.current
         if (baseline == null) {
           // the first read is history, not news
-          seen.current = new Set(page.items.map((row) => row.trade_id))
+          seen.current = new Set(page.items.map(tradeKey))
           return
         }
         const fresh: TradeRow[] = []
         for (const row of page.items) {
-          if (baseline.has(row.trade_id)) continue
-          baseline.add(row.trade_id)
+          if (baseline.has(tradeKey(row))) continue
+          baseline.add(tradeKey(row))
           fresh.push(row)
         }
-        if (fresh.length > 0) {
-          // the page is newest first, so the new fills are already in display order
-          setNotices((current) => [
-            ...fresh.map((trade) => ({ trade, chain: chainOf(trade.instrument_id) })),
-            ...current,
-          ].slice(0, 5))
-        }
+        const byId = new Map(page.items.map(row => [tradeKey(row), row]))
+        setNotices((current) => [
+          ...fresh.map((trade) => ({ trade, chain: chainOf(trade.instrument_id) })),
+          ...current.map((notice) => ({ ...notice, trade: byId.get(tradeKey(notice.trade)) ?? notice.trade })),
+        ].slice(0, 5))
       })
       .catch(() => { /* the next event or a reload tries again */ })
       .finally(() => {
@@ -83,16 +85,16 @@ export function TradeAlertToast() {
   // several fills arrive together: one read shows them all
   useEffect(() => () => { if (pending.current != null) window.clearTimeout(pending.current) }, [])
   useMarketEvent((payload) => {
-    if (payload.type !== 'strategy-view' || payload.reason !== 'trade' || pending.current != null) return
+    if (pending.current != null || !(payload.type === 'fill_iv' || (payload.type === 'strategy-view' && payload.reason === 'trade'))) return
     pending.current = window.setTimeout(() => { pending.current = null; reload() }, 300)
   })
 
   const dismiss = (tradeId: string) =>
-    setNotices((current) => current.filter((notice) => notice.trade.trade_id !== tradeId))
+    setNotices((current) => current.filter((notice) => tradeKey(notice.trade) !== tradeId))
   const open = (notice: Notice) => {
-    dismiss(notice.trade.trade_id)
+    dismiss(tradeKey(notice.trade))
     navigate(notice.chain
-      ? `/option-panel/${encodeURIComponent(notice.chain)}?tab=adjust`
+      ? `/option-panel/${encodeURIComponent(notice.chain)}?tab=adjust&instrument=${encodeURIComponent(notice.trade.instrument_id)}&strategy=${encodeURIComponent(notice.trade.strategy_id ?? "")}`
       : '/option-panel')
   }
 
@@ -105,14 +107,14 @@ export function TradeAlertToast() {
           const { trade } = notice
           const buy = trade.side.toUpperCase().startsWith('B')
           return (
-            <Card key={trade.trade_id} variant="outlined"
+            <Card key={tradeKey(trade)} variant="outlined"
               sx={{ borderColor: deskPalette.warn, boxShadow: 6, bgcolor: deskPalette.card }}>
               <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
                 <Stack direction="row" alignItems="center" spacing={1}>
                   <Typography variant="subtitle2" sx={{ fontWeight: 700, flex: 1 }}>
                     新成交 · {trade.created_at.slice(11)}
                   </Typography>
-                  <IconButton size="small" aria-label="关闭" onClick={() => dismiss(trade.trade_id)}>
+                  <IconButton size="small" aria-label="关闭" onClick={() => dismiss(tradeKey(trade))}>
                     <CloseIcon fontSize="inherit" />
                   </IconButton>
                 </Stack>
@@ -121,14 +123,17 @@ export function TradeAlertToast() {
                   <span style={{ color: buy ? deskPalette.buy : deskPalette.sell, fontWeight: 700 }}>
                     {buy ? '买' : '卖'}
                   </span>
-                  {' '}{Number(trade.price)} × {trade.qty} 手
+                  {' '}{offsetLabel(trade.offset_flag)}
+                </Typography>
+                <Typography variant="body2" sx={{ my: 1, p: 1, bgcolor: deskPalette.canvas }}>
+                  {Number(trade.price)} × {trade.qty} 手　 成交时 IV　<b>{fillIv(trade.fill_iv)}</b>
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {trade.strategy_id ?? '—'} · 策略不会自动对价平，请手动核对中枢
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                   <Button size="small" variant="contained" onClick={() => open(notice)}>去调中枢</Button>
-                  <Button size="small" onClick={() => dismiss(trade.trade_id)}>关闭</Button>
+                  <Button size="small" onClick={() => dismiss(tradeKey(trade))}>关闭</Button>
                 </Stack>
               </CardContent>
             </Card>

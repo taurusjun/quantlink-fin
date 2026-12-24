@@ -1,6 +1,7 @@
 package com.quantlink.fin.venue;
 
 import com.quantlink.fin.aeron.AeronHarness;
+import com.quantlink.fin.aeron.VenueExecutionCodec;
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataPublisher;
 import com.quantlink.fin.sim.SimExchange;
@@ -71,6 +72,7 @@ class SimVenueGatewayTest {
                     false));
 
                 UnsafeBuffer buffer = new UnsafeBuffer(new byte[2048]);
+                long submittedAt = System.currentTimeMillis();
                 int length = SimOrderCodec.encodeRequest(
                     new SimOrderRequest(9001L, "ag2612", SimSide.BUY, 11802, 1,
                         false, SimTimeInForce.DAY, "req-9001", "PAIR", "TEST-ACCOUNT", "OPEN"),
@@ -88,6 +90,13 @@ class SimVenueGatewayTest {
                 }
                 assertEquals(1, updates.size());
                 assertEquals(SimOrderStatus.FILLED, updates.get(0).status());
+                List<Long> fillTimes = new ArrayList<>();
+                while (fillTimes.isEmpty() && System.nanoTime() < deadline) {
+                    tradeSub.poll((b, offset, len, header) ->
+                        fillTimes.add(VenueExecutionCodec.decodeTrade(b, offset).timestampNanos() / 1_000_000L), 10);
+                }
+                assertEquals(1, fillTimes.size());
+                assertTrue(fillTimes.getFirst() >= submittedAt && fillTimes.getFirst() <= System.currentTimeMillis());
                 assertTrue(store.latest() != null && store.latest().sequence() == 1);
                 assertEquals(1, store.latest().positions().size());
 

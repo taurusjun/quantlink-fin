@@ -368,7 +368,7 @@ public final class SimVenueGateway implements AutoCloseable {
         long matchStart = System.nanoTime();
         SimExchange.SimResult result;
         try {
-            result = exchange.submitOrder(order, System.nanoTime());
+            result = exchange.submitOrder(order, System.currentTimeMillis() * 1_000_000L);
         } catch (IllegalArgumentException ex) {
             reject(request, "INVALID_ORDER: " + ex.getMessage());
             return;

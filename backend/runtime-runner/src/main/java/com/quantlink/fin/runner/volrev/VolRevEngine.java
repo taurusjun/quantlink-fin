@@ -317,6 +317,11 @@ final class VolRevEngine {
         checkLoss(nowMs);
     }
 
+    double fillIv(String instrument, double price, long atMs) {
+        OptionManager owner = byInstrument.get(instrument);
+        return owner == null ? Double.NaN : owner.fillIv(instrument, price, atMs);
+    }
+
     void onTrade(long clientOrderId, String instrumentId, Side side, double price, int qty, double fee) {
         Pending order = pending.get(clientOrderId);
         if (order == null) {

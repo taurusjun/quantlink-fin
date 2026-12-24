@@ -10,6 +10,8 @@ import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -73,9 +75,11 @@ public class LegControlController {
     }
 
     /** What the strategy reports from its state thread. */
+    public record FillIv(String accountId, String tradeId, long clientOrderId, double iv) {}
+
     public record Receipt(String strategyId, String orsId, List<String> chains, long fetchedRevision,
                           long appliedRevision, List<Rejection> rejected, List<Map<String, Object>> legs,
-                          List<CentreUse> centres, List<Map<String, Object>> pnl) {
+                          List<CentreUse> centres, List<Map<String, Object>> pnl, List<FillIv> fills) {
     }
 
     /** The controls in force, the strategy's last receipt and its per-contract status. */
@@ -90,6 +94,7 @@ public class LegControlController {
         out.put("reportedAt", state == null ? null : String.valueOf(state.get("reported_at")));
         out.put("orsId", state == null ? null : state.get("ors_id"));
         out.put("chains", state == null ? List.of() : split(state.get("chains")));
+        out.put("orders", mapper.deskOrders(strategyId));
         out.put("legs", state == null ? List.of() : parse(state.get("legs")));
         out.put("pnl", state == null ? List.of() : parse(state.get("pnl")));
         List<Map<String, Object>> controls = new ArrayList<>();
@@ -200,6 +205,17 @@ public class LegControlController {
             }
         }
         String strategyId = receipt.strategyId();
+        if (receipt.fills() != null && !receipt.fills().isEmpty()) {
+            for (FillIv fill : receipt.fills()) {
+                mapper.recordFill(strategyId, fill.accountId(), fill.clientOrderId(), fill.tradeId(), fill.iv());
+            }
+            TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override public void afterCommit() {
+                        broadcaster.broadcast(json(Map.of("type", "fill_iv", "strategyId", strategyId)));
+                    }
+                });
+        }
         mapper.report(strategyId, receipt.fetchedRevision(), receipt.appliedRevision(), receipt.orsId(),
             String.join(",", chains), json(receipt.legs() == null ? List.of() : receipt.legs()),
             json(receipt.pnl() == null ? List.of() : receipt.pnl()));

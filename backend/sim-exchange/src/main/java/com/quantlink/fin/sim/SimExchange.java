@@ -126,7 +126,7 @@ public final class SimExchange {
             return List.of();
         }
         List<SimResult> results = new ArrayList<>();
-        long timestamp = System.nanoTime();
+        long timestamp = System.currentTimeMillis() * 1_000_000L;
         List<Map.Entry<Long, RestingOrder>> queue = new ArrayList<>(resting.entrySet());
         queue.sort((left, right) -> {
             RestingOrder a = left.getValue();

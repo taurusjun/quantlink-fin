@@ -24,7 +24,7 @@
         SELECT chain_id, underlying_id, trading_day,
                to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date,
                version, published_at, received_at, contract_count,
-               extract(milliseconds from (now() - published_at)) AS age_ms
+               extract(epoch from (now() - published_at)) * 1000 AS age_ms
         FROM option_panel_state
         ORDER BY underlying_id
     </select>
@@ -33,7 +33,7 @@
         SELECT chain_id, underlying_id, trading_day,
                to_char(expiry_date, 'YYYY-MM-DD') AS expiry_date,
                version, published_at, received_at,
-               extract(milliseconds from (now() - published_at)) AS age_ms,
+               extract(epoch from (now() - published_at)) * 1000 AS age_ms,
                snapshot::text AS snapshot
         FROM option_panel_state
         WHERE chain_id = #{chainId}

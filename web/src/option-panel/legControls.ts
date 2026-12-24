@@ -52,7 +52,21 @@ export type LegStatus = {
 }
 
 /** Options at the instant C curve's vol ({@code pnl}) and at quote mids ({@code pnlMid}), fees deducted. */
+export type DeskOrder = {
+  account_id: string
+  instrument_id: string
+  order_key: string
+  side: string
+  price: number
+  status: string
+  error_msg?: string
+}
+
 export type ChainPnl = {
+  accountId: string
+  quoteState: 'EMPTY' | 'ACTIVE' | 'CLOSE_ONLY' | 'BLOCKED'
+  quoting: number
+  legCount: number
   chainId: string
   pnl: number
   pnlMid: number
@@ -72,6 +86,7 @@ export type LegControlState = {
   reportedAt: string | null
   orsId: string | null
   chains: string[]
+  orders: DeskOrder[]
   legs: LegStatus[]
   /** Each chain's period PnL as the strategy computed it. */
   pnl: ChainPnl[]
@@ -113,7 +128,7 @@ export function receiptStage(row: LegControlHistory): 'APPLIED' | 'REJECTED' | '
 
 const strategyPath = (strategyId: string) => `/api/v1/strategies/${encodeURIComponent(strategyId)}/leg-controls`
 
-function isLegControlEvent(value: Record<string, unknown>): value is LegControlState & { type: string } {
+export function isLegControlEvent(value: Record<string, unknown>): value is LegControlState & { type: string } {
   return value.type === 'leg_controls' && typeof value.strategyId === 'string' && Array.isArray(value.controls)
 }
 
@@ -123,7 +138,7 @@ function isLegControlEvent(value: Record<string, unknown>): value is LegControlS
  * every strategy receipt. Nothing here is computed: the receipt carries the
  * runtime's own status per contract.
  */
-export function useLegControls(chainId: string | undefined) {
+export function useLegControls(chainId: string | undefined, preferred: string | null) {
   const [strategies, setStrategies] = useState<string[]>([])
   const [strategyId, setStrategyId] = useState<string | null>(null)
   const [state, setState] = useState<LegControlState | null>(null)
@@ -138,11 +153,11 @@ export function useLegControls(chainId: string | undefined) {
         if (cancelled) return
         const ids = rows.map((row) => row.strategyId)
         setStrategies(ids)
-        setStrategyId((current) => (current && ids.includes(current) ? current : ids[0] ?? null))
+        setStrategyId((current) => preferred ? (ids.includes(preferred) ? preferred : null) : (current && ids.includes(current) ? current : ids[0] ?? null))
       })
       .catch((ex) => { if (!cancelled) setError(ex instanceof Error ? ex.message : '子策略加载失败') })
     return () => { cancelled = true }
-  }, [chainId])
+  }, [chainId, preferred])
 
   const reloadHistory = useCallback((id: string) => {
     apiGet<LegControlHistory[]>(`${strategyPath(id)}/history?limit=200`)
@@ -185,5 +200,5 @@ export function useLegControls(chainId: string | undefined) {
     reloadHistory(strategyId)
   }, [strategyId, reloadState, reloadHistory])
 
-  return { strategies, strategyId, setStrategyId, state, history, error, submit }
+  return { strategies, strategyId, setStrategyId, state: state?.strategyId === strategyId ? state : null, history, error, submit }
 }

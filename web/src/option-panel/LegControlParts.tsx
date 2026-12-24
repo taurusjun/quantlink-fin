@@ -17,6 +17,7 @@ import {
 export const RECEIPT_TIMEOUT_S = 15
 
 export type LegView = {
+  orders?: import('./legControls').DeskOrder[]
   instrumentId: string
   control: LegControlRow | null
   status: LegStatus | null

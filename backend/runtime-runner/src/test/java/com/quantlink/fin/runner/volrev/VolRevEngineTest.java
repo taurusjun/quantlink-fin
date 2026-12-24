@@ -48,6 +48,18 @@ class VolRevEngineTest {
     private VolRevEngine engine;
     private long t0;
 
+    @Test
+    void delayedFillUsesOnlyForwardAvailableAtExecution() {
+        engine.onQuote(FUT, 7999, 8001, t0);
+        engine.onQuote(CALL, 199, 201, t0 + 1);
+        engine.onQuote(FUT, 8099, 8101, t0 + 5);
+        assertEquals(ResearchIv.solve(200, 8000, 8000, 36.0 / 365, true),
+            engine.fillIv(CALL, 200, t0 + 2), 1e-9);
+        assertTrue(Double.isNaN(engine.fillIv(CALL, 200, t0 - 1)));
+        assertTrue(Double.isNaN(engine.fillIv(CALL, 200, t0 + 70_000)));
+        assertTrue(Double.isNaN(engine.fillIv(FUT, 8000, t0)));
+    }
+
     @BeforeEach
     void setUp() {
         engine = engine("\"lotQty\":2,\"maxLotsPerContract\":2,\"warmupTicks\":0,\"maxLoss\":100");

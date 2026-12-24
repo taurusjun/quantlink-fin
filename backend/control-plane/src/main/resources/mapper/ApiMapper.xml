@@ -115,8 +115,16 @@
         </where>
     </select>
 
+    <sql id="fillDetails">
+        (SELECT o.offset_flag FROM orders o WHERE o.client_order_id = trades.client_order_id
+          AND o.account_id = trades.account_id AND o.instrument_id = trades.instrument_id) AS offset_flag,
+        (SELECT f.iv FROM option_fill_iv f WHERE f.account_id = trades.account_id
+          AND f.strategy_id = trades.strategy_id AND f.client_order_id = trades.client_order_id
+          AND trades.trade_id = trades.account_id || '|' || to_char(trades.trading_day, 'YYYY-MM-DD') || '|' || f.trade_id) AS fill_iv,
+    </sql>
+
     <select id="pageTrades" resultType="java.util.Map">
-        SELECT btrim(trade_id) AS trade_id, client_order_id, account_id, strategy_id, book_id,
+        SELECT <include refid="fillDetails"/> btrim(trade_id) AS trade_id, client_order_id, account_id, strategy_id, book_id,
                instrument_id, side, price, qty, fee, counterparty_id, exchange,
                to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
         FROM trades
@@ -130,7 +138,7 @@
 
     <!-- An option's id is its futures' code, an optional dash, C or P and the strike. -->
     <select id="sessionTrades" resultType="java.util.Map">
-        SELECT btrim(trade_id) AS trade_id, client_order_id, strategy_id, instrument_id, side, price, qty, fee,
+        SELECT <include refid="fillDetails"/> btrim(trade_id) AS trade_id, client_order_id, strategy_id, instrument_id, side, price, qty, fee,
                (extract(epoch FROM created_at) * 1000)::bigint AS traded_at
         FROM trades
         WHERE created_at &gt;= #{startTs}

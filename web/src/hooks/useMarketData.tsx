@@ -150,7 +150,10 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
       if (cancelled) return
       const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
       socket = new WebSocket(`${protocol}://${window.location.host}/ws/market`)
-      socket.onopen = () => setConnected(true)
+      socket.onopen = () => {
+        setConnected(true)
+        wsListeners.forEach((listener) => listener({ type: 'market_connected' }))
+      }
       socket.onclose = () => {
         setConnected(false)
         if (!cancelled) timer = window.setTimeout(connect, 2000)

@@ -90,6 +90,8 @@ public final class VolRevRunner {
     private AeronOrderGateway aeronGateway;
     /** Latest price of each contract as received, for the gateway's price cage; written by the feed threads. */
     private final Map<String, Double> referencePrices = new ConcurrentHashMap<>();
+    private record FillIv(String accountId, String tradeId, long clientOrderId, double iv) {}
+    private final ConcurrentLinkedQueue<FillIv> fillIvs = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<String[]> alerts = new ConcurrentLinkedQueue<>();
     private final AtomicReference<VolRevEngine.State> latestState = new AtomicReference<>();
     private final AtomicReference<VolRevEngine.ControlStatus> latestControls = new AtomicReference<>();
@@ -179,8 +181,13 @@ public final class VolRevRunner {
             public void onTrade(TradeEnvelope trade) {
                 Side side = "SELL".equalsIgnoreCase(trade.side()) || "S".equalsIgnoreCase(trade.side())
                     ? Side.SELL : Side.BUY;
-                events.add(() -> engine.onTrade(trade.clientOrderId(), trade.instrumentId(), side, trade.price(),
-                    trade.qty(), trade.fee()));
+                events.add(() -> {
+                    engine.onTrade(trade.clientOrderId(), trade.instrumentId(), side, trade.price(),
+                        trade.qty(), trade.fee());
+                    double iv = engine.fillIv(trade.instrumentId(), trade.price(), trade.timestampNanos() / 1_000_000L);
+                    if (Double.isFinite(iv) && iv > 0)
+                        fillIvs.add(new FillIv(trade.accountId(), trade.tradeId(), trade.clientOrderId(), iv));
+                });
             }
         });
         if (config.aeronDir() != null && !config.aeronDir().isBlank()) {
@@ -564,6 +571,14 @@ public final class VolRevRunner {
         status.pnl().forEach((chain, totals) -> {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("chainId", chain);
+            var shown = status.legs().stream().filter(leg -> chain.equals(leg.underlying())).toList();
+            item.put("accountId", config.get("accountId", ""));
+            item.put("legCount", shown.size());
+            long available = shown.stream().filter(leg -> "ACTIVE".equals(leg.mode())
+                && (leg.block() == null || leg.block().isBlank())).count();
+            item.put("quoting", available);
+            item.put("quoteState", shown.isEmpty() ? "EMPTY" : available > 0 ? "ACTIVE"
+                : shown.stream().allMatch(leg -> "CLOSE_ONLY".equals(leg.mode())) ? "CLOSE_ONLY" : "BLOCKED");
             item.put("pnl", totals.pnl());
             item.put("pnlMid", totals.pnlMid());
             item.put("realized", totals.realized());
@@ -573,7 +588,11 @@ public final class VolRevRunner {
             pnl.add(item);
         });
         receipt.put("pnl", pnl);
-        client.ackLegControls(JSON.writeValueAsString(receipt));
+        var batch = fillIvs.stream().limit(256).toList();
+        receipt.put("fills", batch);
+        if (!client.ackLegControls(JSON.writeValueAsString(receipt))) return;
+        // Remove only the acknowledged prefix. Retry is idempotent.
+        for (int i = 0; i < batch.size(); i++) fillIvs.poll();
     }
 
     /** Once per trading day and chain: the futures' previous settlement price from the depth snapshot. */

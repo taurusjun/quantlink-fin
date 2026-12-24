@@ -175,6 +175,9 @@ async function install(page: Page, snapshot: ReturnType<typeof chain>) {
   await page.route('**/api/v1/option-panel/ag2701', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(snapshot),
   }))
+  await page.route('**/api/v1/option-panel/ag2701/session-trades**', route => route.fulfill({
+    json: { chainId: 'ag2701', sessionStart: Date.now(), nextSessionStart: null, items: [], truncated: false },
+  }))
   // no centre adjustment unless a test installs one
   await page.route('**/api/v1/option-panel/centre-adjustments/**', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
@@ -417,13 +420,17 @@ function legState(applied = 3, revision = 3) {
   const now = new Date().toISOString()
   return {
     strategyId: 'volrev-ag',
+    orders: [
+      { order_key: '1', instrument_id: 'ag2701C10900', account_id: 'SIMVENUE-001', side: 'BUY', price: 800, status: 'OPEN' },
+      { order_key: '2', instrument_id: 'ag2701C10900', account_id: 'SIMVENUE-001', side: 'SELL', price: 820, status: 'REJECTED', error_msg: '超限' },
+    ],
     revision,
     fetchedRevision: revision,
     appliedRevision: applied,
     reportedAt: now,
     orsId: 'ors-simvenue-001',
     chains: ['ag2701'],
-    pnl: [{ chainId: 'ag2701', pnl: 1234.4, pnlMid: 1100.2, realized: 500, fees: 36, marked: true, offCurve: 1 }],
+    pnl: [{ chainId: 'ag2701', accountId: 'SIMVENUE-001', quoting: 1, legCount: 2, quoteState: 'ACTIVE', pnl: 1234.4, pnlMid: 1100.2, realized: 500, fees: 36, marked: true, offCurve: 1 }],
     controls: [{
       instrumentId: 'ag2701C10900', mode: 'HALT', maxLots: null, lotQty: null, thetaMult: 1,
       revision: 3, reason: '风控', operator: 'test_admin', updatedAt: now,
@@ -445,7 +452,7 @@ async function installLegs(page: Page, puts: unknown[]) {
         { trade_id: 't2', client_order_id: 2, strategy_id: 'volrev-ag', instrument_id: 'ag2701', side: 'SELL',
           price: 10937, qty: 1, fee: 5.5, traded_at: Date.parse('2026-12-21T09:31:46+08:00') },
         { trade_id: 't1', client_order_id: 1, strategy_id: 'volrev-ag', instrument_id: 'ag2701C10900', side: 'BUY',
-          price: 805, qty: 2, fee: 6, traded_at: Date.parse('2026-12-21T09:31:45+08:00') }] }),
+          offset_flag: 'CLOSE_TODAY', fill_iv: 0.2215, price: 805, qty: 2, fee: 6, traded_at: Date.parse('2026-12-21T09:31:45+08:00') }] }),
   }))
   await page.route('**/api/v1/leg-controls?chain=ag2701', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
@@ -540,6 +547,14 @@ test.describe('option panel sub-strategy controls', () => {
     await installLegs(page, [])
     await page.goto('/option-panel/ag2701')
     await expect(page.getByTestId('tab-trades')).toContainText('成交 2', { timeout: 30_000 })
+    await expect(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('session-trades')).toContainText('平今')
+    await expect(page.getByTestId('session-trades')).toContainText('22.15%')
+    await expect(page.getByTestId('panel-table-scroll')).toContainText('我买 800')
+    await expect(page.getByTestId('panel-table-scroll')).not.toContainText('我卖 820')
+    await expect(page.locator('.month-monitor')).toContainText('拒单 超限')
+    await expect(page.locator('.month-monitor')).toContainText('可报价')
+    if (process.env.QL_CAPTURE) await page.screenshot({ path: process.env.QL_CAPTURE })
     await page.getByTestId('offset-10900').fill('0.5')
     await page.getByTestId('offset-10900').press('Enter')
     await page.getByTestId('tab-trades').click()
@@ -693,7 +708,7 @@ test.describe('option panel centre adjustments', () => {
     await installAdjust(page, version(2, { 11000: 0.01 }, ['RECEIVED', 'APPLIED', 'STRATEGY_APPLIED']),
       [version(2, { 11000: 0.01 }), version(1, {}, ['RECEIVED', 'APPLIED', 'REPLACED'])], [],
       { strategies: [{ strategyId: 'volrev-ag', revision: 2, reportedAt: null }] })
-    await page.goto('/option-panel/ag2701')
+    await page.goto('/option-panel/ag2701?tab=adjust')
     // in force only once every running strategy prices with it
     await expect(page.getByTestId('adjust-status')).toContainText('微调 1 处 · rev 2 · 已生效', { timeout: 30_000 })
     await expect(page.getByTestId('adjust-frame-revision')).toContainText('交易中枢：第 2 版')
@@ -711,7 +726,7 @@ test.describe('option panel centre adjustments', () => {
       expiryKind: string; expiryDay: string | null; reason: string }[] = []
     await install(page, chain())
     await installAdjust(page, null, [], puts)
-    await page.goto('/option-panel/ag2701')
+    await page.goto('/option-panel/ag2701?tab=adjust')
     await expect(page.getByTestId('adjust-status')).toContainText('无微调', { timeout: 30_000 })
     await page.getByTestId('strike-10900').click()
     await page.getByTestId('strike-11000').click({ modifiers: ['Shift'] })
@@ -751,7 +766,7 @@ test.describe('option panel centre adjustments', () => {
     const puts: { offsets: Record<string, number>; expiryKind: string }[] = []
     await install(page, adjustedChain())
     await installAdjust(page, version(2, { 11000: 0.01 }), [version(2, { 11000: 0.01 }), version(1, { 10800: -0.005 })], puts)
-    await page.goto('/option-panel/ag2701')
+    await page.goto('/option-panel/ag2701?tab=adjust')
     await expect(page.getByTestId('adjust-status')).toContainText('rev 2', { timeout: 30_000 })
     await page.getByTestId('offset-11200').fill('0.5')
     await page.getByTestId('offset-11200').press('Enter')
@@ -784,7 +799,7 @@ test.describe('option panel centre adjustments', () => {
       version(2, { 11000: 0.01 }, ['SUPERSEDED']), version(1, { 11000: 0.005 }, ['RECEIVED', 'APPLIED',
         'STRATEGY_APPLIED', 'EXPIRED'])], [],
       { service: { online: false, serviceId: 'centre-pc117', lastSeenAt: away } })
-    await page.goto('/option-panel/ag2701')
+    await page.goto('/option-panel/ag2701?tab=adjust')
     await expect(page.getByTestId('adjust-status')).toContainText('rev 3 · 未生效 · 中枢服务离线', { timeout: 30_000 })
     await expect(page.getByTestId('adjust-status')).toHaveAttribute('data-tone', 'bad')
     await expect(page.getByTestId('centre-service')).toContainText('中枢服务离线')
@@ -810,7 +825,7 @@ test.describe('option panel centre adjustments', () => {
     await install(page, adjustedChain())
     await installAdjust(page, version(2, { 11000: 0.01 }, ['RECEIVED', 'APPLIED']), [], [],
       { strategies: [{ strategyId: 'volrev-ag', revision: 1, reportedAt: null }] })
-    await page.goto('/option-panel/ag2701')
+    await page.goto('/option-panel/ag2701?tab=adjust')
     await expect(page.getByTestId('adjust-status')).toContainText('rev 2 · 已发布 · 等待策略确认（volrev-ag）',
       { timeout: 30_000 })
   })
@@ -820,7 +835,7 @@ test.describe('option panel centre adjustments', () => {
     await install(page, adjustedChain())
     await installAdjust(page, version(2, { 11000: 0.01 }), [], puts,
       { confirmedMeanwhile: version(3, { 11000: 0.02 }, [], 'trader_b') })
-    await page.goto('/option-panel/ag2701')
+    await page.goto('/option-panel/ag2701?tab=adjust')
     await expect(page.getByTestId('adjust-status')).toContainText('rev 2', { timeout: 30_000 })
     await page.getByTestId('offset-11200').fill('0.5')
     await page.getByTestId('offset-11200').press('Enter')
@@ -850,7 +865,7 @@ test.describe('option panel centre adjustments', () => {
     await install(page, adjustedChain())
     await installAdjust(page, version(2, { 11000: 0.01 }), [version(2, { 11000: 0.01 })], [])
     await installLegs(page, [])
-    await page.goto('/option-panel/ag2701')
+    await page.goto('/option-panel/ag2701?tab=adjust')
     await expect(page.getByTestId('leg-toolbar')).toContainText('volrev-ag', { timeout: 30_000 })
     await expect(page.getByTestId('centre-adjust')).toBeVisible()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
@@ -860,4 +875,36 @@ test.describe('option panel centre adjustments', () => {
     // side by side: the card to the right of the chart
     expect(card!.x).toBeGreaterThan(chart!.x + chart!.width - 1)
   })
+})
+
+
+test('fill notice enriches the same trade and targets its strategy and strike', async ({ page }) => {
+  await install(page, chain())
+  await installLegs(page, [])
+  let publish: (event: object) => void = () => {}
+  await page.routeWebSocket(/ws\/market/, socket => { publish = event => socket.send(JSON.stringify(event)) })
+  const items: object[] = []
+  let reads = 0
+  await page.route('**/api/v1/trades/page**', route => {
+    reads++
+    return route.fulfill({ json: { items, total: items.length } })
+  })
+  await page.goto('/option-panel/ag2701')
+  await expect(page.getByTestId('tab-trades')).toHaveAttribute('aria-selected', 'true', { timeout: 30000 })
+  await expect.poll(() => reads).toBeGreaterThan(0)
+  const trade = { trade_id: 't1', account_id: 'SIMVENUE-001', client_order_id: 1, strategy_id: 'volrev-ag',
+    instrument_id: 'ag2701C10900', side: 'BUY', price: 805, qty: 2, offset_flag: 'CLOSE_TODAY',
+    created_at: '2026-12-21 09:31:45' }
+  items.push(trade)
+  publish({ type: 'strategy-view', reason: 'trade' })
+  const notice = page.getByTestId('trade-alert')
+  await expect(notice).toContainText('平今')
+  await expect(notice).toContainText('成交时 IV')
+  items[0] = { ...trade, fill_iv: 0.2215 }
+  publish({ type: 'fill_iv', strategyId: 'volrev-ag' })
+  await expect(notice).toContainText('22.15%')
+  await notice.getByText('去调中枢').click()
+  await expect(page.getByTestId('tab-adjust')).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/instrument=ag2701C10900&strategy=volrev-ag/)
+  await expect(notice).toHaveCount(0)
 })
