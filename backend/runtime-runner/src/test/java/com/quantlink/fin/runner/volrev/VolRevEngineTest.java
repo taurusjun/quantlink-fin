@@ -150,6 +150,15 @@ class VolRevEngineTest {
     }
 
     @Test
+    void entryUsesUnchangedOptionBookBeyondFiveMinutesWithFreshFutureAndCentre() {
+        cheapCall(t0);
+        long later = t0 + 301_000;
+        quote(FUT, F - 1, F + 1, later);
+        timer(later);
+        assertEquals(2, engine.positions().get(CALL));
+    }
+
+    @Test
     void cheapAskBuysAtTheAskAndHedgesTheDelta() {
         cheapCall(t0);
         timer(t0);
