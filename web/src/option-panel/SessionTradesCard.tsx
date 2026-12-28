@@ -69,7 +69,8 @@ export function useSessionTrades(chainId: string | undefined, strategyId: string
   }, [load])
   useMarketEvent((payload) => {
     if (payload.type === 'fill_iv' && strategyId && payload.strategyId !== strategyId) return
-    if (pending.current != null || !(payload.type === 'fill_iv' || (payload.type === 'strategy-view' && payload.reason === 'trade'))) return
+    if (pending.current != null || !(payload.type === 'fill_iv' || payload.type === 'market_connected'
+      || (payload.type === 'strategy-view' && payload.reason === 'trade'))) return
     pending.current = window.setTimeout(() => { pending.current = null; load() }, 300)
   })
   return { trades, error }

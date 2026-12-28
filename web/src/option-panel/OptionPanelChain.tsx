@@ -1,7 +1,7 @@
 import { StrikeWindow } from './StrikeWindow'
 import { MonthMonitor } from './MonthMonitor'
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type Ref } from 'react'
-import { Link as RouterLink, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
+import { Link as RouterLink, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import {
   Alert, Box, Card, CardContent, Chip, Divider, IconButton, Link, MenuItem, Select, Stack,
   TableCell, TableHead, TableRow, Tab, Tabs, TextField, Tooltip, Typography,
@@ -362,6 +362,8 @@ export default function OptionPanelChain() {
     useMemo(() => new Map((chain?.options ?? []).map((row) => [row.instrumentId, row])), [chain]), quoteContent)
   const strikes = useMemo(() => byStrike([...quotes.values()]), [quotes])
   const [searchParams, setSearchParams] = useSearchParams()
+  // changes on every navigation, also to the address already shown: a second fill of one contract
+  const visit = useLocation().key
   const drafts = useOutletContext<Map<string, DeskDraft>>()
   const draftKey = JSON.stringify([chainId, searchParams.get('strategy')])
   const [saved] = useState(() => drafts.get(draftKey))
@@ -381,14 +383,16 @@ export default function OptionPanelChain() {
   useEffect(() => {
     const wanted = searchParams.get('tab')
     setTab(wanted === 'adjust' || wanted === 'stress' ? wanted : 'trades')
-  }, [searchParams])
+  }, [searchParams, visit])
   const focus = quotes.get(searchParams.get('instrument') ?? '')?.strike
   useEffect(() => {
-    if (focus != null && !saved) {
+    // an open preview belongs to its own strikes: moving the selection would move the edit
+    if (focus != null && !saved && !previewing) {
       setSelection([focus, focus])
       setAnchor(focus)
     }
-  }, [focus, searchParams, saved])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- previewing only guards, it must not re-select
+  }, [focus, visit, saved])
   const [stress, setStress] = useState<StressParams>(ZERO_STRESS)
   const [selection, setSelection] = useState<[number, number] | null>(saved?.selection ?? null)
   const [anchor, setAnchor] = useState<number | null>(null)
@@ -710,7 +714,7 @@ export default function OptionPanelChain() {
           </Stack>
           {submitError && <Alert severity="error" onClose={() => setSubmitError('')}>{submitError}</Alert>}
           <ClockContext.Provider value={now}>
-            <StrikeWindow rows={strikes} legs={legs} controlled={controlled} atm={atmStrike} focus={focus}
+            <StrikeWindow rows={strikes} legs={legs} controlled={controlled} atm={atmStrike} focus={focus} visit={visit}
               orders={legControls.state?.orders} header={<TableHead>
                 <TableRow>
                   <TableCell colSpan={controlled ? 7 : 4} align="center">看涨 Call</TableCell>

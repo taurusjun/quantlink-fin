@@ -88,7 +88,8 @@ class LegControlControllerTest {
             controller.receipt(new LegControlController.Receipt("S1", "ORS1", List.of("ag2701"), 1, 1,
                 List.of(), List.of(), List.of(), List.of(),
                 List.of(new LegControlController.FillIv("SIMVENUE-001", "t1", 12L, 0.2215))));
-            verify(mapper).recordFill("S1", "SIMVENUE-001", 12L, "t1", 0.2215);
+            verify(mapper).recordFills("S1",
+                List.of(new LegControlController.FillIv("SIMVENUE-001", "t1", 12L, 0.2215)));
             verify(broadcaster, never()).broadcast(argThat(event -> event.contains("fill_iv")));
             TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
             verify(broadcaster).broadcast(argThat(event -> event.contains("fill_iv")));

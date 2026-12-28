@@ -145,4 +145,22 @@ class LegControlMapperIT {
         assertEquals(1, mapper.markTimeout(((Number) overdue.get(0).get("id")).longValue()));
         assertEquals(0, mapper.overdue(15).stream().filter(row -> STRATEGY.equals(row.get("strategy_id"))).count());
     }
+
+    @Test
+    void fillVolsAreWrittenTogetherAndAFillReportedAgainKeepsItsFirst() throws Exception {
+        mapper.recordFills(STRATEGY, List.of(
+            new LegControlController.FillIv("A1", "t1", 1L, 0.21), new LegControlController.FillIv("A1", "t2", 2L, 0.22)));
+        mapper.recordFills(STRATEGY, List.of(new LegControlController.FillIv("A1", "t1", 1L, 0.99)));
+        try (Statement statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT count(*), max(iv) FROM option_fill_iv WHERE strategy_id = '"
+                 + STRATEGY + "'")) {
+            rows.next();
+            assertEquals(2, rows.getInt(1));
+            assertEquals(0.22, rows.getDouble(2), 1e-12);
+        } finally {
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("DELETE FROM option_fill_iv WHERE strategy_id = '" + STRATEGY + "'");
+            }
+        }
+    }
 }

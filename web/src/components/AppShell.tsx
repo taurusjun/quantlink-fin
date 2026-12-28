@@ -5,7 +5,6 @@ import { useConfirm } from './ConfirmDialog'
 import { useRole } from '../hooks/useRole'
 import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
 import { useAppUpdate } from '../hooks/useAppUpdate'
-import { RiskThresholdBanner } from './RiskThresholdBanner'
 import { apiGet, apiPost } from '../api/client'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -75,7 +74,6 @@ const NAV_GROUPS = [
       { to: '/accounting', label: '账务与结算', icon: <ReceiptLongIcon fontSize="small" /> },
       { to: '/execution', label: '执行拓扑', icon: <MonitorHeartIcon fontSize="small" /> },
       { to: '/system-alerts', label: '系统告警', icon: <WarningAmberIcon fontSize="small" /> },
-      { to: '/risk-thresholds', label: '风控阈值', icon: <WarningAmberIcon fontSize="small" /> },
     ],
   },
   {
@@ -96,6 +94,12 @@ const NAV_GROUPS = [
   },
 ]
 
+/** Shown only while the control plane runs a broker acceptance test. */
+const BROKER_TEST_GROUP = {
+  label: '接入测试',
+  items: [{ to: '/broker-test', label: 'Broker 测试监控', icon: <WarningAmberIcon fontSize="small" /> }],
+}
+
 function formatMarketAge(ms?: number) {
   if (ms == null) return '—'
   if (ms < 1_000) return `${ms}ms`
@@ -112,6 +116,13 @@ export default function AppShell() {
   const { alerts, count } = useStrategyAlerts(5000)
   const update = useAppUpdate(60_000)
   const previousAlertId = useRef(0)
+  const [brokerTest, setBrokerTest] = useState(false)
+  useEffect(() => {
+    apiGet<{ enabled: boolean }>('/api/v1/broker-test')
+      .then((status) => setBrokerTest(status.enabled === true))
+      .catch(() => setBrokerTest(false))
+  }, [])
+  const navGroups = brokerTest ? [...NAV_GROUPS, BROKER_TEST_GROUP] : NAV_GROUPS
   const [calendar, setCalendar] = useState<null | {
     todayTradingDay: boolean
     nextTradingDay: string
@@ -326,10 +337,10 @@ export default function AppShell() {
 
   useEffect(() => {
     setMessage('')
-    const label = NAV_GROUPS.flatMap((group) => group.items)
+    const label = navGroups.flatMap((group) => group.items)
       .find((item) => item.to === location.pathname)?.label
     document.title = label ? `${label} · quantlink-fin` : 'quantlink-fin'
-  }, [location.pathname, location.search])
+  }, [location.pathname, location.search, navGroups])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -482,7 +493,7 @@ export default function AppShell() {
       >
         <Toolbar variant="dense" />
         <List dense sx={{ px: 1 }}>
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <Box key={group.label}>
               <ListSubheader
                 disableSticky
@@ -576,7 +587,6 @@ export default function AppShell() {
             只减仓模式已开启：禁止开仓，仅允许平仓与撤单。
           </Alert>
         )}
-        <RiskThresholdBanner />
         <Outlet />
       </Box>
 
@@ -586,7 +596,7 @@ export default function AppShell() {
           <TextField autoFocus fullWidth size="small" placeholder="搜索页面 ⌘K"
             value={search} onChange={(event) => setSearch(event.target.value)} />
           <List dense sx={{ mt: 1 }}>
-            {NAV_GROUPS.flatMap((group) => group.items)
+            {navGroups.flatMap((group) => group.items)
               .filter((item) => item.label.includes(search) || item.to.includes(search))
               .map((item) => (
                 <ListItemButton key={item.to} onClick={() => {
