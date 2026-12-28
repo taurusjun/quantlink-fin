@@ -94,7 +94,7 @@
         SELECT id, client_order_id, account_id, strategy_id, instrument_id, side, offset_flag, price, qty,
                filled_qty, status, source, venue, book_id, environment,
                exchange_order_id, error_msg, cancel_attempts,
-               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD"T"HH24:MI:SS"+08:00"') AS created_at
         FROM orders
         <where>
             <include refid="timeRange"/>
@@ -126,7 +126,7 @@
     <select id="pageTrades" resultType="java.util.Map">
         SELECT <include refid="fillDetails"/> btrim(trade_id) AS trade_id, client_order_id, account_id, strategy_id, book_id,
                instrument_id, side, price, qty, fee, counterparty_id, exchange,
-               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS') AS created_at
+               to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD"T"HH24:MI:SS"+08:00"') AS created_at
         FROM trades
         <where>
             <include refid="timeRange"/>

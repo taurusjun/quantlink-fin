@@ -4,7 +4,7 @@ v4 报告（`report/系统测试报告（程序化）-190实测-CTP仿真-v4.doc
 
 | 文件 | 对应报告槽位 |
 |---|---|
-| ui_01_执行拓扑_正常登录.png | 1.1 登录认证成功、2.1 正常运行、6.1 系统运行记录 |
+| ui_01_执行拓扑_正常登录.png | 1.1 登录认证成功、2.1 正常运行 |
 | ui_02_驾驶舱.png | 1.1 登录认证成功(第2张) |
 | ui_03_订单列表_全部.png | 1.2 开仓/平仓报单及回报、2.2 报单总笔数统计、6.1 交易日志 |
 | ui_04_订单列表_已撤.png | 1.2 撤单报单及回报、2.2 撤单总笔数统计 |
@@ -27,3 +27,9 @@ v4 报告（`report/系统测试报告（程序化）-190实测-CTP仿真-v4.doc
 - 从 `ctp_trade_snapshots` 补 1049 的 trades 镜像（成交落库缺口）
 - 截图期间临时关闭对账门控（`QF_RECON_GATE_ENABLED=false`）避免预览噪声，截图后已恢复 `true`；未下任何新单
 - 2.1 断开/恢复为停启 ORS 进程所得（非发单）
+
+## 附加修复（v4 截图重拍原因）
+
+1. **时间显示修复**：控制面 `ApiMapper.xml` 的 `pageOrders`/`pageTrades` SQL 将 `to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')`（无时区字符串）改为带 `+08:00` 的 ISO-8601 格式（`'YYYY-MM-DD"T"HH24:MI:SS"+08:00"'`），在 190 重建并部署 control-plane.jar；190 面板 JS 补丁把 `toLocaleTimeString/toLocaleString("zh-CN")` 统一指定 `timeZone:"Asia/Shanghai"`，并把「今日」筛选起止边界改为北京时间 0 点，消除浏览器时区（America/Los_Angeles, UTC-8）造成的 `2026/12/29 05:xx CST` 错显
+2. **柜台显示修复**：面板 JS 把 `SIMSHENGLI` 显示映射为 `CTP仿真`（手工单弹窗「柜台：」、订单列表/详情「来源/柜台」列）
+3. 说明：以上 JS 修复是对 190 已部署 web 资源（`index-QT4-20261228.js`）的补丁，仓库 `web/src` 源码未重新构建（保留原状）
