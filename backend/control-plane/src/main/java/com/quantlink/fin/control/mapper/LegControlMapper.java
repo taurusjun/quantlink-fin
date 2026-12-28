@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.mapper;
 
+import com.quantlink.fin.control.api.LegControlController;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -13,9 +14,9 @@ import java.util.Map;
  */
 @Mapper
 public interface LegControlMapper {
-    int recordFill(@Param("strategyId") String strategyId, @Param("accountId") String accountId,
-                   @Param("clientOrderId") long clientOrderId, @Param("tradeId") String tradeId,
-                   @Param("iv") double iv);
+    /** A fill reported again keeps its first vol. */
+    int recordFills(@Param("strategyId") String strategyId, @Param("fills") List<LegControlController.FillIv> fills);
+
     List<Map<String, Object>> deskOrders(@Param("strategyId") String strategyId);
 
     /** Takes the strategy's next revision; the row lock serializes concurrent changes. */

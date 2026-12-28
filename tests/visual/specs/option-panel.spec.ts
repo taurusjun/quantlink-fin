@@ -893,7 +893,11 @@ test('fill notice enriches the same trade and targets its strategy and strike', 
   await install(page, chain())
   await installLegs(page, [])
   let publish: (event: object) => void = () => {}
-  await page.routeWebSocket(/ws\/market/, socket => { publish = event => socket.send(JSON.stringify(event)) })
+  let drop: () => Promise<void> = async () => {}
+  await page.routeWebSocket(/ws\/market/, socket => {
+    publish = event => socket.send(JSON.stringify(event))
+    drop = () => socket.close()
+  })
   const items: object[] = []
   let reads = 0
   await page.route('**/api/v1/trades/page**', route => {
@@ -918,6 +922,38 @@ test('fill notice enriches the same trade and targets its strategy and strike', 
   await expect(page.getByTestId('tab-adjust')).toHaveAttribute('aria-selected', 'true')
   await expect(page).toHaveURL(/instrument=ag2701C10900&strategy=volrev-ag/)
   await expect(notice).toHaveCount(0)
+
+  // a second fill of the same contract leads to the address already shown
+  await page.getByTestId('tab-trades').click()
+  items.unshift({ ...trade, trade_id: 't2', client_order_id: 2 })
+  // the fill happened while the socket was down: reconnecting alone must show it
+  await drop()
+  await expect(notice).toBeVisible({ timeout: 10000 })
+  await notice.getByText('去调中枢').click()
+  await expect(page.getByTestId('tab-adjust')).toHaveAttribute('aria-selected', 'true')
+})
+
+test('broker test monitoring has its own page and stays out of the daily shell', async ({ page }) => {
+  await install(page, chain())
+  let publish: (event: object) => void = () => {}
+  await page.routeWebSocket(/ws\/market/, socket => { publish = event => socket.send(JSON.stringify(event)) })
+  const rule = { metric: 'ORDER_COUNT', threshold: 5, windowSeconds: 60, enabled: true, count: 0, breached: false,
+    updatedAt: Date.parse('2026-12-21T09:00:00+08:00') }
+  let status: object = { enabled: false, accountId: null, rules: [] }
+  const alerts: object[] = []
+  await page.route('**/api/v1/broker-test', route => route.fulfill({ json: status }))
+  await page.route('**/api/v1/broker-test/alerts', route => route.fulfill({ json: alerts }))
+  await page.goto('/broker-test')
+  await expect(page.getByTestId('broker-test-page')).toContainText('未启用', { timeout: 30000 })
+  await expect(page.getByRole('link', { name: 'Broker 测试监控' })).toHaveCount(0)
+  status = { enabled: true, accountId: 'TEST-SHENGLI', rules: [rule] }
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Broker 测试监控' })).toBeVisible({ timeout: 30000 })
+  alerts.push({ id: 1, metric: 'ORDER_COUNT', threshold: 5, windowSeconds: 60, firedCount: 6, peakCount: 6,
+    firedAt: Date.parse('2026-12-21T09:31:45+08:00') })
+  publish({ type: 'broker_test', ...status, rules: [{ ...rule, count: 6, breached: true }], fired: ['ORDER_COUNT'] })
+  await expect(page.getByTestId('broker-test-warning-ORDER_COUNT')).toContainText('60 秒内 6 笔 ≥ 阈值 5 笔')
+  await expect(page.getByTestId('broker-test-history')).toContainText('预警中')
 })
 
 test('150 strikes window, pin the editor, reveal remote exposures and filter', async ({ page }) => {

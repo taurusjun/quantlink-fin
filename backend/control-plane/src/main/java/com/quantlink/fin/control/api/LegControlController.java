@@ -74,9 +74,10 @@ public class LegControlController {
     public record CentreUse(String chainId, long adjustRevision, Long frameSeq, Long frameTime) {
     }
 
-    /** What the strategy reports from its state thread. */
+    /** The vol one fill traded at, solved by the strategy. */
     public record FillIv(String accountId, String tradeId, long clientOrderId, double iv) {}
 
+    /** What the strategy reports from its state thread. */
     public record Receipt(String strategyId, String orsId, List<String> chains, long fetchedRevision,
                           long appliedRevision, List<Rejection> rejected, List<Map<String, Object>> legs,
                           List<CentreUse> centres, List<Map<String, Object>> pnl, List<FillIv> fills) {
@@ -206,9 +207,7 @@ public class LegControlController {
         }
         String strategyId = receipt.strategyId();
         if (receipt.fills() != null && !receipt.fills().isEmpty()) {
-            for (FillIv fill : receipt.fills()) {
-                mapper.recordFill(strategyId, fill.accountId(), fill.clientOrderId(), fill.tradeId(), fill.iv());
-            }
+            mapper.recordFills(strategyId, receipt.fills());
             TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
                     @Override public void afterCommit() {

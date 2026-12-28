@@ -40,7 +40,8 @@ type Notice = { trade: TradeRow; chain: string | null }
  * A small window in the corner when a fill lands, so the trader can decide what
  * to do with the centre by hand; nothing here sends an order. The trades list
  * is read once on mount as the baseline, then once per `strategy-view/trade`
- * event the control plane broadcasts (the event carries no trade details).
+ * event the control plane broadcasts (the event carries no trade details), and
+ * after a reconnect, for the fills missed meanwhile.
  */
 export function TradeAlertToast() {
   const navigate = useNavigate()
@@ -85,7 +86,8 @@ export function TradeAlertToast() {
   // several fills arrive together: one read shows them all
   useEffect(() => () => { if (pending.current != null) window.clearTimeout(pending.current) }, [])
   useMarketEvent((payload) => {
-    if (pending.current != null || !(payload.type === 'fill_iv' || (payload.type === 'strategy-view' && payload.reason === 'trade'))) return
+    if (pending.current != null || !(payload.type === 'fill_iv' || payload.type === 'market_connected'
+      || (payload.type === 'strategy-view' && payload.reason === 'trade'))) return
     pending.current = window.setTimeout(() => { pending.current = null; reload() }, 300)
   })
 

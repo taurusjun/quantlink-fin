@@ -9,10 +9,12 @@
 #include <ThostFtdcMdApi.h>
 #include <ThostFtdcTraderApi.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <sstream>
@@ -324,6 +326,26 @@ public:
         snapshot.askPrice = snapshot.askPrices[0];
         snapshot.askQty = snapshot.askQtys[0];
         tickHandler_(snapshot);
+    }
+
+    /**
+     * The receipt time of a live fill, on the clock the quotes are stamped with. CTP gives the trade
+     * time to the second only, and replays the day's fills after a reconnect: one whose trade time is
+     * not now has no usable time and gets 0.
+     */
+    static long liveTradeNanos(const char* tradeTime) {
+        int hour = 0, minute = 0, second = 0;
+        if (std::sscanf(tradeTime, "%d:%d:%d", &hour, &minute, &second) != 3) return 0;
+        const auto now = std::chrono::system_clock::now();
+        const std::time_t nowSeconds = std::chrono::system_clock::to_time_t(now);
+        std::tm local{};
+        localtime_r(&nowSeconds, &local);
+        int apart = std::abs(local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
+                             - (hour * 3600 + minute * 60 + second));
+        apart = std::min(apart, 86400 - apart);
+        if (apart > 5) return 0;
+        return static_cast<long>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
     }
 
     static std::uint64_t depthTimestampNanos(const CThostFtdcDepthMarketDataField* tick) {
@@ -744,6 +766,7 @@ private:
                 report.side = trade->Direction == THOST_FTDC_D_Buy ? Side::BUY : Side::SELL;
                 report.price = trade->Price;
                 report.qty = trade->Volume;
+                report.timestampNanos = liveTradeNanos(trade->TradeTime);
                 auto meta = owner_.orderMeta_.find(report.clientOrderId);
                 if (meta != owner_.orderMeta_.end()) {
                     report.requestId = meta->second.requestId;

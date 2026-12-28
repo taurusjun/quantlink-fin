@@ -8,12 +8,14 @@ import { receiptStage, type DeskOrder } from './legControls'
 const filters = ['全部', 'ATM±10', '持仓', '挂单', '异常'] as const
 type Filter = typeof filters[number]
 
-export function StrikeWindow({ rows, legs, orders, atm, focus, controlled, header, children }: {
+export function StrikeWindow({ rows, legs, orders, atm, focus, visit, controlled, header, children }: {
   rows: StrikeRow[]
   legs: Map<string, LegView>
   orders?: DeskOrder[]
   atm: number | null
   focus?: number
+  /** Changes on every navigation: going to the same strike again scrolls to it again. */
+  visit: string
   controlled: boolean
   header: ReactNode
   children: (row: StrikeRow, index: number, measure: (row: HTMLTableRowElement | null) => void) => ReactNode
@@ -59,10 +61,10 @@ export function StrikeWindow({ rows, legs, orders, atm, focus, controlled, heade
   // Centre once at entry, or on an explicit jump. A moving ATM must not pull
   // the viewport away from a strike the trader is reading or editing.
   const opened = useRef(false)
-  const previousFocus = useRef(focus)
+  const previousFocus = useRef({ focus, visit })
   useLayoutEffect(() => {
-    if (previousFocus.current !== focus) {
-      previousFocus.current = focus
+    if (previousFocus.current.focus !== focus || previousFocus.current.visit !== visit) {
+      previousFocus.current = { focus, visit }
       if (focus != null) {
         setFilter('全部')
         setTarget({ strike: focus })
@@ -77,7 +79,7 @@ export function StrikeWindow({ rows, legs, orders, atm, focus, controlled, heade
     virtual.scrollToIndex(Math.max(0, index), { align: index < 0 ? 'start' : 'center' })
     opened.current = true
     if (target) setTarget(null)
-  }, [virtual, target, filtered, focus, atm])
+  }, [virtual, target, filtered, focus, visit, atm])
 
   const visible = virtual.range
   const inView = new Set(visible ? filtered.slice(visible.startIndex, visible.endIndex + 1) : [])

@@ -74,9 +74,9 @@
 
 ### 4.4 报单/撤单笔数阈值设置及预警（批注0）
 
-- ⚠️ **190 部署版（0.1.0）还没有窗口化风控阈值功能**；该功能已进 main（PR !12：可配置风控阈值与超阈值预警，弹窗+声音，`RiskThresholdService` 支持 ORDER_COUNT/CANCEL_COUNT/DUPLICATE/TRADE_COUNT，接口 `GET/PUT /api/v1/risk-thresholds`）。**先部署更新 190，再做本项**
+- ⚠️ **190 部署版（0.1.0）还没有这项功能，先部署更新 190，再做本项**。它是 broker 测试专用的监控，默认关闭，与日常系统告警分开：迁移、启用（控制面设 `QF_BROKER_TEST_ACCOUNT=TEST-SHENGLI`）和测完关闭的步骤见 `docs/runbooks/broker-test.md`，接口 `GET /api/v1/broker-test`、`PUT /api/v1/broker-test/rules/{metric}`、`GET /api/v1/broker-test/alerts`
 - 部署后：设 `ORDER_COUNT` 阈值=2、`CANCEL_COUNT` 阈值=1（窗口如 60s），连续报单/撤单触发预警
-- 预期：系统告警（`risk-threshold-*`，"报单笔数预警：窗口 X 秒内 N 笔 ≥ 阈值 M 笔"）+ 弹窗/声音，且**只预警不拦截**（与账户限额的"拦截"区分开）
+- 预期：“接入测试 → Broker 测试监控”页出现预警（"60 秒内 N 笔 ≥ 阈值 M 笔"）和提示音，“预警记录”里留下触发与解除时间；**只预警不拦截**（与账户限额的"拦截"区分开）。预警只在这个页面出现，触发时要保持页面打开
 - 若短期无法部署：降级用账户限额演示拦截（`PUT /api/v1/account-risk-limits/TEST-SHENGLI` `max_open_orders=2` 后第 3 笔被拒），但 v1 已这么做被批注"不满足测试要求"，**建议以部署新功能为准**
 - 测试完成后恢复限额（`max_open_orders=100` 等原值，见脚本注释）
 

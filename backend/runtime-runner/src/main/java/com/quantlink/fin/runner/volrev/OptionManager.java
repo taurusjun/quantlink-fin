@@ -8,6 +8,7 @@ import com.quantlink.fin.runtime.panel.center.SurfaceCenter;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -33,7 +34,7 @@ final class OptionManager {
     private final List<OptionQuotingStrategy> holders = new ArrayList<>();
     final HedgingStrategy hedger;
     // Keep receipt-time quotes so a delayed fill never uses a newer forward.
-    private final java.util.ArrayDeque<VolRevEngine.Quote> forwards = new java.util.ArrayDeque<>();
+    private final ArrayDeque<VolRevEngine.Quote> forwards = new ArrayDeque<>();
 
     double fillIv(String instrument, double price, long atMs) {
         var term = VolRevEngine.optionTerm(instrument, spec.underlying());

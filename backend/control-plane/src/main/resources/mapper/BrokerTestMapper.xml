@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quantlink.fin.control.mapper.BrokerTestMapper">
+    <!-- Times are epoch milliseconds so HTTP and WebSocket carry the same value. -->
+    <select id="rules" resultType="java.util.Map">
+        SELECT r.metric, r.threshold, r.window_seconds, r.enabled,
+            (extract(epoch FROM r.updated_at) * 1000)::bigint AS updated_at,
+            a.id AS alert_id, a.peak_count,
+            CASE r.metric
+                WHEN 'ORDER_COUNT' THEN (
+                    SELECT count(*) FROM orders o
+                    WHERE o.account_id = #{accountId}
+                      AND o.created_at >= now() - make_interval(secs => r.window_seconds))
+                WHEN 'CANCEL_COUNT' THEN (
+                    SELECT count(*) FROM orders o
+                    WHERE o.account_id = #{accountId}
+                      AND o.status IN ('CANCELED', 'CANCEL_REQUESTED', 'CANCEL_FAILED')
+                      AND o.updated_at >= now() - make_interval(secs => r.window_seconds))
+                WHEN 'DUPLICATE_ORDER_COUNT' THEN (
+                    SELECT count(*) FROM broker_test_duplicate_orders d
+                    WHERE d.account_id = #{accountId}
+                      AND d.created_at >= now() - make_interval(secs => r.window_seconds))
+                WHEN 'TRADE_COUNT' THEN (
+                    SELECT count(*) FROM trades t
+                    WHERE t.account_id = #{accountId}
+                      AND t.created_at >= now() - make_interval(secs => r.window_seconds))
+            END AS window_count
+        FROM broker_test_rules r
+        LEFT JOIN broker_test_alerts a
+          ON a.metric = r.metric AND a.account_id = #{accountId} AND a.resolved_at IS NULL
+        ORDER BY CASE r.metric
+            WHEN 'ORDER_COUNT' THEN 1
+            WHEN 'CANCEL_COUNT' THEN 2
+            WHEN 'DUPLICATE_ORDER_COUNT' THEN 3
+            ELSE 4
+        END
+    </select>
+
+    <update id="updateRule">
+        UPDATE broker_test_rules
+        SET threshold = #{threshold}, window_seconds = #{windowSeconds},
+            enabled = #{enabled}, updated_at = now()
+        WHERE metric = #{metric}
+    </update>
+
+    <insert id="openAlert">
+        INSERT INTO broker_test_alerts (account_id, metric, threshold, window_seconds, fired_count, peak_count)
+        VALUES (#{accountId}, #{metric}, #{threshold}, #{windowSeconds}, #{count}, #{count})
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <update id="raisePeak">
+        UPDATE broker_test_alerts SET peak_count = GREATEST(peak_count, #{count}) WHERE id = #{id}
+    </update>
+
+    <update id="resolveAlert">
+        UPDATE broker_test_alerts SET resolved_at = now() WHERE id = #{id} AND resolved_at IS NULL
+    </update>
+
+    <select id="alerts" resultType="java.util.Map">
+        SELECT id, metric, threshold, window_seconds AS "windowSeconds",
+               fired_count AS "firedCount", peak_count AS "peakCount",
+               (extract(epoch FROM fired_at) * 1000)::bigint AS "firedAt",
+               (extract(epoch FROM resolved_at) * 1000)::bigint AS "resolvedAt"
+        FROM broker_test_alerts
+        WHERE account_id = #{accountId}
+        ORDER BY fired_at DESC, id DESC
+        LIMIT #{limit}
+    </select>
+
+    <insert id="insertDuplicate">
+        INSERT INTO broker_test_duplicate_orders
+            (account_id, strategy_id, instrument_id, side, price, client_order_id)
+        VALUES (#{accountId}, #{strategyId}, #{instrumentId}, #{side}, #{price}, #{clientOrderId})
+    </insert>
+</mapper>

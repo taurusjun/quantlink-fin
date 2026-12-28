@@ -3,9 +3,12 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.quantlink.fin.control.mapper.LegControlMapper">
 
-    <insert id="recordFill">
+    <insert id="recordFills">
         INSERT INTO option_fill_iv (strategy_id, account_id, client_order_id, trade_id, iv)
-        VALUES (#{strategyId}, #{accountId}, #{clientOrderId}, #{tradeId}, #{iv})
+        VALUES
+        <foreach collection="fills" item="fill" separator=",">
+            (#{strategyId}, #{fill.accountId}, #{fill.clientOrderId}, #{fill.tradeId}, #{fill.iv})
+        </foreach>
         ON CONFLICT DO NOTHING
     </insert>
 

@@ -20,7 +20,7 @@ import StrategyWizard from './pages/StrategyWizard'
 import MonitoringV2 from './pages/MonitoringV2'
 import ManualBook from './pages/ManualBook'
 import OrdersV2 from './pages/OrdersV2'
-import RiskThresholds from './pages/RiskThresholds'
+import BrokerTest from './pages/BrokerTest'
 import OptionChainV2 from './pages/OptionChainV2'
 import SystemAlerts from './pages/SystemAlerts'
 import Runbook from './pages/Runbook'
@@ -83,7 +83,7 @@ export default function App() {
         <Route path="/venues" element={<Venues />} />
         <Route path="/execution" element={<Execution />} />
         <Route path="/system-alerts" element={<SystemAlerts />} />
-        <Route path="/risk-thresholds" element={<RiskThresholds />} />
+        <Route path="/broker-test" element={<BrokerTest />} />
         <Route path="/runbooks/system-alerts" element={<Runbook />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/approvals" element={<Approvals />} />

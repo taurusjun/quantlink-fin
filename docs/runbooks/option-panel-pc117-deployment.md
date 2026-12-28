@@ -75,7 +75,7 @@ cd web && npx vite build && cd ..
 
 ---
 
-## 3. 数据库迁移（t064–t070）
+## 3. 数据库迁移（t064–t071、option-fill-iv）
 
 便携 PG 先起来（见 environments 文档 §6 第 1 步），然后：
 
@@ -93,6 +93,8 @@ $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t067-strategy-leg-controls.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t068-option-centre-adjustments.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t069-audit-hash-escapes.sql
 $PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t070-strategy-chain-pnl.sql
+$PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-option-fill-iv.sql
+$PSQL $DB -v ON_ERROR_STOP=1 -f tools/db/migrate-t071-broker-test.sql
 
 # 验收
 $PSQL $DB -c "\d option_panel_center_state"
@@ -100,6 +102,8 @@ $PSQL $DB -c "select conname from pg_constraint where conname = 'instruments_tic
 $PSQL $DB -c "select indexname from pg_indexes where indexname = 'uq_trades_trade_id'"   # 应为 0 行
 $PSQL $DB -c "\dt strategy_leg_control*"   # 应为 3 张表
 $PSQL $DB -c "\dt option_centre_adjustment*"   # 应为 3 张表
+$PSQL $DB -c "\d option_fill_iv"
+$PSQL $DB -c "\dt broker_test_*"   # 应为 3 张表
 ```
 
 四个迁移都可以重复执行。第一条查询不是 0 时，先把那些行的 `tick_size` 改成

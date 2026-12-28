@@ -1,6 +1,6 @@
 let ctx: AudioContext | null = null
 
-const KEY = 'qf_risk_sound'
+const KEY = 'qf_broker_test_sound'
 
 export function soundEnabled(): boolean {
   return localStorage.getItem(KEY) !== 'off'

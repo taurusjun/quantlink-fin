@@ -6,7 +6,7 @@
 #   4-1      批注1: 超出涨跌停板价格报单 -> 客户端拦截
 #   4-2a     批注2: 卖平今 -> CTP柜台拒单（平今仓位不足）
 #   4-2b     批注2: 休市时段报单 -> 交易所返回错误（在 10:15-10:30 或 13:25 前执行）
-#   3-1-set  批注0: 设置报单/撤单笔数窗口阈值（需 190 部署 PR !12 后的版本）
+#   3-1-set  批注0: 设置报单/撤单笔数窗口阈值（需控制面设 QF_BROKER_TEST_ACCOUNT，见 docs/runbooks/broker-test.md）
 #   3-1-fire 批注0: 连续报单/撤单触发阈值预警
 #   3-1-lim  降级方案: 账户挂单数限额=2 触发拦截（旧方法，审核员未认可）
 #   3-1-restore 恢复账户风控限额原值
@@ -76,15 +76,15 @@ tick-do)
   echo "预期: REJECTED 且 error_msg 为交易所侧错误（市场状态不允许/非交易时间）"
   ;;
 3-1-set)
-  echo "== [批注0] 窗口化阈值（需部署 PR !12 版本）=="
-  echo "-- 报单笔数 ORDER_COUNT 阈值2/窗口60s:";  json_put /api/v1/risk-thresholds/ORDER_COUNT '{"threshold":2,"windowSeconds":60,"enabled":true}'; echo
-  echo "-- 撤单笔数 CANCEL_COUNT 阈值1/窗口60s:"; json_put /api/v1/risk-thresholds/CANCEL_COUNT '{"threshold":1,"windowSeconds":60,"enabled":true}'; echo
+  echo "== [批注0] 窗口化阈值（需控制面设 QF_BROKER_TEST_ACCOUNT=$ACC）=="
+  echo "-- 报单笔数 ORDER_COUNT 阈值2/窗口60s:";  json_put /api/v1/broker-test/rules/ORDER_COUNT '{"threshold":2,"windowSeconds":60,"enabled":true}'; echo
+  echo "-- 撤单笔数 CANCEL_COUNT 阈值1/窗口60s:"; json_put /api/v1/broker-test/rules/CANCEL_COUNT '{"threshold":1,"windowSeconds":60,"enabled":true}'; echo
   ;;
 3-1-fire)
   echo "== [批注0] 连续报单触发 ORDER_COUNT 预警（只预警不拦截）=="
   for i in 1 2 3; do order S $((LAST-i)) 1 CLOSE; sleep 2; done
-  echo "== 查看系统告警 =="
-  curl -sk -u "$AUTH" "$API/api/v1/system-alerts?limit=10" | head -c 1200; echo
+  echo "== 查看预警记录 =="
+  curl -sk -u "$AUTH" "$API/api/v1/broker-test/alerts?limit=10" | head -c 1200; echo
   ;;
 3-1-lim)
   echo "== 降级方案: 挂单数限额=2 -> 第3笔拦截（v1 旧方法）=="

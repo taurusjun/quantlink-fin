@@ -10,11 +10,9 @@ import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.AuditMapper;
 import com.quantlink.fin.control.mapper.InstrumentSessionMapper;
 import com.quantlink.fin.control.indicator.IndicatorGateService;
-import com.quantlink.fin.control.mapper.RiskThresholdMapper;
+import com.quantlink.fin.control.brokertest.BrokerTestMonitor;
 import com.quantlink.fin.control.mapper.StrategyOrderMapper;
 import com.quantlink.fin.control.market.TradingCalendarService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -37,7 +35,6 @@ import java.util.Map;
  */
 @Service
 public class StrategyOrderService {
-    private static final Logger LOG = LoggerFactory.getLogger(StrategyOrderService.class);
     public record Request(
         String strategyId,
         String orsId,
@@ -67,7 +64,7 @@ public class StrategyOrderService {
     private final ReconciliationGateService reconciliationGate;
     private final IndicatorGateService indicatorGate;
     private final AccountAccessService accountAccess;
-    private final RiskThresholdMapper riskThresholdMapper;
+    private final BrokerTestMonitor brokerTest;
     private final boolean requireAccountLimits;
 
     public StrategyOrderService(StrategyOrderMapper mapper,
@@ -83,7 +80,7 @@ public class StrategyOrderService {
                                 ReconciliationGateService reconciliationGate,
                                 IndicatorGateService indicatorGate,
                                 AccountAccessService accountAccess,
-                                RiskThresholdMapper riskThresholdMapper,
+                                BrokerTestMonitor brokerTest,
                                 @org.springframework.beans.factory.annotation.Value(
                                     "${qf.risk.require-account-limits:true}")
                                 boolean requireAccountLimits) {
@@ -100,7 +97,7 @@ public class StrategyOrderService {
         this.reconciliationGate = reconciliationGate;
         this.indicatorGate = indicatorGate;
         this.accountAccess = accountAccess;
-        this.riskThresholdMapper = riskThresholdMapper;
+        this.brokerTest = brokerTest;
         this.requireAccountLimits = requireAccountLimits;
     }
 
@@ -327,13 +324,8 @@ public class StrategyOrderService {
         Map<String, Object> duplicate = mapper.findDuplicateOrder(
             request.strategyId(), request.instrumentId(), side, request.price());
         if (duplicate != null) {
-            try {
-                riskThresholdMapper.insertEvent("DUPLICATE_ORDER_COUNT", request.strategyId(),
-                    request.instrumentId(), side, request.price(),
-                    ((Number) duplicate.get("client_order_id")).longValue());
-            } catch (RuntimeException ex) {
-                LOG.warn("[risk-threshold] duplicate event not recorded: {}", ex.getMessage());
-            }
+            brokerTest.duplicateOrder(accountId, request.strategyId(), request.instrumentId(), side,
+                request.price(), ((Number) duplicate.get("client_order_id")).longValue());
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("clientOrderId", duplicate.get("client_order_id"));
             out.put("strategyId", request.strategyId());

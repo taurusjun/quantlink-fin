@@ -17,7 +17,7 @@ for name in \
   option-fill-iv \
   t064-option-panel-center t065-instrument-tick-required \
   t066-trade-id-per-day t067-strategy-leg-controls t068-option-centre-adjustments \
-  t069-audit-hash-escapes t070-strategy-chain-pnl t071-risk-thresholds; do
+  t069-audit-hash-escapes t070-strategy-chain-pnl t071-broker-test; do
   psql -q -v ON_ERROR_STOP=1 "$@" -d "$DB" \
     -f "$ROOT/tools/db/migrate-$name.sql" >/dev/null
 done
