@@ -207,7 +207,6 @@ final class OptionQuotingStrategy {
             return;
         }
         if (quote == null || !manager.inPool(term.strike())) return;
-        if (nowMs - quote.atMs() > manager.config().maxQuoteAgeMs()) return;
         int qty = manager.engine().entryQty(this);
         if (qty <= 0) return;
         double price = side > 0 ? quote.ask() : quote.bid();
