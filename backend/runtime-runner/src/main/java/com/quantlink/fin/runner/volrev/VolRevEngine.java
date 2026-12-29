@@ -145,7 +145,9 @@ final class VolRevEngine {
         final OptionQuotingStrategy.Lot lot;
         final double entryIv;
         int filled;
+        int reportedFilled;
         int terminalFilled = -1;
+        final Set<String> trades = new HashSet<>();
 
         Pending(long id, Kind kind, OptionManager manager, OptionQuotingStrategy leg, String code, int side,
                 int qty, String offset, OptionQuotingStrategy.Lot lot, double entryIv) {
@@ -172,6 +174,8 @@ final class VolRevEngine {
     private final Map<String, OptionManager> byInstrument = new HashMap<>();
     private final Set<String> unknown = new HashSet<>();
     private final Map<Long, Pending> pending = new HashMap<>();
+    // Single writer. One entry per leg; all three limits read the same outstanding remainder.
+    private final Map<OptionQuotingStrategy, Integer> reserved = new HashMap<>();
     private long nextLotId = 1;
     /** The controls in force (docs/architecture/33 §3) and the contracts the last revision could not take. */
     private LegControl.Controls controls = LegControl.Controls.NONE;
@@ -188,18 +192,16 @@ final class VolRevEngine {
         this.clock = clock;
         this.orders = orders;
         this.alerts = alerts;
-        Map<String, VolRevConfig.Mode> modes = new HashMap<>();
-        for (VolRevConfig.Chain chain : config.chains()) modes.put(chain.underlying(), chain.mode());
         for (ChainSpec spec : specs) {
-            OptionManager manager = new OptionManager(this, spec,
-                modes.getOrDefault(spec.underlying(), VolRevConfig.Mode.ACTIVE));
+            OptionManager manager = new OptionManager(this, spec, VolRevConfig.Mode.ACTIVE);
             managers.put(spec.underlying(), manager);
             byInstrument.put(spec.underlying(), manager);
         }
+        setConfig(config);
     }
 
     /** The manager of an instrument: its futures, or an option whose id names the futures and a strike. */
-    private OptionManager managerOf(String instrumentId) {
+    OptionManager managerOf(String instrumentId) {
         OptionManager known = byInstrument.get(instrumentId);
         if (known != null || unknown.contains(instrumentId)) return known;
         for (OptionManager manager : managers.values()) {
@@ -231,7 +233,10 @@ final class VolRevEngine {
         this.config = next;
         for (VolRevConfig.Chain chain : next.chains()) {
             OptionManager known = managers.get(chain.underlying());
-            if (known != null) known.mode = chain.mode();
+            if (known != null) {
+                known.mode = chain.mode();
+                known.maxLots = chain.maxLots();
+            }
         }
     }
 
@@ -322,7 +327,7 @@ final class VolRevEngine {
         return owner == null ? Double.NaN : owner.fillIv(instrument, price, atMs);
     }
 
-    void onTrade(long clientOrderId, String instrumentId, Side side, double price, int qty, double fee) {
+    void onTrade(long clientOrderId, String tradeId, String instrumentId, Side side, double price, int qty, double fee) {
         Pending order = pending.get(clientOrderId);
         if (order == null) {
             alerts.alert("VOLREV_UNKNOWN_FILL", instrumentId, "fill of an order this strategy does not track: id="
@@ -330,12 +335,21 @@ final class VolRevEngine {
             return;
         }
         OptionManager manager = order.manager;
-        int fill = Math.min(qty, order.qty - order.filled);
-        if (fill <= 0) return;
+        if (order.trades.contains(tradeId)) return;
+        if (!order.code.equals(instrumentId) || side != (order.side > 0 ? Side.BUY : Side.SELL)
+            || qty <= 0 || qty > order.qty - order.filled) {
+            alerts.alert("VOLREV_INVALID_FILL", instrumentId, "invalid fill for order " + clientOrderId);
+            return;
+        }
+        order.trades.add(tradeId);
+        int fill = qty;
         order.filled += fill;
         manager.addFee(fee);
         switch (order.kind) {
-            case ENTRY -> order.leg.applyEntry(order, price, fill);
+            case ENTRY -> {
+                order.leg.applyEntry(order, price, fill);
+                reserved.put(order.leg, order.qty - order.filled);
+            }
             case EXIT -> order.leg.applyExit(order, price, fill);
             case HEDGE -> manager.hedger.applyFill(order.side, price, fill);
         }
@@ -343,10 +357,16 @@ final class VolRevEngine {
         if (manager.live(nowMs)) manager.hedger.hedge(nowMs);
     }
 
-    void onOrderStatus(long clientOrderId, String status, int filledQty) {
+    void onOrderStatus(long clientOrderId, String status, int filledQty, String reason) {
+        // A rejected cancellation leaves the original order live.
+        if (reason != null && reason.startsWith("CANCEL_FAILED:")) return;
         Pending order = pending.get(clientOrderId);
-        if (order == null || !terminal(status)) return;
-        order.terminalFilled = Math.max(0, filledQty);
+        if (order == null || order.terminalFilled >= 0) return;
+        // A late NEW or a stale cancellation must not erase previously reported fills.
+        if (filledQty < Math.max(order.filled, order.reportedFilled) || filledQty > order.qty) return;
+        order.reportedFilled = filledQty;
+        if (!terminal(status) || ("FILLED".equals(status) && filledQty != order.qty)) return;
+        order.terminalFilled = filledQty;
         finishIfDone(order);
     }
 
@@ -512,22 +532,31 @@ final class VolRevEngine {
 
     /**
      * Entry size for a sub-strategy: one entry in flight per contract, within the
-     * per-contract and the strategy-wide lot limits (lots held plus entries in flight).
+     * contract, chain and strategy limits (lots held plus entries in flight).
      */
     int entryQty(OptionQuotingStrategy leg) {
-        if (leg.pendingEntry != 0) return 0;
+        if (entryPending(leg)) return 0;
         Integer lotQty = leg.control.lotQty();
         return Math.min(lotQty != null ? lotQty : config.lotQty(), entryRoom(leg));
     }
 
-    /** Lots the contract may still add: its own limit (the control's, else the version's) and the strategy's. */
+    boolean entryPending(OptionQuotingStrategy leg) {
+        return reserved.containsKey(leg);
+    }
+
+    /** Open fills transfer reserved lots to gross holdings. Exits free room only when filled. */
     int entryRoom(OptionQuotingStrategy leg) {
-        int total = 0;
+        long total = 0;
+        long chain = leg.manager.heldLots();
         for (OptionManager manager : managers.values()) total += manager.heldLots();
-        for (Pending order : pending.values()) if (order.kind == Kind.ENTRY) total += order.qty - order.filled;
+        for (var entry : reserved.entrySet()) {
+            total += entry.getValue();
+            if (entry.getKey().manager == leg.manager) chain += entry.getValue();
+        }
         Integer maxLots = leg.control.maxLots();
         int perContract = maxLots != null ? maxLots : config.maxLotsPerContract();
-        return Math.min(perContract - leg.lotQty(), config.maxLotsTotal() - total);
+        long own = (long) perContract - leg.lotQty() - reserved.getOrDefault(leg, 0);
+        return (int) Math.max(0, Math.min(own, Math.min(leg.manager.maxLots - chain, config.maxLotsTotal() - total)));
     }
 
     /**
@@ -544,12 +573,20 @@ final class VolRevEngine {
               String offset, double price, OptionQuotingStrategy.Lot lot, double iv) {
         Side orderSide = side > 0 ? Side.BUY : Side.SELL;
         double aligned = orders.alignPrice(code, orderSide, price);
+        if (kind == Kind.ENTRY) {
+            if (qty <= 0 || qty > entryQty(leg)) return 0;
+            reserved.put(leg, qty);
+        }
         try {
             long id = orders.submit(new OrderIntent(strategyId, code, orderSide, aligned, qty, false,
                 TimeInForce.FAK, offset));
-            pending.put(id, new Pending(id, kind, manager, leg, code, side, qty, offset, lot, iv));
+            if (id <= 0) throw new IllegalStateException("gateway returned no order id");
+            if (pending.putIfAbsent(id, new Pending(id, kind, manager, leg, code, side, qty, offset, lot, iv)) != null) {
+                throw new IllegalStateException("gateway reused in-flight order " + id);
+            }
             return id;
         } catch (Exception ex) {
+            if (kind == Kind.ENTRY) reserved.remove(leg);
             alerts.alert("VOLREV_ORDER_REJECTED", code, kind + " " + orderSide + " " + qty + "@" + aligned
                 + " " + offset + " rejected: " + ex.getMessage());
             return 0;
@@ -557,12 +594,12 @@ final class VolRevEngine {
     }
 
     private void finishIfDone(Pending order) {
-        if (order.terminalFilled < 0 || order.filled < order.terminalFilled) return;
+        if (order.terminalFilled != order.filled) return;
         pending.remove(order.id);
         switch (order.kind) {
             case ENTRY -> {
                 OptionQuotingStrategy leg = order.leg;
-                if (leg.pendingEntry == order.id) leg.pendingEntry = 0;
+                reserved.remove(leg);
                 if (order.filled < order.qty) leg.retrySide = order.side;
             }
             case EXIT -> {

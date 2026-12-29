@@ -88,9 +88,10 @@ final class CrossMatcher implements VolRevEngine.Orders {
         while ((event = events.poll()) != null) {
             if (event.fill() != null) {
                 Fill fill = event.fill();
-                engine.onTrade(event.orderId(), fill.instrumentId(), fill.side(), fill.price(), fill.qty(), fill.fee());
+                engine.onTrade(event.orderId(), Long.toString(event.orderId()), fill.instrumentId(),
+                    fill.side(), fill.price(), fill.qty(), fill.fee());
             } else {
-                engine.onOrderStatus(event.orderId(), event.status(), event.filled());
+                engine.onOrderStatus(event.orderId(), event.status(), event.filled(), "");
             }
         }
     }

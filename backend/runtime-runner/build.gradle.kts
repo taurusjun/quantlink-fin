@@ -25,6 +25,8 @@ dependencies {
     implementation("org.mybatis:mybatis:3.5.19")
     runtimeOnly("org.postgresql:postgresql:42.7.4")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation(project(":backend:sim-venue"))
+    testImplementation(project(":backend:sim-exchange"))
 }
 
 tasks.test {

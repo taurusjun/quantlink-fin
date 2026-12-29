@@ -26,6 +26,7 @@ final class OptionManager {
     private final VolRevEngine engine;
     private final VolRevEngine.ChainSpec spec;
     VolRevConfig.Mode mode;
+    int maxLots;
     /** Option sub-strategies, discovered from the feed: the instrument master need not list them all. */
     private final Map<String, OptionQuotingStrategy> legs = new HashMap<>();
     /** Sub-strategies quoted in the current session, in the order they first quoted. */
@@ -130,7 +131,7 @@ final class OptionManager {
         shown.sort((a, b) -> a.term.strike() != b.term.strike() ? Double.compare(a.term.strike(), b.term.strike())
             : Boolean.compare(b.term.call(), a.term.call()));
         for (OptionQuotingStrategy leg : shown) {
-            boolean pending = leg.pendingEntry != 0;
+            boolean pending = engine.entryPending(leg);
             for (OptionQuotingStrategy.Lot lot : leg.lots) pending |= lot.pendingOrder != 0;
             out.add(new VolRevEngine.LegStatus(leg.code(), spec.underlying(), leg.term.call(), leg.term.strike(),
                 leg.control.mode().name(), leg.netpos(), pending, finite(leg.lastExcessBuy),
