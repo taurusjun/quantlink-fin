@@ -64,7 +64,6 @@ final class OptionQuotingStrategy {
     double robustHs = Double.NaN;
     /** +1 buy / -1 sell: an entry whose FAK came back short, retried on the next tick; 0 none. */
     int retrySide;
-    long pendingEntry;
     final List<Lot> lots = new ArrayList<>();
     /** IV of the latest mid while a lot is held, NaN otherwise: the delta is taken at it. */
     double markIv = Double.NaN;
@@ -212,10 +211,7 @@ final class OptionQuotingStrategy {
         double price = side > 0 ? quote.ask() : quote.bid();
         long id = manager.engine().send(manager, this, VolRevEngine.Kind.ENTRY, code(), side, qty,
             VolRevEngine.offset(netpos(), side), price, null, iv);
-        if (id > 0) {
-            pendingEntry = id;
-            return;
-        }
+        if (id > 0) return;
         // the order never left (local risk refused it, already alerted): the crossing is not used
         // up, so the signal is tried again once the refusal may be cleared, a minute on
         refusedUntilMs = nowMs + REFUSED_RETRY_MS;

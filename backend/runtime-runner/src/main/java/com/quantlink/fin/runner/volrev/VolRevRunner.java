@@ -174,7 +174,8 @@ public final class VolRevRunner {
         aeronGateway.addExecutionListener(new AeronOrderGateway.ExecutionListener() {
             @Override
             public void onOrderUpdate(OrderUpdateEnvelope update) {
-                events.add(() -> engine.onOrderStatus(update.clientOrderId(), update.status(), update.filledQty()));
+                events.add(() -> engine.onOrderStatus(update.clientOrderId(), update.status(), update.filledQty(),
+                    update.reason()));
             }
 
             @Override
@@ -182,7 +183,7 @@ public final class VolRevRunner {
                 Side side = "SELL".equalsIgnoreCase(trade.side()) || "S".equalsIgnoreCase(trade.side())
                     ? Side.SELL : Side.BUY;
                 events.add(() -> {
-                    engine.onTrade(trade.clientOrderId(), trade.instrumentId(), side, trade.price(),
+                    engine.onTrade(trade.clientOrderId(), trade.tradeId(), trade.instrumentId(), side, trade.price(),
                         trade.qty(), trade.fee());
                     double iv = engine.fillIv(trade.instrumentId(), trade.price(), trade.timestampNanos() / 1_000_000L);
                     if (Double.isFinite(iv) && iv > 0)

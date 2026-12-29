@@ -47,12 +47,13 @@ public record VolRevConfig(
     public enum Mode { ACTIVE, HOLD_ONLY }
 
     /** One option chain, keyed by its same-month futures contract. */
-    public record Chain(String underlying, Mode mode) {
+    public record Chain(String underlying, Mode mode, int maxLots) {
         public Chain {
             if (underlying == null || underlying.isBlank()) {
                 throw new IllegalArgumentException("chain underlying is required");
             }
             if (mode == null) mode = Mode.ACTIVE;
+            if (maxLots < 0) throw new IllegalArgumentException("chain maxLots must not be negative");
         }
     }
 
@@ -60,6 +61,7 @@ public record VolRevConfig(
         chains = List.copyOf(chains);
         if (chains.isEmpty()) throw new IllegalArgumentException("volReversion.chains is empty");
         if (lotQty <= 0) throw new IllegalArgumentException("lotQty must be positive");
+        if (maxLotsPerContract < 0 || maxLotsTotal < 0) throw new IllegalArgumentException("negative lot limit");
         if (!(hedgeThreshold > 0)) throw new IllegalArgumentException("hedgeThreshold must be positive");
         if (sampleMs <= 0 || checkEveryMs <= 0) throw new IllegalArgumentException("sampleMs/checkEverySec must be positive");
         if (phaseStartDelayMs < 0) throw new IllegalArgumentException("phaseStartDelaySec must not be negative");
@@ -86,13 +88,15 @@ public record VolRevConfig(
     }
 
     static VolRevConfig fromMap(Map<String, Object> values) {
+        int total = lotLimit(values.getOrDefault("maxLotsTotal", 20));
         List<Chain> chains = new ArrayList<>();
         if (values.get("chains") instanceof List<?> list) {
             for (Object item : list) {
                 if (item instanceof Map<?, ?> chain) {
                     Object mode = chain.get("mode");
                     chains.add(new Chain(String.valueOf(chain.get("underlying")).trim(),
-                        mode == null ? Mode.ACTIVE : Mode.valueOf(String.valueOf(mode).trim().toUpperCase(Locale.ROOT))));
+                        mode == null ? Mode.ACTIVE : Mode.valueOf(String.valueOf(mode).trim().toUpperCase(Locale.ROOT)),
+                        chain.containsKey("maxLots") ? lotLimit(chain.get("maxLots")) : total));
                 }
             }
         }
@@ -111,8 +115,8 @@ public record VolRevConfig(
             num(values, "maxSpreadRel", 0.25),
             num(values, "poolPct", 0.10),
             (int) num(values, "lotQty", 1),
-            (int) num(values, "maxLotsPerContract", 1),
-            (int) num(values, "maxLotsTotal", 20),
+            lotLimit(values.getOrDefault("maxLotsPerContract", 1)),
+            total,
             (int) num(values, "noOpenDays", 2),
             num(values, "hsNeighborhood", 0.10),
             num(values, "hedgeThreshold", 0.8),
@@ -123,7 +127,15 @@ public record VolRevConfig(
             (long) (num(values, "centreStaleExitSec", 600) * 1000));
     }
 
-    /** The chain list as a comparable key: a change needs a restart. */
+    private static int lotLimit(Object value) {
+        try {
+            return new java.math.BigDecimal(String.valueOf(value).trim()).intValueExact();
+        } catch (NumberFormatException | ArithmeticException ex) {
+            throw new IllegalArgumentException("lot limit must be an integer: " + value, ex);
+        }
+    }
+
+    /** Limits are live parameters, not part of the chain identity. */
     String chainsKey() {
         StringBuilder key = new StringBuilder();
         for (Chain chain : chains) key.append(chain.underlying()).append('=').append(chain.mode()).append(';');

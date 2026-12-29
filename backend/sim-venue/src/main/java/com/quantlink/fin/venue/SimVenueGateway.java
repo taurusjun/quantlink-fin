@@ -318,9 +318,7 @@ public final class SimVenueGateway implements AutoCloseable {
         for (SimExchange.SimResult result : results) {
             remember(result.update());
             DeployCtx ctx = ctx(result.update().clientOrderId());
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0,
-                config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
-                ctx.generation(), ctx.orderEpoch(), ctx.routeId()));
+            publishUpdate(result.update());
             for (SimFill fill : result.fills()) {
                 publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0,
                     config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
@@ -346,7 +344,7 @@ public final class SimVenueGateway implements AutoCloseable {
         SimOrderUpdate duplicate = recentUpdates.get(request.clientOrderId());
         if (duplicate != null) {
             duplicateOrders++;
-            publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(duplicate, updateSequence.incrementAndGet(), buffer, 0));
+            publishUpdate(duplicate);
             return;
         }
         SimOrderRequest order;
@@ -376,18 +374,31 @@ public final class SimVenueGateway implements AutoCloseable {
         recordMatchLatency(matchStart);
         if (result.update().status() == SimOrderStatus.REJECTED) ordersRejected++;
         tradesFilled += result.fills().size();
-        remember(result.update());
         DeployCtx ctx = ctx(result.update().clientOrderId());
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(result.update(), updateSequence.incrementAndGet(), buffer, 0,
-            config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
-            ctx.generation(), ctx.orderEpoch(), ctx.routeId()));
+        publishUpdate(result.update());
         for (SimFill fill : result.fills()) {
             publish(trades, buffer, SimOrderCodec.encodeTrade(fill, buffer, 0,
                 config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
                 ctx.generation(), ctx.orderEpoch(), ctx.routeId()));
         }
+        SimOrderUpdate last = result.update();
+        // A FAK never rests. Report its canceled remainder even if some levels traded.
+        if (order.timeInForce() == SimTimeInForce.FAK && last.status() == SimOrderStatus.PARTIAL) {
+            last = new SimOrderUpdate(last.clientOrderId(), last.instrumentId(), last.side(),
+                SimOrderStatus.CANCELED, last.filledQty(), last.remainingQty(), last.avgPrice(),
+                last.reason(), last.requestId(), last.strategyKey());
+            publishUpdate(last);
+        }
+        remember(last);
         lastEventAt = System.currentTimeMillis();
         persist();
+    }
+
+    private void publishUpdate(SimOrderUpdate update) {
+        DeployCtx ctx = ctx(update.clientOrderId());
+        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, updateSequence.incrementAndGet(), buffer, 0,
+            config.accountId(), config.venueId(), ctx.environment(), ctx.deploymentId(),
+            ctx.generation(), ctx.orderEpoch(), ctx.routeId()));
     }
 
     private DeployCtx ctx(long clientOrderId) {
@@ -405,8 +416,12 @@ public final class SimVenueGateway implements AutoCloseable {
             return;
         }
         SimOrderUpdate update = exchange.cancel(request.clientOrderId());
+        if (update.status() == SimOrderStatus.REJECTED) {
+            rejectCancel(request, update.reason());
+            return;
+        }
         remember(update);
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(update, updateSequence.incrementAndGet(), buffer, 0));
+        publishUpdate(update);
         lastEventAt = System.currentTimeMillis();
         persist();
     }
@@ -415,9 +430,8 @@ public final class SimVenueGateway implements AutoCloseable {
         ordersRejected++;
         SimOrderUpdate rejected = new SimOrderUpdate(request.clientOrderId(), "",
             SimSide.BUY, SimOrderStatus.REJECTED, 0, 0, 0.0,
-            reason, request.requestId(), "");
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected,
-            updateSequence.incrementAndGet(), buffer, 0));
+            "CANCEL_FAILED:" + reason, request.requestId(), "");
+        publishUpdate(rejected);
     }
 
     private void reject(OrderRequestV2Decoder request, String reason) {
@@ -426,7 +440,7 @@ public final class SimVenueGateway implements AutoCloseable {
             request.side() == com.quantlink.fin.sbe.Side.BUY ? SimSide.BUY : SimSide.SELL,
             SimOrderStatus.REJECTED, 0, request.qty(), 0.0, reason,
             request.requestId(), request.strategyKey());
-        publish(orderUpdates, buffer, SimOrderCodec.encodeUpdate(rejected, updateSequence.incrementAndGet(), buffer, 0));
+        publishUpdate(rejected);
     }
 
     private boolean allowed(String account, String targetAgent, long fencingToken) {
