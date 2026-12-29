@@ -31,7 +31,7 @@ json_put() {
   curl -sk -u "$AUTH" -H 'Content-Type: application/json; charset=utf-8' -X PUT "$API$1" --data-binary @/tmp/qf_payload.json
 }
 order() { # order <side B|S> <price> <qty> <offset>
-  json_post /api/v1/manual/orders "{\"accountId\":\"$ACC\",\"instrumentId\":\"$INS\",\"side\":\"$1\",\"price\":$2,\"qty\":$3,\"confirm\":true,\"exchange\":\"SHENGLI\",\"offset\":\"$4\",\"orderType\":\"LIMIT\"}"
+  json_post /api/v1/manual/orders "{\"accountId\":\"$ACC\",\"instrumentId\":\"$INS\",\"side\":\"$1\",\"price\":$2,\"qty\":$3,\"confirm\":true,\"exchange\":\"SIMSHENGLI\",\"offset\":\"$4\",\"orderType\":\"LIMIT\"}"
   echo
 }
 
