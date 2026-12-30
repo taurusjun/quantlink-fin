@@ -1,0 +1,208 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "委托回报的流程",
+  "locale": "zh-CN",
+  "output": "status.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "backend": {
+     "label": "处理步骤"
+    },
+    "security": {
+     "label": "暂不释放"
+    },
+    "external": {
+     "label": "Aeron 流"
+    },
+    "messagebus": {
+     "label": "事件队列"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "recv",
+   "label": "接收与后续"
+  },
+  {
+   "id": "strat",
+   "label": "策略线程"
+  },
+  {
+   "id": "EX",
+   "label": "未释放在途",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "s_recv",
+  "s_queue",
+  "s_match",
+  "s_final",
+  "s_equal",
+  "s_free",
+  "s_retry"
+ ],
+ "nodes": [
+  {
+   "id": "s_recv",
+   "lane": "recv",
+   "col": 0,
+   "type": "external",
+   "icon": "download",
+   "label": "网关收到回报",
+   "sublabel": "更新订单表"
+  },
+  {
+   "id": "s_queue",
+   "lane": "recv",
+   "col": 1,
+   "type": "messagebus",
+   "icon": "queue",
+   "label": "事件队列",
+   "sublabel": "与行情同队"
+  },
+  {
+   "id": "s_match",
+   "lane": "strat",
+   "col": 1,
+   "type": "backend",
+   "icon": "search",
+   "label": "按编号找订单",
+   "sublabel": "核对累计数量"
+  },
+  {
+   "id": "s_final",
+   "lane": "strat",
+   "col": 2,
+   "type": "backend",
+   "icon": "filter",
+   "label": "是否终态",
+   "sublabel": "全成、已撤等"
+  },
+  {
+   "id": "s_equal",
+   "lane": "strat",
+   "col": 3,
+   "type": "backend",
+   "icon": "eye",
+   "label": "核对成交量",
+   "sublabel": "与已记成交比较"
+  },
+  {
+   "id": "s_free",
+   "lane": "strat",
+   "col": 4,
+   "type": "backend",
+   "icon": "key",
+   "label": "释放在途订单",
+   "sublabel": "退回未用预占"
+  },
+  {
+   "id": "s_retry",
+   "lane": "recv",
+   "col": 4,
+   "type": "backend",
+   "icon": "sync",
+   "label": "等下一笔行情",
+   "sublabel": "再重新判断"
+  },
+  {
+   "id": "s_ignore",
+   "lane": "EX",
+   "col": 1,
+   "type": "security",
+   "icon": "stop",
+   "label": "忽略",
+   "sublabel": "如撤单失败",
+   "detail": "撤单失败表示原单仍有效；累计数量倒退的回报也忽略；找不到编号的回报同样忽略。"
+  },
+  {
+   "id": "s_wait",
+   "lane": "EX",
+   "col": 2,
+   "type": "security",
+   "icon": "waiting",
+   "label": "继续等待",
+   "sublabel": "额度仍占用"
+  },
+  {
+   "id": "s_waitfill",
+   "lane": "EX",
+   "col": 3,
+   "type": "security",
+   "icon": "waiting",
+   "label": "等成交明细",
+   "sublabel": "收齐后再释放"
+  }
+ ],
+ "edges": [
+  {
+   "id": "s_recv-s_queue",
+   "from": "s_recv",
+   "to": "s_queue",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s_queue-s_match",
+   "from": "s_queue",
+   "to": "s_match",
+   "label": "轮到处理",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s_match-s_final",
+   "from": "s_match",
+   "to": "s_final",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s_final-s_equal",
+   "from": "s_final",
+   "to": "s_equal",
+   "label": "是",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s_equal-s_free",
+   "from": "s_equal",
+   "to": "s_free",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s_free-s_retry",
+   "from": "s_free",
+   "to": "s_retry",
+   "label": "未全成",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s_match-s_ignore",
+   "from": "s_match",
+   "to": "s_ignore",
+   "label": "无效",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "s_final-s_wait",
+   "from": "s_final",
+   "to": "s_wait",
+   "label": "否",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "s_equal-s_waitfill",
+   "from": "s_equal",
+   "to": "s_waitfill",
+   "label": "不一致",
+   "variant": "security",
+   "role": "error"
+  }
+ ]
+}

@@ -1,0 +1,229 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "每秒一次的整链评估",
+  "locale": "zh-CN",
+  "output": "scan.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "backend": {
+     "label": "处理步骤"
+    },
+    "security": {
+     "label": "不发单的分支"
+    },
+    "external": {
+     "label": "Aeron 流"
+    },
+    "messagebus": {
+     "label": "事件队列"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "all",
+   "label": "整条链"
+  },
+  {
+   "id": "one",
+   "label": "逐个子策略"
+  },
+  {
+   "id": "EX",
+   "label": "本轮不发单",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "due",
+  "ready",
+  "iv",
+  "cross",
+  "room",
+  "gate",
+  "sent"
+ ],
+ "nodes": [
+  {
+   "id": "due",
+   "lane": "all",
+   "col": 0,
+   "type": "messagebus",
+   "icon": "clock",
+   "label": "队列取空",
+   "sublabel": "距上次满 1 秒"
+  },
+  {
+   "id": "ready",
+   "lane": "all",
+   "col": 1,
+   "type": "backend",
+   "icon": "filter",
+   "label": "检查前提",
+   "sublabel": "中枢和期货价",
+   "detail": "当天已收到至少 30 笔行情；中枢帧属于当前交易日，且 180 秒内收到过；期货双边报价不超过 60 秒。"
+  },
+  {
+   "id": "iv",
+   "lane": "all",
+   "col": 2,
+   "type": "backend",
+   "icon": "tool",
+   "label": "算波动率",
+   "sublabel": "40 个合约一起",
+   "detail": "报价不全、价差过宽或行权价过远的合约，这一轮不参与。"
+  },
+  {
+   "id": "cross",
+   "lane": "one",
+   "col": 2,
+   "type": "backend",
+   "icon": "eye",
+   "label": "判断信号",
+   "sublabel": "偏离超过带宽",
+   "detail": "还要求是首次穿越。开盘后 60 秒内不判断信号。"
+  },
+  {
+   "id": "room",
+   "lane": "one",
+   "col": 3,
+   "type": "backend",
+   "icon": "lock",
+   "label": "预占额度",
+   "sublabel": "腿、链、策略",
+   "detail": "同时检查启停模式、报价池和是否允许开仓。"
+  },
+  {
+   "id": "gate",
+   "lane": "one",
+   "col": 4,
+   "type": "backend",
+   "icon": "gateway",
+   "label": "网关风控",
+   "sublabel": "通过才写入 Aeron"
+  },
+  {
+   "id": "sent",
+   "lane": "all",
+   "col": 4,
+   "type": "external",
+   "icon": "upload",
+   "label": "报单流",
+   "sublabel": "不等回报"
+  },
+  {
+   "id": "skip",
+   "lane": "EX",
+   "col": 1,
+   "type": "security",
+   "icon": "stop",
+   "label": "本轮跳过",
+   "sublabel": "下一秒再评估"
+  },
+  {
+   "id": "nosig",
+   "lane": "EX",
+   "col": 2,
+   "type": "security",
+   "icon": "neutral",
+   "label": "不发单",
+   "sublabel": "看下一个合约"
+  },
+  {
+   "id": "full",
+   "lane": "EX",
+   "col": 3,
+   "type": "security",
+   "icon": "stop",
+   "label": "不开仓",
+   "sublabel": "看下一个合约"
+  },
+  {
+   "id": "refuse",
+   "lane": "EX",
+   "col": 4,
+   "type": "security",
+   "icon": "failure",
+   "label": "网关拒绝",
+   "sublabel": "退回预占",
+   "detail": "信号保留，60 秒后可再次尝试开仓。"
+  }
+ ],
+ "edges": [
+  {
+   "id": "due-ready",
+   "from": "due",
+   "to": "ready",
+   "variant": "emphasis"
+  },
+  {
+   "id": "ready-iv",
+   "from": "ready",
+   "to": "iv",
+   "variant": "emphasis"
+  },
+  {
+   "id": "cross-room",
+   "from": "cross",
+   "to": "room",
+   "label": "有信号",
+   "variant": "emphasis"
+  },
+  {
+   "id": "room-gate",
+   "from": "room",
+   "to": "gate",
+   "variant": "emphasis"
+  },
+  {
+   "id": "gate-sent",
+   "from": "gate",
+   "to": "sent",
+   "label": "通过",
+   "variant": "emphasis"
+  },
+  {
+   "id": "ready-skip",
+   "from": "ready",
+   "to": "skip",
+   "label": "不满足",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "cross-nosig",
+   "from": "cross",
+   "to": "nosig",
+   "label": "无信号",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "room-full",
+   "from": "room",
+   "to": "full",
+   "label": "不允许",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "gate-refuse",
+   "from": "gate",
+   "to": "refuse",
+   "label": "拒绝",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "iv-cross",
+   "from": "iv",
+   "to": "cross",
+   "variant": "emphasis",
+   "label": "逐个判断"
+  }
+ ]
+}

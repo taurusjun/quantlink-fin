@@ -1,0 +1,211 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "成交的流程",
+  "locale": "zh-CN",
+  "output": "trade.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "backend": {
+     "label": "处理步骤"
+    },
+    "security": {
+     "label": "未入账或不对冲"
+    },
+    "external": {
+     "label": "Aeron 流"
+    },
+    "messagebus": {
+     "label": "事件队列"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "recv",
+   "label": "接收与后续"
+  },
+  {
+   "id": "strat",
+   "label": "策略线程"
+  },
+  {
+   "id": "EX",
+   "label": "异常",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "t_recv",
+  "t_queue",
+  "t_match",
+  "t_book",
+  "t_done",
+  "t_delta",
+  "t_hedge"
+ ],
+ "nodes": [
+  {
+   "id": "t_recv",
+   "lane": "recv",
+   "col": 0,
+   "type": "external",
+   "icon": "download",
+   "label": "网关收到成交",
+   "sublabel": "按成交编号去重"
+  },
+  {
+   "id": "t_queue",
+   "lane": "recv",
+   "col": 1,
+   "type": "messagebus",
+   "icon": "queue",
+   "label": "事件队列",
+   "sublabel": "和行情一起排队"
+  },
+  {
+   "id": "t_match",
+   "lane": "strat",
+   "col": 1,
+   "type": "backend",
+   "icon": "search",
+   "label": "按编号找订单",
+   "sublabel": "核对合约、方向、数量"
+  },
+  {
+   "id": "t_book",
+   "lane": "strat",
+   "col": 2,
+   "type": "backend",
+   "icon": "edit",
+   "label": "更新持仓和费用",
+   "sublabel": "记到原来的子策略",
+   "detail": "开仓：预占转为持仓。平仓：减少持仓并记已实现盈亏。对冲：更新期货持仓。"
+  },
+  {
+   "id": "t_done",
+   "lane": "strat",
+   "col": 3,
+   "type": "backend",
+   "icon": "key",
+   "label": "核对在途订单",
+   "sublabel": "数量对齐才释放",
+   "detail": "如果委托终态已先到，且累计数量一致，就在这里释放在途订单；否则继续等待。两种情况都会接着重算 delta。"
+  },
+  {
+   "id": "t_delta",
+   "lane": "strat",
+   "col": 4,
+   "type": "backend",
+   "icon": "chart",
+   "label": "重算组合 delta",
+   "sublabel": "全部持仓加期货"
+  },
+  {
+   "id": "t_hedge",
+   "lane": "recv",
+   "col": 4,
+   "type": "external",
+   "icon": "upload",
+   "label": "期货对冲单",
+   "sublabel": "经网关写入报单流",
+   "detail": "还要求处于可交易时段、期货报价有效，并且没有在途对冲单。"
+  },
+  {
+   "id": "t_dup",
+   "lane": "EX",
+   "col": 0,
+   "type": "security",
+   "icon": "stop",
+   "label": "丢弃",
+   "sublabel": "已处理过的成交"
+  },
+  {
+   "id": "t_alert",
+   "lane": "EX",
+   "col": 1,
+   "type": "security",
+   "icon": "bell",
+   "label": "告警，不入账",
+   "sublabel": "编号未知或数据不符"
+  },
+  {
+   "id": "t_flat",
+   "lane": "EX",
+   "col": 4,
+   "type": "security",
+   "icon": "neutral",
+   "label": "不对冲",
+   "sublabel": "结束"
+  }
+ ],
+ "edges": [
+  {
+   "id": "t_recv-t_queue",
+   "from": "t_recv",
+   "to": "t_queue",
+   "label": "新成交",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t_queue-t_match",
+   "from": "t_queue",
+   "to": "t_match",
+   "label": "轮到处理",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t_match-t_book",
+   "from": "t_match",
+   "to": "t_book",
+   "label": "相符",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t_book-t_done",
+   "from": "t_book",
+   "to": "t_done",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t_done-t_delta",
+   "from": "t_done",
+   "to": "t_delta",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t_delta-t_hedge",
+   "from": "t_delta",
+   "to": "t_hedge",
+   "label": "超过 0.8 手",
+   "variant": "emphasis"
+  },
+  {
+   "id": "t_recv-t_dup",
+   "from": "t_recv",
+   "to": "t_dup",
+   "label": "重复",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "t_match-t_alert",
+   "from": "t_match",
+   "to": "t_alert",
+   "label": "不符",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "t_delta-t_flat",
+   "from": "t_delta",
+   "to": "t_flat",
+   "label": "未超过",
+   "variant": "security",
+   "role": "error"
+  }
+ ]
+}
