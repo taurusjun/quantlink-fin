@@ -1,0 +1,239 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "行情或中枢更新后的开平仓判断",
+  "locale": "zh-CN",
+  "output": "decide.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "external": {
+     "label": "外部输入或 ORS"
+    },
+    "backend": {
+     "label": "策略进程内的步骤"
+    },
+    "security": {
+     "label": "未执行"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "src",
+   "label": "触发来源"
+  },
+  {
+   "id": "leg",
+   "label": "子策略判断"
+  },
+  {
+   "id": "out",
+   "label": "报单"
+  },
+  {
+   "id": "EX",
+   "label": "异常",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "opt",
+  "calc",
+  "guard",
+  "exit",
+  "entry",
+  "open",
+  "ors"
+ ],
+ "nodes": [
+  {
+   "id": "opt",
+   "lane": "src",
+   "col": 0,
+   "type": "external",
+   "icon": "chart",
+   "label": "期权行情",
+   "sublabel": "只触发本合约"
+  },
+  {
+   "id": "cen",
+   "lane": "src",
+   "col": 1,
+   "type": "external",
+   "icon": "sync",
+   "label": "中枢或期货更新",
+   "sublabel": "触发整条链",
+   "detail": "中枢服务每分钟发布一次中枢和带宽。"
+  },
+  {
+   "id": "calc",
+   "lane": "leg",
+   "col": 0,
+   "type": "backend",
+   "icon": "brain",
+   "label": "重算偏离",
+   "sublabel": "IV 对中枢带宽",
+   "detail": "用最新期货中价反解买价和卖价的隐含波动率，再和该行权价的中枢、带宽比较。"
+  },
+  {
+   "id": "guard",
+   "lane": "leg",
+   "col": 1,
+   "type": "backend",
+   "icon": "lock",
+   "label": "能否判断",
+   "sublabel": "中枢时效、在途单",
+   "detail": "同一合约有在途单时不发新单。中枢超过 3 分钟没到停开仓，超过 10 分钟停平仓判断。"
+  },
+  {
+   "id": "exit",
+   "lane": "leg",
+   "col": 2,
+   "type": "backend",
+   "icon": "decision",
+   "label": "先查平仓",
+   "sublabel": "空仓跳过",
+   "detail": "多头看 bid IV 是否回到中枢，空头看 ask IV 是否回到中枢。"
+  },
+  {
+   "id": "entry",
+   "lane": "leg",
+   "col": 3,
+   "type": "backend",
+   "icon": "filter",
+   "label": "再查开仓",
+   "sublabel": "首次超过带宽",
+   "detail": "ask IV 低于中枢减带宽则买开，bid IV 高于中枢加带宽则卖开，还要超过最小超额。"
+  },
+  {
+   "id": "idle",
+   "lane": "leg",
+   "col": 4,
+   "type": "backend",
+   "icon": "neutral",
+   "label": "不发单",
+   "sublabel": "等下一次触发"
+  },
+  {
+   "id": "open",
+   "lane": "out",
+   "col": 3,
+   "type": "backend",
+   "icon": "edit",
+   "label": "风控后发 FAK",
+   "sublabel": "开仓先占额度",
+   "detail": "平仓和开仓都用对手价。平仓发出后标记在途，防止重复平；开仓先占住额度再发。"
+  },
+  {
+   "id": "ors",
+   "lane": "out",
+   "col": 4,
+   "type": "external",
+   "icon": "server",
+   "label": "ORS",
+   "sublabel": "经 Aeron 送柜台"
+  },
+  {
+   "id": "skip",
+   "lane": "EX",
+   "col": 1,
+   "type": "security",
+   "icon": "stop",
+   "label": "本次不处理",
+   "sublabel": "等下一次触发"
+  },
+  {
+   "id": "rej",
+   "lane": "EX",
+   "col": 3,
+   "type": "security",
+   "icon": "failure",
+   "label": "风控拒单",
+   "sublabel": "告警，释放额度",
+   "detail": "开仓被本地风控拒绝后，60 秒内不重试。"
+  }
+ ],
+ "edges": [
+  {
+   "id": "opt-calc",
+   "from": "opt",
+   "to": "calc",
+   "variant": "emphasis",
+   "label": "换新盘口"
+  },
+  {
+   "id": "cen-calc",
+   "from": "cen",
+   "to": "calc",
+   "variant": "default",
+   "label": "换新值"
+  },
+  {
+   "id": "calc-guard",
+   "from": "calc",
+   "to": "guard",
+   "variant": "emphasis"
+  },
+  {
+   "id": "guard-exit",
+   "from": "guard",
+   "to": "exit",
+   "variant": "emphasis",
+   "label": "可以"
+  },
+  {
+   "id": "exit-entry",
+   "from": "exit",
+   "to": "entry",
+   "variant": "emphasis",
+   "label": "不平仓"
+  },
+  {
+   "id": "exit-open",
+   "from": "exit",
+   "to": "open",
+   "variant": "default",
+   "label": "已回到中枢"
+  },
+  {
+   "id": "entry-open",
+   "from": "entry",
+   "to": "open",
+   "variant": "emphasis",
+   "label": "满足"
+  },
+  {
+   "id": "entry-idle",
+   "from": "entry",
+   "to": "idle",
+   "variant": "default",
+   "label": "不满足"
+  },
+  {
+   "id": "open-ors",
+   "from": "open",
+   "to": "ors",
+   "variant": "emphasis",
+   "label": "通过"
+  },
+  {
+   "id": "guard-skip",
+   "from": "guard",
+   "to": "skip",
+   "variant": "security",
+   "label": "条件不足",
+   "role": "error"
+  },
+  {
+   "id": "open-rej",
+   "from": "open",
+   "to": "rej",
+   "variant": "security",
+   "label": "拒绝",
+   "role": "error"
+  }
+ ]
+}

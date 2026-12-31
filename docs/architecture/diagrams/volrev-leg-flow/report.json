@@ -1,0 +1,193 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "ORS 回报怎么回到子策略",
+  "locale": "zh-CN",
+  "output": "report.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "external": {
+     "label": "Aeron 消息"
+    },
+    "backend": {
+     "label": "策略线程内的步骤"
+    },
+    "security": {
+     "label": "未入账"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "src",
+   "label": "ORS 回报"
+  },
+  {
+   "id": "leg",
+   "label": "原来的子策略"
+  },
+  {
+   "id": "hdg",
+   "label": "期货对冲"
+  },
+  {
+   "id": "EX",
+   "label": "异常",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "trade",
+  "match",
+  "book",
+  "done",
+  "next"
+ ],
+ "nodes": [
+  {
+   "id": "trade",
+   "lane": "src",
+   "col": 1,
+   "type": "external",
+   "icon": "download",
+   "label": "成交",
+   "sublabel": "Aeron 成交流"
+  },
+  {
+   "id": "status",
+   "lane": "src",
+   "col": 3,
+   "type": "external",
+   "icon": "mail",
+   "label": "委托回报",
+   "sublabel": "Aeron 委托回报流",
+   "detail": "部分成交、全部成交、已撤、拒单等。同样按订单号找到原来的子策略。"
+  },
+  {
+   "id": "match",
+   "lane": "leg",
+   "col": 1,
+   "type": "backend",
+   "icon": "search",
+   "label": "找到子策略",
+   "sublabel": "按订单号，核对数量"
+  },
+  {
+   "id": "book",
+   "lane": "leg",
+   "col": 2,
+   "type": "backend",
+   "icon": "edit",
+   "label": "更新持仓",
+   "sublabel": "开仓增加，平仓减少"
+  },
+  {
+   "id": "done",
+   "lane": "leg",
+   "col": 3,
+   "type": "backend",
+   "icon": "key",
+   "label": "核对在途单",
+   "sublabel": "终态与成交数量对齐",
+   "detail": "委托终态和成交谁先到都可以，数量一致才释放在途单和未成交的额度。"
+  },
+  {
+   "id": "next",
+   "lane": "leg",
+   "col": 4,
+   "type": "backend",
+   "icon": "sync",
+   "label": "可以再次判断",
+   "sublabel": "由行情或中枢触发",
+   "detail": "FAK 没成交或只成交一部分时，不立即补单，等下一次触发重新判断。"
+  },
+  {
+   "id": "delta",
+   "lane": "hdg",
+   "col": 2,
+   "type": "backend",
+   "icon": "chart",
+   "label": "重算组合 delta",
+   "sublabel": "全部期权加期货"
+  },
+  {
+   "id": "hedge",
+   "lane": "hdg",
+   "col": 3,
+   "type": "external",
+   "icon": "upload",
+   "label": "发期货对冲单",
+   "sublabel": "同时只有一笔在途"
+  },
+  {
+   "id": "bad",
+   "lane": "EX",
+   "col": 1,
+   "type": "security",
+   "icon": "bell",
+   "label": "告警，不入账",
+   "sublabel": "未知订单或数据不符"
+  }
+ ],
+ "edges": [
+  {
+   "id": "trade-match",
+   "from": "trade",
+   "to": "match",
+   "variant": "emphasis",
+   "label": "进入事件队列"
+  },
+  {
+   "id": "match-book",
+   "from": "match",
+   "to": "book",
+   "variant": "emphasis",
+   "label": "相符"
+  },
+  {
+   "id": "book-done",
+   "from": "book",
+   "to": "done",
+   "variant": "emphasis"
+  },
+  {
+   "id": "done-next",
+   "from": "done",
+   "to": "next",
+   "variant": "emphasis",
+   "label": "对齐后释放"
+  },
+  {
+   "id": "status-done",
+   "from": "status",
+   "to": "done",
+   "variant": "default",
+   "label": "按订单号"
+  },
+  {
+   "id": "book-delta",
+   "from": "book",
+   "to": "delta",
+   "variant": "default",
+   "label": "成交后"
+  },
+  {
+   "id": "delta-hedge",
+   "from": "delta",
+   "to": "hedge",
+   "variant": "default",
+   "label": "超过 0.8 手"
+  },
+  {
+   "id": "match-bad",
+   "from": "match",
+   "to": "bad",
+   "variant": "security",
+   "label": "不符",
+   "role": "error"
+  }
+ ]
+}
