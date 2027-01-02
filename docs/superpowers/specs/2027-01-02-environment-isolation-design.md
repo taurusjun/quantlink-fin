@@ -147,7 +147,7 @@ shadow 和 prod 使用不同主机或容器栈。隔离最强，但需要额外�
 
 ### 已确定的实现选择
 
-- `QF_DEPLOY_ENV` 取 `shadow|prod`；服务入口只接受这两个值，测试代码显式使用 `QF_DEPLOY_ENV=test`（仅测试 profile/测试夹具，生产主类拒绝 `test`）。
+- `QF_DEPLOY_ENV` 取 `shadow|prod`；部署脚本和 systemd unit 只接受这两个值；测试/隔离 E2E 运行可显式使用 `test`，但强制使用临时根目录和 `quantlink_fin_test_*` 数据库，且不允许出现在部署配置中。
 - OS 用户：首版保持同一运行用户 `quantlink`，通过独立环境根目录、745/750 目录权限和启动校验隔离；独立 `quantlink-shadow`/`quantlink-prod` OS 用户作为后续可选加固，不阻塞本次。
 - PostgreSQL：每环境独立角色/密码，shadow 使用 `quantlink_shadow`/`quantlink_fin_shadow`，prod 使用 `quantlink_prod`/`quantlink_fin_prod`；应用启动校验 `QF_PG_USER` 与 `QF_PG_URL` 环境后缀匹配。
 - ClickHouse：每环境独立库和账号（`quantlink_fin_<env>` / `quantlink_<env>`）；当前 190 的 shadow ClickHouse 遥测认定是可丢弃测试数据，直接按新库名重建 schema 并切换，旧 `quantlink_fin` 在切换验证后删除，不做历史遥测迁移。
@@ -163,3 +163,23 @@ shadow 和 prod 使用不同主机或容器栈。隔离最强，但需要额外�
 - ClickHouse 旧库 `quantlink_fin` 迁移需要确认表数据量/重建时间；可先建 `quantlink_fin_shadow` 并切换写入，再删除旧库，避免影响当前 shadow 观测。
 - 当前 190 现有 systemd 名称与 deploy README 的“禁止 systemd”历史说明不一致，迁移时按 190 实际运行单元处理，不改变实际服务管理方式。
 - 本设计不删除现有 shadow；删除动作单独在迁移验证后执行并保留干跑/备份。
+
+## 7. 测试策略（单元 + E2E）
+
+### 7.1 单元/契约测试
+
+- `DeployEnvironmentTest`（Java）：`QF_DEPLOY_ENV` 缺失/非法、shadow/prod 根路径推导、PostgreSQL/ClickHouse/LOG_DIR 后缀校验、跨环境 mismatch 拒绝；测试 profile 使用显式 `test` 临时根目录。
+- `CommonFieldsJsonProvider` / `ctp_log` 测试：JSONL 输出 `deploy_env=shadow|prod`，且日志测试互不污染。
+- `delete-deployment-env` 路径/数据库/unit 目标校验测试：拒绝 prod、拒绝未带环境后缀的路径/库名/unit。
+- 静态扫描测试：生产代码/配置模板中禁止出现共享 flat 默认路径和裸 `quantlink_fin` / `quantlink_fin_shadow` 默认连接串。
+
+### 7.2 E2E 测试（190，独立脚本 `tools/testing/environment_isolation_e2e.py`）
+
+1. **Shadow 布局/活跃链路检查**：扫描 190 活跃 systemd unit、进程 cmdline、环境文件、nginx 配置、cron/脚本；断言所有配置/数据/日志/程序路径位于 shadow 根，PG 库为 `quantlink_fin_shadow`、ClickHouse 库为 `quantlink_fin_shadow`，无平铺路径引用；`/api/v1/health` 200，活跃 agent/ORS 状态正常，日志落在 `/var/log/quantlink-fin/shadow/` 且含 `deploy_env=shadow`。
+2. **启动错配 fail-closed 测试**：用临时端口/临时根目录启动 control-plane 测试实例，分别注入缺失 `QF_DEPLOY_ENV`、`QF_DEPLOY_ENV=shadow` + prod PG/CH 库、shadow 配置 + prod 日志根；断言进程非 0 退出并打印明确校验错误，且不创建/修改任何 prod 资源。
+3. **独立 test E2E 兼容性**：更新后的 `tools/e2e/isolated-db.sh` 以 `QF_DEPLOY_ENV=test`、临时根目录、`quantlink_fin_test_*` 临时 PG/CH 库启动控制面（端口 18082），运行现有只读 smoke；断言不触碰 `/etc|/var|/opt/quantlink-fin/shadow` 或 prod 路径，日志输出 `deploy_env=test`。
+4. **清理脚本保护/干跑 E2E**：创建临时 prod 根哨兵文件和临时沙箱根（`--root-prefix`）；运行 `delete-deployment-env.sh shadow --dry-run`，断言目标清单只包含 shadow 根/库/unit/cron；再对沙箱根执行文件清理，断言 shadow 沙箱删除、prod 哨兵和共享外部 Redis 配置保持不变；对真实 190 只执行 dry-run，不删除正在运行的 shadow。
+5. **反向保护测试**：`delete-deployment-env.sh prod` 默认拒绝；若脚本收到任何不以 `/shadow` 结尾的路径、任何非 `_shadow` 库名、任何非 shadow unit/cron 名，必须在执行任何删除前 abort。
+6. **迁移后 shadow 全链路回归**：迁移到 `<shadow>` 根并改名 unit/cron/nginx 后，执行 `environment_isolation_e2e.py`，并复用现有只读 API/UI smoke（`/api/v1/health`、markets/accounts/positions/agents/ORS inventory）；断言原有业务链路正常且日志/数据全部落在 shadow 根。
+7. **Prod 存在时的删除验收**：未来 prod 部署后，先记录 prod health/数据行数/日志，再在用户批准下执行 shadow 删除；删除后 prod `/api/v1/health`、agent/ORS、cron、nginx、日志和数据库/ClickHouse 数据完全正常，shadow 根/库/unit/cron 全部消失。
+
