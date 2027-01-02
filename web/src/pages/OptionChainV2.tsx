@@ -117,7 +117,7 @@ export default function OptionChainV2() {
   const quotedStrikes = rows.filter((row) => row.callBid != null || row.putBid != null).length
 
   return (
-    <Box>
+    <Box data-testid="option-chain-page">
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
         <Box sx={{ flex: 1 }}>
           <Typography variant="h5">期权链</Typography>
@@ -166,7 +166,7 @@ export default function OptionChainV2() {
             </Typography>
           </CardContent>
           <IvSmile rows={rows} />
-          <DataTable>
+          <DataTable testId="option-chain-table">
             <TableHead>
               <TableRow>
                 <TableCell align="center" colSpan={6}>Call</TableCell>

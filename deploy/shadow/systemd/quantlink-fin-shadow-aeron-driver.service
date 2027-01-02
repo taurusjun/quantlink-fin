@@ -1,0 +1,17 @@
+[Unit]
+Description=quantlink-fin shadow Aeron C media driver
+After=network.target
+
+[Service]
+Type=simple
+User=quantlink
+Group=quantlink
+EnvironmentFile=__CONFIG_ROOT__/deploy.env
+Environment=LD_LIBRARY_PATH=__OPT_ROOT__/aeron-runtime/lib
+ExecStart=__OPT_ROOT__/aeron-runtime/bin/aeronmd -Daeron.dir=__DATA_ROOT__/aeron
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

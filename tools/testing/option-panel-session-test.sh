@@ -1,10 +1,10 @@
 #!/bin/bash
-# Exercises deploy/option-panel-session.sh on Linux with stand-in processes
+# Exercises deploy/shared/option-panel-session.sh on Linux with stand-in processes
 # (their command lines carry the real main classes, as pgrep sees them).
 # Run by CI; needs pgrep (procps).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SESSION="$ROOT/deploy/option-panel-session.sh"
+SESSION="$ROOT/deploy/shared/option-panel-session.sh"
 WORK="$(mktemp -d)"
 PANEL=com.quantlink.fin.runner.panel.OptionPanelMain
 CENTRE=com.quantlink.fin.runner.centre.CentreServiceMain

@@ -871,7 +871,7 @@ export default function StrategyCenter() {
   if (loading && !overview) return <PageSkeleton />
 
   return (
-    <Box>
+    <Box data-testid="strategies-page">
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between"
         alignItems={{ xs: 'stretch', md: 'center' }} spacing={2} sx={{ mb: 2 }}>
         <Box>
@@ -882,7 +882,7 @@ export default function StrategyCenter() {
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
           <Chip size="small" label={`快照 ${formatDateTime(overview?.generatedAt)}`} />
-          <Button size="small" variant="outlined"
+          <Button size="small" variant="outlined" data-testid="create-strategy"
             onClick={() => navigate('/strategy-center/new')}>新建策略</Button>
           <Button size="small" variant="outlined" onClick={openManual}>手工下单</Button>
           <Button size="small" startIcon={<RefreshIcon />} onClick={load}>刷新</Button>
@@ -934,7 +934,7 @@ export default function StrategyCenter() {
         <Divider />
 
         {tab === 0 && (
-          <Table size="small">
+          <Table size="small" data-testid="strategy-table">
             <TableHead>
               <TableRow>
                 <TableCell>策略</TableCell>

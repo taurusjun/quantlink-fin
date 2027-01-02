@@ -32,8 +32,8 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 | `/opt/quantlink-fin/deploy/` | root | cron 调用的脚本（见 §3.3） | `deploy/*.sh` |
 | `/opt/quantlink-fin/bin/` | root | `market_watch.py`、`qf-fee-refresh`、`run-ors-secure` | — |
 | `/opt/quantlink-fin/tools/` | root | 日历、备份、归档等工具 | `tools/` |
-| `/etc/quantlink-fin/control.env` | root:quantlink 0640 | 控制面环境变量 | `deploy/control.env.example` |
-| `/etc/quantlink-fin/panel.env` | root:quantlink 0640 | 中枢服务与面板共用的环境变量 | `deploy/panel.env.example` |
+| `/etc/quantlink-fin/control.env` | root:quantlink 0640 | 控制面环境变量 | `deploy/shadow/env/control.env.example` |
+| `/etc/quantlink-fin/panel.env` | root:quantlink 0640 | 中枢服务与面板共用的环境变量 | `deploy/shadow/env/panel.env.example` |
 | `/etc/quantlink-fin/runtime-agent-{simnow,simnow7x24,guosheng,simvenue}.properties` | quantlink 0600 | RuntimeAgent | `deploy/runtime-agent-*.properties.example` |
 | `/etc/quantlink-fin/sim-venue.env` | root:quantlink 0640 | SimVenue | `deploy/sim-venue.env.example` |
 | `/etc/quantlink-fin/db-backup.env` | root 0600 | 数据库备份 | — |
@@ -47,8 +47,8 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 
 ### 2.1 panel.env（190，Aeron 模式）
 
-完整说明见 `deploy/panel.env.example`。中枢服务（`deploy/run-centre-service.sh`）和面板
-（`deploy/run-option-panel.sh`）读同一个文件。190 用本机 CTP adapter 的 Aeron 流，不配
+完整说明见 `deploy/shadow/env/panel.env.example`。中枢服务（`deploy/shared/run-centre-service.sh`）和面板
+（`deploy/shared/run-option-panel.sh`）读同一个文件。190 用本机 CTP adapter 的 Aeron 流，不配
 `QF_REDIS_*` / `QF_MD_*`。
 
 | 变量 | 190 取值 | 说明 |
@@ -75,7 +75,7 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 
 ### 2.2 control.env（190）
 
-模板 `deploy/control.env.example`。关键项：`QF_PG_URL`（本机库
+模板 `deploy/shadow/env/control.env.example`。关键项：`QF_PG_URL`（本机库
 `quantlink_fin_shadow`）、`QF_HTTP_PORT=18081`、`QF_AERON_DIR=/var/lib/quantlink-fin/aeron`、
 `QF_ENVIRONMENT=SHADOW`、`QF_MARKET_AUTO=false`。
 `QF_BROKER_TEST_ACCOUNT` 平时不设，只在 broker 接入测试期间设，见 [broker-test.md](broker-test.md)。
@@ -108,12 +108,12 @@ root 的 crontab 由 quantlink-trading **整份替换**安装（`crontab ops/cro
 |---|---|---|---|---|---|
 | 06:15 | 每天 | quantlink | 交易日历检查 | `tools/trading_calendar/update_trading_days.py --check` | `trading_calendar_check.log` |
 | 02:15 | 每天 | root | 数据库备份 | `tools/db/backup.sh` | `db_backup.log` |
-| 15:05 | 一至五 | quantlink | 费率 / 保证金导入（日盘） | `deploy/quantlink-fin-fee-refresh.sh` | `fee_refresh.log` |
+| 15:05 | 一至五 | quantlink | 费率 / 保证金导入（日盘） | `deploy/shared/quantlink-fin-fee-refresh.sh` | `fee_refresh.log` |
 | 02:35 | 二至六 | quantlink | 费率 / 保证金导入（夜盘） | 同上 | 同上 |
 | 08:00 | 一至五 | quantlink | 开盘观察 2 小时 | `bin/market_watch.py 7200 60` | `market_watch.log` |
-| 每 2 分钟 | 每天 | quantlink | 中枢服务与期权面板按时段启停 | `deploy/option-panel-session.sh` | `option-panel-session.log`（进程日志 `centre-service.log`、`option-panel.log`） |
+| 每 2 分钟 | 每天 | quantlink | 中枢服务与期权面板按时段启停 | `deploy/shared/option-panel-session.sh` | `option-panel-session.log`（进程日志 `centre-service.log`、`option-panel.log`） |
 | 每 5 分钟 | 每天 | quantlink | 归档监控 | `tools/archive/archive_monitor.sh` | `archive_monitor.log` |
-| 08:45 / 20:45 | 一至五 | quantlink | 交易日启动 CTP agent | `deploy/quantlink-fin-trading-start.sh` | syslog |
+| 08:45 / 20:45 | 一至五 | quantlink | 交易日启动 CTP agent | `deploy/shared/quantlink-fin-trading-start.sh` | syslog |
 
 最后一行在文件里是**注释掉的**：它需要启动器 `/opt/quantlink-fin/bin/start-runtime-agent`，
 190 上还没有（§4.1）。
@@ -136,8 +136,8 @@ root 的 crontab 由 quantlink-trading **整份替换**安装（`crontab ops/cro
 
 ```bash
 # 在 190 上，仓库检出或发布包目录里
-install -o root -g root -m 0755 deploy/option-panel-session.sh \
-  deploy/quantlink-fin-fee-refresh.sh deploy/quantlink-fin-trading-start.sh \
+install -o root -g root -m 0755 deploy/shared/option-panel-session.sh \
+  deploy/shared/quantlink-fin-fee-refresh.sh deploy/shared/quantlink-fin-trading-start.sh \
   /opt/quantlink-fin/deploy/
 install -o root -g root -m 0644 deploy/cron/quantlink-fin.cron /etc/cron.d/quantlink-fin
 ```
@@ -162,7 +162,7 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 | `/etc/cron.d/quantlink-tradebot` | 08:50、20:50（一至五） | 14:57（一至五）、02:27（二至六） |
 | root crontab（quantlink-trading） | 夜盘会话自 2026-11-04 起注释停用 | 日盘会话 15:05 停 |
 
-面板时段跟的是第一行。它变了，就改 `deploy/option-panel-session.sh` 与
+面板时段跟的是第一行。它变了，就改 `deploy/shared/option-panel-session.sh` 与
 `deploy/option-panel-session.ps1` 的默认值、`tools/testing/option-panel-session-test.sh`
 的边界用例和本文。
 
@@ -182,7 +182,7 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 
 ### 4.1 CTP agent 启动器
 
-`deploy/quantlink-fin-trading-start.sh` 通过 `QF_AGENT_START_CMD` 调一个非 systemd 的
+`deploy/shared/quantlink-fin-trading-start.sh` 通过 `QF_AGENT_START_CMD` 调一个非 systemd 的
 启动器，参数是 `simnow` 或 `guosheng`。190 上没有这个启动器，所以 agent 的定时启动保持
 注释。提供启动器后，去掉 `deploy/cron/quantlink-fin.cron` 末尾两行的注释并重新安装。
 
@@ -212,7 +212,7 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 
 | 项 | 取值 |
 |---|---|
-| 媒体驱动 | `deploy/run-aeron-driver.sh`，手工常驻，先于控制面启动；`QF_AERON_DIR=D:/quantlink-fin/var/aeron` |
+| 媒体驱动 | `deploy/shared/run-aeron-driver.sh`，手工常驻，先于控制面启动；`QF_AERON_DIR=D:/quantlink-fin/var/aeron` |
 | 中枢帧 | 改用独立驱动：`QF_CENTRE_AERON_DIR=$QF_AERON_DIR`、`QF_CENTRE_EMBEDDED_DRIVER=false` |
 | 控制面 | 另加 `QF_AERON_ENABLED=true`、`QF_AERON_DIR`、`QF_RECON_SIMVENUE_SNAPSHOT`、`QF_RECON_SIMVENUE_HEALTH` 和两个 `--add-opens`（命令见该 runbook §4） |
 | 策略 | `QF_DB_URL/USER/PASSWORD`、`QF_VOLREV_DEPLOYMENT_ID`、`QF_RUN_DIR`、`QF_RUNNER_DIR`、`QF_VOLREV_STATE_DIR` |

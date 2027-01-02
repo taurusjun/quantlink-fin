@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiGet, clearBasicCredentials, setBasicCredentials, setOfflineDemo, clearOfflineDemo } from '../api/client'
+import DeployEnvBadge, { deployEnvCopy, useDeployEnv } from '../components/DeployEnvBadge'
 import {
   Alert,
   Box,
@@ -30,6 +31,12 @@ const FEATURES = [
 
 export default function Login() {
   const navigate = useNavigate()
+  const deployEnv = useDeployEnv()
+  const envCopy = deployEnvCopy(deployEnv)
+  const envName = deployEnv === 'prod' ? '正式环境' : deployEnv === 'shadow' ? '测试环境' : '部署环境未知'
+  useEffect(() => {
+    document.title = `${envCopy.titlePrefix} 登录 · quantlink-fin`
+  }, [envCopy.titlePrefix])
   const [username, setUsername] = useState(() => localStorage.getItem('qf_username') ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -211,7 +218,7 @@ export default function Login() {
 
         <Stack direction="row" spacing={2} alignItems="center">
           <Typography variant="caption" sx={{ color: 'rgba(230,233,239,0.42)' }}>
-            v0.1.0 · 影子环境 · 本地账号 + RBAC
+            v0.1.0 · {envName} · 本地账号 + RBAC
           </Typography>
           <Divider orientation="vertical" flexItem sx={{ borderColor: 'rgba(255,255,255,0.08)' }} />
           <Typography variant="caption" sx={{ color: 'rgba(230,233,239,0.42)' }}>
@@ -246,12 +253,25 @@ export default function Login() {
           }}
         >
           <Stack spacing={3}>
+            <Box data-testid="login-deploy-env-box">
+              <DeployEnvBadge env={deployEnv} testId="login-deploy-env" sx={{ fontSize: 13, height: 28, mb: 1.5 }} />
+              {deployEnv === 'prod' && (
+                <Alert severity="error" variant="outlined" data-testid="login-prod-warning" sx={{ mb: 1.5 }}>
+                  正式环境：真实资金，操作前请确认环境。
+                </Alert>
+              )}
+              {deployEnv === 'shadow' && (
+                <Alert severity="info" variant="outlined" data-testid="login-shadow-warning" sx={{ mb: 1.5 }}>
+                  测试环境：模拟数据，非真实资金。
+                </Alert>
+              )}
+            </Box>
             <Box>
               <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: -0.3 }}>
                 登录交易控制台
               </Typography>
               <Typography variant="body2" sx={{ mt: 0.75, color: 'rgba(230,233,239,0.55)' }}>
-                使用本地账号进入影子环境
+                使用本地账号进入{envName}
               </Typography>
             </Box>
 
@@ -347,7 +367,7 @@ export default function Login() {
         </Paper>
 
         <Typography variant="caption" sx={{ mt: 2.5, color: 'rgba(230,233,239,0.32)' }}>
-          quantlink-fin · SHFE au/ag · 影子环境
+          quantlink-fin · SHFE au/ag · {envName}
         </Typography>
       </Box>
     </Box>

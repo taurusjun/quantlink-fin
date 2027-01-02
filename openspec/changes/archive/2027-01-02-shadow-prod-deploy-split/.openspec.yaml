@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2027-01-02
+goal: 任何主机仅运行 repo 里的 deploy/<env>/deploy.sh；登录页明确区分测试（shadow）/正式（prod）并完成截图基线

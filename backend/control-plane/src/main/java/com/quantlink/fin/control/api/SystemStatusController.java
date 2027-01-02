@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.fin.control.mapper.ExecutionMapper;
 import com.quantlink.fin.control.market.MarketDataService;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,6 +56,7 @@ public class SystemStatusController {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("environment", environment.toUpperCase());
+        out.put("deployEnv", DeployEnvironment.current().id());
         out.put("controlPlane", "UP");
         out.put("agentOnline", agentOnline);
         out.put("orsRunning", orsRunning);

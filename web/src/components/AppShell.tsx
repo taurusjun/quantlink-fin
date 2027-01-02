@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import MarketTicker from './MarketTicker'
+import DeployEnvBadge, { deployEnvCopy, useDeployEnv } from './DeployEnvBadge'
 import { useConfirm } from './ConfirmDialog'
 import { useRole } from '../hooks/useRole'
 import { useStrategyAlerts } from '../hooks/useStrategyAlerts'
@@ -111,6 +112,8 @@ function formatMarketAge(ms?: number) {
 
 export default function AppShell() {
   const confirm = useConfirm()
+  const deployEnv = useDeployEnv()
+  const envCopy = deployEnvCopy(deployEnv)
   const online = useOnline()
   const { canTrade } = useRole()
   const { alerts, count } = useStrategyAlerts(5000)
@@ -339,8 +342,8 @@ export default function AppShell() {
     setMessage('')
     const label = navGroups.flatMap((group) => group.items)
       .find((item) => item.to === location.pathname)?.label
-    document.title = label ? `${label} · quantlink-fin` : 'quantlink-fin'
-  }, [location.pathname, location.search, navGroups])
+    document.title = label ? `${envCopy.titlePrefix} ${label} · quantlink-fin` : `${envCopy.titlePrefix} quantlink-fin`
+  }, [location.pathname, location.search, navGroups, envCopy.titlePrefix])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -387,11 +390,13 @@ export default function AppShell() {
           <Box sx={{ display: { xs: 'none', xl: 'flex' }, flexShrink: 0 }}>
             <MarketTicker />
           </Box>
+          <DeployEnvBadge env={deployEnv} compact testId="app-deploy-env" sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />
           <Chip
             size="small"
             color={system?.environment === 'LIVE' ? 'error' : 'warning'}
             variant="outlined"
-            label={system?.environment ?? 'UNKNOWN'}
+            label={`交易 ${system?.environment ?? 'UNKNOWN'}`}
+            data-testid="trading-env-chip"
             sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}
           />
           {(() => {

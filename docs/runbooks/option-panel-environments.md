@@ -52,7 +52,7 @@
 | `QF_PANEL_PUBLISH_MS` | `1000` | 每链发布间隔 |
 | `QF_PANEL_FIT_MS` | `3000` | 单条链的最小拟合间隔；行情没变的链不重算 |
 
-凭据放在 `/etc/quantlink-fin/panel.env`（`root:quantlink 0640`），模板见 `deploy/panel.env.example`。
+凭据放在 `/etc/quantlink-fin/panel.env`（`root:quantlink 0640`），模板见 `deploy/shadow/env/panel.env.example`。
 
 实测连通性（2026-12-08）：本机到 `10.21.77.240` 两个端口都直连可用，
 `SCAN ag*` 约 205ms、`MGET` 239 个合约约 3ms。
@@ -223,7 +223,7 @@ QF_PG_PASSWORD="" QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
   java -jar backend/control-plane/build/libs/control-plane-0.1.0-SNAPSHOT.jar
 
 # 3. 运行侧面板进程
-deploy/run-option-panel.sh /etc/quantlink-fin/panel.env
+deploy/shared/run-option-panel.sh /etc/quantlink-fin/panel.env
 
 # 4. 前端（开发）
 cd web && npx vite --host 127.0.0.1 --port 5173

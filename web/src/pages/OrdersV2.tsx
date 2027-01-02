@@ -307,7 +307,7 @@ export default function OrdersV2() {
   }, [positions])
 
   return (
-    <Box>
+    <Box data-testid="orders-page">
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between"
         alignItems={{ xs: 'stretch', md: 'center' }} spacing={2} sx={{ mb: 2 }}>
         <Box>
@@ -374,7 +374,7 @@ export default function OrdersV2() {
         </Tabs>
         <Divider />
         {loading ? <PageSkeleton /> : tab === 0 ? (
-          <DataTable>
+          <DataTable testId="orders-table">
             <TableHead><TableRow>
               <TableCell padding="checkbox">
                 <Checkbox size="small"

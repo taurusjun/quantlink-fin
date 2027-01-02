@@ -198,10 +198,10 @@ QF_PG_PASSWORD="" QF_HTTP_PORT=8080 QF_MARKET_AUTO=false \
   java -jar backend/control-plane/build/libs/control-plane-0.1.0-SNAPSHOT.jar
 
 # 2. 中枢服务（另开一个终端；必须先于面板，面板通过它内嵌的驱动读中枢帧）
-deploy/run-centre-service.sh <pc117 的 panel.env 路径>
+deploy/shared/run-centre-service.sh <pc117 的 panel.env 路径>
 
 # 3. 面板（再开一个终端，等中枢服务日志出现 "[aeron-driver] embedded" 之后）
-deploy/run-option-panel.sh <pc117 的 panel.env 路径>
+deploy/shared/run-option-panel.sh <pc117 的 panel.env 路径>
 
 # 4. 前端：运行 §2 构建好的版本；开发模式（npx vite）慢 4 倍以上，不要用来盯盘
 cd web && npx vite preview --host 127.0.0.1 --port 5173
@@ -212,7 +212,7 @@ cd web && npx vite preview --host 127.0.0.1 --port 5173
 中枢服务和面板跟行情模块同步：开盘前启动、收盘后停止，与 190 用的是同一套时段（照抄 190
 行情接入 ORS 的定时任务 `/etc/cron.d/quantlink-ors`；pc117 的全部计划任务与配置见
 `deployment-config.md` §5）
-（`deploy/option-panel-session.sh` 的 Windows 版 `deploy/option-panel-session.ps1`）。
+（`deploy/shared/option-panel-session.sh` 的 Windows 版 `deploy/option-panel-session.ps1`）。
 计划任务每 2 分钟跑一次，对一次账：
 
 | 时段（北京时间） | 窗口 | 星期 |

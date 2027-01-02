@@ -235,7 +235,7 @@ CTP secrets are being moved to the local encrypted store:
 ```
 
 `tools/security/ctp_secrets.py` imports/renders them. The SimGuosheng agent uses
-`deploy/run-ors-secure.sh` to render `/opt/quantlink-fin/run/ors-guosheng.cfg`
+`deploy/shared/run-ors-secure.sh` to render `/opt/quantlink-fin/run/ors-guosheng.cfg`
 before starting ORS. Plaintext `.cfg` remains only as a fallback until day-session
 validation. Do not commit or echo secrets.
 

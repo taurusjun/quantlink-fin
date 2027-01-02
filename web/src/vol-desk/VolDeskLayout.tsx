@@ -6,6 +6,7 @@ import {
 import { ThemeProvider } from '@mui/material/styles'
 import { buildDeskTheme, deskPalette } from './theme'
 import { useSecondClock, useStrategyLive } from './useCarryState'
+import DeployEnvBadge, { deployEnvCopy, useDeployEnv } from '../components/DeployEnvBadge'
 
 export const DESK_TITLE = 'CARRY / 波动率交易台'
 
@@ -22,9 +23,11 @@ export function deskCrumb(path: string): string {
  */
 export default function VolDeskLayout() {
   const location = useLocation()
+  const deployEnv = useDeployEnv()
+  const envCopy = deployEnvCopy(deployEnv)
   const now = useSecondClock()
   const live = useStrategyLive(location.pathname.split('/')[2])
-  useDocumentTitle(deskCrumb(location.pathname))
+  useDocumentTitle(`${envCopy.titlePrefix} ${deskCrumb(location.pathname)}`)
 
   return (
     <ThemeProvider theme={buildDeskTheme()}>
@@ -37,9 +40,12 @@ export default function VolDeskLayout() {
               {DESK_TITLE}
             </Typography>
             <Box sx={{ flex: 1 }} />
-            <Chip size="small" variant="outlined"
-              sx={{ color: 'rgba(255,255,255,0.85)', borderColor: 'rgba(255,255,255,0.35)' }}
-              label="界面草图 · 模拟数据 · 不可交易" />
+          <DeployEnvBadge env={deployEnv} compact testId="vol-desk-deploy-env" />
+            {deployEnv !== 'prod' && (
+              <Chip size="small" variant="outlined"
+                sx={{ color: 'rgba(255,255,255,0.85)', borderColor: 'rgba(255,255,255,0.35)' }}
+                label="界面草图 · 模拟数据 · 不可交易" />
+            )}
             <Button size="small" component={RouterLink} to="/" color="inherit">
               返回交易终端
             </Button>
