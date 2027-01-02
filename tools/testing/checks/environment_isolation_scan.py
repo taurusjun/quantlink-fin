@@ -8,8 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 TARGETS = [
-    *sorted((ROOT / "backend").glob("*/src/main/**/*.java")),
-    *sorted((ROOT / "backend").glob("*/src/main/resources/**/*")),
+    *sorted((ROOT / "backend").glob("**/src/main/**/*.java")),
+    *sorted((ROOT / "backend").glob("**/src/main/resources/**/*")),
     *sorted((ROOT / "ctp-adapter/src").rglob("*")),
     *sorted((ROOT / "deploy").rglob("*")),
     *sorted((ROOT / "tools").rglob("*")),
@@ -27,7 +27,7 @@ WHITELIST = {
 }
 IGNORE_PARTS = {"build", "bin", "target", "__pycache__", "node_modules", ".git", "test", "tests", "testing"}
 
-PATH_RE = re.compile(r"/(?:etc|var/lib|var/log|var/backups|opt)/quantlink-fin(?!/(?:shadow|prod)(?![A-Za-z0-9_.-]))(?![A-Za-z0-9_.-])")
+PATH_RE = re.compile(r"/(?:etc|var/lib|var/log|var/backups|opt)/quantlink-fin(?!/(?:shadow|prod)(?![A-Za-z0-9_.-])|/\$[A-Za-z_]|/\$\{|/__QF_DEPLOY_ENV__|/\{)(?![A-Za-z0-9_.-])")
 DB_RE = re.compile(r"(?<![A-Za-z0-9_])quantlink_fin(?![A-Za-z0-9_])")
 
 

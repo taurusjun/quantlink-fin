@@ -20,7 +20,7 @@
   - `/api/v1/execution/contexts`：`ors-simnow7x24-test-7x24` / `TEST-7X24`、`SIMNOW7X24` 为 `RUNNING`，streams 独立
   - health 文件：`TEST-7X24` `loggedIn=true`；`TEST-GUOSHENG` 周末日盘登录失败为 `loggedIn=false`（如预期，交易日窗口仍需复测）
   - 日志 JSONL 含 `deploy_env=shadow`（control-plane、runtime-agent、ctp-adapter）
-- E2E：`python3 tools/testing/environment_isolation_e2e.py --env shadow` 通过 32/32（静态扫描、脚本测试、清理保护、4 个启动错配 fail-closed、isolated-db test smoke、9 项 live 环境/路径/日志/数据库/清理 dry-run 检查）。
+- E2E：`python3 tools/testing/environment_isolation_e2e.py --env shadow` 通过 41/41（静态扫描、脚本测试、清理保护、控制面/Java runtime-agent/C++ ctp-adapter 启动错配 fail-closed 且不创建 prod 日志/数据、isolated-db test smoke（含 `deploy_env=test` 日志）、live roots/control.env/systemd/health/JSONL/进程/配置与单位/nginx/cron 扫描/PG/CH/清理 dry-run 检查）。
 
 ## 迁移中修复
 
@@ -31,3 +31,10 @@
 - 迁移前配置/密钥/单位/nginx/PG dump/CH metadata/状态：`/root/backups/env-isolation-20270102-123500/`
 - 旧单位/nginx/旧 opt 备份归档：`/var/backups/quantlink-fin/shadow/legacy-*`
 - 回滚：停止 shadow 单位，按备份恢复 `/etc/quantlink-fin`、旧单位/nginx，并恢复 PG/CH 备份（迁移前旧 CH `quantlink_fin` 数据按设计未保留，仅保留元数据备份）。
+
+## 审查修复补充（2027-01-02）
+
+- Java 主类静态初始化 guard 提前到 Logback 初始化之前，避免错配 LOG_DIR 打开 prod 日志文件；新增 runtime-agent 负向 E2E 校验 prod 日志目录不被创建。
+- C++ adapter 在写任何日志前校验 `QF_DEPLOY_ENV=shadow|prod`、`QF_DATA_ROOT` 后缀、`QF_LOG_ROOT`/`QF_LOG_FILE`/`QF_FEE_OUTPUT_DIR` 归属；新增 C++ 负向 E2E 校验 prod 日志/数据路径不被创建。
+- 修复 env-file 加载后 `QF_DEPLOY_ENV` 被切换的问题；更新 CI/契约测试数据库名为 `quantlink_fin_test_*`；更新 shadow 示例/脚本 env 描述；清理脚本修复 `--root-prefix /` 绕过、父目录符号链接、单位/脚本/数据库备份清理与 SQL LIKE 转义。
+- 190 已部署修复后的 control-plane / runtime-agent / runtime-runner / ctp-adapter 并重启 shadow 服务，在线 E2E 重新通过 41/41。

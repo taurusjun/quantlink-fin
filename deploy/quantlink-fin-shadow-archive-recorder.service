@@ -1,7 +1,7 @@
 [Unit]
 Description=quantlink-fin Aeron Archive execution recorder
-After=network.target quantlink-fin-shadow-aeron-driver.service quantlink-fin-aeron-archive.service
-Requires=quantlink-fin-shadow-aeron-driver.service quantlink-fin-aeron-archive.service
+After=network.target quantlink-fin-shadow-aeron-driver.service quantlink-fin-shadow-aeron-archive.service
+Requires=quantlink-fin-shadow-aeron-driver.service quantlink-fin-shadow-aeron-archive.service
 
 [Service]
 EnvironmentFile=/etc/quantlink-fin/shadow/deploy.env

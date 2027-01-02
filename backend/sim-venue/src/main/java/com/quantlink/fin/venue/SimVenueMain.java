@@ -33,15 +33,21 @@ import java.util.Locale;
  * replay's rule (docs/runbooks/volrev-paper-pc117.md).</p>
  */
 public final class SimVenueMain {
+    private static final DeployEnvironment DEPLOY_ENVIRONMENT = validateStartupEnvironment();
     private static final Logger log = LoggerFactory.getLogger(SimVenueMain.class);
 
     private SimVenueMain() {
     }
 
+    private static DeployEnvironment validateStartupEnvironment() {
+        DeployEnvironment environment = DeployEnvironment.current();
+        environment.validateLogDir(System.getenv("LOG_DIR"));
+        return environment;
+    }
+
     public static void main(String[] args) throws Exception {
         LoggingContext.install("sim-venue");
-        DeployEnvironment deployEnvironment = DeployEnvironment.current();
-        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
+        DeployEnvironment deployEnvironment = DEPLOY_ENVIRONMENT;
         String aeronDir = "";
         String venueId = "SIMVENUE";
         String accountId = "SIMVENUE-001";

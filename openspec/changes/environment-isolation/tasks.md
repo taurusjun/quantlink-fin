@@ -11,7 +11,7 @@
 
 - [x] 2.1 ctp_log_test 增加 deploy_env 断言并确认 RED
 - [x] 2.2 实现 ctp_log deploy_env 字段与 main 启动校验
-- [ ] 2.3 190 构建并运行 ctp_log_test/ctp_reactive_test
+- [x] 2.3 190 构建并运行 ctp_log_test/ctp_reactive_test
 
 ## 3. 脚本、配置、服务与 nginx 环境化
 
@@ -41,4 +41,4 @@
 - [x] 7.1 备份并停止旧 shadow 服务，创建 shadow 角色/DB/CH
 - [x] 7.2 迁移根目录、配置、密钥、服务、cron、nginx 为 shadow 命名
 - [x] 7.3 启动新 shadow 链路并执行 E2E、API/Agent/ORS/日志/干跑验证
-- [ ] 7.4 更新证据与 runbook，提交 PR
+- [x] 7.4 更新证据与 runbook，提交 PR

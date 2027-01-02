@@ -11,9 +11,16 @@ import io.aeron.Aeron;
 
 /** Standalone P3 indicator engine runtime. */
 public final class IndicatorRuntimeMain {
+    private static final DeployEnvironment DEPLOY_ENVIRONMENT = validateStartupEnvironment();
     private static final Logger log = LoggerFactory.getLogger(IndicatorRuntimeMain.class);
 
     private IndicatorRuntimeMain() {
+    }
+
+    private static DeployEnvironment validateStartupEnvironment() {
+        DeployEnvironment environment = DeployEnvironment.current();
+        environment.validateLogDir(System.getenv("LOG_DIR"));
+        return environment;
     }
 
     public static void main(String[] args) throws Exception {
@@ -27,8 +34,7 @@ public final class IndicatorRuntimeMain {
     }
 
     private static void run(String[] args) throws Exception {
-        DeployEnvironment deployEnvironment = DeployEnvironment.current();
-        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
+        DEPLOY_ENVIRONMENT.validateLogDir(System.getenv("LOG_DIR"));
         String controlPlane = "http://127.0.0.1:18081";
         String user = "test_admin";
         String password = "test";

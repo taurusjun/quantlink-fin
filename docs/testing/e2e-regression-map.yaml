@@ -19,7 +19,7 @@ owner: testing
 
 defaults:
   gradle: "./gradlew"
-  contract_db: "qf_it_config_shadow"
+  contract_db: "quantlink_fin_test_config"
   prepare_contract_db: "tools/testing/prepare-contract-db.sh"
 
 blocks:

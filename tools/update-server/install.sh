@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run on the update server (190). Idempotent.
 set -euo pipefail
-ROOT=/opt/quantlink-fin/shadow/updates
+: "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
+ROOT="/opt/quantlink-fin/$QF_DEPLOY_ENV/updates"
 CERT=/etc/pki/tls/certs/quantlink-fin-update.crt
 KEY=/etc/pki/tls/private/quantlink-fin-update.key
 
@@ -13,7 +14,8 @@ if [ ! -f "$CERT" ]; then
     -subj "/CN=$(hostname -I | awk '{print $1}')/O=quantlink-fin/OU=update"
 fi
 
-install -m 0644 "$(dirname "$0")/nginx.conf" /etc/nginx/conf.d/quantlink-fin-update.conf
+sed "s/__QF_DEPLOY_ENV__/$QF_DEPLOY_ENV/g" "$(dirname "$0")/nginx.conf" > "/etc/nginx/conf.d/quantlink-fin-$QF_DEPLOY_ENV-update.conf"
+chmod 0644 "/etc/nginx/conf.d/quantlink-fin-$QF_DEPLOY_ENV-update.conf"
 nginx -t
 nginx -s reload
 chcon -Rt httpd_sys_content_t "$ROOT" 2>/dev/null || true

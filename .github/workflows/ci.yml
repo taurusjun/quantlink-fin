@@ -38,10 +38,10 @@ jobs:
       - name: Contract test database
         env:
           PGPASSWORD: quantlink
-        run: tools/testing/prepare-contract-db.sh qf_it_config_shadow -h 127.0.0.1 -U quantlink
+        run: tools/testing/prepare-contract-db.sh quantlink_fin_test_config -h 127.0.0.1 -U quantlink
       - name: Contract tests (write path -> read path)
         env:
-          QF_IT_DB_URL: jdbc:postgresql://127.0.0.1:5432/qf_it_config_shadow
+          QF_IT_DB_URL: jdbc:postgresql://127.0.0.1:5432/quantlink_fin_test_config
           QF_IT_DB_USER: quantlink
           QF_IT_DB_PASSWORD: quantlink
         run: >-

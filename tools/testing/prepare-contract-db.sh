@@ -8,7 +8,7 @@
 # Usage:
 #   tools/testing/prepare-contract-db.sh [dbname] [extra psql args]
 # Example:
-#   PGPASSWORD=quantlink tools/testing/prepare-contract-db.sh qf_it_config_shadow \
+#   PGPASSWORD=quantlink tools/testing/prepare-contract-db.sh quantlink_fin_test_config \
 #       -h 127.0.0.1 -p 5432 -U quantlink
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -16,9 +16,9 @@ DB="${1:-qf_it_config_shadow}"
 shift || true
 
 case "$DB" in
-  *_shadow|*_test) ;;
+  quantlink_fin_test_*) ;;
   *)
-    echo "refusing to reset non-test database: $DB (name must end with _shadow or _test)" >&2
+    echo "refusing to reset non-test database: $DB (name must start with quantlink_fin_test_)" >&2
     exit 2
     ;;
 esac

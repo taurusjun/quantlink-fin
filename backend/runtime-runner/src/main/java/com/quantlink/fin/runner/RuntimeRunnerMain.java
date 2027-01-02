@@ -41,12 +41,18 @@ import java.util.concurrent.atomic.AtomicReference;
  *   other    -> drop
  */
 public final class RuntimeRunnerMain {
+    private static final DeployEnvironment DEPLOY_ENVIRONMENT = validateStartupEnvironment();
     private static final Logger log = LoggerFactory.getLogger(RuntimeRunnerMain.class);
+
+    private static DeployEnvironment validateStartupEnvironment() {
+        DeployEnvironment environment = DeployEnvironment.current();
+        environment.validateLogDir(System.getenv("LOG_DIR"));
+        return environment;
+    }
 
     public static void main(String[] args) throws Exception {
         LoggingContext.install("runtime-runner");
-        DeployEnvironment deployEnvironment = DeployEnvironment.current();
-        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
+        DeployEnvironment deployEnvironment = DEPLOY_ENVIRONMENT;
         Path configPath = null;
         Long deploymentId = null;
         String instanceId = null;

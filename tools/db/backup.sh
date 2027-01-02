@@ -17,6 +17,12 @@ if [[ -z "$PGUSER" ]]; then
   echo "PGUSER (or QF_PG_USER) is required" >&2
   exit 2
 fi
+BACKUP_DIR="${BACKUP_DIR%/}"
+case "$BACKUP_DIR" in
+  "$QF_BACKUP_ROOT"|"$QF_BACKUP_ROOT"/*) ;;
+  *) echo "BACKUP_DIR must be under $QF_BACKUP_ROOT: $BACKUP_DIR" >&2; exit 2 ;;
+esac
+case "$BACKUP_DIR" in *"/../"*|*"/..") echo "BACKUP_DIR must not contain ..: $BACKUP_DIR" >&2; exit 2 ;; esac
 case "$QF_DEPLOY_ENV" in
   shadow|prod)
     [[ "$PGUSER" == "quantlink_$QF_DEPLOY_ENV" ]] || {

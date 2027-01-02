@@ -17,6 +17,9 @@ public class ControlPlaneApplication {
         deployEnvironment.validateClickHouseDb(System.getenv("QF_CLICKHOUSE_DB"));
         deployEnvironment.validateClickHouseUser(System.getenv("QF_CLICKHOUSE_USER"));
         deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
+        if (System.getenv("QF_DATA_ROOT") == null || System.getenv("QF_DATA_ROOT").isBlank()) {
+            System.setProperty("QF_DATA_ROOT", deployEnvironment.dataRoot().toString());
+        }
         SpringApplication.run(ControlPlaneApplication.class, args);
     }
 }

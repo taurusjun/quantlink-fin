@@ -18,6 +18,12 @@ case "$QF_DEPLOY_ENV" in
       echo "test QF_CLICKHOUSE_DB must start with quantlink_fin_test_" >&2; exit 2; }
     ;;
 esac
+case "$QF_DEPLOY_ENV" in
+  shadow|prod)
+    [[ "$QF_CLICKHOUSE_USER" == "quantlink_$QF_DEPLOY_ENV" ]] || {
+      echo "QF_CLICKHOUSE_USER must be quantlink_$QF_DEPLOY_ENV" >&2; exit 2; }
+    ;;
+esac
 HOST="${QF_CLICKHOUSE_HOST:-127.0.0.1}"
 PORT="${QF_CLICKHOUSE_PORT:-8123}"
 USER="$QF_CLICKHOUSE_USER"

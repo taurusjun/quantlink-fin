@@ -99,6 +99,36 @@ def startup_fail_closed(jar: Path | None) -> bool:
         ok &= run("startup rejects shadow with prod LOG_DIR",
                   ["java", "-jar", str(jar), "--server.port=0"],
                   timeout=12, env=prod_log, expect_ok=False, contains="LOG_DIR")
+        if (root / "var/log/quantlink-fin/prod").exists():
+            record("control-plane prod LOG_DIR remains untouched", False, str(root))
+        else:
+            record("control-plane prod LOG_DIR remains untouched", True)
+
+        agent_bin = ROOT / "backend/runtime-agent/build/install/runtime-agent/bin/runtime-agent"
+        if agent_bin.is_file():
+            agent_log_prod = root / "var/log/quantlink-fin/prod-agent"
+            agent_env = dict(base)
+            agent_env["LOG_DIR"] = str(agent_log_prod)
+            agent_env["QF_CONFIG_ROOT"] = str(root / "etc/quantlink-fin/shadow")
+            ok &= run("runtime-agent rejects prod LOG_DIR before logging",
+                      [str(agent_bin), "--config", "/nonexistent"],
+                      timeout=12, env=agent_env, expect_ok=False, contains="LOG_DIR")
+            ok &= record("runtime-agent prod LOG_DIR untouched", not agent_log_prod.exists())
+        cpp_bin = ROOT / ".tools/bin/qf-ctp-aeron"
+        if cpp_bin.is_file():
+            cpp_env = dict(base)
+            prod_log_file = root / "var/log/quantlink-fin/prod/ctp.log"
+            cpp_log_env = dict(cpp_env)
+            cpp_log_env["QF_LOG_FILE"] = str(prod_log_file)
+            ok &= run("ctp-adapter rejects prod QF_LOG_FILE",
+                      [str(cpp_bin)], timeout=8, env=cpp_log_env, expect_ok=False, contains="QF_LOG_FILE")
+            ok &= record("ctp-adapter prod log file untouched", not prod_log_file.exists())
+            cpp_data_env = dict(cpp_env)
+            prod_data = root / "var/lib/quantlink-fin/prod"
+            cpp_data_env["QF_DATA_ROOT"] = str(prod_data)
+            ok &= run("ctp-adapter rejects prod QF_DATA_ROOT",
+                      [str(cpp_bin)], timeout=8, env=cpp_data_env, expect_ok=False, contains="QF_DATA_ROOT")
+            ok &= record("ctp-adapter prod data root untouched", not prod_data.exists())
     return ok
 
 
@@ -181,10 +211,39 @@ def live_checks(env_name: str) -> bool:
             if prefix in line:
                 for match in re.finditer(re.escape(prefix) + r"([^/\s]+)", line):
                     segment = match.group(1)
-                    if segment not in (env_name, "prod"):
+                    if segment != env_name:
                         flat_refs.append(line[:180])
                         break
     ok &= record("no active process references shared flat roots", not flat_refs, "; ".join(flat_refs[:3]))
+
+    live_scan_files = []
+    for path in sorted(base.rglob("*")):
+        if path.is_file() and "secrets" not in path.parts and (
+            path.suffix in {".env", ".properties", ".tpl", ".cfg", ".conf", ".json", ".txt"}
+            or path.name in {"control.env", "panel.env", "sim-venue.env", "db-backup.env"}):
+            live_scan_files.append(path)
+    for pattern in (f"/etc/systemd/system/quantlink-fin-{env_name}-*",
+                    f"/etc/nginx/conf.d/quantlink-fin-{env_name}*.conf",
+                    f"/etc/cron.d/quantlink-fin-{env_name}"):
+        live_scan_files.extend(Path("/").glob(pattern.lstrip("/")))
+    bad_live = []
+    for path in live_scan_files:
+        if not path.is_file() or path.is_symlink():
+            continue
+        text = path.read_text(errors="ignore")
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if re.search(r"/(?:etc|var/lib|var/log|var/backups|opt)/quantlink-fin(?!/(?:shadow|prod)(?![A-Za-z0-9_.-]))(?![A-Za-z0-9_.-])", line):
+                bad_live.append(f"{path}:{line_no}: flat path")
+            if re.search(r"/(?:etc|var/lib|var/log|var/backups|opt)/quantlink-fin/prod(?:/|$)", line):
+                bad_live.append(f"{path}:{line_no}: prod path")
+    ok &= record("live config/unit/nginx/cron scan has no flat or prod references",
+                 not bad_live, "; ".join(bad_live[:5]))
+    legacy_cron = Path("/etc/cron.d/quantlink-fin")
+    legacy_nginx = [p.name for p in Path("/etc/nginx/conf.d").glob("quantlink-fin-*.conf")
+                    if not p.name.startswith(f"quantlink-fin-{env_name}")]
+    ok &= record("no legacy flat cron/nginx configs remain",
+                 not legacy_cron.exists() and not legacy_nginx,
+                 f"cron={legacy_cron.exists()} nginx={legacy_nginx}")
 
     dry = subprocess.run([str(ROOT / "tools/ops/delete-deployment-env.sh"), "--env", env_name, "--dry-run"],
                          capture_output=True, text=True, timeout=30)
@@ -236,7 +295,7 @@ def main() -> int:
         else:
             ok &= run("isolated-db test environment smoke",
                       ["bash", str(ROOT / "tools/e2e/isolated-db.sh"), "bash", "-c",
-                       "curl -sf \"$QF_BASE_URL/api/v1/health\" | grep -q '\"UP\"'"],
+                       "curl -sf \"$QF_BASE_URL/api/v1/health\" | grep -q '\"UP\"' && grep -Rq '\"deploy_env\":\"test\"' \"$QF_LOG_ROOT\""],
                       timeout=120)
     if not args.skip_live:
         ok &= live_checks(args.env)

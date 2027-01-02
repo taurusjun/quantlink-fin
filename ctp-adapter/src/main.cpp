@@ -155,25 +155,62 @@ void usage() {
 
 }  // namespace
 
+namespace {
+std::string strip_trailing_slash(std::string value) {
+    while (value.size() > 1 && value.back() == '/') value.pop_back();
+    return value;
+}
+bool ends_with_env(const std::string& value, const std::string& env) {
+    const auto path = std::filesystem::path(strip_trailing_slash(value)).lexically_normal();
+    return path.is_absolute() && !path.empty() && path.filename() == env;
+}
+bool path_within(const std::string& value, const std::string& root) {
+    const auto child = std::filesystem::path(strip_trailing_slash(value)).lexically_normal();
+    const auto parent = std::filesystem::path(strip_trailing_slash(root)).lexically_normal();
+    if (!child.is_absolute() || !parent.is_absolute()) return false;
+    auto ci = child.begin();
+    for (auto ri = parent.begin(); ri != parent.end(); ++ri, ++ci) {
+        if (ci == child.end() || *ci != *ri) return false;
+    }
+    return ci != child.end();
+}
+}
+
 int main(int argc, char** argv) {
+    const char* envRaw = std::getenv("QF_DEPLOY_ENV");
+    const std::string deployEnv = envRaw == nullptr ? std::string() : std::string(envRaw);
+    if (deployEnv != "shadow" && deployEnv != "prod") {
+        std::cerr << "QF_DEPLOY_ENV must be shadow or prod (got: "
+                  << (deployEnv.empty() ? "<missing>" : deployEnv) << ")\n";
+        return 2;
+    }
+    const char* dataRaw = std::getenv("QF_DATA_ROOT");
+    const std::string dataRoot = dataRaw == nullptr ? std::string() : strip_trailing_slash(dataRaw);
+    if (!ends_with_env(dataRoot, deployEnv)) {
+        std::cerr << "QF_DATA_ROOT must be an absolute path ending in /" << deployEnv << "\n";
+        return 2;
+    }
+    std::string logRoot = (std::filesystem::path("/var/log") / "quantlink-fin" / deployEnv).string();
+    if (const char* logRootRaw = std::getenv("QF_LOG_ROOT"); logRootRaw != nullptr && *logRootRaw != '\0') {
+        logRoot = strip_trailing_slash(logRootRaw);
+        if (!ends_with_env(logRoot, deployEnv)) {
+            std::cerr << "QF_LOG_ROOT must be an absolute path ending in /" << deployEnv << "\n";
+            return 2;
+        }
+    }
+    if (const char* logFile = std::getenv("QF_LOG_FILE"); logFile != nullptr && *logFile != '\0') {
+        if (!path_within(logFile, logRoot)) {
+            std::cerr << "QF_LOG_FILE must be under " << logRoot << "\n";
+            return 2;
+        }
+    }
+    if (const char* feeDir = std::getenv("QF_FEE_OUTPUT_DIR"); feeDir != nullptr && *feeDir != '\0') {
+        if (!path_within(feeDir, dataRoot)) {
+            std::cerr << "QF_FEE_OUTPUT_DIR must be under " << dataRoot << "\n";
+            return 2;
+        }
+    }
     qf::log::init("ctp-adapter");
-    const std::string deployEnv = qf::log::deploy_environment();
-    if (deployEnv != "shadow" && deployEnv != "prod" && deployEnv != "test") {
-        qf::log::error("ctp.system.invalid_deploy_env", {
-            {"message", "QF_DEPLOY_ENV must be shadow|prod|test"},
-            {"value", deployEnv.empty() ? "<missing>" : deployEnv},
-        });
-        qf::log::flush();
-        return 2;
-    }
-    const std::string dataRoot = qf::log::deploy_data_root();
-    if (dataRoot.empty()) {
-        qf::log::error("ctp.system.invalid_data_root", {
-            {"message", "QF_DATA_ROOT is required"},
-        });
-        qf::log::flush();
-        return 2;
-    }
     std::string configPath;
     bool simulate = false;
     bool placeOrderEnabled = false;

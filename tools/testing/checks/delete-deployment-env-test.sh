@@ -26,7 +26,7 @@ touch "$PREFIX/etc/quantlink-fin/shadow/control.env" \
   "$PREFIX/etc/systemd/system/quantlink-fin-shadow-control.service" \
   "$PREFIX/etc/systemd/system/quantlink-fin-shadow-control.timer" \
   "$PREFIX/etc/cron.d/quantlink-fin-shadow" \
-  "$PREFIX/etc/nginx/conf.d/quantlink-fin-shadow.conf" \
+  "$PREFIX/etc/nginx/conf.d/quantlink-fin-shadow-panel-local.conf" \
   "$PREFIX/etc/nginx/conf.d/quantlink-fin-shadow-api.conf"
 
 # prod sentinels and shared parent sentinels
@@ -39,11 +39,16 @@ PROD_FILES=(
   "$PREFIX/etc/systemd/system/quantlink-fin-prod-control.service"
   "$PREFIX/etc/systemd/system/quantlink-fin-prod-control.timer"
   "$PREFIX/etc/cron.d/quantlink-fin-prod"
-  "$PREFIX/etc/nginx/conf.d/quantlink-fin-prod.conf"
+  "$PREFIX/etc/nginx/conf.d/quantlink-fin-prod-panel-local.conf"
 )
 for f in "${PROD_FILES[@]}"; do mkdir -p "$(dirname "$f")"; echo keep > "$f"; done
 echo keep > "$PREFIX/var/lib/quantlink-fin/shared-parent-sentinel"
 echo keep > "$PREFIX/etc/systemd/system/unrelated.service"
+
+# root prefix "/" must be refused and never treated as real-host mode
+if "$SCRIPT" --env shadow --root-prefix / --dry-run >"$TMP/root-prefix.out" 2>&1; then
+  fail "--root-prefix / must be refused"
+fi
 
 # prod deletion is refused by default
 if "$SCRIPT" --env prod --root-prefix "$PREFIX" >"$TMP/prod.out" 2>&1; then
@@ -79,7 +84,7 @@ for p in etc/quantlink-fin/shadow var/lib/quantlink-fin/shadow var/log/quantlink
 done
 [[ ! -e "$PREFIX/etc/systemd/system/quantlink-fin-shadow-control.service" ]] || fail "shadow service not removed"
 [[ ! -e "$PREFIX/etc/cron.d/quantlink-fin-shadow" ]] || fail "shadow cron not removed"
-[[ ! -e "$PREFIX/etc/nginx/conf.d/quantlink-fin-shadow.conf" ]] || fail "shadow nginx config not removed"
+[[ ! -e "$PREFIX/etc/nginx/conf.d/quantlink-fin-shadow-panel-local.conf" ]] || fail "shadow nginx config not removed"
 for f in "${PROD_FILES[@]}"; do
   [[ -f "$f" ]] || fail "prod sentinel missing: $f"
 done

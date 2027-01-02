@@ -1,7 +1,7 @@
 [Unit]
 Description=quantlink-fin Archive recording retention
-After=network.target quantlink-fin-aeron-archive.service
-Requires=quantlink-fin-aeron-archive.service
+After=network.target quantlink-fin-shadow-aeron-archive.service
+Requires=quantlink-fin-shadow-aeron-archive.service
 
 [Service]
 EnvironmentFile=/etc/quantlink-fin/shadow/deploy.env

@@ -211,8 +211,11 @@ def cmd_render(args: argparse.Namespace) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--file", default="/etc/quantlink-fin/shadow/secrets/ctp.enc")
-    parser.add_argument("--key", default="/etc/quantlink-fin/shadow/secrets/ctp.key")
+    default_root = os.environ.get("QF_CONFIG_ROOT")
+    if not default_root and os.environ.get("QF_DEPLOY_ENV"):
+        default_root = f"/etc/quantlink-fin/{os.environ['QF_DEPLOY_ENV']}"
+    parser.add_argument("--file", default=f"{default_root}/secrets/ctp.enc" if default_root else None)
+    parser.add_argument("--key", default=f"{default_root}/secrets/ctp.key" if default_root else None)
     sub = parser.add_subparsers(dest="command", required=True)
 
     init_key = sub.add_parser("init-key")
@@ -259,6 +262,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
+    if not args.file or not args.key:
+        parser.error("--file/--key or QF_CONFIG_ROOT/QF_DEPLOY_ENV is required")
     args.func(args)
 
 

@@ -19,7 +19,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; }
 : "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
 # shellcheck source=deploy/qf-env.sh
 source "$ROOT/deploy/qf-env.sh"
-qf_env_init "$QF_DEPLOY_ENV"
+REQUESTED_DEPLOY_ENV="$QF_DEPLOY_ENV"
+qf_env_init "$REQUESTED_DEPLOY_ENV"
 
 ENV_FILE="${1:-${QF_CONFIG_ROOT}/panel.env}"
 
@@ -30,7 +31,12 @@ fi
 
 # shellcheck disable=SC1090
 set -a; source "$ENV_FILE"; set +a
-qf_env_init "${QF_DEPLOY_ENV:-}"
+if [[ "${QF_DEPLOY_ENV:-}" != "$REQUESTED_DEPLOY_ENV" ]]; then
+  echo "env file changes QF_DEPLOY_ENV from $REQUESTED_DEPLOY_ENV to ${QF_DEPLOY_ENV:-<missing>}" >&2
+  exit 2
+fi
+qf_env_init "$REQUESTED_DEPLOY_ENV"
+qf_env_init "$REQUESTED_DEPLOY_ENV"
 
 : "${QF_CONTROL_PLANE_URL:?QF_CONTROL_PLANE_URL is required}"
 : "${QF_PANEL_CENTER_DIR:?QF_PANEL_CENTER_DIR is required: the centre service keeps its state there}"

@@ -16,7 +16,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; }
 : "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
 # shellcheck source=deploy/qf-env.sh
 source "$ROOT/deploy/qf-env.sh"
-qf_env_init "$QF_DEPLOY_ENV"
+REQUESTED_DEPLOY_ENV="$QF_DEPLOY_ENV"
+qf_env_init "$REQUESTED_DEPLOY_ENV"
 
 ENV_FILE="${1:-${QF_CONFIG_ROOT}/panel.env}"
 if [[ ! -r "$ENV_FILE" ]]; then
@@ -24,7 +25,12 @@ if [[ ! -r "$ENV_FILE" ]]; then
   exit 2
 fi
 set -a; source "$ENV_FILE"; set +a
-qf_env_init "${QF_DEPLOY_ENV:-}"
+if [[ "${QF_DEPLOY_ENV:-}" != "$REQUESTED_DEPLOY_ENV" ]]; then
+  echo "env file changes QF_DEPLOY_ENV from $REQUESTED_DEPLOY_ENV to ${QF_DEPLOY_ENV:-<missing>}" >&2
+  exit 2
+fi
+qf_env_init "$REQUESTED_DEPLOY_ENV"
+qf_env_init "$REQUESTED_DEPLOY_ENV"
 : "${QF_AERON_DIR:?QF_AERON_DIR is required: the driver of deploy/run-aeron-driver.sh}"
 : "${QF_REDIS_HOST:?QF_REDIS_HOST is required}"
 : "${QF_MD_URL:?QF_MD_URL is required}"

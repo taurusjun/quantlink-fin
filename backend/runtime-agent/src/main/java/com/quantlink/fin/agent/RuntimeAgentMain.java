@@ -10,12 +10,18 @@ import org.slf4j.LoggerFactory;
 import java.nio.file.Path;
 
 public final class RuntimeAgentMain {
+    private static final DeployEnvironment DEPLOY_ENVIRONMENT = validateStartupEnvironment();
     private static final Logger log = LoggerFactory.getLogger(RuntimeAgentMain.class);
+
+    private static DeployEnvironment validateStartupEnvironment() {
+        DeployEnvironment environment = DeployEnvironment.current();
+        environment.validateLogDir(System.getenv("LOG_DIR"));
+        return environment;
+    }
 
     public static void main(String[] args) throws Exception {
         LoggingContext.install("runtime-agent");
-        DeployEnvironment deployEnvironment = DeployEnvironment.current();
-        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
+        DeployEnvironment deployEnvironment = DEPLOY_ENVIRONMENT;
         Path configPath = Path.of("runtime-agent.properties");
         for (int i = 0; i < args.length; i++) {
             if ("--config".equals(args[i]) && i + 1 < args.length) {

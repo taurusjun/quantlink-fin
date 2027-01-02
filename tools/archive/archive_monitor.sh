@@ -15,6 +15,12 @@ DB_HOST="${DB_HOST:-127.0.0.1}"
 MAX_USED_PERCENT="${MAX_USED_PERCENT:-85}"
 MAX_LAG_SECONDS="${MAX_LAG_SECONDS:-300}"
 RUNBOOK="/runbooks/archive"
+case "$ARCHIVE_DIR" in
+  "$QF_DATA_ROOT"|"$QF_DATA_ROOT"/*) ;;
+  *) echo "ARCHIVE_DIR must be under $QF_DATA_ROOT: $ARCHIVE_DIR" >&2; exit 2 ;;
+esac
+[[ "$DB" == "quantlink_fin_$QF_DEPLOY_ENV" ]] || { echo "DB must be quantlink_fin_$QF_DEPLOY_ENV: $DB" >&2; exit 2; }
+[[ "$DB_USER" == "quantlink_$QF_DEPLOY_ENV" ]] || { echo "DB_USER must be quantlink_$QF_DEPLOY_ENV: $DB_USER" >&2; exit 2; }
 
 used="$(df -P "$ARCHIVE_DIR" | awk 'NR==2 {gsub("%", "", $5); print $5}')"
 latest="$(find "$ARCHIVE_DIR" -maxdepth 1 -name '*.rec' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)"

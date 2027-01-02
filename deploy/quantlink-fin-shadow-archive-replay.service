@@ -1,7 +1,7 @@
 [Unit]
 Description=quantlink-fin startup Aeron replay from latest recordings
-After=network.target quantlink-fin-shadow-aeron-driver.service quantlink-fin-aeron-archive.service quantlink-fin-shadow-control.service
-Requires=quantlink-fin-shadow-aeron-driver.service quantlink-fin-aeron-archive.service
+After=network.target quantlink-fin-shadow-aeron-driver.service quantlink-fin-shadow-aeron-archive.service quantlink-fin-shadow-control.service
+Requires=quantlink-fin-shadow-aeron-driver.service quantlink-fin-shadow-aeron-archive.service
 Wants=quantlink-fin-shadow-control.service
 
 [Service]
