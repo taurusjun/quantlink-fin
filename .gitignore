@@ -66,3 +66,7 @@ desktop/web/
 desktop/release/
 
 desktop/dist-electron/
+
+# Generated build outputs / visual-check binaries
+backend/**/bin/
+.archify/**/*.png
