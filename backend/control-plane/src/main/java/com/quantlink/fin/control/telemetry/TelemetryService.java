@@ -21,7 +21,7 @@ public class TelemetryService {
 
     public TelemetryService(TelemetrySink sink,
                             @Value("${qf.telemetry.enabled:true}") boolean enabled,
-                            @Value("${qf.clickhouse.db:quantlink_fin}") String database) {
+                            @Value("${qf.clickhouse.db}") String database) {
         this.sink = sink;
         this.enabled = enabled;
         this.database = database;

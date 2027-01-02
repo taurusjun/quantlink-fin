@@ -26,6 +26,13 @@ public final class LoggingContext {
         System.setProperty("quantlink.service", service);
         System.setProperty("quantlink.instance", instance);
         System.setProperty("quantlink.host", host);
+        final String deployEnv = System.getProperty("quantlink.deployEnv");
+        if (deployEnv == null || deployEnv.isBlank()) {
+            final String env = System.getenv("QF_DEPLOY_ENV");
+            if (env != null && !env.isBlank()) {
+                System.setProperty("quantlink.deployEnv", env);
+            }
+        }
         MDC.put("service", service);
         MDC.put("instance", instance);
         MDC.put("host", host);

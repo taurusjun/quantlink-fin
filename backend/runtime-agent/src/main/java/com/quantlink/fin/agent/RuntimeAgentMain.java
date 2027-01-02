@@ -1,5 +1,6 @@
 package com.quantlink.fin.agent;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.QuantLinkLog;
 
 import com.quantlink.logging.LoggingContext;
@@ -13,6 +14,7 @@ public final class RuntimeAgentMain {
 
     public static void main(String[] args) throws Exception {
         LoggingContext.install("runtime-agent");
+        DeployEnvironment deployEnvironment = DeployEnvironment.current();
         Path configPath = Path.of("runtime-agent.properties");
         for (int i = 0; i < args.length; i++) {
             if ("--config".equals(args[i]) && i + 1 < args.length) {
@@ -20,7 +22,12 @@ public final class RuntimeAgentMain {
             }
         }
         AgentConfig.Config config = AgentConfig.load(configPath);
-        Path logDir = Path.of(System.getProperty("qf.agent.logDir", "agent-logs"));
+        String configuredLogDir = System.getProperty("qf.agent.logDir");
+        if (configuredLogDir == null || configuredLogDir.isBlank()) {
+            throw new IllegalArgumentException("qf.agent.logDir is required");
+        }
+        deployEnvironment.validateLogDir(configuredLogDir);
+        Path logDir = Path.of(configuredLogDir);
         ProcessManager processes = new ProcessManager(config.instances(), logDir);
         OrsProcessManager ors = new OrsProcessManager(config.ors(), logDir);
         if (config.ors().autostart() && config.ors().configured()) {

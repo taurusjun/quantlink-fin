@@ -17,8 +17,8 @@ public class TelemetryConfig {
         @Value("${qf.telemetry.enabled:true}") boolean enabled,
         @Value("${qf.clickhouse.host:127.0.0.1}") String host,
         @Value("${qf.clickhouse.port:8123}") int port,
-        @Value("${qf.clickhouse.db:quantlink_fin}") String database,
-        @Value("${qf.clickhouse.user:default}") String user,
+        @Value("${qf.clickhouse.db}") String database,
+        @Value("${qf.clickhouse.user}") String user,
         @Value("${qf.clickhouse.password:}") String password,
         @Value("${qf.clickhouse.timeout-ms:3000}") long timeoutMs,
         @Value("${qf.telemetry.queue-capacity:20000}") int capacity

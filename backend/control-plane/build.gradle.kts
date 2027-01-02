@@ -15,6 +15,7 @@ dependencies {
     implementation("org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.4")
     implementation(project(":backend:telemetry"))
     implementation(project(":backend:shared:aeron"))
+    implementation(project(":backend:shared:config"))
     implementation(project(":backend:shared:sbe"))
     implementation(project(":backend:reconciliation"))
     implementation(project(":backend:runtime"))

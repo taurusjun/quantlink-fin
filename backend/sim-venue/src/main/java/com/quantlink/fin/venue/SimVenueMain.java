@@ -1,5 +1,6 @@
 package com.quantlink.fin.venue;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.QuantLinkLog;
 
 import com.quantlink.logging.LoggingContext;
@@ -39,6 +40,7 @@ public final class SimVenueMain {
 
     public static void main(String[] args) throws Exception {
         LoggingContext.install("sim-venue");
+        DeployEnvironment.current();
         String aeronDir = "";
         String venueId = "SIMVENUE";
         String accountId = "SIMVENUE-001";

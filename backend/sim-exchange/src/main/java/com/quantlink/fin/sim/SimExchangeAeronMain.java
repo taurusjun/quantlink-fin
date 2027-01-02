@@ -1,5 +1,6 @@
 package com.quantlink.fin.sim;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.QuantLinkLog;
 
 import com.quantlink.logging.LoggingContext;
@@ -28,6 +29,7 @@ public final class SimExchangeAeronMain {
 
     public static void main(String[] args) throws Exception {
         LoggingContext.install("sim-exchange");
+        DeployEnvironment.current();
         String aeronDir = "";
         int orderStream = 2120;
         int cancelStream = 2121;

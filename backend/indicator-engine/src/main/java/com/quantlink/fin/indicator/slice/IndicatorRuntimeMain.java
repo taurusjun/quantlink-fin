@@ -3,6 +3,7 @@ package com.quantlink.fin.indicator.slice;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.QuantLinkLog;
 
 import com.quantlink.logging.LoggingContext;
@@ -26,6 +27,7 @@ public final class IndicatorRuntimeMain {
     }
 
     private static void run(String[] args) throws Exception {
+        DeployEnvironment.current();
         String controlPlane = "http://127.0.0.1:18081";
         String user = "test_admin";
         String password = "test";
