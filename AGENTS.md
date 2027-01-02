@@ -24,6 +24,33 @@ Do not bypass OpenSpec for implementation work.
 - Read-only investigation and answering questions do not change files; they do
   not need an OpenSpec change.
 
+## Branch workflow — mandatory
+
+`2027-01-02` user rule, applies to every task that advances project work
+(code, config, docs, scripts, tests, data):
+
+```text
+Before any implementation, sync main and create/checkout a dedicated branch.
+Never develop, commit, or push directly to main.
+After implementation and verification (and OpenSpec archive when applicable),
+merge the branch back to main, update local main, and delete the branch.
+```
+
+Hard rules:
+
+- Start from up-to-date `main`: `git switch main && git pull --ff-only`, then
+  create/checkout a topic branch such as `feat/<topic>`, `fix/<topic>`,
+  `docs/<topic>`, or `chore/<topic>`.
+- Do not develop on, commit to, or push directly to `main`; `main` only
+  receives merges from a verified branch/PR.
+- After implementation and verification (and OpenSpec archive when
+  applicable), merge the branch back into `main`, update local `main`, and
+  delete the temporary branch.
+- GitHub `main` must be protected with a Ruleset/branch protection: require a
+  pull request before merging, block force pushes, restrict deletions, and do
+  not grant bypass to administrators. Even if server-side protection is
+  temporarily absent, this local rule still applies.
+
 ## P0 product principle — no compatibility code
 
 `2026-11-09` user decision, applies to all future work:
