@@ -32,9 +32,9 @@
 
 ## 6. E2E 隔离测试
 
-- [ ] 6.1 编写 environment_isolation_e2e.py 失败用例
-- [ ] 6.2 实现 helper 与 isolated-db test 模式并运行 E2E
-- [ ] 6.3 更新回归文档/脚本
+- [x] 6.1 编写 environment_isolation_e2e.py 失败用例
+- [x] 6.2 实现 helper 与 isolated-db test 模式并运行 E2E
+- [x] 6.3 更新回归文档/脚本
 
 ## 7. 190 shadow 迁移与验收
 

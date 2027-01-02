@@ -1034,3 +1034,12 @@ MODE=bad_pair  1 失败：S1 leg1Ask=-1.0
 
 - 每个 Wave 结束：`run-regression --all` 必须 39/39；新增脚本计入 PASS。
 - 映射与本文矩阵必须同步；未同步视为该任务未完成。
+
+## 环境隔离 E2E（shadow / prod）
+
+- 静态扫描：`python3 tools/testing/checks/environment_isolation_scan.py`（拒绝共享平铺路径与裸数据库名）
+- 脚本与清理保护：`bash tools/testing/environment-isolation-scripts-test.sh`、`bash tools/testing/checks/delete-deployment-env-test.sh`
+- 隔离 E2E（190）：
+  - 迁移前/无在线服务：`python3 tools/testing/environment_isolation_e2e.py --env shadow --skip-live`
+  - 迁移后完整验收：`python3 tools/testing/environment_isolation_e2e.py --env shadow`
+  - 覆盖：启动错配 fail-closed（缺失 env / prod PG / prod ClickHouse / prod LOG_DIR）、isolated-db `test` 环境 smoke、活跃路径/systemd/nginx/日志/DB/ClickHouse 检查、清理脚本 dry-run 与 prod 哨兵保护。
