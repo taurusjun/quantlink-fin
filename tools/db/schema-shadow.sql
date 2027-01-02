@@ -191,6 +191,15 @@ VALUES
     ('SIMGUOSHENG', '国盛期货仿真', 'CTP', '88888', '99000943', 30)
 ON CONFLICT (id) DO NOTHING;
 
+-- Optional SimNow 7x24 test source: second SimNow environment, same broker/investor.
+INSERT INTO venue_configs
+    (id, name, venue_type, enabled, front_address, md_address, broker_id, investor_id, sort_order)
+VALUES
+    ('SIMNOW7X24', 'SimNow7x24', 'CTP', TRUE,
+     'tcp://182.254.243.31:40001', 'tcp://182.254.243.31:40011',
+     '9999', '142266', 25)
+ON CONFLICT (id) DO NOTHING;
+
 
 CREATE TABLE IF NOT EXISTS runtime_agents (
     agent_id        TEXT PRIMARY KEY,
