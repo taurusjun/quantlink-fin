@@ -45,7 +45,7 @@ public class SimLocalVenueRepair {
         StrategyOrderMapper orders,
         ManualOrderPublisher publisher,
         @Value("${qf.recon.simlocal.account:SIMLOCAL-001}") String accountId,
-        @Value("${qf.recon.simlocal.snapshot:/var/lib/quantlink-fin/sim-exchange-snapshot.json}")
+        @Value("${qf.recon.simlocal.snapshot:${QF_DATA_ROOT}/sim-exchange-snapshot.json}")
         String snapshotPath) {
         this.mapper = mapper;
         this.orders = orders;

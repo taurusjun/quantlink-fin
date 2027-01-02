@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.fin.config.DeployEnvironment;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runner.db.DeploymentMapper;
 import com.quantlink.fin.runner.db.RunnerDatabase;
@@ -62,8 +64,8 @@ public final class DeploymentConfigLoader {
         put(out, "controlPlaneUser", env("QF_CONTROL_PLANE_USER", null, "test_admin"));
         put(out, "controlPlanePassword", env("QF_CONTROL_PLANE_PASSWORD", null, "test"));
         put(out, "aeronDir", env("QF_AERON_DIR", null,
-            "/var/lib/quantlink-fin/aeron"));
-        // the runner's local files; unset keeps the Linux layout under /var/lib/quantlink-fin
+            DeployEnvironment.current().dataRoot().resolve("aeron").toString()));
+        // the runner's local files; unset keeps them under the deployment data root
         String runnerDir = env("QF_RUNNER_DIR", null, "");
         if (!runnerDir.isBlank()) {
             String safe = String.valueOf(value(row, "strategy_id")).replaceAll("[^A-Za-z0-9_.-]", "_");

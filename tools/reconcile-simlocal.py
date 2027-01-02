@@ -10,7 +10,7 @@ import sys
 import urllib.request
 
 CONTROL = "http://127.0.0.1:18081"
-SNAPSHOT = sys.argv[1] if len(sys.argv) > 1 else "/var/lib/quantlink-fin/sim-exchange-snapshot.json"
+SNAPSHOT = sys.argv[1] if len(sys.argv) > 1 else "/var/lib/quantlink-fin/shadow/sim-exchange-snapshot.json"
 OPEN = {"NEW", "OPEN", "PARTIAL", "SENT"}
 
 

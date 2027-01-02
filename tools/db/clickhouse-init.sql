@@ -1,6 +1,6 @@
-CREATE DATABASE IF NOT EXISTS quantlink_fin;
+CREATE DATABASE IF NOT EXISTS __QF_CH_DB__;
 
-CREATE TABLE IF NOT EXISTS quantlink_fin.market_data_ticks
+CREATE TABLE IF NOT EXISTS __QF_CH_DB__.market_data_ticks
 (
     ts              DateTime64(9, 'Asia/Shanghai'),
     instrument_id   LowCardinality(String),
@@ -19,7 +19,7 @@ PARTITION BY toYYYYMM(ts)
 ORDER BY (instrument_id, ts)
 TTL toDateTime(ts) + INTERVAL 366 DAY;
 
-CREATE TABLE IF NOT EXISTS quantlink_fin.order_events
+CREATE TABLE IF NOT EXISTS __QF_CH_DB__.order_events
 (
     ts              DateTime64(9, 'Asia/Shanghai'),
     client_order_id UInt64,
@@ -39,7 +39,7 @@ PARTITION BY toYYYYMM(ts)
 ORDER BY (instrument_id, ts)
 TTL toDateTime(ts) + INTERVAL 366 DAY;
 
-CREATE TABLE IF NOT EXISTS quantlink_fin.trade_events
+CREATE TABLE IF NOT EXISTS __QF_CH_DB__.trade_events
 (
     ts              DateTime64(9, 'Asia/Shanghai'),
     trade_id        String,
@@ -55,7 +55,7 @@ PARTITION BY toYYYYMM(ts)
 ORDER BY (instrument_id, ts)
 TTL toDateTime(ts) + INTERVAL 366 DAY;
 
-CREATE TABLE IF NOT EXISTS quantlink_fin.strategy_metrics
+CREATE TABLE IF NOT EXISTS __QF_CH_DB__.strategy_metrics
 (
     ts              DateTime64(9, 'Asia/Shanghai'),
     strategy_id     LowCardinality(String),
@@ -68,7 +68,7 @@ PARTITION BY toYYYYMM(ts)
 ORDER BY (strategy_id, metric, ts)
 TTL toDateTime(ts) + INTERVAL 366 DAY;
 
-CREATE TABLE IF NOT EXISTS quantlink_fin.gateway_health
+CREATE TABLE IF NOT EXISTS __QF_CH_DB__.gateway_health
 (
     ts              DateTime64(9, 'Asia/Shanghai'),
     gateway_id      LowCardinality(String),
@@ -82,7 +82,7 @@ PARTITION BY toYYYYMM(ts)
 ORDER BY (gateway_id, ts)
 TTL toDateTime(ts) + INTERVAL 366 DAY;
 
-CREATE TABLE IF NOT EXISTS quantlink_fin.account_snapshots
+CREATE TABLE IF NOT EXISTS __QF_CH_DB__.account_snapshots
 (
     ts              DateTime64(9, 'Asia/Shanghai'),
     account_id      LowCardinality(String),
@@ -96,7 +96,7 @@ PARTITION BY toYYYYMM(ts)
 ORDER BY (account_id, ts)
 TTL toDateTime(ts) + INTERVAL 366 DAY;
 
-CREATE TABLE IF NOT EXISTS quantlink_fin.position_snapshots
+CREATE TABLE IF NOT EXISTS __QF_CH_DB__.position_snapshots
 (
     ts              DateTime64(9, 'Asia/Shanghai'),
     account_id      LowCardinality(String),

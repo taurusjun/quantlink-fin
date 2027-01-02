@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.fin.config.ConfigException;
 
 import java.io.IOException;
@@ -127,7 +128,8 @@ public final class RunnerConfig {
 
     /** Local, control-plane-independent kill switch. The agent refuses to start while it exists. */
     public String localKillFile() {
-        return get("localKillFile", "/var/lib/quantlink-fin/KILL");
+        return get("localKillFile",
+            DeployEnvironment.current().dataRoot().resolve("KILL").toString());
     }
 
     public int mdStream() {

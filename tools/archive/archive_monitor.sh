@@ -2,10 +2,15 @@
 # Archive disk and write-lag monitor. Writes failures into system_alerts so
 # they are visible next to the rest of the control-plane alarms.
 set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+: "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
+# shellcheck source=deploy/qf-env.sh
+source "$ROOT/deploy/qf-env.sh"
+qf_env_init "$QF_DEPLOY_ENV"
 
-ARCHIVE_DIR="${ARCHIVE_DIR:-/var/lib/quantlink-fin/archive}"
-DB="${DB:-quantlink_fin_shadow}"
-DB_USER="${DB_USER:-quantlink}"
+ARCHIVE_DIR="${ARCHIVE_DIR:-$QF_DATA_ROOT/archive}"
+DB="${DB:-${QF_PG_DB:-quantlink_fin_$QF_DEPLOY_ENV}}"
+DB_USER="${DB_USER:-${QF_PG_USER:-quantlink_$QF_DEPLOY_ENV}}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 MAX_USED_PERCENT="${MAX_USED_PERCENT:-85}"
 MAX_LAG_SECONDS="${MAX_LAG_SECONDS:-300}"
@@ -21,7 +26,7 @@ fi
 
 alert() {
   local name="$1" severity="$2" message="$3" value="$4"
-  PGPASSWORD="${PGPASSWORD:-quantlink}" psql -h "$DB_HOST" -U "$DB_USER" -d "$DB" -v ON_ERROR_STOP=1 -q <<SQL
+  PGPASSWORD="${PGPASSWORD:-${QF_PG_PASSWORD:-}}" psql -h "$DB_HOST" -U "$DB_USER" -d "$DB" -v ON_ERROR_STOP=1 -q <<SQL
 INSERT INTO system_alerts (name, severity, status, message, value, runbook_url, first_seen, last_seen)
 VALUES ('$name', '$severity', 'NEW', '$message', $value, '$RUNBOOK', now(), now())
 ON CONFLICT (name) DO UPDATE SET
@@ -35,7 +40,7 @@ SQL
 
 resolve() {
   local name="$1"
-  PGPASSWORD="${PGPASSWORD:-quantlink}" psql -h "$DB_HOST" -U "$DB_USER" -d "$DB" -q -c \
+  PGPASSWORD="${PGPASSWORD:-${QF_PG_PASSWORD:-}}" psql -h "$DB_HOST" -U "$DB_USER" -d "$DB" -q -c \
     "UPDATE system_alerts SET status='RESOLVED', last_seen=now() WHERE name='$name' AND status <> 'RESOLVED';"
 }
 

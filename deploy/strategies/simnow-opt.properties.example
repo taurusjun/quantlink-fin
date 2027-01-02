@@ -1,4 +1,4 @@
-# Copy to /etc/quantlink-fin/strategies/simnow-opt.properties when the SimNow
+# Copy to /etc/quantlink-fin/shadow/strategies/simnow-opt.properties when the SimNow
 # account is active. The same runner is used; only ORS/account changes.
 strategyId=TEST-STRAT-OPT-01
 strategyType=option_quoting

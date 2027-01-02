@@ -5,7 +5,7 @@ Description=Start CTP agents on trading days at 08:45 and 20:45 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 08:45:00
 OnCalendar=Mon..Fri *-*-* 20:45:00
 Persistent=true
-Unit=quantlink-fin-trading-start.service
+Unit=quantlink-fin-shadow-trading-start.service
 
 [Install]
 WantedBy=timers.target

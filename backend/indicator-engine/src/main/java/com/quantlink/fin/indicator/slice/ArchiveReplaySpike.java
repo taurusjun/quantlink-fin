@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Example on the server that owns the Archive:
  *
- * java -Daeron.dir=/var/lib/quantlink-fin/aeron \
+ * java -Daeron.dir=${QF_DATA_ROOT}/aeron \
  *   -cp "...:aeron-archive-1.54.0.jar:..." \
  *   com.quantlink.fin.indicator.slice.ArchiveReplaySpike \
  *   --source-stream 1001 --replay-stream 9001 --duration-seconds 10

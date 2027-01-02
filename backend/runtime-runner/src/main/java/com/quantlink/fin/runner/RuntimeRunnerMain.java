@@ -46,6 +46,7 @@ public final class RuntimeRunnerMain {
     public static void main(String[] args) throws Exception {
         LoggingContext.install("runtime-runner");
         DeployEnvironment deployEnvironment = DeployEnvironment.current();
+        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
         Path configPath = null;
         Long deploymentId = null;
         String instanceId = null;

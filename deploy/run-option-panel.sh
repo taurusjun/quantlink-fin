@@ -13,7 +13,12 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_FILE="${1:-/etc/quantlink-fin/panel.env}"
+: "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
+# shellcheck source=deploy/qf-env.sh
+source "$ROOT/deploy/qf-env.sh"
+qf_env_init "$QF_DEPLOY_ENV"
+
+ENV_FILE="${1:-${QF_CONFIG_ROOT}/panel.env}"
 
 if [[ ! -r "$ENV_FILE" ]]; then
   echo "missing env file: $ENV_FILE (copy deploy/panel.env.example)" >&2
@@ -22,6 +27,7 @@ fi
 
 # shellcheck disable=SC1090
 set -a; source "$ENV_FILE"; set +a
+qf_env_init "${QF_DEPLOY_ENV:-}"
 
 : "${QF_CONTROL_PLANE_URL:?QF_CONTROL_PLANE_URL is required}"
 # Exactly one quote source, matching OptionPanelMain: a host with its own CTP

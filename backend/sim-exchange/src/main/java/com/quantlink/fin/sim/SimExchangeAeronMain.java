@@ -29,7 +29,8 @@ public final class SimExchangeAeronMain {
 
     public static void main(String[] args) throws Exception {
         LoggingContext.install("sim-exchange");
-        DeployEnvironment.current();
+        DeployEnvironment deployEnvironment = DeployEnvironment.current();
+        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
         String aeronDir = "";
         int orderStream = 2120;
         int cancelStream = 2121;

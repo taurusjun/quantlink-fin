@@ -6,7 +6,7 @@ set -euo pipefail
 : "${PGPORT:=5432}"
 : "${PGUSER:=quantlink}"
 : "${PGDATABASE:=quantlink_fin_shadow}"
-: "${BACKUP_DIR:=/var/backups/quantlink-fin}"
+: "${BACKUP_DIR:=/var/backups/quantlink-fin/shadow}"
 : "${RETENTION_DAYS:=14}"
 mkdir -p "$BACKUP_DIR"
 stamp="$(date +%Y%m%d-%H%M%S)"

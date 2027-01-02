@@ -27,7 +27,8 @@ public final class IndicatorRuntimeMain {
     }
 
     private static void run(String[] args) throws Exception {
-        DeployEnvironment.current();
+        DeployEnvironment deployEnvironment = DeployEnvironment.current();
+        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
         String controlPlane = "http://127.0.0.1:18081";
         String user = "test_admin";
         String password = "test";

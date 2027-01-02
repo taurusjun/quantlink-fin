@@ -14,6 +14,7 @@ public class ControlPlaneApplication {
         DeployEnvironment deployEnvironment = DeployEnvironment.current();
         deployEnvironment.validateDatabaseUrl(System.getenv("QF_PG_URL"));
         deployEnvironment.validateClickHouseDb(System.getenv("QF_CLICKHOUSE_DB"));
+        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
         SpringApplication.run(ControlPlaneApplication.class, args);
     }
 }

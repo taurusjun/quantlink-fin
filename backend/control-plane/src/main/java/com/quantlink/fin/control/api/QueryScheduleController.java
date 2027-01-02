@@ -27,7 +27,7 @@ public class QueryScheduleController {
     private final Path path;
 
     public QueryScheduleController(
-        @Value("${qf.query.schedule:/var/lib/quantlink-fin/ctp-query-schedule.conf}")
+        @Value("${qf.query.schedule:${QF_DATA_ROOT}/ctp-query-schedule.conf}")
         String path) {
         this.path = Path.of(path);
     }

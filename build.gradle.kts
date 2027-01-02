@@ -25,7 +25,16 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
-        systemProperty("LOG_DIR", layout.buildDirectory.dir("test-logs").get().asFile.absolutePath)
+        val testLogDir = layout.buildDirectory.dir("test-logs").get().asFile.absolutePath
+        val testRoot = layout.buildDirectory.dir("test-env").get().asFile.absolutePath
+        systemProperty("LOG_DIR", testLogDir)
+        environment("LOG_DIR", testLogDir)
+        environment("QF_DEPLOY_ENV", "test")
+        environment("QF_CONFIG_ROOT", "$testRoot/etc")
+        environment("QF_DATA_ROOT", "$testRoot/lib")
+        environment("QF_LOG_ROOT", "$testRoot/log")
+        environment("QF_OPT_ROOT", "$testRoot/opt")
+        environment("QF_BACKUP_ROOT", "$testRoot/backups")
         jvmArgs(
             "--add-opens", "java.base/jdk.internal.misc=ALL-UNNAMED",
             "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED"

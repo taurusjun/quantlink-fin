@@ -3,7 +3,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/third_party/ctp/linux"
-INSTALL_ROOT="${QF_INSTALL_ROOT:-/opt/quantlink-fin}"
+INSTALL_ROOT="${QF_INSTALL_ROOT:-/opt/quantlink-fin/shadow}"
 DEST="$INSTALL_ROOT/third_party/ctp/linux"
 
 if [ ! -f "$SRC/include/ThostFtdcTraderApi.h" ]; then

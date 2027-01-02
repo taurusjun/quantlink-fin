@@ -34,7 +34,7 @@ A is preferred: it needs no new account, and the MCP server already restricts
 the call to read-only SQL against whitelisted tables.
 
 Usage:
-    python tools/market-data/dump_option_expiry.py --out /var/lib/quantlink-fin/instrument_master.csv
+    python tools/market-data/dump_option_expiry.py --out /var/lib/quantlink-fin/shadow/instrument_master.csv
     python tools/market-data/dump_option_expiry.py --out master.csv --dry-run
 """
 from __future__ import annotations

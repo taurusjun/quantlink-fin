@@ -40,7 +40,8 @@ public final class SimVenueMain {
 
     public static void main(String[] args) throws Exception {
         LoggingContext.install("sim-venue");
-        DeployEnvironment.current();
+        DeployEnvironment deployEnvironment = DeployEnvironment.current();
+        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
         String aeronDir = "";
         String venueId = "SIMVENUE";
         String accountId = "SIMVENUE-001";

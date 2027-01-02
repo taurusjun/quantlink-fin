@@ -5,10 +5,10 @@ Secrets are stored as an AES-256-CBC/PBKDF2 encrypted JSON file. The master key
 is a separate root-only file; it is never committed and never printed.
 
 Examples:
-  ctp_secrets.py init-key --key /etc/quantlink-fin/secrets/ctp.key
+  ctp_secrets.py init-key --key /etc/quantlink-fin/shadow/secrets/ctp.key
   ctp_secrets.py init --file ... --key ...
   ctp_secrets.py import-cfg --file ... --key ... --account TEST-GUOSHENG \
-      --config /etc/quantlink-fin/ctp/ors_server_guosheng.cfg
+      --config /etc/quantlink-fin/shadow/ctp/ors_server_guosheng.cfg
   ctp_secrets.py list --file ... --key ...
   ctp_secrets.py render --file ... --key ... --account TEST-GUOSHENG \
       --template .../ors_server_guosheng.cfg.tpl --out /run/quantlink-fin/ors-guosheng.cfg
@@ -211,8 +211,8 @@ def cmd_render(args: argparse.Namespace) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--file", default="/etc/quantlink-fin/secrets/ctp.enc")
-    parser.add_argument("--key", default="/etc/quantlink-fin/secrets/ctp.key")
+    parser.add_argument("--file", default="/etc/quantlink-fin/shadow/secrets/ctp.enc")
+    parser.add_argument("--key", default="/etc/quantlink-fin/shadow/secrets/ctp.key")
     sub = parser.add_subparsers(dest="command", required=True)
 
     init_key = sub.add_parser("init-key")

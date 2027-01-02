@@ -40,9 +40,9 @@ public class SimVenueReconciler implements VenueReconciler {
         ApiMapper mapper,
         @Value("${qf.recon.simvenue.enabled:true}") boolean enabled,
         @Value("${qf.recon.simvenue.account:SIMVENUE-001}") String accountId,
-        @Value("${qf.recon.simvenue.snapshot:/var/lib/quantlink-fin/sim-venue-simvenue/snapshot.json}")
+        @Value("${qf.recon.simvenue.snapshot:${QF_DATA_ROOT}/sim-venue-simvenue/snapshot.json}")
         String snapshot,
-        @Value("${qf.recon.simvenue.health:/var/lib/quantlink-fin/sim-venue-simvenue/health.json}")
+        @Value("${qf.recon.simvenue.health:${QF_DATA_ROOT}/sim-venue-simvenue/health.json}")
         String health) {
         this.mapper = mapper;
         this.enabled = enabled;

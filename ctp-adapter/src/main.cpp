@@ -166,6 +166,14 @@ int main(int argc, char** argv) {
         qf::log::flush();
         return 2;
     }
+    const std::string dataRoot = qf::log::deploy_data_root();
+    if (dataRoot.empty()) {
+        qf::log::error("ctp.system.invalid_data_root", {
+            {"message", "QF_DATA_ROOT is required"},
+        });
+        qf::log::flush();
+        return 2;
+    }
     std::string configPath;
     bool simulate = false;
     bool placeOrderEnabled = false;
@@ -200,7 +208,7 @@ int main(int argc, char** argv) {
     std::string tradeSnapshotChannel = "aeron:ipc";
     int positionIntervalSeconds = 30;
     int mdQueryIntervalSeconds = 10;
-    std::string feeOutputDir = "/var/lib/quantlink-fin/fee";
+    std::string feeOutputDir = dataRoot + "/fee";
     std::string feeRefreshTimes = "15:05,02:35";
     bool feeRefreshNow = false;
     std::string agentId;
@@ -414,7 +422,7 @@ int main(int argc, char** argv) {
         }
 
         if (healthFile.empty()) {
-            healthFile = "/var/lib/quantlink-fin/health/ors-" + boundAccount + ".health";
+            healthFile = dataRoot + "/health/ors-" + boundAccount + ".health";
         }
         enqueueHealth(false, "", "");
         if (!session->login()) {
@@ -554,7 +562,7 @@ int main(int argc, char** argv) {
         std::string lastFeeTrigger;
         const char* scheduleEnv = std::getenv("QF_QUERY_SCHEDULE_FILE");
         const std::string scheduleFile = scheduleEnv == nullptr
-            ? "/var/lib/quantlink-fin/ctp-query-schedule.conf" : scheduleEnv;
+            ? dataRoot + "/ctp-query-schedule.conf" : scheduleEnv;
         auto loadSchedule = [&]() {
             std::ifstream input(scheduleFile);
             if (!input) return;

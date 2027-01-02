@@ -453,6 +453,7 @@ private:
 inline Logger& logger() { return Logger::instance(); }
 
 inline std::string deploy_environment() { return detail::env_value("QF_DEPLOY_ENV"); }
+inline std::string deploy_data_root() { return detail::env_value("QF_DATA_ROOT"); }
 
 inline void init(std::string service, std::string instance = {}, std::string filePath = {}) {
     logger().configure(std::move(service), std::move(instance), std::move(filePath));

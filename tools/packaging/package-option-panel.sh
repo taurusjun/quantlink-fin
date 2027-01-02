@@ -11,7 +11,7 @@
 # Output: var/release/quantlink-panel-<version>.tar.gz
 #
 # The bundle deliberately contains no secrets: the environment files under
-# /etc/quantlink-fin are created on the host from the *.example templates, and
+# /etc/quantlink-fin/shadow are created on the host from the *.example templates, and
 # the CTP password stays in the host's encrypted store.
 set -euo pipefail
 

@@ -4,6 +4,11 @@
 # Usage:
 #   run-ors-secure <name> <account> <template> <command> [args...]
 set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+: "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
+# shellcheck source=deploy/qf-env.sh
+source "$ROOT/deploy/qf-env.sh"
+qf_env_init "$QF_DEPLOY_ENV"
 
 if [ "$#" -lt 4 ]; then
   echo "usage: run-ors-secure <name> <account> <template> <command> [args...]" >&2
@@ -14,13 +19,13 @@ NAME="$1"; shift
 ACCOUNT="$1"; shift
 TEMPLATE="$1"; shift
 
-OUT_DIR=/opt/quantlink-fin/run
+OUT_DIR=${QF_OPT_ROOT}/run
 OUT="$OUT_DIR/ors-${NAME}.cfg"
 mkdir -p "$OUT_DIR"
 
-/opt/quantlink-fin/tools/security/ctp_secrets.py \
-  --key /etc/quantlink-fin/secrets/ctp.key \
-  --file /etc/quantlink-fin/secrets/ctp.enc \
+${QF_OPT_ROOT}/tools/security/ctp_secrets.py \
+  --key ${QF_CONFIG_ROOT}/secrets/ctp.key \
+  --file ${QF_CONFIG_ROOT}/secrets/ctp.enc \
   render \
   --account "$ACCOUNT" \
   --template "$TEMPLATE" \

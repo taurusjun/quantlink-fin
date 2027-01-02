@@ -1,0 +1,19 @@
+[Unit]
+Description=quantlink-fin Runtime Agent (SimGuosheng)
+After=network.target quantlink-fin-shadow-control.service quantlink-fin-shadow-aeron-driver.service
+Wants=quantlink-fin-shadow-control.service
+
+[Service]
+EnvironmentFile=/etc/quantlink-fin/shadow/deploy.env
+Type=simple
+User=quantlink
+Group=quantlink
+Environment="JAVA_OPTS=--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-exports=java.base/sun.nio.ch=ALL-UNNAMED -Dqf.agent.id=agent-guosheng-01 -Dqf.agent.logDir=/var/log/quantlink-fin/shadow/agent-guosheng"
+Environment=LD_LIBRARY_PATH=/opt/quantlink-fin/shadow/aeron-runtime/lib:/opt/quantlink-fin/shadow/third_party/ctp/linux/lib
+Environment=LC_ALL=zh_CN.GB18030
+ExecStart=/opt/quantlink-fin/shadow/runtime-agent/bin/runtime-agent --config /etc/quantlink-fin/shadow/runtime-agent-guosheng.properties
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

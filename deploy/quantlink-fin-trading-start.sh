@@ -4,11 +4,17 @@
 #
 # systemd is prohibited. Set QF_AGENT_START_CMD to a non-systemd launcher that
 # accepts one argument: "simnow" or "guosheng". Example cron line:
-#   QF_AGENT_START_CMD=/opt/quantlink-fin/bin/start-runtime-agent \
-#     /opt/quantlink-fin/deploy/quantlink-fin-trading-start.sh
+#   QF_AGENT_START_CMD=${QF_OPT_ROOT}/bin/start-runtime-agent \
+#     ${QF_OPT_ROOT}/deploy/quantlink-fin-trading-start.sh
 set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+: "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
+# shellcheck source=deploy/qf-env.sh
+source "$ROOT/deploy/qf-env.sh"
+qf_env_init "$QF_DEPLOY_ENV"
+CONTROL_PLANE_URL="${QF_CONTROL_PLANE_URL:-http://127.0.0.1:${QF_HTTP_PORT:-18081}}"
 STATUS="$(curl -sk -u test_admin:test --max-time 10 \
-  http://127.0.0.1:18081/api/v1/calendar/status 2>/dev/null || true)"
+  ${CONTROL_PLANE_URL}/api/v1/calendar/status 2>/dev/null || true)"
 
 start_agent() {
   local agent="$1"

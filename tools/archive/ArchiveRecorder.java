@@ -3,6 +3,7 @@ import io.aeron.Subscription;
 import io.aeron.archive.client.AeronArchive;
 import io.aeron.archive.codecs.SourceLocation;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,8 +25,12 @@ public final class ArchiveRecorder {
         String response = "aeron:udp?endpoint=127.0.0.1:8020";
         int responseStream = 8020;
         String events = "aeron:udp?endpoint=127.0.0.1:8011";
+        String dataRoot = System.getenv("QF_DATA_ROOT");
+        if (dataRoot == null || dataRoot.isBlank()) {
+            throw new IllegalStateException("QF_DATA_ROOT is required");
+        }
         String rearmFile = System.getProperty("qf.archive.rearmFile",
-            "/var/lib/quantlink-fin/archive-rearm");
+            Path.of(dataRoot, "archive-rearm").toString());
         int eventsStream = 8011;
         List<Integer> streams = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
@@ -79,7 +84,7 @@ public final class ArchiveRecorder {
             while (!Thread.currentThread().isInterrupted()) {
                 Thread.sleep(1000);
                 try {
-                    java.nio.file.Path trigger = java.nio.file.Path.of(rearmFile);
+                    Path trigger = Path.of(rearmFile);
                     if (java.nio.file.Files.isRegularFile(trigger)) {
                         long modified = java.nio.file.Files.getLastModifiedTime(trigger).toMillis();
                         if (modified > lastRearm) {

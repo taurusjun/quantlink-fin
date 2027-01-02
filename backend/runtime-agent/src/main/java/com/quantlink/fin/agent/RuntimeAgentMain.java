@@ -15,6 +15,7 @@ public final class RuntimeAgentMain {
     public static void main(String[] args) throws Exception {
         LoggingContext.install("runtime-agent");
         DeployEnvironment deployEnvironment = DeployEnvironment.current();
+        deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
         Path configPath = Path.of("runtime-agent.properties");
         for (int i = 0; i < args.length; i++) {
             if ("--config".equals(args[i]) && i + 1 < args.length) {

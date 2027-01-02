@@ -15,9 +15,9 @@
 
 ## 3. 脚本、配置、服务与 nginx 环境化
 
-- [ ] 3.1 新增 deploy/qf-env.sh 并测试缺失/非法 env、shadow/prod 根路径
-- [ ] 3.2 迁移脚本、配置示例、systemd、cron、nginx 模板及 isolated-db.sh
-- [ ] 3.3 增加静态扫描测试并运行 shell/isolated-db 检查
+- [x] 3.1 新增 deploy/qf-env.sh 并测试缺失/非法 env、shadow/prod 根路径
+- [x] 3.2 迁移脚本、配置示例、systemd、cron、nginx 模板及 isolated-db.sh
+- [x] 3.3 增加静态扫描测试并运行 shell/isolated-db 检查
 
 ## 4. PostgreSQL/ClickHouse 隔离
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run on the update server (190). Idempotent.
 set -euo pipefail
-ROOT=/opt/quantlink-fin/updates
+ROOT=/opt/quantlink-fin/shadow/updates
 CERT=/etc/pki/tls/certs/quantlink-fin-update.crt
 KEY=/etc/pki/tls/private/quantlink-fin-update.key
 

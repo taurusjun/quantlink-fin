@@ -1,5 +1,6 @@
 package com.quantlink.fin.agent;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -151,10 +152,12 @@ public final class HeartbeatClient implements AutoCloseable {
                 AgentConfig.Instance instance = new AgentConfig.Instance(
                     instanceId, deployment.strategyId(), deployment.version(),
                     System.getProperty("qf.runner.command",
-                        "/opt/quantlink-fin/runtime-runner/bin/runtime-runner")
+                        DeployEnvironment.current().optRoot()
+                            .resolve("runtime-runner/bin/runtime-runner").toString())
                         + " --deployment-id " + deployment.id()
                         + " --instance-id " + instanceId,
-                    System.getProperty("qf.runner.workDir", "/opt/quantlink-fin"),
+                    System.getProperty("qf.runner.workDir",
+                        DeployEnvironment.current().optRoot().toString()),
                     false);
                 if (!processes.isRunning(instanceId)) {
                     ProcessManager.Snapshot started = processes.start(instanceId, instance);
