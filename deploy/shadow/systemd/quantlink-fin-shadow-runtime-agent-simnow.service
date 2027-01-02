@@ -1,0 +1,20 @@
+[Unit]
+Description=quantlink-fin Runtime Agent (SimNow)
+After=network.target quantlink-fin-shadow-control.service quantlink-fin-shadow-aeron-driver.service
+Wants=quantlink-fin-shadow-control.service
+
+[Service]
+EnvironmentFile=__CONFIG_ROOT__/deploy.env
+EnvironmentFile=__CONFIG_ROOT__/control.env
+Type=simple
+User=quantlink
+Group=quantlink
+Environment="JAVA_OPTS=--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-exports=java.base/sun.nio.ch=ALL-UNNAMED -Dqf.agent.id=agent-simnow-01 -Dqf.agent.logDir=__LOG_ROOT__/agent-simnow"
+Environment=LD_LIBRARY_PATH=__OPT_ROOT__/aeron-runtime/lib:__CTP_LIB_DIR__
+Environment=LC_ALL=zh_CN.GB18030
+ExecStart=__OPT_ROOT__/runtime-agent/bin/runtime-agent --config __CONFIG_ROOT__/runtime-agent-simnow.properties
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

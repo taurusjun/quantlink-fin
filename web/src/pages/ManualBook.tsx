@@ -486,7 +486,7 @@ export default function ManualBook() {
     || reduceState['reduce_only'] === 'true'
 
   return (
-    <Box>
+    <Box data-testid="manual-book-page">
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between"
         alignItems={{ xs: 'stretch', md: 'center' }} spacing={2} sx={{ mb: 2 }}>
         <Box>

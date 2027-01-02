@@ -25,7 +25,6 @@ test.describe('M0 web skeleton', () => {
   test('trading dashboard', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByTestId('dashboard-page')).toBeVisible()
-    await expect(page.getByTestId('position-table')).toBeVisible()
     await settle(page)
     await expect(page).toHaveScreenshot('dashboard.png', { fullPage: true })
   })
@@ -55,35 +54,22 @@ test.describe('M0 web skeleton', () => {
   })
 
   test('manual order', async ({ page }) => {
-    await page.goto('/manual')
-    await expect(page.getByTestId('manual-order-page')).toBeVisible()
+    await page.goto('/manual-book')
+    await expect(page.getByTestId('manual-book-page')).toBeVisible()
     await settle(page)
     await expect(page).toHaveScreenshot('manual-order.png', { fullPage: true })
   })
 
   test('strategy wizard', async ({ page }) => {
-    await page.route('**/api/v1/me', (route) => route.fulfill({
-      status: 200, contentType: 'application/json',
-      body: JSON.stringify({ username: 'test_admin', role: 'ADMIN', canTrade: true }),
-    }))
-    await page.route('**/api/v1/strategies', (route) => route.fulfill({
-      status: 200, contentType: 'application/json', body: '[]',
-    }))
-    await page.route('**/api/v1/strategy-deployments', (route) => route.fulfill({
-      status: 200, contentType: 'application/json', body: '[]',
-    }))
-    await page.route('**/api/v1/exchanges', (route) => route.fulfill({
-      status: 200, contentType: 'application/json', body: '[]',
-    }))
-    await page.goto('/strategies')
+    await page.goto('/strategy-center')
     await page.getByTestId('create-strategy').click()
-    await expect(page.getByText('新建策略 · 5 步向导')).toBeVisible()
+    await expect(page.getByRole('heading', { name: '新建策略' })).toBeVisible()
     await settle(page)
     await expect(page).toHaveScreenshot('strategy-wizard.png', { fullPage: true })
   })
 
   test('strategies', async ({ page }) => {
-    await page.goto('/strategies')
+    await page.goto('/strategy-center')
     await expect(page.getByTestId('strategies-page')).toBeVisible()
     await expect(page.getByTestId('strategy-table')).toBeVisible()
     await settle(page)

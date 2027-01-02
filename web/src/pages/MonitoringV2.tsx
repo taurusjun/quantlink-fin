@@ -53,7 +53,7 @@ export default function MonitoringV2() {
   if (!status) return error ? <Alert severity="error">{error}</Alert> : <PageSkeleton />
 
   return (
-    <Box>
+    <Box data-testid="monitoring-page">
       <Typography variant="h5" sx={{ mb: 2 }}>系统监控</Typography>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }}>

@@ -1,0 +1,21 @@
+[Unit]
+Description=quantlink-fin shadow option panel
+After=network-online.target quantlink-fin-shadow-control.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=quantlink
+Group=quantlink
+EnvironmentFile=__CONFIG_ROOT__/deploy.env
+EnvironmentFile=__CONFIG_ROOT__/panel.env
+WorkingDirectory=__OPT_ROOT__
+Environment=JAVA_HOME=__JAVA_HOME__
+ExecStart=__OPT_ROOT__/deploy/run-option-panel.sh __CONFIG_ROOT__/panel.env
+Restart=always
+RestartSec=10
+StandardOutput=append:__LOG_ROOT__/option-panel.log
+StandardError=append:__LOG_ROOT__/option-panel.log
+
+[Install]
+WantedBy=multi-user.target

@@ -28,7 +28,7 @@ pc117 没有 CTP 下单权限。本文让 vol_reversion 策略在 pc117 上用**
 ```
 
 - 四个进程**各自登录行情服务**，互不转发。pc117 上因此同时有四路行情会话。
-- 媒体驱动独立常驻（`deploy/run-aeron-driver.sh`）。中枢服务不再内嵌驱动：
+- 媒体驱动独立常驻（`deploy/shared/run-aeron-driver.sh`）。中枢服务不再内嵌驱动：
   `QF_CENTRE_EMBEDDED_DRIVER=false`，`QF_CENTRE_AERON_DIR` 与 `QF_AERON_DIR` 相同。
 - 控制面在 Aeron 上记录订单和成交，所以**驱动必须先于控制面启动**；驱动重启后控制面也要重启。
 - 控制面判断 SimVenue 是否可用，读的是 SimVenue 的快照和健康文件，路径用
@@ -121,10 +121,10 @@ QF_SIM_VENUE_UNDERLYINGS=ag2702,au2702,al2702
 
 | 顺序 | 进程 | 命令 | 谁来启停 |
 |---|---|---|---|
-| 1 | 媒体驱动 | `deploy/run-aeron-driver.sh <panel.env>` | 手工，常驻（与控制面一样开一个终端） |
+| 1 | 媒体驱动 | `deploy/shared/run-aeron-driver.sh <panel.env>` | 手工，常驻（与控制面一样开一个终端） |
 | 2 | 控制面 | 见下 | 手工，常驻 |
-| 3 | 中枢服务 | `deploy/run-centre-service.sh <panel.env>` | 计划任务按时段 |
-| 4 | 面板 | `deploy/run-option-panel.sh <panel.env>` | 计划任务按时段 |
+| 3 | 中枢服务 | `deploy/shared/run-centre-service.sh <panel.env>` | 计划任务按时段 |
+| 4 | 面板 | `deploy/shared/run-option-panel.sh <panel.env>` | 计划任务按时段 |
 | 5 | SimVenue | `deploy/run-sim-venue-paper.sh <panel.env>` | 计划任务按时段（`-Paper`） |
 | 6 | vol_reversion | `deploy/run-volrev-paper.sh <panel.env>` | 计划任务按时段（`-Paper`） |
 

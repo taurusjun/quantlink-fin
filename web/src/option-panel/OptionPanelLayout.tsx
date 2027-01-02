@@ -5,6 +5,7 @@ import { AppBar, Box, Button, Chip, Container, Toolbar, Typography } from '@mui/
 import { ThemeProvider } from '@mui/material/styles'
 import { buildDeskTheme, deskPalette } from '../vol-desk/theme'
 import { TradeAlertToast } from './TradeAlertToast'
+import DeployEnvBadge, { deployEnvCopy, useDeployEnv } from '../components/DeployEnvBadge'
 export const PANEL_TITLE = '期权行情面板'
 
 /** Navigation labels of the panel, also used for the document title. */
@@ -24,8 +25,10 @@ function useDocumentTitle(title: string) {
 /** Keep unsubmitted adjustments inside this desk session. */
 export default function OptionPanelLayout() {
   const location = useLocation()
+  const deployEnv = useDeployEnv()
+  const envCopy = deployEnvCopy(deployEnv)
   const [drafts] = useState(() => new Map<string, DeskDraft>())
-  useDocumentTitle(panelCrumb(location.pathname))
+  useDocumentTitle(`${envCopy.titlePrefix} ${panelCrumb(location.pathname)}`)
 
   return (
     <ThemeProvider theme={buildDeskTheme()}>
@@ -40,6 +43,7 @@ export default function OptionPanelLayout() {
               sx={{ color: 'rgba(255,255,255,0.85)', borderColor: 'rgba(255,255,255,0.35)' }}
               label="原始报价 · 即时C" />
             <Box sx={{ flex: 1 }} />
+            <DeployEnvBadge env={deployEnv} compact testId="option-panel-deploy-env" />
             <Button size="small" component={RouterLink} to="/" color="inherit">
               返回交易终端
             </Button>

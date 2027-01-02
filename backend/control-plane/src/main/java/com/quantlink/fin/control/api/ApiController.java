@@ -1,5 +1,6 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.fin.control.mapper.ApiMapper;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -43,6 +44,7 @@ public class ApiController {
         return Map.of(
             "status", "UP",
             "service", "quantlink-fin-control-plane",
+            "deployEnv", DeployEnvironment.current().id(),
             "time", Instant.now().toString()
         );
     }

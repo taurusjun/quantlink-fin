@@ -96,7 +96,7 @@
 - 自查工具：`tools/market-data/option_panel_check.py`、`export_panel_replay.py`、
   `gen_instant_c_golden.py`
 - 文档：`docs/architecture/29-实时期权行情面板与异步曲面设计.md`、
-  `docs/architecture/30-即时C曲线拟合.md`、`deploy/panel.env.example`
+  `docs/architecture/30-即时C曲线拟合.md`、`deploy/shadow/env/panel.env.example`
 
 ### Web / Electron
 

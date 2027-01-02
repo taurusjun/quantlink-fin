@@ -4,7 +4,7 @@
 # Usage:
 #   tools/e2e/isolated-db.sh <command> [args...]
 #
-# The control-plane is started on QF_E2E_PORT (default 18082), with a temp
+# The control-plane is started on QF_E2E_PORT (default 18083), with a temp
 # QF_CONFIG_ROOT/QF_DATA_ROOT/QF_LOG_ROOT/QF_OPT_ROOT/QF_BACKUP_ROOT and a
 # quantlink_fin_test_* PostgreSQL/ClickHouse database. Everything is dropped on exit.
 set -euo pipefail
@@ -19,7 +19,7 @@ fi
 
 RUN_ID="$(date +%s)_$$"
 DB="quantlink_fin_test_$RUN_ID"
-PORT="${QF_E2E_PORT:-18082}"
+PORT="${QF_E2E_PORT:-18083}"
 JAR="backend/control-plane/build/libs/control-plane-0.1.0-SNAPSHOT.jar"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/qf-e2e-$RUN_ID-XXXXXX")"
 LOG="$TEST_ROOT/log/e2e-control.log"

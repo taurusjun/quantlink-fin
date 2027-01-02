@@ -85,7 +85,7 @@ QF_CENTRE_AERON_DIR=/var/lib/quantlink-fin/aeron
 QF_CENTRE_EMBEDDED_DRIVER=false
 ```
 
-这个文件由**中枢服务**（`deploy/run-centre-service.sh`）和**面板**（`deploy/run-option-panel.sh`）共用。
+这个文件由**中枢服务**（`deploy/shared/run-centre-service.sh`）和**面板**（`deploy/shared/run-option-panel.sh`）共用。
 
 **注意**：`QF_REDIS_HOST`、`QF_MD_URL`、`QF_MD_USER`、`QF_MD_PWD` 在 190 上**不要设置**。
 设置 `QF_PANEL_AERON_DIR` 后它们会被忽略，但留着容易误导运维。
@@ -217,10 +217,10 @@ curl -s http://127.0.0.1:18081/api/v1/health
 # 2. ctp-adapter（已有，确认在跑且有 1001 流）
 
 # 3. 中枢服务（先于面板；面板和策略的中枢都从它来）
-deploy/run-centre-service.sh /etc/quantlink-fin/panel.env
+deploy/shared/run-centre-service.sh /etc/quantlink-fin/panel.env
 
 # 4. 面板进程
-deploy/run-option-panel.sh /etc/quantlink-fin/panel.env
+deploy/shared/run-option-panel.sh /etc/quantlink-fin/panel.env
 
 # 5. 自查
 QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
@@ -242,7 +242,7 @@ QF_PANEL_URL=http://127.0.0.1:18081 QF_PANEL_USER=... QF_PANEL_PASSWORD=... \
 **绑核（可选）**：`QF_PANEL_CPUS=6` 或 `6,7`，启动脚本用 `taskset -c` 把整个面板
 进程（行情、发布线程）限制在这些核上，不与策略进程抢核；中枢服务用 `QF_CENTRE_CPUS`。
 按项目约定不用 systemd。中枢服务和面板跟交易时段启停，与 190 的行情模块同步：开盘前起
-（先中枢服务）、收盘后停（先面板）（脚本 `deploy/option-panel-session.sh`，cron 每 2 分钟对一次账）。cron 装在
+（先中枢服务）、收盘后停（先面板）（脚本 `deploy/shared/option-panel-session.sh`，cron 每 2 分钟对一次账）。cron 装在
 `/etc/cron.d/quantlink-fin`（文件 `deploy/cron/quantlink-fin.cron`），**不要写进 root 的
 crontab**；安装步骤与全部任务见 `deployment-config.md` §3。
 
@@ -425,7 +425,7 @@ rsync -a backend/runtime-runner/build/install/runtime-runner/ root@190:/opt/quan
 | 控制面地址 | `http://127.0.0.1:8080` | `http://127.0.0.1:18081` |
 | 库 | 便携 PG `127.0.0.1:55432` | 190 本机 PG |
 | 到期日文件 | `D:/quantlink-fin/var/instrument_master.csv` | `/var/lib/quantlink-fin/instrument_master.csv` |
-| 按时段启停 | 计划任务 + `deploy/option-panel-session.ps1`（停：停止文件） | cron + `deploy/option-panel-session.sh`（停：SIGTERM） |
+| 按时段启停 | 计划任务 + `deploy/option-panel-session.ps1`（停：停止文件） | cron + `deploy/shared/option-panel-session.sh`（停：SIGTERM） |
 | 前端 | `vite dev` | `web/dist` → nginx `/opt/quantlink-fin/web` |
 
 唯一平台绑定的是 C++ 适配器 `qf-ctp-aeron`（CTP Linux SDK），它本来就在 190 上跑，

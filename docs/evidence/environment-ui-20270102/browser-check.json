@@ -1,0 +1,26 @@
+{
+  "shadow": {
+    "url": "http://127.0.0.1:28443/login",
+    "badge": "测试环境 · SHADOW",
+    "title": "[测试] 登录 · quantlink-fin",
+    "dataEnv": "shadow",
+    "expectedBadge": "测试环境 · SHADOW",
+    "expectedPrefix": "[测试]",
+    "shadowWord": true,
+    "prodWord": false,
+    "publicUrl": "https://101.43.54.190:8443/login",
+    "note": "verified through SSH local tunnel from Mac Playwright; public port reachability checked separately with curl"
+  },
+  "prod": {
+    "url": "http://127.0.0.1:28444/login",
+    "badge": "正式环境 · PROD",
+    "title": "[正式] 登录 · quantlink-fin",
+    "dataEnv": "prod",
+    "expectedBadge": "正式环境 · PROD",
+    "expectedPrefix": "[正式]",
+    "shadowWord": false,
+    "prodWord": true,
+    "publicUrl": "https://101.43.54.190:8882/login",
+    "note": "verified through SSH local tunnel from Mac Playwright; public port reachability checked separately with curl"
+  }
+}

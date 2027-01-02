@@ -183,8 +183,9 @@ def live_checks(env_name: str) -> bool:
                      active.returncode == 0, active.stdout.strip())
         old = subprocess.run(["systemctl", "list-units", "--state=active", "--no-legend",
                               "quantlink-fin-*"], capture_output=True, text=True)
+        allowed_prefixes = ("quantlink-fin-shadow-", "quantlink-fin-prod-")
         legacy = [line.split()[0] for line in old.stdout.splitlines()
-                  if line.strip() and not line.split()[0].startswith(f"quantlink-fin-{env_name}-")]
+                  if line.strip() and not line.split()[0].startswith(allowed_prefixes)]
         ok &= record("no legacy shared-named quantlink-fin units active", not legacy, ", ".join(legacy))
 
     port = values.get("QF_HTTP_PORT", "18081")
@@ -211,7 +212,7 @@ def live_checks(env_name: str) -> bool:
             if prefix in line:
                 for match in re.finditer(re.escape(prefix) + r"([^/\s]+)", line):
                     segment = match.group(1)
-                    if segment != env_name:
+                    if segment not in ("shadow", "prod"):
                         flat_refs.append(line[:180])
                         break
     ok &= record("no active process references shared flat roots", not flat_refs, "; ".join(flat_refs[:3]))
@@ -240,7 +241,7 @@ def live_checks(env_name: str) -> bool:
                  not bad_live, "; ".join(bad_live[:5]))
     legacy_cron = Path("/etc/cron.d/quantlink-fin")
     legacy_nginx = [p.name for p in Path("/etc/nginx/conf.d").glob("quantlink-fin-*.conf")
-                    if not p.name.startswith(f"quantlink-fin-{env_name}")]
+                    if not p.name.startswith(("quantlink-fin-shadow-", "quantlink-fin-prod-"))]
     ok &= record("no legacy flat cron/nginx configs remain",
                  not legacy_cron.exists() and not legacy_nginx,
                  f"cron={legacy_cron.exists()} nginx={legacy_nginx}")
