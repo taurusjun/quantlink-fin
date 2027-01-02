@@ -53,8 +53,8 @@
 | `PAIR业务测试用例.md` P0-ORDER-02 | 订单流 2120/2121/2122/2123 | 已改 3140/3141/3142/3143，并注明“原 2120–2123 已废弃” |
 | `PAIR业务测试用例.md` §H | “SimLocal 撮合模型” | 已改“SimVenue 撮合模型（原 SimLocal）”，写明独立进程 |
 | `03-...测试用例.md` §1 已知缺口 | “`positions` 只有 long_qty/short_qty” | 已改为“缺口已关闭”，并指向 4 个今昨仓字段 |
-| `03-...测试用例.md` §2.1 | “已停用夹具账户 已从系统删除” | 已删除该行，账户表改为 SIMVENUE-001 / TEST-001 / TEST-SHENGLI |
-| `T-030-...测试用例.md` §2 | 基础数据 `SIMLOCAL-001` | 已改 SIMVENUE-001 / TEST-001 / TEST-SHENGLI，手工簿改 `MANUAL-SIMVENUE-001` |
+| `03-...测试用例.md` §2.1 | “已停用夹具账户 已从系统删除” | 已删除该行，账户表改为 SIMVENUE-001 / TEST-001 / TEST-GUOSHENG |
+| `T-030-...测试用例.md` §2 | 基础数据 `SIMLOCAL-001` | 已改 SIMVENUE-001 / TEST-001 / TEST-GUOSHENG，手工簿改 `MANUAL-SIMVENUE-001` |
 | `02-测试策略.md` §2.2 | `tools/db/dump-shadow.sh` | 已改为实际脚本清单（reset/seed/backup/verify/apply-v2 + prepare-contract-db） |
 | `02-测试策略.md` §8 | `QF_PG_URL` / `QF_CH_URL` | 已拆成“应用期”与“契约测试”两组，补 `QF_IT_DB_URL` |
 | `tests/seed/shadow-seed.sql` | 账户 `SIMLOCAL-001` | 已改 `SIMVENUE-001` |
@@ -271,7 +271,7 @@
 
 - `SV` = SimVenue，账户 `SIMVENUE-001`，ORS `ors-simvenue-001`，Agent `agent-simvenue-01`，流 3140/3141/3142/3143/1001。
 - `SN` = SimNow，账户 `TEST-001`，ORS `ors-simnow-test-001`，**仅日盘**。
-- `SL` = SimShengli，账户 `TEST-SHENGLI`，ORS `ors-shengli-test-shengli`，**仅日盘**，`PRODUCTION_MODE=0`。
+- `SL` = SimGuosheng，账户 `TEST-GUOSHENG`，ORS `ors-guosheng-test-guosheng`，**仅日盘**，`PRODUCTION_MODE=0`。
 - `LOCAL` = 本地 Gradle/契约库，不碰 190。
 
 ### B1 行情链路
@@ -282,7 +282,7 @@
 | E2E-B1-002 | 边界 | 行情老化时开仓被拒、平仓不受影响 | SV | 同 B1-001；自然休市或暂停 sim-venue md | 1) 等到 `marketAgeMs > 5000`；2) `GET /api/v1/system/status`；3) `POST /api/v1/manual/orders/preview`（`OPEN`，ag2612，1 手，价格 = 最新价） | ① `marketFresh == false`；② preview `allowed == false`；③ `reasons` 含 `行情已过期` 或 `缺少最新行情`；④ `orders` 表行数不变 | 恢复 md | 是（仅动行情，不下单） |
 | E2E-B1-003 | 失败 | 断行情不 fallback 其他柜台价格 | SV + SN | 两柜台均有 ag2612；断 SV md | 1) `GET /api/v1/strategy-center/strategies/{SV 策略}`；2) 同时读 `{SN 策略}` | ① SV 策略 `quotes` 不含 ag2612（或 `timestampMs` 已超 5s 且无新值）；② SV 策略 `quotes.ag2612.lastPrice` **不得等于** SN 的 `lastPrice`；③ 手工 preview 返回 `allowed=false` | 恢复 md | 是 |
 | E2E-B1-004 | 正常 | 同合约不同柜台不串价 | SV + SN | 两柜台 ag2612 报价不同 | 1) 分别 `GET /api/v1/strategy-center/strategies/{A}`、`{B}`，A 绑 SV、B 绑 SN | ① 两个 `quotes` 的 `counterpartyId` 分别是 `SIMVENUE` / `SIMNOW`；② `lastPrice` 不相等；③ 每个 quote 的 `timestampMs` 单调递增 | 无 | 否 |
-| E2E-B1-005 | 失败 | 适配器不得把 DBL_MAX 当价格发布 | LOCAL + SV | `ctp-adapter/src/price_sanitize.h`；CTP 空档位返回 `DBL_MAX` | 1) `bash tools/testing/ctp-price-test.sh`；2) 190：`GET /api/v1/market/ticks?counterpartyId=SIMSHENGli&exchange=SHFE&instrumentId=au2612`（或任一曾出现空档位的合约）；3) `--suite market` | ① C++ 单测输出 `price sanitizer ok`，exit 0；② API 返回的 `lastPrice/bidPrice/askPrice` 满足 `isfinite && v>=0 && v<1e12`，且 `lastPrice>0`；③ 不得出现 `1.7976931348623157e+308`；④ 若该档位无报价应为 `0` 而不是哨兵值 | 无 | 否 |
+| E2E-B1-005 | 失败 | 适配器不得把 DBL_MAX 当价格发布 | LOCAL + SV | `ctp-adapter/src/price_sanitize.h`；CTP 空档位返回 `DBL_MAX` | 1) `bash tools/testing/ctp-price-test.sh`；2) 190：`GET /api/v1/market/ticks?counterpartyId=SIMGUOSHENG&exchange=SHFE&instrumentId=au2612`（或任一曾出现空档位的合约）；3) `--suite market` | ① C++ 单测输出 `price sanitizer ok`，exit 0；② API 返回的 `lastPrice/bidPrice/askPrice` 满足 `isfinite && v>=0 && v<1e12`，且 `lastPrice>0`；③ 不得出现 `1.7976931348623157e+308`；④ 若该档位无报价应为 `0` 而不是哨兵值 | 无 | 否 |
 
 ### B2 策略执行
 
@@ -354,7 +354,7 @@
 | E2E-B7-002 | 边界 | 未采集不显示空白 | SV | 新建指标但 runner 未启动 | `GET /api/v1/strategy-center/strategies/{id}` | ① `indicators` 长度 ≥ 1；② 未采集项 `value` 为 null 且 `status == "NO_DATA"`；③ 不出现缺字段 | 删除指标 | 是 |
 | E2E-B7-003 | 边界 | 指标写库不阻塞行情 | SV | 指标队列打满 | 压测 10s | ① 行情 `marketAgeMs` 仍 < 5000；② 日志有丢弃计数；③ 不出现线程阻塞告警 | 无 | 是（压测） |
 | E2E-B7-004 | 失败 | 被策略引用的指标禁止禁用 | SV | 指标 `strategy_id` 非空 | `PUT /api/v1/indicators/{id}` `enabled=false` | ① HTTP 409；② body 含 `indicator is referenced by a strategy` | 无 | 否 |
-| E2E-B7-005 | 正常 | 指标只用绑定柜台的价格（柜台隔离） | SV + SL | ag2612 在 SIMVENUE 与 SIMSHENGli 同时有 tick，价格不同；策略 `TEST-PAIR` 绑 SIMVENUE | 1) 1s 内两个柜台各推 5 个 tick；2) `GET /api/v1/indicators` 过滤 `strategy_id=TEST-PAIR` 的 `PAIR_SPREAD`；3) `GET /api/v1/strategy/pair-state/TEST-PAIR` | ① 指标值等于用 SIMVENUE 两侧 mid 计算的价差，误差 ≤ 1 tick；② 不等于用 SIMSHENGli 价格算出的值；③ `pair-state.state_json` 的 `leg1Bid/leg1Ask` 与 SIMVENUE 报价一致；④ 副本策略的指标 id 指向自己的 `strategy_id`，不复用源策略 id | 删除夹具策略/指标 | 是 |
+| E2E-B7-005 | 正常 | 指标只用绑定柜台的价格（柜台隔离） | SV + SL | ag2612 在 SIMVENUE 与 SIMGUOSHENG 同时有 tick，价格不同；策略 `TEST-PAIR` 绑 SIMVENUE | 1) 1s 内两个柜台各推 5 个 tick；2) `GET /api/v1/indicators` 过滤 `strategy_id=TEST-PAIR` 的 `PAIR_SPREAD`；3) `GET /api/v1/strategy/pair-state/TEST-PAIR` | ① 指标值等于用 SIMVENUE 两侧 mid 计算的价差，误差 ≤ 1 tick；② 不等于用 SIMGUOSHENG 价格算出的值；③ `pair-state.state_json` 的 `leg1Bid/leg1Ask` 与 SIMVENUE 报价一致；④ 副本策略的指标 id 指向自己的 `strategy_id`，不复用源策略 id | 删除夹具策略/指标 | 是 |
 | E2E-B7-006 | 边界 | 单腿停更 → STALE，恢复后重算 | SV | 腿 2 停止推 tick > 60s，腿 1 正常 | 1) 停 leg2 md；2) 等 65s；3) 读指标；4) 恢复 leg2 再等 5s | ① `status=="STALE"`（不是 OK）；② `message` 含停更腿与 `age`；③ 恢复后 `status` 回到 `OK/WARMUP`，且 z-score 历史窗口被清空后重新累积；④ 期间不出现用旧 leg2 价格算出的新值 | 恢复 md | 是 |
 | E2E-B7-007 | 边界 | 并发灌 tick 与读指标不串值 | LOCAL | 4 线程 × 5000 tick，2 个柜台同合约 | JMH/单测并发跑 30s，同时 10 线程 `GET /api/v1/indicators` | ① 无异常、无死锁；② 每个样本都能追溯到唯一柜台；③ 不存在同一 `value_version` 对应两个不同值；④ 队列满时丢弃并计数，不阻塞行情线程 | 无 | 否（L2，不进 CI 主链路） |
 
@@ -834,7 +834,7 @@ rm -rf backend/control-plane/build/test-results/test backend/runtime-runner/buil
 | R6 `--tests` 语义 | **接受** | §7.10 记录 A/B/C3 组实验（命令 + XML 类数 + 退出码）；§1.2、§7.2 改为实测结论；给出 CI 两种改法 | 实验 A：cp=17 类 / rr=1 类；实验 B：cp=0 + `No tests found` + exit 1；实验 C：cp=1 / rr=1（见 §7.10） |
 | R7 DEF-02 回归用例 | **接受** | 新增 `E2E-B8-007`（5 次同键只 1 条 NEW、ageMs 只进 message、ack/silence 不变）；B8 `notes` 写目标契约 | `--block B8` 输出 7 条用例 |
 | R8 过期文档 | **接受** | `02-测试策略.md`（dump-shadow.sh、QF_PG_URL、种子清单）；`03-...md`（SimLocal→SimVenue、今昨仓缺口关闭、账户表）；`PAIR业务测试用例.md`（SIMLOCAL-001→SIMVENUE-001、2120–2123→3140–3143、H 节）；`T-030-...md`（基础数据）；`tests/seed/README.md` | 各文件末尾加“最后核对：2026-11-11”；`grep -n SIMLOCAL` 仅剩历史说明 |
-| R9 环境缺口 | **接受** | 新增 `tests/seed/viewer_trader_accounts.sql`（3 用户 + 4 条 `user_account_permission`，故意不授权 TEST-SHENGLI）；`api_readonly_check.py --suite access` 支持 `QF_VIEWER_USER/QF_VIEWER_PASSWORD`，只读验证“账户范围”与“越权 403” | `psql -f` 后自检 SQL 应 4 行；带 viewer 凭据跑 `--suite access`，越权用例转 AUTO |
+| R9 环境缺口 | **接受** | 新增 `tests/seed/viewer_trader_accounts.sql`（3 用户 + 4 条 `user_account_permission`，故意不授权 TEST-GUOSHENG）；`api_readonly_check.py --suite access` 支持 `QF_VIEWER_USER/QF_VIEWER_PASSWORD`，只读验证“账户范围”与“越权 403” | `psql -f` 后自检 SQL 应 4 行；带 viewer 凭据跑 `--suite access`，越权用例转 AUTO |
 
 ### 10.2 Q1–Q4
 

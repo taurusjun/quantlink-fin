@@ -32,7 +32,7 @@ class VenueContractConformanceTest {
     void v01Identity() {
         VenueContractGuards.requireIdentity("SIMNOW", "SIMNOW", "SIMNOW");
         assertThrows(IllegalArgumentException.class,
-            () -> VenueContractGuards.requireIdentity("SIMNOW", "SIMSHENGLI", "SIMNOW"));
+            () -> VenueContractGuards.requireIdentity("SIMNOW", "SIMGUOSHENG", "SIMNOW"));
     }
 
     @Test

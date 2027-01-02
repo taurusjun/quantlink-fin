@@ -100,7 +100,7 @@ synthetic 只表示数据是否模拟，不表示 venueType
 
 ```text
 SIMNOW       1100
-SIMSHENGLI   1110
+SIMGUOSHENG   1110
 SIMVENUE     1001
 SIMVENUE-RPL 1011（仅测试 replay 预留，不是生产 MD）
 

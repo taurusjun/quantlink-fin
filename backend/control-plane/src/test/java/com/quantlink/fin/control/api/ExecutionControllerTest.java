@@ -29,7 +29,7 @@ class ExecutionControllerTest {
     @Test
     void rejectsAccountVenueMismatch() {
         ExecutionMapper mapper = mock(ExecutionMapper.class);
-        when(mapper.findAccountVenue("TEST-001")).thenReturn("SIMSHENGLI");
+        when(mapper.findAccountVenue("TEST-001")).thenReturn("SIMGUOSHENG");
         ExecutionController controller = new ExecutionController(mapper);
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,

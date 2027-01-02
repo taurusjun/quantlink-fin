@@ -1,7 +1,7 @@
 # quantlink-fin 架构评审（金融交易系统标准）
 
 - 日期：2026-11-08
-- 评审对象：`quantlink-fin`（SimLocal / SimNow / SimShengli）
+- 评审对象：`quantlink-fin`（SimLocal / SimNow / SimGuosheng）
 - 代码基线：`main` 当前版本
 - 评审方式：代码走查 + 线上 SimLocal 影子环境快照
 - 未覆盖：CTP 交易日实盘验证、5 个交易日长稳、Windows 安装包、多机 Aeron

@@ -9,7 +9,7 @@
 ```text
 SIMLOCAL-001  → agent-control-local  → ors-simlocal-001        ACTIVE
 TEST-001      → agent-simnow-01      → ors-simnow-test-001     RELEASED
-TEST-SHENGLI  → agent-shengli-01     → ors-shengli-test-shengli PENDING
+TEST-GUOSHENG  → agent-guosheng-01     → ors-guosheng-test-guosheng PENDING
 ```
 
 三个 RuntimeAgent 均在线：
@@ -17,7 +17,7 @@ TEST-SHENGLI  → agent-shengli-01     → ors-shengli-test-shengli PENDING
 ```text
 agent-control-local  ONLINE
 agent-simnow-01      ONLINE
-agent-shengli-01     ONLINE
+agent-guosheng-01     ONLINE
 ```
 
 ## 2. 策略 Runner
@@ -97,6 +97,6 @@ BUILD SUCCESSFUL
 ## 6. 未完成 / 等待真实数据
 
 - SimNow 真实 CTP 登录：非交易时段，未启动
-- SimShengli：国盛期货仿真评测参数已配置（BrokerID 88888，InvestorID 99000943），等待日盘前置开放
+- SimGuosheng：国盛期货仿真评测参数已配置（BrokerID 88888，InvestorID 99000943），等待日盘前置开放
 - 真实期权 tick / IV / 持仓对账
 - 策略进程滚动升级与版本哈希校验

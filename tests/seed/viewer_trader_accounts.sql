@@ -12,7 +12,7 @@
 --   test_viewer  VIEWER  SIMVENUE-001, TEST-001
 --   test_trader  TRADER  SIMVENUE-001
 --   test_risk    VIEWER  SIMVENUE-001
---   （TEST-SHENGLI 对三者都未授权 → 用于越权 403）
+--   （TEST-GUOSHENG 对三者都未授权 → 用于越权 403）
 --
 -- AccountAccessService 是“显式授权”模型：没有 user_account_permission 行就没有权限，
 -- 不会回退到 users.role。所以只建用户不建授权，VIEWER 会连列表都读不到。
@@ -54,9 +54,9 @@ COMMIT;
 --   WHERE u.username IN ('test_viewer', 'test_trader', 'test_risk')
 --   ORDER BY 1, 2;
 --
--- 验证越权：应返回 403（test_viewer 未授权 TEST-SHENGLI）
+-- 验证越权：应返回 403（test_viewer 未授权 TEST-GUOSHENG）
 --   curl -u test_viewer:test -o /dev/null -w '%{http_code}\n' \
---     https://101.43.54.190:8443/api/v1/strategy-center/strategies/<TEST-SHENGLI 策略>
+--     https://101.43.54.190:8443/api/v1/strategy-center/strategies/<TEST-GUOSHENG 策略>
 --
 -- 验证只读：应返回 200，且 accounts 只含已授权账户
 --   curl -u test_viewer:test https://101.43.54.190:8443/api/v1/strategy-center/overview

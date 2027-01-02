@@ -188,7 +188,7 @@ INSERT INTO venue_configs (id, name, venue_type, broker_id, investor_id, sort_or
 VALUES
     ('SIMVENUE', 'SimVenue 模拟柜台', 'SIM', '', '', 10),
     ('SIMNOW', 'SimNow 仿真', 'CTP', '9999', '142266', 20),
-    ('SIMSHENGLI', '国盛期货仿真', 'CTP', '88888', '99000943', 30)
+    ('SIMGUOSHENG', '国盛期货仿真', 'CTP', '88888', '99000943', 30)
 ON CONFLICT (id) DO NOTHING;
 
 

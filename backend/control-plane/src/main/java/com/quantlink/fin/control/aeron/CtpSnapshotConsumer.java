@@ -35,8 +35,8 @@ public class CtpSnapshotConsumer {
     private Aeron aeron;
     private Subscription orderSubscription;
     private Subscription tradeSubscription;
-    private Subscription shengliOrderSubscription;
-    private Subscription shengliTradeSubscription;
+    private Subscription guoshengOrderSubscription;
+    private Subscription guoshengTradeSubscription;
     private Thread worker;
     private volatile boolean running;
 
@@ -59,10 +59,10 @@ public class CtpSnapshotConsumer {
                 AeronStreams.CHANNEL, AeronStreams.CTP_ORDER_SNAPSHOT);
             tradeSubscription = aeron.addSubscription(
                 AeronStreams.CHANNEL, AeronStreams.CTP_TRADE_SNAPSHOT);
-            shengliOrderSubscription = aeron.addSubscription(
-                AeronStreams.CHANNEL, AeronStreams.SHENGLI_ORDER_SNAPSHOT);
-            shengliTradeSubscription = aeron.addSubscription(
-                AeronStreams.CHANNEL, AeronStreams.SHENGLI_TRADE_SNAPSHOT);
+            guoshengOrderSubscription = aeron.addSubscription(
+                AeronStreams.CHANNEL, AeronStreams.GUOSHENG_ORDER_SNAPSHOT);
+            guoshengTradeSubscription = aeron.addSubscription(
+                AeronStreams.CHANNEL, AeronStreams.GUOSHENG_TRADE_SNAPSHOT);
             running = true;
             worker = new Thread(this::run, "qf-ctp-snapshots");
             worker.setDaemon(true);
@@ -75,9 +75,9 @@ public class CtpSnapshotConsumer {
     private void run() {
         while (running) {
             orderSubscription.poll(this::onOrder, 10);
-            shengliOrderSubscription.poll(this::onOrder, 10);
+            guoshengOrderSubscription.poll(this::onOrder, 10);
             tradeSubscription.poll(this::onTrade, 10);
-            shengliTradeSubscription.poll(this::onTrade, 10);
+            guoshengTradeSubscription.poll(this::onTrade, 10);
             try {
                 Thread.sleep(5);
             } catch (InterruptedException ex) {
@@ -154,8 +154,8 @@ public class CtpSnapshotConsumer {
         if (!AeronWorker.stop(worker, 5000, log, "ctp-snapshot")) return;
         if (orderSubscription != null) orderSubscription.close();
         if (tradeSubscription != null) tradeSubscription.close();
-        if (shengliOrderSubscription != null) shengliOrderSubscription.close();
-        if (shengliTradeSubscription != null) shengliTradeSubscription.close();
+        if (guoshengOrderSubscription != null) guoshengOrderSubscription.close();
+        if (guoshengTradeSubscription != null) guoshengTradeSubscription.close();
         if (aeron != null) aeron.close();
     }
 }

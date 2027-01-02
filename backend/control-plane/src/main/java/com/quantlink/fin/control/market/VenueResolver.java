@@ -45,7 +45,7 @@ public class VenueResolver {
             case "CTP" -> firstOfType("CTP", requested);
             case "SIM", "SIMLOCAL" -> firstOfType("SIM", requested);
             case "REPLAY" -> firstOfType("REPLAY", requested);
-            case "SHENGLI" -> "SIMSHENGLI";
+            case "GUOSHENG" -> "SIMGUOSHENG";
             default -> requested;
         };
     }

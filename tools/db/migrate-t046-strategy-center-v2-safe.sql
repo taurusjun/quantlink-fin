@@ -18,10 +18,10 @@ INSERT INTO counterparty_exchange (counterparty_id, exchange) VALUES
     ('SIMNOW', 'DCE'),
     ('SIMNOW', 'CZCE'),
     ('SIMNOW', 'CFFEX'),
-    ('SIMSHENGLI', 'SHFE'),
-    ('SIMSHENGLI', 'DCE'),
-    ('SIMSHENGLI', 'CZCE'),
-    ('SIMSHENGLI', 'CFFEX')
+    ('SIMGUOSHENG', 'SHFE'),
+    ('SIMGUOSHENG', 'DCE'),
+    ('SIMGUOSHENG', 'CZCE'),
+    ('SIMGUOSHENG', 'CFFEX')
 ON CONFLICT DO NOTHING;
 
 -- 2. Books

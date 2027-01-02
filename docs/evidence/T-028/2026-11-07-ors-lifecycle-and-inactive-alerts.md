@@ -8,7 +8,7 @@
 ```text
 agent-control-local  → ors-simlocal-001         RUNNING
 agent-simnow-01      → ors-simnow-test-001      STOPPED
-agent-shengli-01     → ors-shengli-test-shengli STOPPED
+agent-guosheng-01     → ors-guosheng-test-guosheng STOPPED
 ```
 
 ORS 没有 activate / drain / release。Agent 启动 ORS，Agent 停止 ORS 停止。

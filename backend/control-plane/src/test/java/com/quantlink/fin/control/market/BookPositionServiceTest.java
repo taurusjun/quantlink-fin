@@ -21,7 +21,7 @@ class BookPositionServiceTest {
         when(mapper.find(anyString(), anyString(), anyString(), anyString())).thenReturn(null);
         BookPositionService service = new BookPositionService(mapper);
         service.seedFromVenue("00000000-0000-0000-0000-000000000001", "MANUAL",
-            "TEST-SHENGLI", "SIMSHENGLI", "SHFE", "au2612",
+            "TEST-GUOSHENG", "SIMGUOSHENG", "SHFE", "au2612",
             Map.of("long_qty", 0, "short_qty", 3, "today_long", 0, "today_short", 0,
                 "yesterday_long", 0, "yesterday_short", 3, "avg_price", 1148.0,
                 "long_avg_price", 0, "short_avg_price", 1148.0));
@@ -41,7 +41,7 @@ class BookPositionServiceTest {
             .thenReturn(Map.of("long_qty", 0, "short_qty", 2));
         BookPositionService service = new BookPositionService(mapper);
         service.seedFromVenue("00000000-0000-0000-0000-000000000001", "MANUAL",
-            "TEST-SHENGLI", "SIMSHENGLI", "SHFE", "au2612",
+            "TEST-GUOSHENG", "SIMGUOSHENG", "SHFE", "au2612",
             Map.of("long_qty", 0, "short_qty", 3));
         verify(mapper, never()).upsert(any());
     }

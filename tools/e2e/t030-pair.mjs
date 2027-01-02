@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
 
 // SimVenue is the isolated test venue: strategies here never touch SimNow or
-// SimShengli data. The script still cleans up after itself so repeated
+// SimGuosheng data. The script still cleans up after itself so repeated
 // regression runs do not accumulate PAIR-SIMVENUE-* strategies.
 const baseURL = process.env.QF_BASE_URL ?? 'https://101.43.54.190:8443'
 const user = process.env.QF_USER ?? 'test_admin'

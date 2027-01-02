@@ -47,13 +47,13 @@ T-059：DRAFT，测试评审 CHANGES REQUIRED；整改用例已补
 | venueId | accountId | orsId | adapter | MD | order | cancel | update | trade | position |
 |---|---|---|---:|---:|---:|---:|---:|---:|
 | SIMNOW | TEST-001 | ors-simnow-test-001 | CTP | 1100 | 2100 | 2101 | 2102 | 2103 | 2006 |
-| SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 |
+| SIMGUOSHENG | TEST-GUOSHENG | ors-guosheng-test-guosheng | CTP | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 |
 | SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM | 1001 | 3140 | 3141 | 3142 | 3143 | 2014 |
 
 已知冲突：
 
 ```text
-position 已拆分：SimNow=2006，Shengli=2013，SimVenue=2014
+position 已拆分：SimNow=2006，Guosheng=2013，SimVenue=2014
 SimVenue MD=1001 只是模拟行情，不是 CTP 行情
 archive-replay 引用 2102/2103 等 live stream，需确认只读
 ```
@@ -379,12 +379,12 @@ V1 清理：
 - 策略详情/策略视图/fork 改读 V2 `strategy_indicator_binding` + `indicator_latest`。
 - 190 shadow `indicator_defs`/`indicator_values` 已不存在；V2 `indicator_engine` 存在。
 
-Snapshot streams：SimNow account/order/trade=2007/2008/2009，Shengli=2015/2016/2017，SimVenue account=2018；control-plane consumer 已订阅。
+Snapshot streams：SimNow account/order/trade=2007/2008/2009，Guosheng=2015/2016/2017，SimVenue account=2018；control-plane consumer 已订阅。
 UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 默认偏好。
 
 双 CTP 日盘（2026-11-13）：
-- SimNow/Shengli 均 LOGGED_IN；account/order/trade/position 快照已按柜台分流。
-- SimNow `900000001001` OPEN；Shengli `900000001003` CLOSE CANCELED；仓位 4/3/6 按账户隔离。
+- SimNow/Guosheng 均 LOGGED_IN；account/order/trade/position 快照已按柜台分流。
+- SimNow `900000001001` OPEN；Guosheng `900000001003` CLOSE CANCELED；仓位 4/3/6 按账户隔离。
 - 证据：`docs/evidence/T-060/20261113/dual-ctp-day.md`。
 
 新增（2026-11-13）：
@@ -394,7 +394,7 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 - T-060：`/api/v1/reconciliation/shadow` 做 positions(venue truth) vs position_ledger 只读比较；`tools/db/rollback-t060-venue-streams.sql` 回滚脚本。
 
 遗留：
-- SimShengli MD tick 停在 10:44，CTP CLOSE 被 CANCELED；成交隔离待完成。
+- SimGuosheng MD tick 停在 10:44，CTP CLOSE 被 CANCELED；成交隔离待完成。
 - 双 CTP/夜盘/真实 CTP 重连/rollback 未验收。
 - R5/P14/P17/D2/D4/D5/B13 全量 E2E 未完成。
 - control-plane 重启窗口内 engine 会 fail-fast 重启；已验证自动恢复，但尚未做 24h 连续故障演练。
@@ -402,8 +402,8 @@ UI：去掉 ManualBook/OptionChainV2/StrategyWizard/StrategyCenter 的 SIMVENUE 
 
 ## 7. 2026-11-13 下午补充
 
-- 双 CTP 成交：SimNow 900000001005 FILLED；SimShengli 900000001004 CLOSE 3 FILLED。
-- SimShengli 平仓成交进入 `unassigned_trade`，ledger 未归属；venue position 已正确平掉。
+- 双 CTP 成交：SimNow 900000001005 FILLED；SimGuosheng 900000001004 CLOSE 3 FILLED。
+- SimGuosheng 平仓成交进入 `unassigned_trade`，ledger 未归属；venue position 已正确平掉。
 - A1 真实 update/trade fixture 已入仓并通过测试。
 - P4 gate、VenueRegistry、V2 指标详情/历史/绑定、Engine/Lease/ACK 状态接口已上线。
 - E2E `t030-pair` 全绿；`readonly-smoke` 仅 `/execution` 表格单元格断言失败；`t030-lifecycle` 全绿。

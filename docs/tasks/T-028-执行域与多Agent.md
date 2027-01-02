@@ -64,4 +64,4 @@
 - [x] Agent token / mTLS（已实现 X-Agent-Token，mTLS 未启用）
 - [x] 对账门禁（影子库已清理历史差异并启用 `QF_RECON_GATE_ENABLED=true`）
 - [ ] SimNow 日盘实盘联调
-- [ ] SimShengli 日盘联调
+- [ ] SimGuosheng 日盘联调

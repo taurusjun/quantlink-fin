@@ -188,7 +188,7 @@ P2 BLOCKED：多主机 Aeron、Windows Electron、CTP 5日长稳/场所对账
 3. drain / local kill switch / cancel-on-disconnect
 4. 账户级聚合风控 / 价格笼子 / 频率限制
 5. UI 信息架构与设计系统改造
-6. 交易日：SimShengli/CTP/手续费/5 日长稳
+6. 交易日：SimGuosheng/CTP/手续费/5 日长稳
 ```
 
 
@@ -224,7 +224,7 @@ R-P1-08 期权行权/换月  需 CTP 到期/行权数据，等交易日
 R-P2-06 多主机 Aeron   无第二台主机
 R-P2-07 Windows Electron 无 Windows 测试机
 R-P2-08 CTP 日盘/5日长稳/场所对账 等交易日
-SimNow / SimShengli   按用户要求暂不验证
+SimNow / SimGuosheng   按用户要求暂不验证
 ```
 
 ### 取舍说明

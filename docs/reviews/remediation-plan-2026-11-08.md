@@ -4,7 +4,7 @@
 - 输入：
   - `docs/reviews/architecture-review-2026-11-08.md`
   - `docs/reviews/ui-design-review-2026-11-08.md`
-- 范围：SimLocal / SimNow / SimShengli 测试环境
+- 范围：SimLocal / SimNow / SimGuosheng 测试环境
 - 目标：把“可演示的交易工程样机”推进到“可影子/小资金试点”
 - 原则：
   - 数据不可信时 fail-closed，不展示 mock 作为实时数据

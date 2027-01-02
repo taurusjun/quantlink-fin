@@ -25,7 +25,7 @@ class IndicatorSpecBuilderTest {
     @Test
     void counterpartyAndInstrumentArePartOfIdentity() {
         IndicatorSpec a = IndicatorSpecBuilder.ema("SIMNOW", "SHFE", "au2612", "1m", 13);
-        IndicatorSpec b = IndicatorSpecBuilder.ema("SIMSHENGLI", "SHFE", "au2612", "1m", 13);
+        IndicatorSpec b = IndicatorSpecBuilder.ema("SIMGUOSHENG", "SHFE", "au2612", "1m", 13);
         IndicatorSpec c = IndicatorSpecBuilder.ema("SIMNOW", "SHFE", "ag2612", "1m", 13);
         assertNotEquals(a.indicatorId(), b.indicatorId());
         assertNotEquals(a.indicatorId(), c.indicatorId());

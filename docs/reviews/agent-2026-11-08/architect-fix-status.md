@@ -34,7 +34,7 @@
 | P1-05 订单 ID | 已修 | control-plane `order_id_blocks` 原子分配；Runner 启动/耗尽时取一块，不再用毫秒取模；12 位空间校验 |
 | P1-06 配置 hash | 已修 | hash 覆盖 strategy + pair + common；Pair 只在 deployment generation 变化且空仓时热加载；LIVE rollback 走四眼 |
 | P1-07 审计链 | 已修 | advisory lock；SHA-256；id/created_at 纳入 hash；retention 已改为不 DELETE append-only 表 |
-| P1-08 安全 | 已修 | Agent token 绑定；RISK 可执行 emergency POST；Basic 登录失败锁定；SimNow/SimShengli 均走加密 CTP 配置；密钥目录/模板权限已修正 |
+| P1-08 安全 | 已修 | Agent token 绑定；RISK 可执行 emergency POST；Basic 登录失败锁定；SimNow/SimGuosheng 均走加密 CTP 配置；密钥目录/模板权限已修正 |
 | P1-09 SimLocal 语义 | 已修 | targetAgent/fencing 校验；账户/挂单/现金/手续费/已实现 PnL 快照恢复；today/yesterday 分桶并随快照恢复 |
 | P1-10 配置缺失 | 已修 | fee/multiplier 缺失拒绝成交/结算；available 缺失拒绝开仓；Runner/策略/手工单在账户限额缺失时拒绝开仓；已为全账户补限额 |
 | P1-11 备份/运维 | 部分 | db-backup service+timer 已启用并验证；replay 失败重启；Archive 磁盘/写入 lag 监控 timer；HA/PITR 演练仍受单机资源限制 |

@@ -41,8 +41,8 @@ ctp_secrets.py init --key /etc/quantlink-fin/secrets/ctp.key \
 ctp_secrets.py import-cfg \
   --key /etc/quantlink-fin/secrets/ctp.key \
   --file /etc/quantlink-fin/secrets/ctp.enc \
-  --account TEST-SHENGLI \
-  --config /etc/quantlink-fin/ctp/ors_server_shengli.cfg
+  --account TEST-GUOSHENG \
+  --config /etc/quantlink-fin/ctp/ors_server_guosheng.cfg
 ```
 
 导入只读取 `PASSWORD / AUTH_CODE / INVESTOR_ID / BROKER_ID / FRONT_ADDR_*`。
@@ -56,15 +56,15 @@ ctp_secrets.py list --key ... --file ...
 输出示例：
 
 ```text
-TEST-SHENGLI  investor=99000943 broker=88888 password=set authCode=set
+TEST-GUOSHENG  investor=99000943 broker=88888 password=set authCode=set
 ```
 
 ### 生成无密钥模板
 
 ```bash
 ctp_secrets.py secure-template \
-  --config /etc/quantlink-fin/ctp/ors_server_shengli.cfg \
-  --out /etc/quantlink-fin/ctp/ors_server_shengli.cfg.tpl
+  --config /etc/quantlink-fin/ctp/ors_server_guosheng.cfg \
+  --out /etc/quantlink-fin/ctp/ors_server_guosheng.cfg.tpl
 ```
 
 模板中：
@@ -80,17 +80,17 @@ AUTH_CODE = __AUTH_CODE__
 ctp_secrets.py render \
   --key /etc/quantlink-fin/secrets/ctp.key \
   --file /etc/quantlink-fin/secrets/ctp.enc \
-  --account TEST-SHENGLI \
-  --template /etc/quantlink-fin/ctp/ors_server_shengli.cfg.tpl \
-  --out /run/quantlink-fin/ors_server_shengli.cfg
+  --account TEST-GUOSHENG \
+  --template /etc/quantlink-fin/ctp/ors_server_guosheng.cfg.tpl \
+  --out /run/quantlink-fin/ors_server_guosheng.cfg
 ```
 
-然后 ORS 使用 `/run/quantlink-fin/ors_server_shengli.cfg`。
+然后 ORS 使用 `/run/quantlink-fin/ors_server_guosheng.cfg`。
 
 ## 切换顺序
 
 1. 生成 key 和 `ctp.enc`
-2. 导入 SimNow / SimShengli 账号
+2. 导入 SimNow / SimGuosheng 账号
 3. 生成 `.cfg.tpl`
 4. 在日盘验证 `render` 输出与当前可用配置一致
 5. 修改 RuntimeAgent `ors.command` 使用渲染后的 `/run/...cfg`

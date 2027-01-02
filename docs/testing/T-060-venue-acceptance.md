@@ -6,7 +6,7 @@
 - 设计依据：ADR-004 / `docs/architecture/venue-contract.md`
 - 环境：
   - `SIMNOW / TEST-001 / ors-simnow-test-001`
-  - `SIMSHENGLI / TEST-SHENGLI / ors-shengli-test-shengli`
+  - `SIMGUOSHENG / TEST-GUOSHENG / ors-guosheng-test-guosheng`
   - `SIMVENUE / SIMVENUE-001 / ors-simvenue-001`
   - shadow DB：`quantlink_fin_shadow`（只读核对；写操作必须显式确认）
 
@@ -72,7 +72,7 @@ docs/evidence/T-060/<runId>/<caseId>/
 
 | ID | 级别 | 类型 | 步骤 | 期望 |
 |---|---|---|---|---|
-| V-A2-01 | P0 | integration | 加载三个 venue descriptor | SIMNOW/SIMSHENGLI/SIMVENUE 均可用，能力正确 |
+| V-A2-01 | P0 | integration | 加载三个 venue descriptor | SIMNOW/SIMGUOSHENG/SIMVENUE 均可用，能力正确 |
 | V-A2-02 | P0 | integration | descriptor 默认 stream 与 ORS 不同 | ORS 显式值生效；不静默用默认 |
 | V-A2-03 | P0 | integration | 两个 ORS 配同一 `(channel,stream,writerRole)` | 启动失败，错误含冲突键 |
 | V-A2-04 | P0 | integration | account.venue_id != request.venueId | 拒绝 |
@@ -91,7 +91,7 @@ docs/evidence/T-060/<runId>/<caseId>/
 | V-B-02 | P0 | static | `rg '1001|2100|3140'` 生产代码 | 无按 venueType/字面量的路由分支；配置除外 |
 | V-B-03 | P0 | integration | 双订阅 SimNow position 2006/2007 | 无丢包；切换后只读新 stream |
 | V-B-04 | P0 | integration | 两 CTP 同时启动 | position/order/update/trade 不交叉 |
-| V-B-05 | P0 | integration | 订阅 SimNow 1100、Shengli 1110、SimVenue 1001 | 每个 venue 只收到自己的 MD；venueId 正确 |
+| V-B-05 | P0 | integration | 订阅 SimNow 1100、Guosheng 1110、SimVenue 1001 | 每个 venue 只收到自己的 MD；venueId 正确 |
 | V-B-06 | P0 | integration | 向 replay 发布目标注入 2102 | 被拒绝；只允许 9001-9999 |
 | V-B-07 | P0 | ops | 回滚 position 2007 -> 2006 | 在途订单/回报不丢；旧路径可恢复 |
 | V-B-08 | P1 | SQL | 运行唯一性诊断 SQL | 无重复 writer；无 account/venue 不一致 |

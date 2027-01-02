@@ -7,11 +7,11 @@ is a separate root-only file; it is never committed and never printed.
 Examples:
   ctp_secrets.py init-key --key /etc/quantlink-fin/secrets/ctp.key
   ctp_secrets.py init --file ... --key ...
-  ctp_secrets.py import-cfg --file ... --key ... --account TEST-SHENGLI \
-      --config /etc/quantlink-fin/ctp/ors_server_shengli.cfg
+  ctp_secrets.py import-cfg --file ... --key ... --account TEST-GUOSHENG \
+      --config /etc/quantlink-fin/ctp/ors_server_guosheng.cfg
   ctp_secrets.py list --file ... --key ...
-  ctp_secrets.py render --file ... --key ... --account TEST-SHENGLI \
-      --template .../ors_server_shengli.cfg.tpl --out /run/quantlink-fin/ors-shengli.cfg
+  ctp_secrets.py render --file ... --key ... --account TEST-GUOSHENG \
+      --template .../ors_server_guosheng.cfg.tpl --out /run/quantlink-fin/ors-guosheng.cfg
 
 The encrypted file and key must be readable only by the quantlink service user.
 """

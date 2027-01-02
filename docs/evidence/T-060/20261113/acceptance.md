@@ -32,7 +32,7 @@ live/scratch stream validation 均 0 冲突。
 | V-A0-08 | PARTIAL | `VenueEnvelopeValidatorTest` 覆盖 fail-closed；未做真实 producer 缺字段注入 |
 | V-A0-09 | PASS | schema check：id=29，旧 MarketData id=2 保留 |
 | V-A0-10 | PARTIAL | 旧 consumer 无专门 id=29 拒绝用例 |
-| V-A0-11 | PASS | `live-validate.txt` ORS inventory：SimNow 1100/2100-2103/2006，Shengli 1110/2110-2113/2013，SimVenue 1001/3140-3143/2014 |
+| V-A0-11 | PASS | `live-validate.txt` ORS inventory：SimNow 1100/2100-2103/2006，Guosheng 1110/2110-2113/2013，SimVenue 1001/3140-3143/2014 |
 | V-A0-12 | PASS | scratch reset 成功；T-060 migration 二次执行 `t060-idempotent.log` RC=0 |
 
 ## 3. A1 / A2 / B
@@ -47,7 +47,7 @@ live/scratch stream validation 均 0 冲突。
 | V-A2-07 | PARTIAL | adapter 参数与 ORS 一致性未做启动拒绝用例 |
 | V-B-01 | PASS | 见 `live-validate.txt` |
 | V-B-02 | PASS | 核心 Java 已无 `"SIMVENUE"` 行为分支；stream 字面量只保留在 adapter/常量/部署默认值 |
-| V-B-03/04/05 | PARTIAL | SimNow 在线、Shengli STOPPED；双 CTP 同时在线未执行 |
+| V-B-03/04/05 | PARTIAL | SimNow 在线、Guosheng STOPPED；双 CTP 同时在线未执行 |
 | V-B-06 | PARTIAL | replay gateway 测试通过；未做 2102 注入拒绝用例 |
 | V-B-08 | PASS | live/scratch validation 0 冲突 |
 
@@ -87,7 +87,7 @@ live/scratch stream validation 均 0 冲突。
 
 ## 7. 仍缺的验收
 
-- 双 CTP 同时在线隔离、SimShengli 夜盘（依赖开盘）。
+- 双 CTP 同时在线隔离、SimGuosheng 夜盘（依赖开盘）。
 - 真实 CTP 帧回放 / 断线重连 / 2102 注入拒绝。
 - 两个 ORS 配同一 stream 的启动拒绝用例（目前是 SQL 诊断）。
 - replay 9001 slot、旧 session、PITR 与 24h soak 最终 PASS。

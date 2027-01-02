@@ -86,7 +86,7 @@ Sim Venue 是模拟交易所，不受真实交易日历/交易时段限制。
 venue_type = SIM
   → Control Plane 跳过日历/时段门禁
   → Runner risk snapshot calendarRequired=false
-  → CTP / SimNow / SimShengli 仍走真实日历
+  → CTP / SimNow / SimGuosheng 仍走真实日历
 ```
 
 TIF 说明：

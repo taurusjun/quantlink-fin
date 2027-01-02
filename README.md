@@ -18,7 +18,7 @@
 |---|---|
 | 后端 | Java 25 LTS + Spring Boot 3.x |
 | 运行时 | Java 25（无 Spring，Agrona/Aeron/SBE） |
-| 交易所接入 | CTP SDK（连接盛立 CTP 柜台），C++ 薄 Adapter |
+| 交易所接入 | CTP SDK（连接国盛 CTP 柜台），C++ 薄 Adapter |
 | ORS | New ORS Core（Java） |
 | 热路径 IPC | **Aeron IPC + SBE**（不降级） |
 | 事件日志 | Chronicle Queue |

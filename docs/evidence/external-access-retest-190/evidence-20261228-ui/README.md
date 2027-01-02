@@ -31,5 +31,5 @@ v4 报告（`report/系统测试报告（程序化）-190实测-CTP仿真-v4.doc
 ## 附加修复（v4 截图重拍原因）
 
 1. **时间显示修复**：控制面 `ApiMapper.xml` 的 `pageOrders`/`pageTrades` SQL 将 `to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')`（无时区字符串）改为带 `+08:00` 的 ISO-8601 格式（`'YYYY-MM-DD"T"HH24:MI:SS"+08:00"'`），在 190 重建并部署 control-plane.jar；190 面板 JS 补丁把 `toLocaleTimeString/toLocaleString("zh-CN")` 统一指定 `timeZone:"Asia/Shanghai"`，并把「今日」筛选起止边界改为北京时间 0 点，消除浏览器时区（America/Los_Angeles, UTC-8）造成的 `2026/12/29 05:xx CST` 错显
-2. **柜台显示修复**：面板 JS 把 `SIMSHENGLI` 显示映射为 `CTP仿真`（手工单弹窗「柜台：」、订单列表/详情「来源/柜台」列）
+2. **柜台显示修复**：面板 JS 把 `SIMGUOSHENG` 显示映射为 `CTP仿真`（手工单弹窗「柜台：」、订单列表/详情「来源/柜台」列）
 3. 说明：以上 JS 修复是对 190 已部署 web 资源（`index-QT4-20261228.js`）的补丁，仓库 `web/src` 源码未重新构建（保留原状）

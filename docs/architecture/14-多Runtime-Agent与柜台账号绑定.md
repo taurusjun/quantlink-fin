@@ -24,7 +24,7 @@ SimLocal 作为进程内 ORS
 ```text
 SimLocal  → SIMLOCAL-001
 SimNow    → TEST-001     (InvestorID 142266)
-SimShengli→ TEST-SHENGLI (InvestorID 99000943)
+SimGuosheng→ TEST-GUOSHENG (InvestorID 99000943)
 ```
 
 同一账户不会跨柜台/ORS 使用。
@@ -542,13 +542,13 @@ ACTIVE   → POST /api/v1/strategy/orders
 ```text
 agent-control-local  → ors-simlocal-001        RUNNING  (进程内 ORS)
 agent-simnow-01      → ors-simnow-test-001     STOPPED  (非交易时段不启动)
-agent-shengli-01     → ors-shengli-test-shengli STOPPED (仅日盘)
+agent-guosheng-01     → ors-guosheng-test-guosheng STOPPED (仅日盘)
 ```
 
 SimNow 的 ORS 启动命令已配置在
 `/etc/quantlink-fin/runtime-agent-simnow.properties`。
-SimShengli 国盛评测参数已配置在
-`/etc/quantlink-fin/ctp/ors_server_shengli.cfg`。
+SimGuosheng 国盛评测参数已配置在
+`/etc/quantlink-fin/ctp/ors_server_guosheng.cfg`。
 
 ### 6.5 提醒通知
 

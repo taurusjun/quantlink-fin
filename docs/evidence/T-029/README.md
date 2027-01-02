@@ -53,7 +53,7 @@ md_channel / md_stream
 ```text
 SIMLOCAL-001: order 2120 / md 1001 / aeron:ipc
 SimNow:       order 2100 / md 1100 / aeron:ipc
-Shengli:      order 2110 / md 1110 / aeron:ipc
+Guosheng:      order 2110 / md 1110 / aeron:ipc
 SIMVENUE-001: order 3120 / md 1001 / aeron:ipc
 ```
 
@@ -119,7 +119,7 @@ recovered=0
 [x] 策略单经 StrategyOrderService → OrderRouter → SimVenue
 [ ] OrderUpdate / Trade 回到 Runner（Runner 侧 SimVenue 绑定待部署）
 [ ] 场所 vs 本地 orders/trades/positions/accounts 对账
-[ ] SimNow / SimShengli CTP 行情与 SimVenue 并发运行
+[ ] SimNow / SimGuosheng CTP 行情与 SimVenue 并发运行
 ```
 
 ## 5. 2026-11-08 正式链路验收（非交易日）

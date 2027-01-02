@@ -11,7 +11,7 @@
 | runtime-agent | 03:0x | `runtime-agent.bak-20261111-002944`（内含旧版本） |
 | web | 00:29 | `web.bak-20261111-002944` |
 
-重启顺序：control-plane → simvenue → simnow → shengli。控制面 23s 就绪，三个 agent active，SimNow ORS `loggedIn=true`。
+重启顺序：control-plane → simvenue → simnow → guosheng。控制面 23s 就绪，三个 agent active，SimNow ORS `loggedIn=true`。
 
 ## 2. 夜间发现并修复的问题
 
@@ -83,11 +83,11 @@
 2. 告警未按 `(strategy_id, reason)` 去重：`PAIR-SIMVENUE-MW9C01BR` 今日写入 1881 条 "local risk snapshot is stale"。
 3. 190 上 CP 在 09:32/09:42/09:53 被反复重启（非本次操作），叠加宿主机 load≈67（外部 TradeBot 占满 CPU），runner 的风险快照请求持续超时（fail-closed，不报价）。
 
-## 7. shengli 行情与指标隔离修复（2026-11-11 11:00–11:45）
+## 7. guosheng 行情与指标隔离修复（2026-11-11 11:00–11:45）
 
-### 7.1 shengli WS 行情（Bug 1）
+### 7.1 guosheng WS 行情（Bug 1）
 
-现象：`SIMSHENGLI` 的 WS tick 里 ask 为 `1.797e308`，`pair_state.avgSpread` 为 `6.5e300`，策略无法报价。
+现象：`SIMGUOSHENG` 的 WS tick 里 ask 为 `1.797e308`，`pair_state.avgSpread` 为 `6.5e300`，策略无法报价。
 
 根因：CTP 用 `DBL_MAX` 表示空档位，适配器原样写入 Aeron，控制面缓存/WS/策略计算全程未清洗。
 
@@ -97,9 +97,9 @@
 - 控制面 `MarketDataService`：入库与广播前清洗，整条无效的 tick 丢弃；
 - runner `AeronMarketData`：同样清洗，`ask=0` 视为无报价。
 
-验证：WS 推送样本 `SIMSHENGLI/au2612` 的 `bidPrices=[1000.08,0,0,0,0]`、`askPrices=[1101.08,0,0,0,0]`，不再出现 `1.79e308`。
+验证：WS 推送样本 `SIMGUOSHENG/au2612` 的 `bidPrices=[1000.08,0,0,0,0]`、`askPrices=[1101.08,0,0,0,0]`，不再出现 `1.79e308`。
 
-遗留：shengli CTP 测试前置的行情本身很稀疏（au2612 最新交易所时间戳约 5 分钟前，ag2612 只有买价、无卖价），runner 的 `maxTickAgeMillis=5000` 会按陈旧行情拒单；这是数据源问题，不是 WS 链路。
+遗留：guosheng CTP 测试前置的行情本身很稀疏（au2612 最新交易所时间戳约 5 分钟前，ag2612 只有买价、无卖价），runner 的 `maxTickAgeMillis=5000` 会按陈旧行情拒单；这是数据源问题，不是 WS 链路。
 
 ### 7.2 指标跨策略复用（Bug 2）
 
@@ -107,7 +107,7 @@
 
 修复：fork 时克隆指标定义并生成副本自己的 ID，重写 `config_json.indicators`；版本保存与草稿编辑校验指标归属；`t056` 迁移修正已存在的 3 个策略。
 
-根因二：控制面 `IndicatorEngine.pairSpread` 使用**全局** `lastTicks`，同一品种在 SimVenue/SimNow/SimShengli 的价格会互相污染。
+根因二：控制面 `IndicatorEngine.pairSpread` 使用**全局** `lastTicks`，同一品种在 SimVenue/SimNow/SimGuosheng 的价格会互相污染。
 
 修复：配对指标只按策略的 `bound_counterparty_id` 读取 scoped tick，缺腿或未绑定柜台直接 `STALE`，不再回退到其他柜台。
 
@@ -129,7 +129,7 @@
 - `ors_instances.md_channel` 对齐 `aeron:ipc?term-length=65536`；
 - 指标 TTL 30s → 60s。
 
-效果：15:26 时 `PAIR-SIMVENUE-MW9C01BR-PAIR_SPREAD = 10925.55`，链路已打通；但控制面每次重启后会再次读到旧 tick（订阅加入的是旧 image/term），需要重启顺序或 join-at-tail 才能稳定。shengli 真实行情仍是分钟级，`STALE` 正确。
+效果：15:26 时 `PAIR-SIMVENUE-MW9C01BR-PAIR_SPREAD = 10925.55`，链路已打通；但控制面每次重启后会再次读到旧 tick（订阅加入的是旧 image/term），需要重启顺序或 join-at-tail 才能稳定。guosheng 真实行情仍是分钟级，`STALE` 正确。
 
 ## 9. SimVenue 行情收口到模拟交易所（2026-11-11 16:40）
 

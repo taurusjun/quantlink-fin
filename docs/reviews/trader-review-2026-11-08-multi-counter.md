@@ -16,7 +16,7 @@
 
 ### 0.1 三条硬结论
 
-1. **`counterparty.exchange` 和“1 柜台 = 1 账户”在真实 CTP 下会失效。** 设计稿 §2.1 把“柜台（Counterparty / Exchange）”写成同一个东西，§6.1 又给 `counterparty` 只留一个 `exchange` 字段。真实 CTP 里，SimNow 是模拟 CTP 前置、SimShengli 是券商 CTP 前置；一个柜台可以接 SHFE、DCE、CZCE、CFFEX 多个交易所，一个 InvestorID 也可以交易多个交易所。按现模型，要么一个真实账户被拆成多个假“柜台”，要么多交易所订单被 `instrument.exchange compatible with counterparty` 错误拒绝。
+1. **`counterparty.exchange` 和“1 柜台 = 1 账户”在真实 CTP 下会失效。** 设计稿 §2.1 把“柜台（Counterparty / Exchange）”写成同一个东西，§6.1 又给 `counterparty` 只留一个 `exchange` 字段。真实 CTP 里，SimNow 是模拟 CTP 前置、SimGuosheng 是券商 CTP 前置；一个柜台可以接 SHFE、DCE、CZCE、CFFEX 多个交易所，一个 InvestorID 也可以交易多个交易所。按现模型，要么一个真实账户被拆成多个假“柜台”，要么多交易所订单被 `instrument.exchange compatible with counterparty` 错误拒绝。
 2. **“行情和下单都跟着柜台”目前只写在 §2.1 / §4.3，没有落到数据键。** 设计稿 §8.1 说“独立行情流，或消息中携带 `counterpartyId`”，但没规定控制面行情存储、WS 推送、期权链/Greeks、手工单价格校验都必须以 `(counterpartyId, instrumentId)` 为键。现状 `MarketDataService` 只按 `instrumentId` 存一份 tick，`TradingController.validateOrder` 也按 `instrumentId` 取全局最新价；同合约在两个柜台有报价时，必然串价。
 3. **Phase 1 先改 UI 文案、Phase 2 才做页面范围，会原样复现用户已反馈的“切换后页面没变化”。** §12 的 Phase 1 只联动“手工单、期权链、行情 ticker”，订单/成交/持仓/策略还在 Phase 2。改完名字后，交易员更会相信“当前柜台”已经生效，实际订单页、持仓页仍是全部账户，这是典型的“看起来生效、实际没生效”。
 
@@ -64,7 +64,7 @@
 
 **问题**：
 - §2.1 写的是“柜台（Counterparty / Exchange）”，把接入通道和市场当成同义词；§3 又把 `Exchange` 描述为“合约属性；v1 与柜台一起展示”。
-- §6.1 的 `counterparty` 只有一个 `exchange` 字段（SHFE / DCE / CZCE / CFFEX / SIM）。真实 CTP 里 SimNow 是模拟 CTP 前置、SimShengli 是券商 CTP 前置，一个柜台可以接多个交易所；一个 InvestorID 也可以在多个交易所交易。
+- §6.1 的 `counterparty` 只有一个 `exchange` 字段（SHFE / DCE / CZCE / CFFEX / SIM）。真实 CTP 里 SimNow 是模拟 CTP 前置、SimGuosheng 是券商 CTP 前置，一个柜台可以接多个交易所；一个 InvestorID 也可以在多个交易所交易。
 - §2.2 的“1 柜台 = 1 账户”作为 v1 部署约束可以接受，但设计稿把它写成了业务事实；真实 CTP 一个柜台可以有多个资金账户，一个账户也可以有多个交易所编码。
 
 **交易员影响**：
@@ -74,7 +74,7 @@
 
 **具体修改建议**：
 1. 拆成四层，并在文档里给一张对照表：
-   - `Counterparty`（接入通道/CTP 前置）：SimLocal、SimVenue、SimNow、SimShengli；
+   - `Counterparty`（接入通道/CTP 前置）：SimLocal、SimVenue、SimNow、SimGuosheng；
    - `Exchange`（市场）：SHFE、DCE、CZCE、CFFEX、INE、SIM；
    - `Account`（BrokerID + InvestorID，挂在 Counterparty 下）；
    - `ExecutionContext`（Counterparty + Account + ORS + Environment）。
@@ -507,7 +507,7 @@
 
 | ID | 问题 | 交易员影响 | 具体修改建议 |
 |---|---|---|---|
-| P2-01 | 术语仍混用：§2.1/§4.2 把“柜台/交易所/通道”当同义词 | 交易员无法判断当前是“接入前置”还是“市场”，也不知道切换会改变什么 | 文档开头加术语表：`柜台=接入通道（SimNow/SimShengli/SimLocal/SimVenue）`、`交易所=SHFE/DCE/CZCE/CFFEX`、`账户=BrokerID+InvestorID`、`ORS=执行实例`、`上下文=当前执行组合`；§14.1 由设计给推荐答案 |
+| P2-01 | 术语仍混用：§2.1/§4.2 把“柜台/交易所/通道”当同义词 | 交易员无法判断当前是“接入前置”还是“市场”，也不知道切换会改变什么 | 文档开头加术语表：`柜台=接入通道（SimNow/SimGuosheng/SimLocal/SimVenue）`、`交易所=SHFE/DCE/CZCE/CFFEX`、`账户=BrokerID+InvestorID`、`ORS=执行实例`、`上下文=当前执行组合`；§14.1 由设计给推荐答案 |
 | P2-02 | 下拉不可用项用 `MenuItem disabled`，MUI 不会触发 hover，§4.2 “置灰并显示原因”实现不了 | 交易员只看到灰色项，不知道为什么不能选 | 改用可聚焦的 `ListItem` + 右侧原因文本；不可用项仍可展开看 `lastHeartbeat / error / 原因` |
 | P2-03 | §5.2 的 `[SimNow] [SimVenue]` 与顶部选择器重复，同一屏出现两个“SimVenue” | 一个改执行上下文，一个改页面范围，容易误点 | 改成 `当前柜台 / 全部柜台（只读） / 自定义多选`；具体柜台用多选下拉，不用并列 chip |
 | P2-04 | `PageScope.exchange` 在 v1 是冗余字段：柜台 1:1 交易所时重复，柜台多交易所时又不够 | 筛选条件与执行上下文重叠，交易员不知道该用哪个 | 先删除；等 P0-01 的四层模型定稿后，再决定 `exchange` 是筛选维度还是上下文属性 |
@@ -524,7 +524,7 @@
 
 以下问题不是“实现细节”，会直接改变页面默认值、权限和应急流程，必须由交易员给出明确选择。设计稿 §14 已有 7 个问题，这里补充/收敛为 9 个：
 
-1. **真实 CTP 的“柜台”是否允许一个柜台接多个交易所？** 请确认 SimNow / SimShengli 实际要接 SHFE、DCE、CZCE、CFFEX 中的哪几个。若一个柜台多交易所，是否接受 P0-01 的四层模型（柜台 / 交易所 / 账户 / 上下文）？如果不接受，请明确“一个柜台只做一个交易所”的运维前提。
+1. **真实 CTP 的“柜台”是否允许一个柜台接多个交易所？** 请确认 SimNow / SimGuosheng 实际要接 SHFE、DCE、CZCE、CFFEX 中的哪几个。若一个柜台多交易所，是否接受 P0-01 的四层模型（柜台 / 交易所 / 账户 / 上下文）？如果不接受，请明确“一个柜台只做一个交易所”的运维前提。
 2. **同一柜台下是否需要多个交易账户？** 如果一个 SimNow 前置下有多个资金账户，顶部“当前柜台”是否必须变成“当前柜台 + 账户”两级选择？还是接受“一个账户一个柜台/一个 ORS”的部署约定？
 3. **手工单是否允许临时选择非当前柜台/非当前账户？** 建议不允许：必须先切顶部上下文，切后重新预检。请确认这是否符合盘中习惯。
 4. **“全撤 / 停全部 / 只减仓”的默认范围是什么？** 建议默认“当前柜台”，全柜台必须显式选择并二次确认。请确认“停全部”是否应该平仓，还是只撤单/停策略；平仓是交易员手动做的事，不应由“停全部”默认执行。

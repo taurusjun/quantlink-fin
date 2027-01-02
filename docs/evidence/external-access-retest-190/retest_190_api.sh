@@ -16,7 +16,7 @@ set -euo pipefail
 
 API="${QF_API:-https://101.43.54.190:8443}"
 AUTH="${QF_AUTH:-test_admin:test}"
-ACC="TEST-SHENGLI"
+ACC="TEST-GUOSHENG"
 INS="ag2702"
 # 12-28 上午柜台最新真实行情（历史值，仅示例——先 status 取最新 tick 再回注）
 LAST="${LAST:-14452}"; BID="${BID:-14451}"
@@ -31,20 +31,20 @@ json_put() {
   curl -sk -u "$AUTH" -H 'Content-Type: application/json; charset=utf-8' -X PUT "$API$1" --data-binary @/tmp/qf_payload.json
 }
 order() { # order <side B|S> <price> <qty> <offset>
-  json_post /api/v1/manual/orders "{\"accountId\":\"$ACC\",\"instrumentId\":\"$INS\",\"side\":\"$1\",\"price\":$2,\"qty\":$3,\"confirm\":true,\"exchange\":\"SIMSHENGLI\",\"offset\":\"$4\",\"orderType\":\"LIMIT\"}"
+  json_post /api/v1/manual/orders "{\"accountId\":\"$ACC\",\"instrumentId\":\"$INS\",\"side\":\"$1\",\"price\":$2,\"qty\":$3,\"confirm\":true,\"exchange\":\"SIMGUOSHENG\",\"offset\":\"$4\",\"orderType\":\"LIMIT\"}"
   echo
 }
 
 case "${1:-}" in
 status)
   echo "== ORS 会话（要 LOGGED_IN）=="
-  curl -sk -u "$AUTH" "$API/api/v1/execution/topology" | "$JP" -c "import json,sys;d=json.load(sys.stdin);[print(o['ors_id'],o.get('status'),o.get('login_status'),o.get('login_at'),o.get('error')) for o in d['orsInstances'] if o['ors_id']=='ors-shengli-test-shengli']"
+  curl -sk -u "$AUTH" "$API/api/v1/execution/topology" | "$JP" -c "import json,sys;d=json.load(sys.stdin);[print(o['ors_id'],o.get('status'),o.get('login_status'),o.get('login_at'),o.get('error')) for o in d['orsInstances'] if o['ors_id']=='ors-guosheng-test-guosheng']"
   echo "== 柜台最新行情 =="
-  curl -sk -u "$AUTH" "$API/api/v1/market/ticks?counterpartyId=SIMSHENGLI&exchange=SHFE&instrumentId=$INS"; echo
+  curl -sk -u "$AUTH" "$API/api/v1/market/ticks?counterpartyId=SIMGUOSHENG&exchange=SHFE&instrumentId=$INS"; echo
   echo "== 对账 =="
   curl -sk -u "$AUTH" "$API/api/v1/reconciliation/venue" | head -c 600; echo
   echo "== 持仓 =="
-  curl -sk -u "$AUTH" "$API/api/v1/positions" | "$JP" -c "import json,sys;[print(p) for p in json.load(sys.stdin) if p.get('account_id','').startswith('TEST-SHENGLI')]"
+  curl -sk -u "$AUTH" "$API/api/v1/positions" | "$JP" -c "import json,sys;[print(p) for p in json.load(sys.stdin) if p.get('account_id','').startswith('TEST-GUOSHENG')]"
   echo "== 最近订单 =="
   curl -sk -u "$AUTH" "$API/api/v1/orders/page?accountId=$ACC&limit=5" | "$JP" -c "import json,sys;[print(o['client_order_id'],o['status'],o.get('error_msg','')) for o in json.load(sys.stdin).get('items',[])]"
   ;;
@@ -53,7 +53,7 @@ tick)
   echo "LAST=xxx BID=xxx bash retest_190_api.sh tick-do"
   ;;
 tick-do)
-  json_post /api/v1/market/ticks "{\"instrumentId\":\"$INS\",\"lastPrice\":$LAST,\"bidPrice\":$BID,\"askPrice\":$LAST,\"bidQty\":959,\"askQty\":1,\"source\":\"external\",\"counterpartyId\":\"SIMSHENGLI\",\"exchange\":\"SHFE\"}"; echo
+  json_post /api/v1/market/ticks "{\"instrumentId\":\"$INS\",\"lastPrice\":$LAST,\"bidPrice\":$BID,\"askPrice\":$LAST,\"bidQty\":959,\"askQty\":1,\"source\":\"external\",\"counterpartyId\":\"SIMGUOSHENG\",\"exchange\":\"SHFE\"}"; echo
   ;;
 4-1)
   echo "== [批注1] 超涨跌停板报单（涨停约 $(printf '%.0f' "$(echo "$LAST * 1.1" | bc -l)") / 跌停约 $(printf '%.0f' "$(echo "$LAST * 0.9" | bc -l)")）=="

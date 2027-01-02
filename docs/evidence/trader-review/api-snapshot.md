@@ -7,12 +7,12 @@
 | 项 | 值 |
 | --- | --- |
 | 策略数 | 6 |
-| 账户数 | 3（SIMVENUE-001 / TEST-001 / TEST-SHENGLI） |
+| 账户数 | 3（SIMVENUE-001 / TEST-001 / TEST-GUOSHENG） |
 | 未归属成交 | 1 笔 / 2 手（ag2612 买 11797，16:36:47，来源 AERON） |
 | 今日委托 | 0 |
 | 今日成交 | 0 |
 | 历史委托 / 成交 | 530 / 31（全量） |
-| 运行中 ORS | 1 / 3（simvenue RUNNING；shengli、simnow HALTED） |
+| 运行中 ORS | 1 / 3（simvenue RUNNING；guosheng、simnow HALTED） |
 | NEW 告警 | ≥500（接口上限 500），全部同一指纹 |
 
 ## 2. 策略状态自相矛盾（`/api/v1/strategy-center/overview`）
@@ -62,7 +62,7 @@ PAIR_ZSCORE         value=0.172           status=OK    warning_threshold=2.0 cri
 | SIMVENUE-001 | au2612C920 | 1 | 0 | 1.81 | **2026-11-09 21:46:29** |
 | TEST-001 | ag2706 | 0 | 88 | 12803 | 2026-11-11 18:01:50 |
 | TEST-001 | au2612 | 4 | 0 | 885.72 | 2026-11-11 18:01:50 |
-| TEST-SHENGLI | au2612 | 0 | 3 | 1051.98 | 2026-11-11 18:01:50 |
+| TEST-GUOSHENG | au2612 | 0 | 3 | 1051.98 | 2026-11-11 18:01:50 |
 
 `/orders` 的「总持仓」页以完全相同的样式展示 11-09 / 11-10 的行与 18:01 的行，没有新鲜度降级；
 同时 0/0 的空行也占据列表。

@@ -106,10 +106,10 @@ FAK 判定不具备条件（发送层缺陷），开仓类矩阵的 Runner-in-lo
 | 重写基线 | `position_baselines` TEST-001/ag2706 | 指向柜台核实的 14 long 快照（`ae6629ee`，MANUAL，12-29），原 12-25 基线(-88)与柜台不符 |
 | 成交基线映射 | `ctp_trade_baseline` | 当日 3 笔成交双格式补齐（复合+原始，共 6 行），修复 §6-③ |
 | 订单状态修正 | `orders` 900000001051 | CANCEL_FAILED → CANCELED（柜台实际终态 `5`） |
-| 未分配成交认领 | `/strategy-center/unassigned/*/claim` | 15 笔（TEST-001 au2612×13、TEST-SHENGLI ag2702×2）认领进各 MANUAL 账本 |
+| 未分配成交认领 | `/strategy-center/unassigned/*/claim` | 15 笔（TEST-001 au2612×13、TEST-GUOSHENG ag2702×2）认领进各 MANUAL 账本 |
 | 保证金配置 | `instrument_margins` TEST-001 | 新增 au2702(0.14)、ag2702(0.19)，费率照抄该账户 au2612/ag2612 现行值 |
 | 快照捕获 | `position-snapshots/capture` | r1-r3 三次（runKey `volrev-ctp-test-20261229*`），MISMATCH 的 4 项 capture 级遗留
-  （SIMVENUE/SHENGLI 脏分配、dead 策略 daily_state）**未动**，需数据所有者决策 |
+  （SIMVENUE/GUOSHENG 脏分配、dead 策略 daily_state）**未动**，需数据所有者决策 |
 
 190 配置 delta（均有 `.bak-20261229-volrevtest` 备份）：simnow 合约 au2612/ag2612→au2702/ag2702；
 行情前置 30011→30012；旧实例 autostart=false（注意 §6-⑤ 不受其约束）。
