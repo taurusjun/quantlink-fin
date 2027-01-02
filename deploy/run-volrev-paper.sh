@@ -13,12 +13,24 @@ set -euo pipefail
 
 # Git Bash on Windows: the Windows form of the path (D:/...), which java understands in -cp
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })"
-ENV_FILE="${1:-/etc/quantlink-fin/panel.env}"
+: "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
+# shellcheck source=deploy/qf-env.sh
+source "$ROOT/deploy/qf-env.sh"
+REQUESTED_DEPLOY_ENV="$QF_DEPLOY_ENV"
+qf_env_init "$REQUESTED_DEPLOY_ENV"
+
+ENV_FILE="${1:-${QF_CONFIG_ROOT}/panel.env}"
 if [[ ! -r "$ENV_FILE" ]]; then
   echo "missing env file: $ENV_FILE" >&2
   exit 2
 fi
 set -a; source "$ENV_FILE"; set +a
+if [[ "${QF_DEPLOY_ENV:-}" != "$REQUESTED_DEPLOY_ENV" ]]; then
+  echo "env file changes QF_DEPLOY_ENV from $REQUESTED_DEPLOY_ENV to ${QF_DEPLOY_ENV:-<missing>}" >&2
+  exit 2
+fi
+qf_env_init "$REQUESTED_DEPLOY_ENV"
+qf_env_init "$REQUESTED_DEPLOY_ENV"
 : "${QF_VOLREV_DEPLOYMENT_ID:?QF_VOLREV_DEPLOYMENT_ID is required (printed by tools/db/seed-pc117-volrev-paper.sql)}"
 : "${QF_AERON_DIR:?QF_AERON_DIR is required}"
 : "${QF_CENTRE_AERON_DIR:?QF_CENTRE_AERON_DIR is required}"

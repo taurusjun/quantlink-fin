@@ -8,14 +8,14 @@ heartbeatSeconds=5
 
 # Strategy process definitions are not stored here.
 # The agent reads ACTIVE/INACTIVE deployments from the control plane and
-# generates /var/lib/quantlink-fin/deployments/deploy-<strategyId>.properties.
+# generates /var/lib/quantlink-fin/shadow/deployments/deploy-<strategyId>.properties.
 # Runner binary/work directory can be overridden with:
-#   -Dqf.runner.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner
-#   -Dqf.runner.workDir=/opt/quantlink-fin
-#   -Dqf.runner.aeronDir=/var/lib/quantlink-fin/aeron
-#   -Dqf.runner.configDir=/var/lib/quantlink-fin/deployments
+#   -Dqf.runner.command=/opt/quantlink-fin/shadow/runtime-runner/bin/runtime-runner
+#   -Dqf.runner.workDir=/opt/quantlink-fin/shadow
+#   -Dqf.runner.aeronDir=/var/lib/quantlink-fin/shadow/aeron
+#   -Dqf.runner.configDir=/var/lib/quantlink-fin/shadow/deployments
 
 ors.id=ors-simvenue-001
 ors.command=
-ors.workDir=/opt/quantlink-fin
+ors.workDir=/opt/quantlink-fin/shadow
 ors.autostart=true

@@ -723,7 +723,7 @@ TASKS = [
         "tests": [
             ("TC-T026-01", "db", "重置影子库", "执行 reset-shadow.sh", "表结构+种子创建", "本地 PostgreSQL"),
             ("TC-T026-02", "db", "行数校验", "执行 verify-shadow.sh", "users=3/accounts=2/instruments=7/orders=4", "seed"),
-            ("TC-T026-03", "security", "非法库名", "QF_PG_DB=quantlink_fin 执行", "拒绝", "测试"),
+            ("TC-T026-03", "security", "非法库名", "QF_PG_DB=bad_database_name 执行", "拒绝", "测试"),
             ("TC-T026-04", "db", "重复 reset", "连续执行两次", "第二次成功", "测试"),
         ],
         "visual": "verify 输出表格截图。",

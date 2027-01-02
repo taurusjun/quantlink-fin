@@ -48,6 +48,8 @@ param(
     [switch]$Paper,
     [switch]$InSession
 )
+
+$env:QF_DEPLOY_ENV = if ($env:QF_DEPLOY_ENV) { $env:QF_DEPLOY_ENV } else { 'shadow' }
 $ErrorActionPreference = 'Stop'
 
 $Root = Split-Path -Parent $PSScriptRoot

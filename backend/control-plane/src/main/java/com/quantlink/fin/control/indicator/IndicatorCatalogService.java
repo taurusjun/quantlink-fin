@@ -26,7 +26,7 @@ public class IndicatorCatalogService {
     private final MarketDataBroadcaster broadcaster;
 
     public IndicatorCatalogService(JdbcTemplate jdbc,
-                                   @Value("${qf.indicator.hwm-file:/var/lib/quantlink-fin/indicator-token-epoch.hwm}")
+                                   @Value("${qf.indicator.hwm-file:${QF_DATA_ROOT}/indicator-token-epoch.hwm}")
                                    String hwmFile,
                                    MarketDataBroadcaster broadcaster) {
         this.jdbc = jdbc;

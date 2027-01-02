@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.OrderLog;
 import com.quantlink.logging.QuantLinkLog;
 
@@ -180,7 +181,8 @@ public final class AeronOrderGateway implements OrderGateway {
         this.client = client;
         this.strategyId = config.strategyId();
         this.cacheDir = Path.of(config.get("cacheDir",
-            "/var/lib/quantlink-fin/runner-cache/" + strategyId.replaceAll("[^A-Za-z0-9_.-]", "_")));
+            DeployEnvironment.current().dataRoot().resolve("runner-cache")
+                .resolve(strategyId.replaceAll("[^A-Za-z0-9_.-]", "_")).toString()));
         this.contextCache = cacheDir.resolve("execution-context.json");
         this.instrumentsCache = cacheDir.resolve("instruments.json");
         this.sessionsCache = cacheDir.resolve("sessions.json");
@@ -236,8 +238,8 @@ public final class AeronOrderGateway implements OrderGateway {
         this.riskMaxAgeMillis = config.getLong("riskMaxAgeMillis", 15_000);
         this.riskRefreshMillis = config.getLong("riskRefreshMillis", 5_000);
         String dedup = config.get("tradeDedupFile",
-            "/var/lib/quantlink-fin/runner-" + strategyId.replaceAll("[^A-Za-z0-9_.-]", "_")
-                + ".trades");
+            DeployEnvironment.current().dataRoot()
+                .resolve("runner-" + strategyId.replaceAll("[^A-Za-z0-9_.-]", "_") + ".trades").toString());
         this.tradeDedupFile = Path.of(dedup);
         loadSeenTrades();
         loadClientOrderIdBlock();

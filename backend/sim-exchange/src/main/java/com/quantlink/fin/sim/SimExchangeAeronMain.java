@@ -1,5 +1,6 @@
 package com.quantlink.fin.sim;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.QuantLinkLog;
 
 import com.quantlink.logging.LoggingContext;
@@ -21,13 +22,21 @@ import java.util.regex.Pattern;
  * mirrors these events asynchronously; it is not in the execution path.
  */
 public final class SimExchangeAeronMain {
+    private static final DeployEnvironment DEPLOY_ENVIRONMENT = validateStartupEnvironment();
     private static final Logger log = LoggerFactory.getLogger(SimExchangeAeronMain.class);
 
     private SimExchangeAeronMain() {
     }
 
+    private static DeployEnvironment validateStartupEnvironment() {
+        DeployEnvironment environment = DeployEnvironment.current();
+        environment.validateLogDir(System.getenv("LOG_DIR"));
+        return environment;
+    }
+
     public static void main(String[] args) throws Exception {
         LoggingContext.install("sim-exchange");
+        DeployEnvironment deployEnvironment = DEPLOY_ENVIRONMENT;
         String aeronDir = "";
         int orderStream = 2120;
         int cancelStream = 2121;

@@ -4,18 +4,24 @@
 # trader session. Day run: 15:05. Night run: 02:35 on the calendar day after
 # the night session; the previous calendar day owns that night session.
 set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+: "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
+# shellcheck source=deploy/qf-env.sh
+source "$ROOT/deploy/qf-env.sh"
+qf_env_init "$QF_DEPLOY_ENV"
+CONTROL_PLANE_URL="${QF_CONTROL_PLANE_URL:-http://127.0.0.1:${QF_HTTP_PORT:-18081}}"
 
-FEE_DIR="${QF_FEE_DIR:-/var/lib/quantlink-fin/fee}"
+FEE_DIR="${QF_FEE_DIR:-${QF_DATA_ROOT}/fee}"
 START_EPOCH="$(date +%s)"
-FEE_IMPORT=/opt/quantlink-fin/tools/fee/import_fee_csv.py
-MARGIN_IMPORT=/opt/quantlink-fin/tools/margin/import_margin_csv.py
-LOG=/var/log/quantlink-fin/fee_refresh.log
+FEE_IMPORT=${QF_OPT_ROOT}/tools/fee/import_fee_csv.py
+MARGIN_IMPORT=${QF_OPT_ROOT}/tools/margin/import_margin_csv.py
+LOG=${QF_LOG_ROOT}/fee_refresh.log
 
 if [ "${HOUR:-$(date +%H)}" -lt 6 ]; then
   PREV="$(date -d yesterday +%F)"
   YM="$(date -d yesterday +%Y-%m)"
   MONTH_JSON="$(curl -sk -u test_admin:test --max-time 10 \
-    "http://127.0.0.1:18081/api/v1/calendar/month?year=${YM%-*}&month=${YM#*-}" 2>/dev/null || true)"
+    "${CONTROL_PLANE_URL}/api/v1/calendar/month?year=${YM%-*}&month=${YM#*-}" 2>/dev/null || true)"
   NIGHT_TRADING="$(printf '%s' "$MONTH_JSON" | python3 -c '
 import json,sys
 try:
@@ -30,7 +36,7 @@ except Exception:
   fi
 else
   STATUS="$(curl -sk -u test_admin:test --max-time 10 \
-    http://127.0.0.1:18081/api/v1/calendar/status 2>/dev/null || true)"
+    ${CONTROL_PLANE_URL}/api/v1/calendar/status 2>/dev/null || true)"
   if ! echo "$STATUS" | grep -q '"todayTradingDay":true'; then
     logger -t quantlink-fin-fee-refresh "non-trading day, skip"
     exit 0
@@ -41,7 +47,7 @@ account_logged_in() {
   local account="$1"
   local topology
   topology="$(curl -sk -u test_admin:test --max-time 10 \
-    http://127.0.0.1:18081/api/v1/execution/topology 2>/dev/null || true)"
+    ${CONTROL_PLANE_URL}/api/v1/execution/topology 2>/dev/null || true)"
   printf '%s' "$topology" | python3 -c '
 import json,sys
 try:

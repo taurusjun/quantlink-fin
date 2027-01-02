@@ -20,7 +20,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 SELECTOR="tools/testing/regression_select.py"
-CONTRACT_DB="${QF_IT_DB_NAME:-qf_it_config_shadow}"
+CONTRACT_DB="${QF_IT_DB_NAME:-quantlink_fin_test_config}"
 PREPARE="tools/testing/prepare-contract-db.sh"
 
 # Gradle 需要 JDK 17+。仓库自带 .tools/jdk-*，未显式设置 JAVA_HOME 时用它，

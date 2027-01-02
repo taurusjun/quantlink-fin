@@ -2,7 +2,7 @@
 """Market-open watch: samples the trading data every minute for one hour.
 
 Run from cron on weekdays at 08:00. systemd is not used. Writes one JSON line
-per sample to /var/log/quantlink-fin/market-watch-<date>.jsonl and a short
+per sample to /var/log/quantlink-fin/shadow/market-watch-<date>.jsonl and a short
 verdict to the matching .summary.txt.
 
 Read-only: it never writes to the trading database.
@@ -15,11 +15,18 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-DB = os.environ.get("QF_WATCH_DB", "quantlink_fin_shadow")
-CP = os.environ.get("QF_WATCH_CP", "http://127.0.0.1:18081")
+ENV_NAME = os.environ.get("QF_DEPLOY_ENV")
+if not ENV_NAME:
+    raise SystemExit("QF_DEPLOY_ENV is required")
+CONFIG_ROOT = os.environ.get("QF_CONFIG_ROOT") or f"/etc/quantlink-fin/{ENV_NAME}"
+DATA_ROOT = os.environ.get("QF_DATA_ROOT") or f"/var/lib/quantlink-fin/{ENV_NAME}"
+LOG_ROOT = os.environ.get("QF_LOG_ROOT") or f"/var/log/quantlink-fin/{ENV_NAME}"
+OPT_ROOT = os.environ.get("QF_OPT_ROOT") or f"/opt/quantlink-fin/{ENV_NAME}"
+DB = os.environ.get("QF_WATCH_DB", f"quantlink_fin_{ENV_NAME}")
+CP = os.environ.get("QF_WATCH_CP", os.environ.get("QF_CONTROL_PLANE_URL", "http://127.0.0.1:18081"))
 DAY = datetime.now().strftime("%Y%m%d")
-OUT = f"/var/log/quantlink-fin/market-watch-{DAY}.jsonl"
-SUMMARY = f"/var/log/quantlink-fin/market-watch-{DAY}.summary.txt"
+OUT = f"{LOG_ROOT}/market-watch-{DAY}.jsonl"
+SUMMARY = f"{LOG_ROOT}/market-watch-{DAY}.summary.txt"
 
 DURATION = int(sys.argv[1]) if len(sys.argv) > 1 else 3600
 INTERVAL = int(sys.argv[2]) if len(sys.argv) > 2 else 60
@@ -65,7 +72,7 @@ def sample() -> dict:
         "runners": len(subprocess.run(["pgrep", "-f", "RuntimeRunnerMain"],
                                       capture_output=True, text=True).stdout.split()),
         "ors_logged_in": len(subprocess.run(
-            ["bash", "-c", "grep -l 'loggedIn=true' /var/lib/quantlink-fin/health/ors-*.health 2>/dev/null"],
+            ["bash", "-c", f"grep -l 'loggedIn=true' {DATA_ROOT}/health/ors-*.health 2>/dev/null"],
             capture_output=True, text=True).stdout.split()),
         "indicator_rows_5m": num("select count(*) from indicator_value_history "
                                  "where event_as_of > now() - interval '5 minutes'"),
@@ -87,13 +94,13 @@ def sample() -> dict:
 
 def agents_active() -> int:
     result = subprocess.run(
-        ["pgrep", "-af", "/opt/quantlink-fin/runtime-agent/bin/runtime-agent"],
+        ["pgrep", "-af", f"{OPT_ROOT}/runtime-agent/bin/runtime-agent"],
         capture_output=True, text=True)
     return len([line for line in result.stdout.splitlines() if line.strip()])
 
 
 def main() -> int:
-    os.makedirs("/var/log/quantlink-fin", exist_ok=True)
+    os.makedirs(LOG_ROOT, exist_ok=True)
     deadline = time.time() + DURATION
     rows = []
     with open(OUT, "w", encoding="utf-8") as sink:

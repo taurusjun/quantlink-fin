@@ -17,7 +17,7 @@ instances=
 # ors.command is the complete direct binary command; the agent does not call
 # systemd and does not need sudo.
 ors.id=ors-simnow7x24-test-7x24
-ors.command=/opt/quantlink-fin/bin/run-ors-secure simnow7x24 TEST-001 /etc/quantlink-fin/ctp/ors_server_simnow7x24.cfg.tpl /opt/quantlink-fin/ctp-adapter/qf-ctp-aeron --config /opt/quantlink-fin/run/ors-simnow7x24.cfg --instrument au2702 --instrument ag2702 --aeron-dir /var/lib/quantlink-fin/aeron --daemon --venue-id SIMNOW7X24 --md-stream 1120 --order-stream 2130 --cancel-stream 2131 --update-stream 2132 --trade-stream 2133 --account TEST-7X24 --agent-id agent-simnow7x24-01 --position-stream 2019 --position-interval 30 --account-stream 2020 --order-snapshot-stream 2021 --trade-snapshot-stream 2022 --session-stream 4130 --health-file /var/lib/quantlink-fin/health/ors-simnow7x24-test-7x24.health
-ors.workDir=/opt/quantlink-fin/ctp
-ors.healthFile=/var/lib/quantlink-fin/health/ors-simnow7x24-test-7x24.health
+ors.command=/opt/quantlink-fin/shadow/bin/run-ors-secure simnow7x24 TEST-001 /etc/quantlink-fin/shadow/ctp/ors_server_simnow7x24.cfg.tpl /opt/quantlink-fin/shadow/ctp-adapter/qf-ctp-aeron --config /var/lib/quantlink-fin/shadow/run/ors-simnow7x24.cfg --instrument au2702 --instrument ag2702 --aeron-dir /var/lib/quantlink-fin/shadow/aeron --daemon --venue-id SIMNOW7X24 --md-stream 1120 --order-stream 2130 --cancel-stream 2131 --update-stream 2132 --trade-stream 2133 --account TEST-7X24 --agent-id agent-simnow7x24-01 --position-stream 2019 --position-interval 30 --account-stream 2020 --order-snapshot-stream 2021 --trade-snapshot-stream 2022 --session-stream 4130 --health-file /var/lib/quantlink-fin/shadow/health/ors-simnow7x24-test-7x24.health
+ors.workDir=/opt/quantlink-fin/shadow/ctp
+ors.healthFile=/var/lib/quantlink-fin/shadow/health/ors-simnow7x24-test-7x24.health
 ors.autostart=true

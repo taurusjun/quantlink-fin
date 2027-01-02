@@ -10,24 +10,24 @@ instances=sim-local-opt,sim-local-hedge,sim-local-pair
 
 instance.sim-local-opt.strategyId=TEST-STRAT-OPT-01
 instance.sim-local-opt.version=v0.1.0
-instance.sim-local-opt.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-local-opt.properties
-instance.sim-local-opt.workDir=/opt/quantlink-fin
+instance.sim-local-opt.command=/opt/quantlink-fin/shadow/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/shadow/strategies/sim-local-opt.properties
+instance.sim-local-opt.workDir=/opt/quantlink-fin/shadow
 instance.sim-local-opt.autostart=true
 
 instance.sim-local-hedge.strategyId=TEST-STRAT-HEDGE-01
 instance.sim-local-hedge.version=v0.1.0
-instance.sim-local-hedge.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-local-hedge.properties
-instance.sim-local-hedge.workDir=/opt/quantlink-fin
+instance.sim-local-hedge.command=/opt/quantlink-fin/shadow/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/shadow/strategies/sim-local-hedge.properties
+instance.sim-local-hedge.workDir=/opt/quantlink-fin/shadow
 instance.sim-local-hedge.autostart=true
 
 # Optional: dedicated ORS / CTP adapter process owned by this agent.
 ors.id=
 ors.command=
-ors.workDir=/opt/quantlink-fin/ctp
+ors.workDir=/opt/quantlink-fin/shadow/ctp
 ors.autostart=true
 
 instance.sim-local-pair.strategyId=TEST-STRAT-PAIR-01
 instance.sim-local-pair.version=v0.1.0
-instance.sim-local-pair.command=/opt/quantlink-fin/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/strategies/sim-local-pair.properties
-instance.sim-local-pair.workDir=/opt/quantlink-fin
+instance.sim-local-pair.command=/opt/quantlink-fin/shadow/runtime-runner/bin/runtime-runner --config /etc/quantlink-fin/shadow/strategies/sim-local-pair.properties
+instance.sim-local-pair.workDir=/opt/quantlink-fin/shadow
 instance.sim-local-pair.autostart=true

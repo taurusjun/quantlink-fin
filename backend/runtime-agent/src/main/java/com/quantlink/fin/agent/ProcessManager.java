@@ -1,5 +1,6 @@
 package com.quantlink.fin.agent;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.QuantLinkLog;
 
 import org.slf4j.Logger;
@@ -52,7 +53,8 @@ public final class ProcessManager implements AutoCloseable {
     private final long stopTimeoutSeconds = Long.parseLong(
         System.getenv().getOrDefault("QF_PROCESS_STOP_TIMEOUT_SECONDS", "180"));
     private final Path localKillFile = Path.of(
-        System.getenv().getOrDefault("QF_LOCAL_KILL_FILE", "/var/lib/quantlink-fin/KILL"));
+        System.getenv().getOrDefault("QF_LOCAL_KILL_FILE",
+            DeployEnvironment.current().dataRoot().resolve("KILL").toString()));
 
     public ProcessManager(Map<String, AgentConfig.Instance> configs, Path logDir) {
         this.logDir = logDir;
@@ -238,7 +240,7 @@ public final class ProcessManager implements AutoCloseable {
     private static Long livePid(String id) {
         try {
             String dir = System.getenv().getOrDefault("QF_RUN_DIR",
-                "/var/lib/quantlink-fin/run");
+                DeployEnvironment.current().dataRoot().resolve("run").toString());
             String safe = id.replaceAll("[^A-Za-z0-9_.-]", "_");
             Path file = Path.of(dir, safe + ".pid");
             if (!Files.isRegularFile(file)) return null;

@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner.db;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import org.apache.ibatis.datasource.pooled.PooledDataSource;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
@@ -33,10 +34,12 @@ public final class RunnerDatabase {
     }
 
     private static SqlSessionFactory build() {
-        String url = env("QF_DB_URL", "QF_PG_URL",
-            "jdbc:postgresql://127.0.0.1:5432/quantlink_fin_shadow");
-        String user = env("QF_DB_USER", "QF_PG_USER", "quantlink");
-        String password = env("QF_DB_PASSWORD", "QF_PG_PASSWORD", "quantlink");
+        DeployEnvironment deployEnvironment = DeployEnvironment.current();
+        String url = requiredEnv("QF_DB_URL", "QF_PG_URL");
+        deployEnvironment.validateDatabaseUrl(url);
+        String user = requiredEnv("QF_DB_USER", "QF_PG_USER");
+        deployEnvironment.validatePgUser(user);
+        String password = env("QF_DB_PASSWORD", "QF_PG_PASSWORD", "");
         PooledDataSource dataSource = new PooledDataSource(
             "org.postgresql.Driver", url, user, password);
         Environment environment = new Environment("runner",
@@ -57,5 +60,13 @@ public final class RunnerDatabase {
         if ((value == null || value.isBlank()) && legacy != null) value = System.getenv(legacy);
         if (value == null || value.isBlank()) value = System.getProperty(key);
         return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private static String requiredEnv(String key, String legacy) {
+        String value = env(key, legacy, null);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(key + " (or " + legacy + ") is required");
+        }
+        return value;
     }
 }

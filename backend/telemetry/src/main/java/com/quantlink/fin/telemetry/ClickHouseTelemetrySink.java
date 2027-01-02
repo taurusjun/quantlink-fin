@@ -1,5 +1,7 @@
 package com.quantlink.fin.telemetry;
 
+import com.quantlink.fin.config.DeployEnvironment;
+
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -30,11 +32,14 @@ public final class ClickHouseTelemetrySink implements TelemetrySink {
                 throw new IllegalArgumentException("host is required");
             }
             if (database == null || database.isBlank()) {
-                database = "quantlink_fin";
+                throw new IllegalArgumentException("database is required");
             }
             if (user == null || user.isBlank()) {
-                user = "default";
+                throw new IllegalArgumentException("user is required");
             }
+            DeployEnvironment environment = DeployEnvironment.current();
+            environment.validateClickHouseDb(database);
+            environment.validateClickHouseUser(user);
             if (timeout == null) {
                 timeout = Duration.ofSeconds(3);
             }
@@ -44,11 +49,19 @@ public final class ClickHouseTelemetrySink implements TelemetrySink {
             return new Config(
                 System.getenv().getOrDefault("QF_CLICKHOUSE_HOST", "127.0.0.1"),
                 Integer.parseInt(System.getenv().getOrDefault("QF_CLICKHOUSE_PORT", "8123")),
-                System.getenv().getOrDefault("QF_CLICKHOUSE_DB", "quantlink_fin"),
-                System.getenv().getOrDefault("QF_CLICKHOUSE_USER", "default"),
+                requiredEnv("QF_CLICKHOUSE_DB"),
+                requiredEnv("QF_CLICKHOUSE_USER"),
                 System.getenv().getOrDefault("QF_CLICKHOUSE_PASSWORD", ""),
                 Duration.ofMillis(Long.parseLong(System.getenv().getOrDefault("QF_CLICKHOUSE_TIMEOUT_MS", "3000")))
             );
+        }
+
+        private static String requiredEnv(String key) {
+            String value = System.getenv(key);
+            if (value == null || value.isBlank()) {
+                throw new IllegalArgumentException(key + " is required");
+            }
+            return value;
         }
     }
 

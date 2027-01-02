@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-DB="${QF_PG_DB:-quantlink_fin_shadow}"
+DB="${QF_PG_DB:-quantlink_fin_${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}}"
 HOST="${QF_PG_HOST:-127.0.0.1}"
 PORT="${QF_PG_PORT:-5432}"
 USER="${QF_PG_USER:-$(whoami)}"

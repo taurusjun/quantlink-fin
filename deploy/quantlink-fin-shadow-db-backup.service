@@ -1,0 +1,13 @@
+[Unit]
+Description=quantlink-fin PostgreSQL logical backup
+After=network.target postgresql.service
+
+[Service]
+EnvironmentFile=/etc/quantlink-fin/shadow/deploy.env
+Type=oneshot
+User=quantlink
+Group=quantlink
+EnvironmentFile=-/etc/quantlink-fin/shadow/db-backup.env
+ExecStart=/opt/quantlink-fin/shadow/tools/db/backup.sh
+Nice=10
+IOSchedulingClass=idle

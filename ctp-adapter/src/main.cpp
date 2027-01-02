@@ -155,7 +155,61 @@ void usage() {
 
 }  // namespace
 
+namespace {
+std::string strip_trailing_slash(std::string value) {
+    while (value.size() > 1 && value.back() == '/') value.pop_back();
+    return value;
+}
+bool ends_with_env(const std::string& value, const std::string& env) {
+    const auto path = std::filesystem::path(strip_trailing_slash(value)).lexically_normal();
+    return path.is_absolute() && !path.empty() && path.filename() == env;
+}
+bool path_within(const std::string& value, const std::string& root) {
+    const auto child = std::filesystem::path(strip_trailing_slash(value)).lexically_normal();
+    const auto parent = std::filesystem::path(strip_trailing_slash(root)).lexically_normal();
+    if (!child.is_absolute() || !parent.is_absolute()) return false;
+    auto ci = child.begin();
+    for (auto ri = parent.begin(); ri != parent.end(); ++ri, ++ci) {
+        if (ci == child.end() || *ci != *ri) return false;
+    }
+    return ci != child.end();
+}
+}
+
 int main(int argc, char** argv) {
+    const char* envRaw = std::getenv("QF_DEPLOY_ENV");
+    const std::string deployEnv = envRaw == nullptr ? std::string() : std::string(envRaw);
+    if (deployEnv != "shadow" && deployEnv != "prod") {
+        std::cerr << "QF_DEPLOY_ENV must be shadow or prod (got: "
+                  << (deployEnv.empty() ? "<missing>" : deployEnv) << ")\n";
+        return 2;
+    }
+    const char* dataRaw = std::getenv("QF_DATA_ROOT");
+    const std::string dataRoot = dataRaw == nullptr ? std::string() : strip_trailing_slash(dataRaw);
+    if (!ends_with_env(dataRoot, deployEnv)) {
+        std::cerr << "QF_DATA_ROOT must be an absolute path ending in /" << deployEnv << "\n";
+        return 2;
+    }
+    std::string logRoot = (std::filesystem::path("/var/log") / "quantlink-fin" / deployEnv).string();
+    if (const char* logRootRaw = std::getenv("QF_LOG_ROOT"); logRootRaw != nullptr && *logRootRaw != '\0') {
+        logRoot = strip_trailing_slash(logRootRaw);
+        if (!ends_with_env(logRoot, deployEnv)) {
+            std::cerr << "QF_LOG_ROOT must be an absolute path ending in /" << deployEnv << "\n";
+            return 2;
+        }
+    }
+    if (const char* logFile = std::getenv("QF_LOG_FILE"); logFile != nullptr && *logFile != '\0') {
+        if (!path_within(logFile, logRoot)) {
+            std::cerr << "QF_LOG_FILE must be under " << logRoot << "\n";
+            return 2;
+        }
+    }
+    if (const char* feeDir = std::getenv("QF_FEE_OUTPUT_DIR"); feeDir != nullptr && *feeDir != '\0') {
+        if (!path_within(feeDir, dataRoot)) {
+            std::cerr << "QF_FEE_OUTPUT_DIR must be under " << dataRoot << "\n";
+            return 2;
+        }
+    }
     qf::log::init("ctp-adapter");
     std::string configPath;
     bool simulate = false;
@@ -191,7 +245,7 @@ int main(int argc, char** argv) {
     std::string tradeSnapshotChannel = "aeron:ipc";
     int positionIntervalSeconds = 30;
     int mdQueryIntervalSeconds = 10;
-    std::string feeOutputDir = "/var/lib/quantlink-fin/fee";
+    std::string feeOutputDir = dataRoot + "/fee";
     std::string feeRefreshTimes = "15:05,02:35";
     bool feeRefreshNow = false;
     std::string agentId;
@@ -405,7 +459,7 @@ int main(int argc, char** argv) {
         }
 
         if (healthFile.empty()) {
-            healthFile = "/var/lib/quantlink-fin/health/ors-" + boundAccount + ".health";
+            healthFile = dataRoot + "/health/ors-" + boundAccount + ".health";
         }
         enqueueHealth(false, "", "");
         if (!session->login()) {
@@ -545,7 +599,7 @@ int main(int argc, char** argv) {
         std::string lastFeeTrigger;
         const char* scheduleEnv = std::getenv("QF_QUERY_SCHEDULE_FILE");
         const std::string scheduleFile = scheduleEnv == nullptr
-            ? "/var/lib/quantlink-fin/ctp-query-schedule.conf" : scheduleEnv;
+            ? dataRoot + "/ctp-query-schedule.conf" : scheduleEnv;
         auto loadSchedule = [&]() {
             std::ifstream input(scheduleFile);
             if (!input) return;

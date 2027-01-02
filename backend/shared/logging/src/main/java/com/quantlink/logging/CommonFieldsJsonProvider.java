@@ -11,6 +11,7 @@ public final class CommonFieldsJsonProvider extends AbstractJsonProvider<ILoggin
     @Override
     public void writeTo(JsonGenerator generator, ILoggingEvent event) {
         generator.writeStringProperty("schema_version", "1");
+        generator.writeStringProperty("deploy_env", deployEnv());
         generator.writeStringProperty("service", value("service"));
         generator.writeStringProperty("instance", value("instance"));
         generator.writeStringProperty("host", value("host"));
@@ -37,6 +38,15 @@ public final class CommonFieldsJsonProvider extends AbstractJsonProvider<ILoggin
             }
         }
         return false;
+    }
+
+    private static String deployEnv() {
+        final String property = System.getProperty("quantlink.deployEnv");
+        if (property != null && !property.isBlank()) {
+            return property;
+        }
+        final String env = System.getenv("QF_DEPLOY_ENV");
+        return env == null || env.isBlank() ? "unknown" : env;
     }
 
     private static String value(String key) {

@@ -20,6 +20,7 @@ L
 done
 touch "$WORK/panel.env"
 
+export QF_DEPLOY_ENV="${QF_DEPLOY_ENV:-shadow}"
 export QF_PANEL_ENV="$WORK/panel.env" QF_PANEL_LOG="$WORK/panel.log" QF_CENTRE_LOG="$WORK/centre.log" \
   QF_PANEL_LAUNCHER="$WORK/panel.sh" QF_CENTRE_LAUNCHER="$WORK/centre.sh" \
   QF_PANEL_PAUSED="$WORK/paused" QF_PANEL_STOP_WAIT=5

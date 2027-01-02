@@ -34,10 +34,15 @@
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_FILE="${QF_PANEL_ENV:-/etc/quantlink-fin/panel.env}"
-LOG="${QF_PANEL_LOG:-/var/log/quantlink-fin/option-panel.log}"
+: "${QF_DEPLOY_ENV:?QF_DEPLOY_ENV is required}"
+# shellcheck source=deploy/qf-env.sh
+source "$ROOT/deploy/qf-env.sh"
+qf_env_init "$QF_DEPLOY_ENV"
+
+ENV_FILE="${QF_PANEL_ENV:-${QF_CONFIG_ROOT}/panel.env}"
+LOG="${QF_PANEL_LOG:-${QF_LOG_ROOT}/option-panel.log}"
 LAUNCHER="${QF_PANEL_LAUNCHER:-$ROOT/deploy/run-option-panel.sh}"
-CENTRE_LOG="${QF_CENTRE_LOG:-/var/log/quantlink-fin/centre-service.log}"
+CENTRE_LOG="${QF_CENTRE_LOG:-${QF_LOG_ROOT}/centre-service.log}"
 CENTRE_LAUNCHER="${QF_CENTRE_LAUNCHER:-$ROOT/deploy/run-centre-service.sh}"
 PAUSED="${QF_PANEL_PAUSED:-$ROOT/var/panel-keepalive.paused}"
 MAIN=com.quantlink.fin.runner.panel.OptionPanelMain

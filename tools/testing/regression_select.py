@@ -289,7 +289,7 @@ def select(changed, block_ids):
         "needsContractDb": needs_db,
         "destructive": destructive,
         "contractDb": {
-            "name": (data.get("defaults") or {}).get("contract_db", "qf_it_config_shadow"),
+            "name": (data.get("defaults") or {}).get("contract_db", "quantlink_fin_test_config"),
             "prepare": (data.get("defaults") or {}).get(
                 "prepare_contract_db", "tools/testing/prepare-contract-db.sh"),
         },

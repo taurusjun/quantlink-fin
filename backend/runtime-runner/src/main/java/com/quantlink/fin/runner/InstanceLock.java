@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.fin.config.DeployEnvironment;
+
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -29,7 +31,7 @@ public final class InstanceLock implements AutoCloseable {
 
     public static Path lockPath(String runDir, String instanceId) {
         String dir = runDir == null || runDir.isBlank()
-            ? "/var/lib/quantlink-fin/run" : runDir;
+            ? DeployEnvironment.current().dataRoot().resolve("run").toString() : runDir;
         String safe = instanceId == null || instanceId.isBlank()
             ? "runner" : instanceId.replaceAll("[^A-Za-z0-9_.-]", "_");
         return Path.of(dir, safe + ".lock");

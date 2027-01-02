@@ -27,7 +27,7 @@ public class SystemStatusController {
 
     public SystemStatusController(ExecutionMapper execution, MarketDataService marketData,
                                   @Value("${qf.environment:SHADOW}") String environment,
-                                  @Value("${qf.sim.venue.health-file:/var/lib/quantlink-fin/sim-venue-simvenue/health.json}")
+                                  @Value("${qf.sim.venue.health-file:${QF_DATA_ROOT}/sim-venue-simvenue/health.json}")
                                   String simVenueHealthFile) {
         this.execution = execution;
         this.marketData = marketData;

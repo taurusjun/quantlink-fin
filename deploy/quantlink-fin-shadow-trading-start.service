@@ -1,0 +1,8 @@
+[Unit]
+Description=quantlink-fin trading-day CTP agent start
+After=network.target quantlink-fin-shadow-control.service
+
+[Service]
+EnvironmentFile=/etc/quantlink-fin/shadow/deploy.env
+Type=oneshot
+ExecStart=/usr/local/bin/quantlink-fin-shadow-trading-start.sh

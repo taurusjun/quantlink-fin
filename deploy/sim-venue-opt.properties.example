@@ -24,7 +24,7 @@ maxPosition=5
 positionSkewTicks=0.5
 trading247=true
 
-aeronDir=/var/lib/quantlink-fin/aeron
+aeronDir=/var/lib/quantlink-fin/shadow/aeron
 mdStream=1001
 orderMode=aeron
 accountId=SIMVENUE-001

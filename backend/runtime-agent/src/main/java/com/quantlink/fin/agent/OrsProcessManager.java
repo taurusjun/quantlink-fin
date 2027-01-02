@@ -1,5 +1,6 @@
 package com.quantlink.fin.agent;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.QuantLinkLog;
 
 import org.slf4j.Logger;
@@ -48,7 +49,8 @@ public final class OrsProcessManager implements AutoCloseable {
         Map<String, String> out = new LinkedHashMap<>();
         String path = config.healthFile();
         if (path == null || path.isBlank()) {
-            path = "/var/lib/quantlink-fin/health/ors-" + config.orsId() + ".health";
+            path = DeployEnvironment.current().dataRoot()
+                .resolve("health/ors-" + config.orsId() + ".health").toString();
         }
         try {
             if (Files.exists(Path.of(path))) {
@@ -187,7 +189,8 @@ public final class OrsProcessManager implements AutoCloseable {
 
     private static void signalArchiveRearm() {
         try {
-            Path trigger = Path.of("/var/lib/quantlink-fin/archive-rearm");
+            Path trigger = DeployEnvironment.current().dataRoot()
+                .resolve("archive-rearm");
             Files.writeString(trigger, Instant.now().toString());
         } catch (Exception ex) {
             log.warn("[agent] archive rearm trigger failed: {}", ex.getMessage(), QuantLinkLog.event("fin.agent.system.ors_process_manager"));

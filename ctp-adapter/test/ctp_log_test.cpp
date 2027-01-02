@@ -12,6 +12,7 @@
 int main() {
     const std::string path = "/tmp/qf-ctp-log-test-" + std::to_string(getpid()) + ".jsonl";
     std::remove(path.c_str());
+    setenv("QF_DEPLOY_ENV", "shadow", 1);
     qf::log::init("ctp-adapter", "test-instance", path);
     qf::log::info("ctp.order.submitted", {
         {"message", "order submitted"},
@@ -47,6 +48,7 @@ int main() {
     while (std::getline(in, line)) {
         ++lineCount;
         assert(line.find("\"schema_version\":\"1\"") != std::string::npos);
+        assert(line.find("\"deploy_env\":\"shadow\"") != std::string::npos);
         assert(line.find("\"service\":\"ctp-adapter\"") != std::string::npos);
         assert(line.find("\"instance\":\"test-instance\"") != std::string::npos);
         assert(line.find("\"pid\":") != std::string::npos);
@@ -95,6 +97,7 @@ int main() {
     assert(lineCount == 7);
     assert(sawOrder && sawMd && sawSession && sawQuery && sawTransport && sawRms && sawError);
     std::filesystem::remove(path);
+    unsetenv("QF_DEPLOY_ENV");
 
     const std::string envPath = "/tmp/qf-ctp-log-env-test-" + std::to_string(getpid()) + ".jsonl";
     std::remove(envPath.c_str());

@@ -8,6 +8,7 @@ rem
 rem Set QF_HTTP_PORT to the environment's port (18081 dev, 18082 prod): the two
 rem instances must use different databases, see docs/runbooks/control-plane-243.md.
 setlocal enabledelayedexpansion
+if not defined QF_DEPLOY_ENV set "QF_DEPLOY_ENV=shadow"
 
 set "ROOT=%~dp0.."
 set "CRED=%USERPROFILE%\.quantlink\control-plane.env"

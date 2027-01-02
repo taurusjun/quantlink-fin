@@ -23,6 +23,7 @@ class LogEnvelopeTest {
     void writesTheCrossLanguageEnvelope() throws Exception {
         Path directory = Files.createTempDirectory("quantlink-logging-test");
         System.setProperty("LOG_DIR", directory.toString());
+        System.setProperty("quantlink.deployEnv", "shadow");
 
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
         context.reset();
@@ -38,6 +39,7 @@ class LogEnvelopeTest {
         } finally {
             context.stop();
             System.clearProperty("LOG_DIR");
+            System.clearProperty("quantlink.deployEnv");
         }
 
         Path logFile = directory.resolve("test.log");
@@ -46,6 +48,7 @@ class LogEnvelopeTest {
         JsonNode node = new ObjectMapper().readTree(lines.get(0));
 
         assertEquals("1", node.path("schema_version").asText());
+        assertEquals("shadow", node.path("deploy_env").asText());
         assertEquals("test-service", node.path("service").asText());
         assertEquals("test-instance", node.path("instance").asText());
         assertTrue(node.path("host").isTextual());

@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.fin.config.DeployEnvironment;
 import com.quantlink.logging.QuantLinkLog;
 
 import com.quantlink.logging.LoggingContext;
@@ -40,10 +41,18 @@ import java.util.concurrent.atomic.AtomicReference;
  *   other    -> drop
  */
 public final class RuntimeRunnerMain {
+    private static final DeployEnvironment DEPLOY_ENVIRONMENT = validateStartupEnvironment();
     private static final Logger log = LoggerFactory.getLogger(RuntimeRunnerMain.class);
+
+    private static DeployEnvironment validateStartupEnvironment() {
+        DeployEnvironment environment = DeployEnvironment.current();
+        environment.validateLogDir(System.getenv("LOG_DIR"));
+        return environment;
+    }
 
     public static void main(String[] args) throws Exception {
         LoggingContext.install("runtime-runner");
+        DeployEnvironment deployEnvironment = DEPLOY_ENVIRONMENT;
         Path configPath = null;
         Long deploymentId = null;
         String instanceId = null;
@@ -71,9 +80,12 @@ public final class RuntimeRunnerMain {
         // lock is released automatically if the process dies.
         String lockInstanceId = System.getProperty("qf.instance.id",
             "deploy-" + config.strategyId());
+        String runDir = System.getenv("QF_RUN_DIR");
+        String effectiveRunDir = runDir == null || runDir.isBlank()
+            ? deployEnvironment.dataRoot().resolve("run").toString()
+            : runDir;
         InstanceLock instanceLock = InstanceLock.acquire(InstanceLock.lockPath(
-            System.getenv().getOrDefault("QF_RUN_DIR", "/var/lib/quantlink-fin/run"),
-            lockInstanceId));
+            effectiveRunDir, lockInstanceId));
         try {
             instanceLock.writePidFile();
         } catch (java.io.IOException ignored) {
