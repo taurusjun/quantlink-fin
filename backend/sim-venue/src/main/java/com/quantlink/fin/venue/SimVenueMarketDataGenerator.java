@@ -1,5 +1,7 @@
 package com.quantlink.fin.venue;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.aeron.MarketDataMessage;
 import com.quantlink.fin.aeron.MarketDataPublisher;
 import io.aeron.Aeron;
@@ -109,7 +111,7 @@ final class SimVenueMarketDataGenerator implements AutoCloseable {
         // void forever.
         if (publishFailures > 100) {
             log.warn("[sim-venue-md] reset publication after {} failures: last={} {}",
-                publishFailures, publisher.lastResult(), publisher.diagnostics());
+                publishFailures, publisher.lastResult(), publisher.diagnostics(), QuantLinkLog.event("fin.venue.market_data.sim_venue_market_data_generator"));
             publishFailures = 0;
             try {
                 publisher.close();

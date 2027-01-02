@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -49,7 +51,7 @@ public class StressController {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                 "策略 " + strategyId + " 不在线，压力测试由策略进程计算");
         }
-        log.info("stress strategyId={} chain={} stressId={}", strategyId, request.chainId(), request.requestId());
+        log.info("stress strategyId={} chain={} stressId={}", strategyId, request.chainId(), request.requestId(), QuantLinkLog.event("fin.control.system.stress_controller"));
         Map<String, Object> result = broker.ask(strategyId, request, ANSWER_MS);
         if (result == null) {
             throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT,

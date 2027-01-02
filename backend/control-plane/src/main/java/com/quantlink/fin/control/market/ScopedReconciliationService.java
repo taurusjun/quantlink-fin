@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.mapper.CloseSnapshotMapper;
 import com.quantlink.fin.control.mapper.ReconciliationMapper;
@@ -200,8 +202,7 @@ public class ScopedReconciliationService {
                     issues.size(), issuesJson);
             }
         } catch (Exception ex) {
-            log.error("[reconciliation] write failed for " + scopeType + ":" + scopeId
-                + ": " + ex.getMessage());
+            log.error("[reconciliation] write failed for {}:{}: {}", scopeType, scopeId, ex.getMessage(), QuantLinkLog.event("fin.control.market_data.scoped_reconciliation_service"));
         }
     }
 

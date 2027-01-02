@@ -1,4 +1,5 @@
 #include "ctp_config.h"
+#include "ctp_log.h"
 #include "ctp_runtime.h"
 #include "ctp_session.h"
 #include "sim_exchange.h"
@@ -47,7 +48,8 @@ bool writeHealthFile(const std::string& path, bool loggedIn, const std::string& 
         << "lastPositionQuery=" << lastPositionQuery << "\n";
     std::string error;
     if (!qf::atomicWriteFile(path, out.str(), &error)) {
-        std::cerr << "[ctp] health write failed: " << error << "\n";
+        qf::log::error("ctp.system.health_write_failed", {
+            {"message", "health file write failed"}, {"path", path}, {"error", error}});
         return false;
     }
     return true;
@@ -112,7 +114,8 @@ bool writeFeeFilesAtomic(const std::string& feeOutputDir, const std::string& acc
             (std::filesystem::path(feeOutputDir) / (account + "-fees.csv")).string();
         std::string error;
         if (!qf::atomicWriteFile(path, out.str(), &error)) {
-            std::cerr << "[ctp] fee refresh write failed " << path << ": " << error << "\n";
+            qf::log::error("ctp.system.fee_refresh_write_failed", {
+                {"message", "fee refresh file write failed"}, {"path", path}, {"error", error}});
             ok = false;
         }
     }
@@ -136,7 +139,8 @@ bool writeFeeFilesAtomic(const std::string& feeOutputDir, const std::string& acc
             (std::filesystem::path(feeOutputDir) / (account + "-margins.csv")).string();
         std::string error;
         if (!qf::atomicWriteFile(path, out.str(), &error)) {
-            std::cerr << "[ctp] margin refresh write failed " << path << ": " << error << "\n";
+            qf::log::error("ctp.system.margin_refresh_write_failed", {
+                {"message", "margin refresh file write failed"}, {"path", path}, {"error", error}});
             ok = false;
         }
     }
@@ -152,6 +156,7 @@ void usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    qf::log::init("ctp-adapter");
     std::string configPath;
     bool simulate = false;
     bool placeOrderEnabled = false;
@@ -294,14 +299,15 @@ int main(int argc, char** argv) {
             usage();
             return 0;
         } else {
-            std::cerr << "unknown argument: " << arg << "\n";
+            qf::log::error("ctp.system.invalid_argument", {
+                {"message", "unknown argument"}, {"argument", arg}});
             usage();
             return 2;
         }
     }
 
     if (configPath.empty()) {
-        std::cerr << "--config is required\n";
+        qf::log::error("ctp.system.config_required", {{"message", "--config is required"}});
         usage();
         return 2;
     }
@@ -328,7 +334,8 @@ int main(int argc, char** argv) {
     auto enqueueHigh = [&](std::function<void()> task) {
         if (!eventQueue.pushHigh(std::move(task))) {
             metrics.increment(qf::CounterId::HighRejected);
-            std::cerr << "[ctp] FATAL high-priority event queue full; event dropped\n";
+            qf::log::critical("ctp.transport.event_queue_full",
+                {{"message", "high-priority event queue full; event dropped"}});
         }
     };
     auto shutdown = [&]() {
@@ -342,9 +349,12 @@ int main(int argc, char** argv) {
         if (session) session->logout();
         if (bridge) bridge->close();
         fileWriter.close();
-        std::cout << "[ctp] metrics " << metrics.summary() << "\n";
-        std::cout << "[ctp] event_queue lowDropped=" << eventQueue.lowDropped()
-                  << " highRejected=" << eventQueue.highRejected() << "\n";
+        qf::log::info("ctp.system.metrics", {
+            {"message", "adapter metrics"}, {"summary", metrics.summary()}});
+        qf::log::info("ctp.system.event_queue", {
+            {"message", "event queue metrics"},
+            {"low_dropped", eventQueue.lowDropped()},
+            {"high_rejected", eventQueue.highRejected()}});
     };
     auto enqueueHealth = [&](bool loggedIn, const std::string& lastAccount,
                              const std::string& lastPosition) {
@@ -357,7 +367,8 @@ int main(int argc, char** argv) {
 
     try {
         qf::CtpConfig config = qf::CtpConfig::load(configPath);
-        std::cout << "[ctp] config loaded: " << config.summary() << "\n";
+        qf::log::info("ctp.session.config_loaded", {
+            {"message", "config loaded"}, {"summary", config.summary()}});
 
         if (simulate) {
             qf::SimExchangeConfig simConfig;
@@ -367,19 +378,27 @@ int main(int argc, char** argv) {
             simConfig.latencyP99Ms = 15;
             auto simulated = std::make_unique<qf::SimulatedExchangeSession>(simConfig);
             simulated->setReportHandler([](const qf::OrderReport& report) {
-                std::cout << "[ctp] async report " << report.clientOrderId << " "
-                          << report.status << " filled=" << report.filledQty
-                          << " remaining=" << report.remainingQty << "\n";
+                qf::log::info("ctp.order.report", {
+                    {"message", "order report"},
+                    {"client_order_id", report.clientOrderId},
+                    {"instrument_id", report.instrumentId},
+                    {"status", report.status},
+                    {"filled_quantity", report.filledQty},
+                    {"remaining_quantity", report.remainingQty},
+                    {"avg_price", report.avgPrice},
+                });
             });
             session = std::move(simulated);
-            std::cout << "[ctp] mode=simulation (non-trading hours)\n";
+            qf::log::info("ctp.session.mode", {
+                {"message", "simulation mode"}, {"mode", "simulation"}});
         } else {
 #ifdef QF_WITH_CTP
             session = std::make_unique<qf::CtpLiveSession>(config);
-            std::cout << "[ctp] mode=live CTP\n";
+            qf::log::info("ctp.session.mode", {
+                {"message", "live CTP mode"}, {"mode", "live"}});
 #else
-            std::cerr << "[ctp] live CTP is not built in this binary. "
-                         "Build on Linux with the CTP SDK, or pass --simulate.\n";
+            qf::log::error("ctp.session.live_not_built", {
+                {"message", "live CTP is not built in this binary; build on Linux with CTP SDK or pass --simulate"}});
             shutdown();
             return 3;
 #endif
@@ -390,13 +409,14 @@ int main(int argc, char** argv) {
         }
         enqueueHealth(false, "", "");
         if (!session->login()) {
-            std::cerr << "[ctp] login failed\n";
+            qf::log::error("ctp.session.login_failed", {{"message", "session login failed"}});
             enqueueHealth(false, "", "");
             shutdown();
             return 4;
         }
         enqueueHealth(true, "", "");
-        std::cout << "[ctp] login ok, state=" << static_cast<int>(session->state()) << "\n";
+        qf::log::info("ctp.session.login_ready", {
+            {"message", "session login ok"}, {"state", static_cast<int>(session->state())}});
 
         if (instruments.empty()) {
             instruments = {"au2612", "ag2612"};
@@ -406,11 +426,13 @@ int main(int argc, char** argv) {
                 // Keep the trader/bridge process alive. The MD front can be
                 // rate-limited or still draining a previous session; the main
                 // loop retries its own MD session on a deadline.
-                std::cerr << "[ctp] market-data subscribe failed; will retry\n";
+                qf::log::warn("ctp.md.subscribe_retry",
+                    {{"message", "market data subscribe failed; will retry"}});
             }
-            std::cout << "[ctp] subscribed " << instruments.size() << " instruments\n";
+            qf::log::info("ctp.md.subscribed", {
+                {"message", "market data subscribed"}, {"instrument_count", instruments.size()}});
         } else {
-            std::cout << "[ctp] MD disabled (--no-md)\n";
+            qf::log::info("ctp.md.disabled", {{"message", "market data disabled"}});
         }
         if (localCtpFeed) {
 #ifdef QF_WITH_CTP
@@ -418,7 +440,9 @@ int main(int argc, char** argv) {
             if (live != nullptr) {
                 live->feedSnapshot(instruments.front(), orderPrice - 0.02, orderPrice,
                     orderPrice - 0.01, 100, 100);
-                std::cout << "[ctp] LocalCTP snapshot fed: " << instruments.front() << "\n";
+                qf::log::info("ctp.md.local_snapshot_fed", {
+                    {"message", "LocalCTP snapshot fed"},
+                    {"instrument_id", instruments.front()}});
             }
 #endif
         }
@@ -426,8 +450,11 @@ int main(int argc, char** argv) {
         if (!skipMd && simulate && !replayPath.empty()) {
             qf::U50CsvReplay::Stats stats;
             replayTicks = qf::U50CsvReplay::load(replayPath, instruments, 1000, &stats);
-            std::cout << "[ctp] replay rows=" << stats.rows << " emitted=" << stats.emitted
-                      << " malformed=" << stats.malformed << "\n";
+            qf::log::info("ctp.md.replay_loaded", {
+                {"message", "replay loaded"},
+                {"rows", stats.rows},
+                {"emitted", stats.emitted},
+                {"malformed", stats.malformed}});
             for (const auto& tick : replayTicks) {
                 session->feedTick(tick);
             }
@@ -463,9 +490,15 @@ int main(int argc, char** argv) {
                 order.exchangeId = "DCE";
             }
             const auto report = session->placeOrder(order);
-            std::cout << "[ctp] order " << report.clientOrderId << " " << report.instrumentId
-                      << " status=" << report.status << " filled=" << report.filledQty
-                      << " avg=" << report.avgPrice << "\n";
+            qf::log::info("ctp.order.placed", {
+                {"message", "order placed"},
+                {"client_order_id", report.clientOrderId},
+                {"request_id", report.requestId},
+                {"instrument_id", report.instrumentId},
+                {"status", report.status},
+                {"filled_quantity", report.filledQty},
+                {"remaining_quantity", report.remainingQty},
+                {"avg_price", report.avgPrice}});
             if (simulate) {
                 for (int i = 0; i < 100; i++) {
                     session->poll();
@@ -476,12 +509,16 @@ int main(int argc, char** argv) {
             }
             if (cancelOrderId != 0) {
                 const auto cancelReport = session->cancelOrder(cancelOrderId);
-                std::cout << "[ctp] cancel " << cancelOrderId << " status="
-                          << cancelReport.status << " remaining=" << cancelReport.remainingQty << "\n";
+                qf::log::info("ctp.order.cancel_result", {
+                    {"message", "cancel result"},
+                    {"client_order_id", cancelOrderId},
+                    {"status", cancelReport.status},
+                    {"remaining_quantity", cancelReport.remainingQty}});
                 std::this_thread::sleep_for(std::chrono::seconds(2));
             }
         } else {
-            std::cout << "[ctp] read-only: no order sent (add --order to send)\n";
+            qf::log::info("ctp.order.read_only",
+                {{"message", "read-only: no order sent (add --order to send)"}});
         }
 
         if (!aeronDir.empty()) {
@@ -568,8 +605,9 @@ int main(int argc, char** argv) {
                                 metrics.observeSince(qf::MetricId::QueryRoundTrip, startedAt);
                                 if (!ok) {
                                     metrics.increment(qf::CounterId::QueryErrors);
-                                    std::cerr << "[ctp] WARN query failed kind=account error="
-                                              << error << "\n";
+                                    qf::log::warn("ctp.query.failed", {
+                                        {"message", "account query failed"},
+                                        {"kind", "account"}, {"error", error}});
                                     noteStartupResult(qf::QueryKind::Account, false);
                                     return;
                                 }
@@ -591,8 +629,9 @@ int main(int argc, char** argv) {
                                 metrics.observeSince(qf::MetricId::QueryRoundTrip, startedAt);
                                 if (!ok) {
                                     metrics.increment(qf::CounterId::QueryErrors);
-                                    std::cerr << "[ctp] WARN query failed kind=positions error="
-                                              << error << "\n";
+                                    qf::log::warn("ctp.query.failed", {
+                                        {"message", "positions query failed"},
+                                        {"kind", "positions"}, {"error", error}});
                                     noteStartupResult(qf::QueryKind::Positions, false);
                                     return;
                                 }
@@ -614,8 +653,9 @@ int main(int argc, char** argv) {
                                 metrics.observeSince(qf::MetricId::QueryRoundTrip, startedAt);
                                 if (!ok) {
                                     metrics.increment(qf::CounterId::QueryErrors);
-                                    std::cerr << "[ctp] WARN query failed kind=orders error="
-                                              << error << "\n";
+                                    qf::log::warn("ctp.query.failed", {
+                                        {"message", "orders query failed"},
+                                        {"kind", "orders"}, {"error", error}});
                                     noteStartupResult(qf::QueryKind::Orders, false);
                                     return;
                                 }
@@ -637,8 +677,9 @@ int main(int argc, char** argv) {
                                 metrics.observeSince(qf::MetricId::QueryRoundTrip, startedAt);
                                 if (!ok) {
                                     metrics.increment(qf::CounterId::QueryErrors);
-                                    std::cerr << "[ctp] WARN query failed kind=trades error="
-                                              << error << "\n";
+                                    qf::log::warn("ctp.query.failed", {
+                                        {"message", "trades query failed"},
+                                        {"kind", "trades"}, {"error", error}});
                                     noteStartupResult(qf::QueryKind::Trades, false);
                                     return;
                                 }
@@ -654,8 +695,9 @@ int main(int argc, char** argv) {
                     return false;
             }
             if (!queryScheduler.tryStart(kind, token, sessionRequestId, startedAt)) {
-                std::cerr << "[ctp] WARN failed to register async query kind="
-                          << qf::queryKindName(kind) << "\n";
+                qf::log::warn("ctp.query.register_failed", {
+                    {"message", "failed to register async query"},
+                    {"kind", qf::queryKindName(kind)}});
                 if (sessionRequestId > 0) session->cancelQuery(sessionRequestId);
                 return false;
             }
@@ -707,17 +749,21 @@ int main(int argc, char** argv) {
                     const auto fees = session->queryFeeRates(instrumentsCopy);
                     const auto margins = session->queryMarginRates(instrumentsCopy);
                     if (fees.empty() && margins.empty()) {
-                        std::cerr << "[ctp] fee refresh returned no rows\n";
+                        qf::log::warn("ctp.system.fee_refresh_no_rows",
+                            {{"message", "fee refresh returned no rows"}});
                     } else {
                         fileWriter.submit([outputDir, account, fees, margins] {
                             writeFeeFilesAtomic(outputDir, account, fees, margins);
                         });
                     }
-                    std::cout << "[ctp] fee refresh account=" << account
-                              << " fees=" << fees.size()
-                              << " margins=" << margins.size() << std::endl;
+                    qf::log::info("ctp.system.fee_refresh", {
+                        {"message", "fee refresh completed"},
+                        {"account_id", account},
+                        {"fees", fees.size()},
+                        {"margins", margins.size()}});
                 } catch (const std::exception& ex) {
-                    std::cerr << "[ctp] fee refresh failed: " << ex.what() << "\n";
+                    qf::log::error("ctp.system.fee_refresh_failed", {
+                        {"message", "fee refresh failed"}, {"error", ex.what()}});
                 }
                 feeRefreshInFlight.store(false, std::memory_order_relaxed);
             });
@@ -757,7 +803,8 @@ int main(int argc, char** argv) {
         if (!skipMd) {
             scheduler.scheduleEvery("md_watchdog", std::chrono::seconds(5), [&] {
                 if (session && !session->ensureMarketData()) {
-                    std::cerr << "[ctp] market-data reconnect failed\n";
+                    qf::log::warn("ctp.md.reconnect_failed",
+                        {{"message", "market data reconnect failed"}});
                 }
             });
         }
@@ -799,14 +846,16 @@ int main(int argc, char** argv) {
                 if (triggerFeeRefresh()) {
                     lastFeeTrigger = feeKey;
                     feeRefreshNow = false;
-                    std::cout << "[ctp] fee refresh " << hhmm << std::endl;
+                    qf::log::info("ctp.system.fee_refresh_scheduled", {
+                        {"message", "fee refresh scheduled"}, {"time", hhmm}});
                 }
             }
             if (queryEnabled) {
                 const std::string key = std::string(day) + ":" + hhmm;
                 if ((hhmm == dayClose || hhmm == nightClose) && key != lastTrigger) {
                     lastTrigger = key;
-                    std::cout << "[ctp] close query " << hhmm << std::endl;
+                    qf::log::info("ctp.system.close_query", {
+                        {"message", "close query scheduled"}, {"time", hhmm}});
                     enqueueRuntimeQueryBatch();
                 }
             }
@@ -814,24 +863,28 @@ int main(int argc, char** argv) {
 
         const bool runLoop = startupActive || streamSeconds > 0 || daemonMode;
         if (runLoop) {
-            std::cout << "[ctp] streaming" << (daemonMode ? " daemon" : "") << "\n";
+            qf::log::info("ctp.session.streaming", {
+                {"message", "streaming"}, {"daemon", daemonMode}});
             const auto streamDeadline = (streamSeconds > 0 && !daemonMode)
                 ? qf::SteadyClock::now() + std::chrono::seconds(streamSeconds)
                 : qf::TimePoint::max();
             while (true) {
                 const auto loopNow = qf::SteadyClock::now();
                 if (bridge && bridge->fatal()) {
-                    std::cerr << "[ctp] Aeron media driver unavailable; stopping adapter\n";
+                    qf::log::error("ctp.transport.aeron_unavailable", {
+                        {"message", "Aeron media driver unavailable; stopping adapter"}});
                     break;
                 }
                 if (startupActive && loopNow >= startupDeadline) {
-                    std::cerr << "[ctp] FATAL startup query timeout after "
-                              << startupTimeoutMs << "ms; refusing to become ready\n";
+                    qf::log::critical("ctp.session.startup_query_timeout", {
+                        {"message", "startup query timeout; refusing to become ready"},
+                        {"timeout_ms", startupTimeoutMs}});
                     startupFailed = true;
                     break;
                 }
                 if (startupFailed) {
-                    std::cerr << "[ctp] startup query failed; fail-closed\n";
+                    qf::log::error("ctp.session.startup_query_failed", {
+                        {"message", "startup query failed; fail-closed"}});
                     break;
                 }
                 if (!startupActive && !daemonMode && streamSeconds > 0
@@ -860,9 +913,11 @@ int main(int argc, char** argv) {
                     try {
                         if (event) event();
                     } catch (const std::exception& ex) {
-                        std::cerr << "[ctp] event error: " << ex.what() << "\n";
+                        qf::log::error("ctp.system.event_failed", {
+                            {"message", "event handling failed"}, {"error", ex.what()}});
                     } catch (...) {
-                        std::cerr << "[ctp] event error: unknown\n";
+                        qf::log::error("ctp.system.event_failed", {
+                            {"message", "event handling failed"}, {"error", "unknown"}});
                     }
                     metrics.observeSince(qf::MetricId::EventProcess, eventStart);
                     event = nullptr;
@@ -886,9 +941,11 @@ int main(int argc, char** argv) {
                         try {
                             if (event) event();
                         } catch (const std::exception& ex) {
-                            std::cerr << "[ctp] event error: " << ex.what() << "\n";
+                            qf::log::error("ctp.system.event_failed", {
+                                {"message", "event handling failed"}, {"error", ex.what()}});
                         } catch (...) {
-                            std::cerr << "[ctp] event error: unknown\n";
+                            qf::log::error("ctp.system.event_failed", {
+                                {"message", "event handling failed"}, {"error", "unknown"}});
                         }
                         metrics.observeSince(qf::MetricId::EventProcess, eventStart);
                         event = nullptr;
@@ -906,10 +963,10 @@ int main(int argc, char** argv) {
                         session->cancelQuery(expired.sessionRequestId);
                     }
                     metrics.increment(qf::CounterId::QueryTimeouts);
-                    std::cerr << "[ctp] WARN query timeout kind="
-                              << qf::queryKindName(expired.kind)
-                              << " requestId=" << expired.sessionRequestId
-                              << " discarded\n";
+                    qf::log::warn("ctp.query.timeout", {
+                        {"message", "query timeout; response discarded"},
+                        {"kind", qf::queryKindName(expired.kind)},
+                        {"request_id", expired.sessionRequestId}});
                     const auto index = static_cast<std::size_t>(expired.kind);
                     if (startupActive && startupRequired[index] && !startupDone[index]) {
                         startupFailed = true;
@@ -927,7 +984,8 @@ int main(int argc, char** argv) {
                     if (allDone) {
                         startupActive = false;
                         if (!allOk) startupFailed = true;
-                        else std::cout << "[ctp] startup queries ready\n";
+                        else qf::log::info("ctp.session.startup_ready",
+                            {{"message", "startup queries ready"}});
                     }
                 }
                 if (startupFailed) break;
@@ -993,14 +1051,18 @@ int main(int argc, char** argv) {
             });
         }
         if (haveAccount) {
-            std::cout << "[ctp] account balance=" << latestAccount.balance
-                      << " available=" << latestAccount.available << "\n";
+            qf::log::info("ctp.account.snapshot", {
+                {"message", "account snapshot"},
+                {"balance", latestAccount.balance},
+                {"available", latestAccount.available}});
         }
         if (havePositions) {
             for (const auto& position : latestPositions) {
-                std::cout << "[ctp] position " << position.instrumentId
-                          << " long=" << position.longQty
-                          << " short=" << position.shortQty << "\n";
+                qf::log::info("ctp.account.position", {
+                    {"message", "position snapshot"},
+                    {"instrument_id", position.instrumentId},
+                    {"long_quantity", position.longQty},
+                    {"short_quantity", position.shortQty}});
             }
         }
 
@@ -1008,7 +1070,8 @@ int main(int argc, char** argv) {
         return 0;
     } catch (const std::exception& ex) {
         shutdown();
-        std::cerr << "[ctp] error: " << ex.what() << "\n";
+        qf::log::error("ctp.system.fatal", {
+            {"message", "adapter failed"}, {"error", ex.what()}});
         return 1;
     }
 }

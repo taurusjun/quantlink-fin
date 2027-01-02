@@ -4,6 +4,9 @@ import io.aeron.Aeron;
 import io.aeron.Subscription;
 import io.aeron.logbuffer.Header;
 import org.agrona.DirectBuffer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import com.quantlink.logging.QuantLinkLog;
 import org.agrona.concurrent.BackoffIdleStrategy;
 
 import java.time.Instant;
@@ -21,6 +24,7 @@ import java.util.function.Consumer;
  */
 public final class AeronVenueSessionPort
     implements VenuePorts.VenueHealthPort, AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(AeronVenueSessionPort.class);
 
     private record Registration(String venueId, String accountId, String orsId,
                                 Consumer<VenueSessionEnvelope> sink) {
@@ -41,13 +45,13 @@ public final class AeronVenueSessionPort
     private volatile boolean running = true;
 
     public AeronVenueSessionPort(Aeron aeron, String channel, int streamId) {
-        this(aeron, channel, streamId, Throwable::printStackTrace);
+        this(aeron, channel, streamId, ex -> log.error("Aeron session port error", QuantLinkLog.event("fin.aeron.transport.session_port_error"), ex));
     }
 
     public AeronVenueSessionPort(Aeron aeron, String channel, int streamId,
                                  Consumer<Throwable> errorHandler) {
         Objects.requireNonNull(aeron, "aeron");
-        this.errorHandler = errorHandler == null ? Throwable::printStackTrace : errorHandler;
+        this.errorHandler = errorHandler == null ? ex -> log.error("Aeron session port error", QuantLinkLog.event("fin.aeron.transport.session_port_error"), ex) : errorHandler;
         this.subscription = aeron.addSubscription(channel, streamId);
         this.worker = new Thread(this::run, "qf-venue-session-" + streamId);
         this.worker.setDaemon(true);

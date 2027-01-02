@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
@@ -210,11 +212,11 @@ public final class PairSpreadRunner {
             stateThread.interrupt();
         }
         long deadline = System.currentTimeMillis() + drainTimeoutMillis;
-        log.info("[pair] drain start strategy=" + config.strategyId());
+        log.info("[pair] drain start strategy={}", config.strategyId(), QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
         try {
             while (System.currentTimeMillis() < deadline) {
                 if (drainStep()) {
-                    log.info("[pair] drain complete strategy=" + config.strategyId());
+                    log.info("[pair] drain complete strategy={}", config.strategyId(), QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
                     return;
                 }
                 try {
@@ -224,9 +226,9 @@ public final class PairSpreadRunner {
                     return;
                 }
             }
-            log.error("[pair] drain timeout strategy=" + config.strategyId());
+            log.error("[pair] drain timeout strategy={}", config.strategyId(), QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
         } catch (Exception ex) {
-            log.error("[pair] drain failed", ex);
+            log.error("[pair] drain failed", QuantLinkLog.event("fin.runner.system.pair_spread_runner"), ex);
         } finally {
             drainDone.countDown();
         }
@@ -258,10 +260,10 @@ public final class PairSpreadRunner {
             submitted |= flatten(leg2, leg2Net, t2);
         }
         if (leg1Net != 0 && t1 == null) {
-            log.error("[pair] drain cannot flatten " + leg1 + ": no tick");
+            log.error("[pair] drain cannot flatten {}: no tick", leg1, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
         }
         if (leg2Net != 0 && t2 == null) {
-            log.error("[pair] drain cannot flatten " + leg2 + ": no tick");
+            log.error("[pair] drain cannot flatten {}: no tick", leg2, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
         }
         if (submitted) {
             lastDrainOrderAt = now;
@@ -277,7 +279,7 @@ public final class PairSpreadRunner {
                 }
             }
         } catch (Exception ex) {
-            log.error("[pair] drain tick failed", ex);
+            log.error("[pair] drain tick failed", QuantLinkLog.event("fin.runner.system.pair_spread_runner"), ex);
         }
         return last;
     }
@@ -285,8 +287,7 @@ public final class PairSpreadRunner {
     private boolean flatten(String instrument, int net, ControlPlaneClient.Tick tick) {
         double price = net > 0 ? tick.bidPrice() : tick.askPrice();
         if (price <= 0) {
-            log.error("[pair] drain skipped " + instrument + ": no executable "
-                + (net > 0 ? "bid" : "ask"));
+            log.error("[pair] drain skipped {}: no executable {}", instrument, (net > 0 ? "bid" : "ask"), QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
             return false;
         }
         Long id = submit(instrument, net > 0 ? Side.SELL : Side.BUY, price,
@@ -320,7 +321,7 @@ public final class PairSpreadRunner {
                                     loadedVersion = next.version();
                                     client.reportHotState(instanceId, config.strategyId(),
                                         loadedVersion, "", next.fingerprint(), "UP");
-                                    log.info("[pair] hot-loaded version=" + loadedVersion);
+                                    log.info("[pair] hot-loaded version={}", loadedVersion, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
                                 }
                             } catch (Exception ignored) {
                                 // Keep running the current in-memory version.
@@ -338,12 +339,9 @@ public final class PairSpreadRunner {
                         if (lastPairPosition == 0) {
                             refreshConfig();
                             configGeneration = next.generation();
-                            System.out.println("[pair] config generation " + configGeneration
-                                + " loaded at flat position");
+                            log.info("[pair] config generation {} loaded at flat position", configGeneration, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
                         } else {
-                            System.out.println("[pair] config generation " + next.generation()
-                                + " deferred until flat; current pairPosition="
-                                + lastPairPosition);
+                            log.warn("[pair] config generation {} deferred until flat; current pairPosition={}", next.generation(), lastPairPosition, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
                         }
                     }
                     Map<String, Object> state = pendingState;
@@ -361,7 +359,7 @@ public final class PairSpreadRunner {
                         lastMetricsLog = now;
                     }
                 } catch (Exception ex) {
-                    log.error("[pair] state refresh failed", ex);
+                    log.error("[pair] state refresh failed", QuantLinkLog.event("fin.runner.system.pair_spread_runner"), ex);
                 }
                 try {
                     Thread.sleep(refreshMillis);
@@ -383,13 +381,12 @@ public final class PairSpreadRunner {
     }
 
     private void loop() throws Exception {
-        log.info("[pair] strategy=" + config.strategyId() + " leg1=" + leg1
-            + " leg2=" + leg2 + " ors=" + config.orsId());
+        log.info("[pair] strategy={} leg1={} leg2={} ors={}", config.strategyId(), leg1, leg2, config.orsId(), QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
         Path killFile = Path.of(config.localKillFile());
         while (!Thread.currentThread().isInterrupted() && !draining.get()) {
             try {
                 if (Files.exists(killFile)) {
-                    log.error("[pair] local kill switch engaged: " + killFile);
+                    log.error("[pair] local kill switch engaged: {}", killFile, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
                     drainOnShutdown();
                     Thread.currentThread().interrupt();
                     break;
@@ -405,7 +402,7 @@ public final class PairSpreadRunner {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception ex) {
-                log.error("[pair]", ex);
+                log.error("[pair]", QuantLinkLog.event("fin.runner.system.pair_spread_runner"), ex);
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
         }
@@ -488,11 +485,11 @@ public final class PairSpreadRunner {
                 boolean leg2Fee = list.stream().anyMatch(row -> row instanceof Map<?, ?> map
                     && leg2.equals(String.valueOf(map.get("instrument_id"))));
                 if (!leg1Fee || !leg2Fee) {
-                    log.error("[pair] fee config missing for " + leg1 + " / " + leg2);
+                    log.error("[pair] fee config missing for {} / {}", leg1, leg2, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
                 }
             }
         } catch (Exception ex) {
-            log.error("[pair] runtime config refresh failed", ex);
+            log.error("[pair] runtime config refresh failed", QuantLinkLog.event("fin.runner.system.pair_spread_runner"), ex);
         }
     }
 
@@ -554,10 +551,10 @@ public final class PairSpreadRunner {
             long now = System.currentTimeMillis();
             if (now - lastMdWarnMs > 5_000) {
                 lastMdWarnMs = now;
+                String t1Text = t1 == null ? "null" : String.format("%s/%s", t1.bidPrice(), t1.askPrice());
+                String t2Text = t2 == null ? "null" : String.format("%s/%s", t2.bidPrice(), t2.askPrice());
                 log.warn("[pair] MD incomplete leg1={} leg2={} available={} t1={} t2={}",
-                    leg1, leg2, byInstrument.keySet(),
-                    t1 == null ? "null" : (t1.bidPrice() + "/" + t1.askPrice()),
-                    t2 == null ? "null" : (t2.bidPrice() + "/" + t2.askPrice()));
+                    leg1, leg2, byInstrument.keySet(), t1Text, t2Text, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
             }
             return;
         }
@@ -621,8 +618,7 @@ public final class PairSpreadRunner {
             if (leg2Net != 0) flattened |= flatten(leg2, leg2Net, t2);
             if (flattened) {
                 lastActionAt = System.currentTimeMillis();
-                log.error("[pair] unpaired residual leg1=" + leg1Net + " leg2=" + leg2Net
-                    + "; sent flatten");
+                log.error("[pair] unpaired residual leg1={} leg2={}; sent flatten", leg1Net, leg2Net, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
                 return;
             }
         }
@@ -819,8 +815,7 @@ public final class PairSpreadRunner {
             id = submit(instrument, side, price, qty, "CLOSE", TimeInForce.FAK);
             if (id != null) return id;
         }
-        System.err.println("[pair] close leg failed after retries: " + instrument
-            + " side=" + side);
+        log.error("[pair] close leg failed after retries: {} side={}", instrument, side, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
         return null;
     }
 
@@ -880,9 +875,9 @@ public final class PairSpreadRunner {
                     return null;
                 }
                 lastReconciliationAlertAt = now;
-                log.warn("[pair] submit rejected: {}", message);
+                log.warn("[pair] submit rejected: {}", message, QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
             } else {
-                log.error("[pair] submit failed {}", instrument, ex);
+                log.error("[pair] submit failed {}", instrument, QuantLinkLog.event("fin.runner.system.pair_spread_runner"), ex);
             }
             alert(instrument, side, price, "PAIR order rejected: " + message, 0);
             return null;
@@ -931,7 +926,7 @@ public final class PairSpreadRunner {
         try {
             orderGateway.cancel(id);
         } catch (Exception ex) {
-            log.error("[pair] cancel failed {}", id, ex);
+            log.error("[pair] cancel failed {}", id, QuantLinkLog.event("fin.runner.system.pair_spread_runner"), ex);
         }
     }
 
@@ -960,7 +955,7 @@ public final class PairSpreadRunner {
                 config.getLong("orderEpoch", 0), portfolio, orderGateway::exchangeFor);
             nextPnlPublish = now + 1000;
         } catch (Exception ex) {
-            log.warn("[pair] PnL publish failed: " + ex.getMessage());
+            log.warn("[pair] PnL publish failed: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.system.pair_spread_runner"));
         }
     }
 

@@ -1,5 +1,10 @@
 package com.quantlink.fin.runner.centre;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,6 +36,8 @@ import java.util.Map;
  * and then the local copies stay in force.</p>
  */
 public final class CentreAdjustments {
+    private static final Logger log = LoggerFactory.getLogger(CentreAdjustments.class);
+
     /** Where the adjustments are applied: the centre engine. */
     public interface Target {
         List<String> chainIds();
@@ -78,12 +85,10 @@ public final class CentreAdjustments {
             try {
                 CentreAdjustment saved = files.load(chainId);
                 if (saved != null && target.setAdjustment(saved)) {
-                    System.out.println("[centre] adjustment of " + chainId + " revision " + saved.revision()
-                        + " restored from " + files.file(chainId));
+                    log.info("[centre] adjustment of {} revision {} restored from {}", chainId, saved.revision(), files.file(chainId), QuantLinkLog.event("fin.runner.system.centre_adjustments"));
                 }
             } catch (IOException | RuntimeException ex) {
-                System.out.println("[centre] adjustment file of " + chainId + " unreadable: " + ex.getMessage()
-                    + "; waiting for the control plane's copy");
+                log.warn("[centre] adjustment file of {} unreadable: {}; waiting for the control plane's copy", chainId, ex.getMessage(), QuantLinkLog.event("fin.runner.system.centre_adjustments"));
             }
         }
     }
@@ -102,8 +107,7 @@ public final class CentreAdjustments {
         try {
             adjustment = CentreAdjustment.parse(node);
         } catch (RuntimeException ex) {
-            System.out.println("[centre] adjustment of " + chainId + " revision " + revision + " unreadable: "
-                + ex.getMessage());
+            log.warn("[centre] adjustment of {} revision {} unreadable: {}", chainId, revision, ex.getMessage(), QuantLinkLog.event("fin.runner.system.centre_adjustments"));
             if (!chainId.isEmpty() && revision > 0) queue(receipt(chainId, revision, "REJECTED", null, ex.getMessage()));
             return false;
         }
@@ -118,14 +122,12 @@ public final class CentreAdjustments {
             files.save(adjustment);
         } catch (IOException ex) {
             // held in memory regardless; the next version or the next start writes it again
-            System.out.println("[centre] adjustment of " + chainId + " revision " + revision
-                + " not saved locally: " + ex.getMessage());
+            log.warn("[centre] adjustment of {} revision {} not saved locally: {}", chainId, revision, ex.getMessage(), QuantLinkLog.event("fin.runner.system.centre_adjustments"));
         }
         if (!target.setAdjustment(adjustment)) return false;
         queue(receipt(chainId, revision, "RECEIVED", null, null));
-        System.out.println("[centre] adjustment of " + chainId + " revision " + revision + " in force ("
-            + adjustment.offsets().size() + " strikes, " + adjustment.kind()
-            + (adjustment.expiryDay() == null ? "" : " " + adjustment.expiryDay()) + ")");
+        String expiryLabel = adjustment.expiryDay() == null ? "" : " " + adjustment.expiryDay();
+        log.info("[centre] adjustment of {} revision {} in force ({} strikes, {}{})", chainId, revision, adjustment.offsets().size(), adjustment.kind(), expiryLabel, QuantLinkLog.event("fin.runner.system.centre_adjustments"));
         return true;
     }
 
@@ -161,19 +163,19 @@ public final class CentreAdjustments {
             int status = receipts.send(pending.peekFirst());
             if (status >= 400 && status < 500) {
                 // refused as malformed: retrying cannot help, and it must not hold back the rest
-                System.out.println("[centre] adjustment receipt refused (HTTP " + status + "): " + pending.pollFirst());
+                log.warn("[centre] adjustment receipt refused (HTTP {}): {}", status, pending.pollFirst(), QuantLinkLog.event("fin.runner.system.centre_adjustments"));
                 continue;
             }
             if (status < 200 || status >= 300) {
                 if (!sendWarned) {
-                    System.out.println("[centre] " + pending.size() + " adjustment receipts wait for the control plane");
+                    log.warn("[centre] {} adjustment receipts wait for the control plane", pending.size(), QuantLinkLog.event("fin.runner.system.centre_adjustments"));
                     sendWarned = true;
                 }
                 return;
             }
             pending.pollFirst();
         }
-        if (sendWarned) System.out.println("[centre] adjustment receipts delivered");
+        if (sendWarned) log.info("[centre] adjustment receipts delivered", QuantLinkLog.event("fin.runner.system.centre_adjustments"));
         sendWarned = false;
     }
 

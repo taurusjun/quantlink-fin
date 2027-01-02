@@ -1,5 +1,7 @@
 package com.quantlink.fin.agent;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -99,14 +101,14 @@ public final class OrsProcessManager implements AutoCloseable {
             downHandled = false;
             status = "UP";
             error = "";
-            log.info("[agent] started ORS " + config.orsId() + " pid=" + process.pid());
+            log.info("[agent] started ORS {} pid={}", config.orsId(), process.pid(), QuantLinkLog.event("fin.agent.system.ors_process_manager"));
             signalArchiveRearm();
         } catch (Exception ex) {
             failures++;
             nextStartAt = Instant.now().plusSeconds(Math.min(300, 30L * failures));
             status = "ERROR";
             error = ex.getMessage() == null ? ex.toString() : ex.getMessage();
-            log.error("[agent] failed to start ORS " + config.orsId() + ": " + error);
+            log.error("[agent] failed to start ORS {}: {}", config.orsId(), error, QuantLinkLog.event("fin.agent.system.ors_process_manager"));
         }
         return snapshot();
     }
@@ -152,8 +154,7 @@ public final class OrsProcessManager implements AutoCloseable {
             nextStartAt = Instant.now().plusSeconds(backoff);
             status = "DOWN";
             error = "ORS exited; restart backoff " + backoff + "s";
-            log.error("[agent] ORS " + config.orsId() + " exited; backoff "
-                + backoff + "s (" + failures + "/" + MAX_RESTARTS + ")");
+            log.error("[agent] ORS {} exited; backoff {}s ({}/{})", config.orsId(), backoff, failures, MAX_RESTARTS, QuantLinkLog.event("fin.agent.system.ors_process_manager"));
         }
         return new Snapshot(config.orsId(), status,
             process == null ? 0 : process.pid(),
@@ -189,7 +190,7 @@ public final class OrsProcessManager implements AutoCloseable {
             Path trigger = Path.of("/var/lib/quantlink-fin/archive-rearm");
             Files.writeString(trigger, Instant.now().toString());
         } catch (Exception ex) {
-            log.warn("[agent] archive rearm trigger failed: " + ex.getMessage());
+            log.warn("[agent] archive rearm trigger failed: {}", ex.getMessage(), QuantLinkLog.event("fin.agent.system.ors_process_manager"));
         }
     }
 

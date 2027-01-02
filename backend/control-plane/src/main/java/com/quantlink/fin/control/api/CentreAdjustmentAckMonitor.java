@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.mapper.CentreAdjustmentMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,10 +40,10 @@ public class CentreAdjustmentAckMonitor {
             try {
                 if (!controller.timedOut(chainId, revision, timeoutSeconds)) continue;
                 log.error("[centre-adjust] {} revision {} not applied by the centre service within {}s",
-                    chainId, revision, timeoutSeconds);
+                    chainId, revision, timeoutSeconds, QuantLinkLog.event("fin.control.system.centre_adjustment_ack_monitor"));
             } catch (RuntimeException ex) {
                 log.error("[centre-adjust] timeout of {} revision {} not recorded: {}", chainId, revision,
-                    ex.getMessage());
+                    ex.getMessage(), QuantLinkLog.event("fin.control.system.centre_adjustment_ack_monitor"));
             }
         }
     }

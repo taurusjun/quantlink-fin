@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.brokertest;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.mapper.BrokerTestMapper;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
 import com.quantlink.fin.control.market.WsJson;
@@ -47,7 +49,7 @@ public class BrokerTestMonitor {
         this.mapper = mapper;
         this.broadcaster = broadcaster;
         this.accountId = accountId.trim();
-        if (enabled()) log.warn("[broker-test] order-frequency monitoring is ON for account={}", this.accountId);
+        if (enabled()) log.warn("[broker-test] order-frequency monitoring is ON for account={}", this.accountId, QuantLinkLog.event("fin.control.system.broker_test_monitor"));
     }
 
     private boolean enabled() {
@@ -67,7 +69,7 @@ public class BrokerTestMonitor {
             }
             publish(rules, fired);
         } catch (RuntimeException ex) {
-            log.error("[broker-test] evaluation failed; retried on the next pass", ex);
+            log.error("[broker-test] evaluation failed; retried on the next pass", QuantLinkLog.event("fin.control.system.broker_test_monitor"), ex);
         }
     }
 
@@ -76,7 +78,7 @@ public class BrokerTestMonitor {
         Object open = row.get("alert_id");
         if (rule.breached() && open == null) {
             log.warn("[broker-test] account={} metric={} count={} threshold={} windowSeconds={} event=FIRED",
-                accountId, rule.metric(), rule.count(), rule.threshold(), rule.windowSeconds());
+                accountId, rule.metric(), rule.count(), rule.threshold(), rule.windowSeconds(), QuantLinkLog.event("fin.control.system.broker_test_monitor"));
             return mapper.openAlert(accountId, rule.metric(), rule.threshold(), rule.windowSeconds(), rule.count()) > 0;
         }
         if (open != null) {
@@ -128,7 +130,7 @@ public class BrokerTestMonitor {
         try {
             mapper.insertDuplicate(orderAccount, strategyId, instrumentId, side, price, clientOrderId);
         } catch (RuntimeException ex) {
-            log.error("[broker-test] duplicate order not recorded clientOrderId={}", clientOrderId, ex);
+            log.error("[broker-test] duplicate order not recorded clientOrderId={}", clientOrderId, QuantLinkLog.event("fin.control.system.broker_test_monitor"), ex);
         }
     }
 

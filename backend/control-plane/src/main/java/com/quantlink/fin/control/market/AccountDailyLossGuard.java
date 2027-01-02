@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.api.EmergencyController;
 import com.quantlink.fin.control.mapper.AccountRiskLimitMapper;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
@@ -71,8 +73,7 @@ public class AccountDailyLossGuard {
             if (pnl == null) continue;
             if (pnl[0] <= -maxLoss) {
                 triggered.add(key);
-                log.error("[account-loss] trigger account=" + accountId + " pnl=" + pnl[0]
-                    + " limit=" + maxLoss);
+                log.error("[account-loss] trigger account={} pnl={} limit={}", accountId, pnl[0], maxLoss, QuantLinkLog.event("fin.control.market_data.account_daily_loss_guard"));
                 emergency.reduceOnly(new EmergencyController.ReduceOnlyRequest(
                     true, accountId, null), null);
                 alerts.raise("ACCOUNT_DAILY_LOSS_" + accountId, "P0",

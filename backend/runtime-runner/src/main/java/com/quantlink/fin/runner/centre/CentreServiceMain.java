@@ -1,5 +1,6 @@
 package com.quantlink.fin.runner.centre;
 
+import com.quantlink.logging.LoggingContext;
 import com.quantlink.fin.aeron.AeronMediaDriverMain;
 import com.quantlink.fin.runner.panel.OptionPanelMain;
 
@@ -25,6 +26,7 @@ public final class CentreServiceMain {
     }
 
     public static void main(String[] args) throws Exception {
+        LoggingContext.install("centre-service");
         String dir = System.getenv().getOrDefault("QF_CENTRE_AERON_DIR", "");
         // a host without a media driver of its own (pc117) runs one inside this process;
         // the display panel reads through it, so the centre service starts first

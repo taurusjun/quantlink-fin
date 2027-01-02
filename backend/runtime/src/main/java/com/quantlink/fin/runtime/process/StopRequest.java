@@ -1,5 +1,10 @@
 package com.quantlink.fin.runtime.process;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -18,6 +23,8 @@ import java.nio.file.Path;
  * by an earlier stop must not end the run that was just started.</p>
  */
 public final class StopRequest {
+    private static final Logger log = LoggerFactory.getLogger(StopRequest.class);
+
     private final Path file;
 
     public StopRequest(Path file) {
@@ -39,7 +46,7 @@ public final class StopRequest {
         try {
             Files.deleteIfExists(file);
         } catch (IOException ex) {
-            System.err.println("[stop] cannot remove stop file " + file + ": " + ex.getMessage());
+            log.error("[stop] cannot remove stop file {}: {}", file, ex.getMessage(), QuantLinkLog.event("fin.runtime.system.stop_request"));
         }
         return true;
     }
@@ -50,7 +57,7 @@ public final class StopRequest {
      */
     public static void watch(Path file, String who) {
         StopRequest stop = new StopRequest(file);
-        System.out.println("[" + who + "] stops when " + file + " appears");
+        log.info("[{}] stops when {} appears", who, file, QuantLinkLog.event("fin.runtime.system.stop_request"));
         Thread watcher = new Thread(() -> {
             try {
                 while (!stop.requested()) {
@@ -60,7 +67,7 @@ public final class StopRequest {
                 Thread.currentThread().interrupt();
                 return;
             }
-            System.out.println("[" + who + "] stop requested by " + file + "; exiting normally");
+            log.info("[{}] stop requested by {}; exiting normally", who, file, QuantLinkLog.event("fin.runtime.system.stop_request"));
             System.exit(0);
         }, "qf-stop-file");
         watcher.setDaemon(true);

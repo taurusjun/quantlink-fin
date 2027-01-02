@@ -1,5 +1,10 @@
 package com.quantlink.fin.runner.panel;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.runner.centre.CentreFrame;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,6 +39,7 @@ import java.util.concurrent.TimeUnit;
  * through the control plane, which stores it as sent and computes nothing.</p>
  */
 public interface CenterStore {
+    Logger log = LoggerFactory.getLogger(CenterStore.class);
     /** The persisted track of {@code chainId}, or null when there is none or it cannot be read. */
     CenterTrack.State load(String chainId);
 
@@ -110,8 +116,7 @@ public interface CenterStore {
             try {
                 return usable(JSON.readTree(file.toFile()), file.toString());
             } catch (IOException | RuntimeException ex) {
-                System.out.println("[panel] centre state " + file + " unreadable ("
-                    + ex.getClass().getSimpleName() + "); rebuilding");
+                log.warn("[panel] centre state {} unreadable ({}); rebuilding", file, ex.getClass().getSimpleName(), QuantLinkLog.event("fin.runner.system.center_store"));
                 return null;
             }
         }
@@ -120,7 +125,7 @@ public interface CenterStore {
         static JsonNode usable(JsonNode root, String source) {
             if (root == null || !root.isObject()) return null;
             if (!ALGORITHM.equals(root.path("algorithm").asText())) {
-                System.out.println("[panel] centre state " + source + " is from another algorithm; rebuilding");
+                log.info("[panel] centre state {} is from another algorithm; rebuilding", source, QuantLinkLog.event("fin.runner.system.center_store"));
                 return null;
             }
             return root;
@@ -131,8 +136,7 @@ public interface CenterStore {
             try {
                 return decode(root);
             } catch (RuntimeException ex) {
-                System.out.println("[panel] centre state " + source + " unreadable ("
-                    + ex.getClass().getSimpleName() + "); rebuilding");
+                log.warn("[panel] centre state {} unreadable ({}); rebuilding", source, ex.getClass().getSimpleName(), QuantLinkLog.event("fin.runner.system.center_store"));
                 return null;
             }
         }
@@ -150,7 +154,7 @@ public interface CenterStore {
                     Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
                 }
             } catch (IOException ex) {
-                System.out.println("[panel] centre state " + file + " not saved: " + ex.getMessage());
+                log.warn("[panel] centre state {} not saved: {}", file, ex.getMessage(), QuantLinkLog.event("fin.runner.system.center_store"));
             }
         }
 
@@ -303,12 +307,12 @@ public interface CenterStore {
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
             } catch (IOException | RuntimeException ex) {
-                System.out.println("[panel] centre backup of " + chainId + " not read: " + ex.getMessage());
+                log.info("[panel] centre backup of {} not read: {}", chainId, ex.getMessage(), QuantLinkLog.event("fin.runner.system.center_store"));
             }
             if (remote != null && (local == null || Progress.of(remote).isAfter(Progress.of(local)))) {
                 CenterTrack.State restored = JsonFiles.decodeOrNull(remote, "backup of " + chainId);
                 if (restored != null) {
-                    System.out.println("[panel] centre of " + chainId + " restored from the database backup");
+                    log.info("[panel] centre of {} restored from the database backup", chainId, QuantLinkLog.event("fin.runner.system.center_store"));
                     files.write(chainId, remote);
                     return restored;
                 }
@@ -323,7 +327,7 @@ public interface CenterStore {
             String json = root.toString();
             sender.execute(() -> {
                 if (!backup.save(chainId, json)) {
-                    System.out.println("[panel] centre backup of " + chainId + " not stored; the file is current");
+                    log.warn("[panel] centre backup of {} not stored; the file is current", chainId, QuantLinkLog.event("fin.runner.system.center_store"));
                 }
             });
         }

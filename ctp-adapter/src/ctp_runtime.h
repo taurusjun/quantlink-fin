@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ctp_log.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -170,9 +172,11 @@ public:
                 try {
                     callback();
                 } catch (const std::exception& ex) {
-                    std::cerr << "[deadline-scheduler] task failed: " << ex.what() << "\n";
+                    qf::log::error("ctp.system.deadline_task_failed",
+                        {{"message", "deadline task failed"}, {"error", ex.what()}});
                 } catch (...) {
-                    std::cerr << "[deadline-scheduler] task failed: unknown error\n";
+                    qf::log::error("ctp.system.deadline_task_failed",
+                        {{"message", "deadline task failed"}, {"error", "unknown error"}});
                 }
             }
             ++ran;
@@ -240,9 +244,11 @@ private:
             try {
                 if (task) task();
             } catch (const std::exception& ex) {
-                std::cerr << "[async-worker] task failed: " << ex.what() << "\n";
+                qf::log::error("ctp.system.async_worker_failed",
+                    {{"message", "async worker task failed"}, {"error", ex.what()}});
             } catch (...) {
-                std::cerr << "[async-worker] task failed: unknown error\n";
+                qf::log::error("ctp.system.async_worker_failed",
+                    {{"message", "async worker task failed"}, {"error", "unknown error"}});
             }
         }
     }

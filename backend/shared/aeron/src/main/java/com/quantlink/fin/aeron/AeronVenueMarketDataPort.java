@@ -4,6 +4,9 @@ import io.aeron.Aeron;
 import io.aeron.Subscription;
 import io.aeron.logbuffer.Header;
 import org.agrona.DirectBuffer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import com.quantlink.logging.QuantLinkLog;
 import org.agrona.concurrent.BackoffIdleStrategy;
 
 import java.util.List;
@@ -26,6 +29,7 @@ import java.util.function.Consumer;
  */
 public final class AeronVenueMarketDataPort
     implements VenuePorts.VenueMarketDataPort, AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(AeronVenueMarketDataPort.class);
 
     private record Registration(String venueId, String instrumentId,
                                 Consumer<MarketDataEnvelope> sink,
@@ -56,13 +60,13 @@ public final class AeronVenueMarketDataPort
     private volatile boolean running = true;
 
     public AeronVenueMarketDataPort(Aeron aeron, String channel, int streamId) {
-        this(aeron, channel, streamId, Throwable::printStackTrace);
+        this(aeron, channel, streamId, ex -> log.error("Aeron market data port error", QuantLinkLog.event("fin.aeron.transport.market_data_error"), ex));
     }
 
     public AeronVenueMarketDataPort(Aeron aeron, String channel, int streamId,
                                     Consumer<Throwable> errorHandler) {
         Objects.requireNonNull(aeron, "aeron");
-        this.errorHandler = errorHandler == null ? Throwable::printStackTrace : errorHandler;
+        this.errorHandler = errorHandler == null ? ex -> log.error("Aeron market data port error", QuantLinkLog.event("fin.aeron.transport.market_data_error"), ex) : errorHandler;
         this.subscription = aeron.addSubscription(channel, streamId);
         this.worker = new Thread(this::run, "qf-venue-md-" + streamId);
         this.worker.setDaemon(true);

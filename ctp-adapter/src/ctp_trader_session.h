@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ctp_log.h"
+
 #ifdef QF_WITH_CTP
 
 #include "ctp_config.h"
@@ -103,7 +105,7 @@ public:
             // responses are tracked separately and must not mask silence.
             if (mdSilence_.shouldRebuild(now, std::chrono::seconds(5),
                                          std::chrono::seconds(10), tradingTime())) {
-                std::cerr << "[ctp] md push tick silent for >5s; rebuilding MD session\n";
+                qf::log::warn("ctp.md.session_rebuild", {{"message", "MD push tick silent for >5s; rebuilding MD session"}});
                 mdSilence_.onRebuild(now);
                 mdReady_ = false;
                 startMarketData(false);
@@ -422,8 +424,11 @@ public:
             const int rc = trader_->ReqQryInstrumentCommissionRate(
                 &field, nextRequestId());
             if (rc != 0) {
-                std::cerr << "[ctp] commission request failed instrument=" << instrument
-                          << " rc=" << rc << "\n";
+                qf::log::error("ctp.query.commission_failed", {
+                    {"message", "commission request failed"},
+                    {"instrument_id", instrument},
+                    {"rc", rc},
+                });
                 continue;
             }
             std::unique_lock<std::mutex> lock(mutex_);
@@ -431,7 +436,10 @@ public:
             if (feeReady_) {
                 result.insert(result.end(), feeRates_.begin(), feeRates_.end());
             } else {
-                std::cerr << "[ctp] commission query timeout instrument=" << instrument << "\n";
+                qf::log::warn("ctp.query.commission_timeout", {
+                    {"message", "commission query timeout"},
+                    {"instrument_id", instrument},
+                });
             }
         }
         return result;
@@ -456,8 +464,11 @@ public:
             }
             const int rc = trader_->ReqQryInstrumentMarginRate(&field, nextRequestId());
             if (rc != 0) {
-                std::cerr << "[ctp] margin request failed instrument=" << instrument
-                          << " rc=" << rc << "\n";
+                qf::log::error("ctp.query.margin_failed", {
+                    {"message", "margin request failed"},
+                    {"instrument_id", instrument},
+                    {"rc", rc},
+                });
                 continue;
             }
             std::unique_lock<std::mutex> lock(mutex_);
@@ -465,7 +476,10 @@ public:
             if (marginReady_) {
                 result.insert(result.end(), marginRates_.begin(), marginRates_.end());
             } else {
-                std::cerr << "[ctp] margin query timeout instrument=" << instrument << "\n";
+                qf::log::warn("ctp.query.margin_timeout", {
+                    {"message", "margin query timeout"},
+                    {"instrument_id", instrument},
+                });
             }
         }
         return result;
@@ -789,7 +803,10 @@ private:
         }
 
         void OnFrontDisconnected(int reason) override {
-            std::cerr << "[ctp] front disconnected reason=" << reason << "\n";
+            qf::log::warn("ctp.session.front_disconnected", {
+                {"message", "CTP front disconnected"},
+                {"reason", reason},
+            });
             owner_.state_ = SessionState::DOWN;
             owner_.cv_.notify_all();
         }
@@ -797,7 +814,11 @@ private:
         void OnRspAuthenticate(CThostFtdcRspAuthenticateField*, CThostFtdcRspInfoField* info,
                                int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] authenticate failed: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.session.authenticate_failed", {
+                    {"message", "CTP authenticate failed"},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
                 owner_.state_ = SessionState::DOWN;
                 owner_.cv_.notify_all();
                 return;
@@ -814,7 +835,11 @@ private:
         void OnRspUserLogin(CThostFtdcRspUserLoginField* login, CThostFtdcRspInfoField* info,
                             int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] login failed: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.session.login_failed", {
+                    {"message", "CTP login failed"},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
                 owner_.state_ = SessionState::DOWN;
                 owner_.cv_.notify_all();
                 return;
@@ -849,11 +874,17 @@ private:
         void OnRspSettlementInfoConfirm(CThostFtdcSettlementInfoConfirmField*,
                                         CThostFtdcRspInfoField* info, int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] settlement confirm failed: " << info->ErrorID << "\n";
+                qf::log::error("ctp.session.settlement_failed", {
+                    {"message", "CTP settlement confirm failed"},
+                    {"error_id", info->ErrorID},
+                });
                 owner_.state_ = SessionState::DOWN;
             } else {
-                std::cout << "[ctp] login ready frontId=" << owner_.frontId_
-                          << " sessionId=" << owner_.sessionId_ << "\n";
+                qf::log::info("ctp.session.login_ready", {
+                    {"message", "CTP login ready"},
+                    {"front_id", owner_.frontId_},
+                    {"session_id", owner_.sessionId_},
+                });
                 CThostFtdcQryOrderField query;
                 std::memset(&query, 0, sizeof(query));
                 copy(query.BrokerID, owner_.config_.brokerId);
@@ -866,8 +897,12 @@ private:
 
         void OnRspError(CThostFtdcRspInfoField* info, int requestId, bool) override {
             if (info != nullptr) {
-                std::cerr << "[ctp] rsp error request=" << requestId
-                          << " id=" << info->ErrorID << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.session.response_error", {
+                    {"message", "CTP response error"},
+                    {"request_id", requestId},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
             }
             const std::string error = info == nullptr ? "rsp error"
                 : std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
@@ -893,14 +928,23 @@ private:
         }
 
         static void warnUnknownMeta(const char* kind, std::uint64_t clientOrderId) {
-            std::cerr << "[ctp] WARN unknown order meta kind=" << kind
-                      << " clientOrderId=" << clientOrderId << "\n";
+            qf::log::warn("ctp.order.unknown_meta", {
+                {"message", "unknown order metadata"},
+                {"kind", kind == nullptr ? "" : kind},
+                {"client_order_id", clientOrderId},
+            });
         }
 
         void OnRspOrderInsert(CThostFtdcInputOrderField* input, CThostFtdcRspInfoField* info,
                               int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] order insert rejected: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.order.insert_rejected", {
+                    {"message", "order insert rejected"},
+                    {"client_order_id", input == nullptr ? 0ULL : std::strtoull(input->OrderRef, nullptr, 10)},
+                    {"instrument_id", input == nullptr ? "" : input->InstrumentID},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
                 if (owner_.orderHandler_ && input != nullptr) {
                     OrderReport report;
                     report.clientOrderId = std::strtoull(input->OrderRef, nullptr, 10);
@@ -921,9 +965,13 @@ private:
         void OnErrRtnOrderInsert(CThostFtdcInputOrderField* input,
                                  CThostFtdcRspInfoField* info) override {
             if (input == nullptr) return;
-            std::cerr << "[ctp] order insert rejected asynchronously: "
-                      << (info == nullptr ? -1 : info->ErrorID) << " "
-                      << (info == nullptr ? "" : info->ErrorMsg) << "\n";
+            qf::log::error("ctp.order.insert_rejected_async", {
+                {"message", "order insert rejected asynchronously"},
+                {"client_order_id", std::strtoull(input->OrderRef, nullptr, 10)},
+                {"instrument_id", input->InstrumentID},
+                {"error_id", info == nullptr ? -1 : info->ErrorID},
+                {"error_msg", info == nullptr ? "" : info->ErrorMsg},
+            });
             if (!owner_.orderHandler_) return;
             OrderReport report;
             report.clientOrderId = std::strtoull(input->OrderRef, nullptr, 10);
@@ -939,7 +987,11 @@ private:
         void OnRspOrderAction(CThostFtdcInputOrderActionField* input, CThostFtdcRspInfoField* info,
                               int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] cancel rejected: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.order.cancel_rejected", {
+                    {"message", "order cancel rejected"},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
                 if (owner_.orderHandler_ && input != nullptr) {
                     OrderReport report;
                     report.clientOrderId = std::strtoull(input->OrderRef, nullptr, 10);
@@ -995,7 +1047,10 @@ private:
             const std::string errorText = hasError
                 ? std::to_string(info->ErrorID) + ":" + info->ErrorMsg : "";
             if (hasError) {
-                std::cerr << "[ctp] order query failed: " << errorText << "\n";
+                qf::log::error("ctp.query.order_failed", {
+                    {"message", "order query failed"},
+                    {"error", errorText},
+                });
             }
             OrderSnapshot snapshot;
             bool hasSnapshot = false;
@@ -1062,8 +1117,10 @@ private:
                         }
                     }
                 } else if (wasAsync) {
-                    std::cerr << "[ctp] WARN late/duplicate order query response requestId="
-                              << requestId << "\n";
+                    qf::log::warn("ctp.query.order_late_response", {
+                        {"message", "late or duplicate order query response"},
+                        {"request_id", requestId},
+                    });
                 } else {
                     legacy = true;
                     if (!hasError && hasSnapshot) {
@@ -1082,7 +1139,10 @@ private:
                     std::lock_guard<std::mutex> metaLock(owner_.orderMetaMutex_);
                     recovered = owner_.orderMeta_.size();
                 }
-                std::cout << "[ctp] order meta recovered count=" << recovered << "\n";
+                qf::log::info("ctp.query.order_meta_recovered", {
+                    {"message", "order metadata recovered"},
+                    {"count", recovered},
+                });
             }
         }
 
@@ -1092,7 +1152,10 @@ private:
             const std::string errorText = hasError
                 ? std::to_string(info->ErrorID) + ":" + info->ErrorMsg : "";
             if (hasError) {
-                std::cerr << "[ctp] trade query failed: " << errorText << "\n";
+                qf::log::error("ctp.query.trade_failed", {
+                    {"message", "trade query failed"},
+                    {"error", errorText},
+                });
             }
             TradeSnapshot snapshot;
             bool hasSnapshot = false;
@@ -1132,8 +1195,10 @@ private:
                         }
                     }
                 } else if (wasAsync) {
-                    std::cerr << "[ctp] WARN late/duplicate trade query response requestId="
-                              << requestId << "\n";
+                    qf::log::warn("ctp.query.trade_late_response", {
+                        {"message", "late or duplicate trade query response"},
+                        {"request_id", requestId},
+                    });
                 } else {
                     if (!hasError && hasSnapshot) {
                         owner_.trades_.push_back(std::move(snapshot));
@@ -1155,7 +1220,10 @@ private:
             const std::string errorText = hasError
                 ? std::to_string(info->ErrorID) + ":" + info->ErrorMsg : "";
             if (hasError) {
-                std::cerr << "[ctp] account query failed: " << errorText << "\n";
+                qf::log::error("ctp.query.account_failed", {
+                    {"message", "account query failed"},
+                    {"error", errorText},
+                });
             }
             AccountSnapshot snapshot;
             bool hasSnapshot = false;
@@ -1193,8 +1261,10 @@ private:
                         }
                     }
                 } else if (wasAsync) {
-                    std::cerr << "[ctp] WARN late/duplicate account query response requestId="
-                              << requestId << "\n";
+                    qf::log::warn("ctp.query.account_late_response", {
+                        {"message", "late or duplicate account query response"},
+                        {"request_id", requestId},
+                    });
                 } else if (hasSnapshot) {
                     owner_.account_ = snapshot;
                     owner_.accountReady_ = true;
@@ -1207,8 +1277,11 @@ private:
         void OnRspQryDepthMarketData(CThostFtdcDepthMarketDataField* tick,
                                      CThostFtdcRspInfoField* info, int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] depth query failed: " << info->ErrorID
-                          << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.query.depth_failed", {
+                    {"message", "depth market data query failed"},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
                 return;
             }
             owner_.emitDepthTick(tick, false);
@@ -1217,8 +1290,11 @@ private:
         void OnRspQryInstrumentCommissionRate(CThostFtdcInstrumentCommissionRateField* rate,
                                               CThostFtdcRspInfoField* info, int, bool isLast) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] commission query failed: " << info->ErrorID
-                          << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.query.commission_response_failed", {
+                    {"message", "commission query failed"},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
             } else if (rate != nullptr) {
                 std::lock_guard<std::mutex> lock(owner_.mutex_);
                 owner_.feeRates_.push_back(FeeRateSnapshot{
@@ -1237,8 +1313,11 @@ private:
         void OnRspQryInstrumentMarginRate(CThostFtdcInstrumentMarginRateField* rate,
                                           CThostFtdcRspInfoField* info, int, bool isLast) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] margin query failed: " << info->ErrorID
-                          << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.query.margin_response_failed", {
+                    {"message", "margin query failed"},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
             } else if (rate != nullptr) {
                 std::lock_guard<std::mutex> lock(owner_.mutex_);
                 owner_.marginRates_.push_back(MarginRateSnapshot{
@@ -1262,7 +1341,10 @@ private:
             const std::string errorText = hasError
                 ? std::to_string(info->ErrorID) + ":" + info->ErrorMsg : "";
             if (hasError) {
-                std::cerr << "[ctp] position query failed: " << errorText << "\n";
+                qf::log::error("ctp.query.position_failed", {
+                    {"message", "position query failed"},
+                    {"error", errorText},
+                });
             }
             PositionSnapshot snapshot;
             bool hasSnapshot = false;
@@ -1317,8 +1399,10 @@ private:
                         }
                     }
                 } else if (wasAsync) {
-                    std::cerr << "[ctp] WARN late/duplicate position query response requestId="
-                              << requestId << "\n";
+                    qf::log::warn("ctp.query.position_late_response", {
+                        {"message", "late or duplicate position query response"},
+                        {"request_id", requestId},
+                    });
                 } else {
                     if (!hasError && hasSnapshot) {
                         owner_.positions_.push_back(std::move(snapshot));
@@ -1343,7 +1427,7 @@ private:
         }
 
         void OnFrontConnected() override {
-            std::cerr << "[ctp] md front connected\n";
+            qf::log::info("ctp.session.md_front_connected", {{"message", "CTP MD front connected"}});
             CThostFtdcReqUserLoginField field;
             std::memset(&field, 0, sizeof(field));
             copy(field.BrokerID, owner_.config_.brokerId);
@@ -1353,13 +1437,19 @@ private:
         }
 
         void OnFrontDisconnected(int reason) override {
-            std::cerr << "[ctp] md front disconnected reason=" << reason << "\n";
+            qf::log::warn("ctp.session.md_front_disconnected", {
+                {"message", "CTP MD front disconnected"},
+                {"reason", reason},
+            });
             owner_.mdReady_ = false;
             owner_.cv_.notify_all();
         }
 
         void OnHeartBeatWarning(int timeLapse) override {
-            std::cerr << "[ctp] md heartbeat warning " << timeLapse << "s; re-subscribing\n";
+            qf::log::warn("ctp.session.md_heartbeat_warning", {
+                {"message", "MD heartbeat warning; re-subscribing"},
+                {"seconds", timeLapse},
+            });
             // Some CTP MD fronts drop the subscription table while the TCP
             // session remains connected. Re-issue the subscription on the
             // existing session; do not create a second login.
@@ -1369,7 +1459,11 @@ private:
         void OnRspUserLogin(CThostFtdcRspUserLoginField*, CThostFtdcRspInfoField* info,
                             int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] md login failed: " << info->ErrorID << " " << info->ErrorMsg << "\n";
+                qf::log::error("ctp.session.md_login_failed", {
+                    {"message", "CTP MD login failed"},
+                    {"error_id", info->ErrorID},
+                    {"error_msg", info->ErrorMsg},
+                });
                 owner_.cv_.notify_all();
                 return;
             }
@@ -1381,9 +1475,15 @@ private:
         void OnRspSubMarketData(CThostFtdcSpecificInstrumentField* instrument,
                                 CThostFtdcRspInfoField* info, int, bool) override {
             if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] subscribe failed: " << info->ErrorID << "\n";
+                qf::log::error("ctp.md.subscribe_failed", {
+                    {"message", "market data subscribe failed"},
+                    {"error_id", info->ErrorID},
+                });
             } else if (instrument != nullptr) {
-                std::cout << "[ctp] subscribed " << instrument->InstrumentID << "\n";
+                qf::log::info("ctp.md.subscribed", {
+                    {"message", "market data subscribed"},
+                    {"instrument_id", instrument->InstrumentID},
+                });
             }
         }
 
@@ -1587,7 +1687,10 @@ private:
         std::string error;
         if (!atomicWriteFile(kOrderMetaFile, content, &error)) {
             orderMetaDirty_.store(true, std::memory_order_relaxed);
-            std::cerr << "[ctp] order meta write failed: " << error << "\n";
+            qf::log::error("ctp.order.meta_write_failed", {
+                {"message", "order metadata write failed"},
+                {"error", error},
+            });
         }
     }
 

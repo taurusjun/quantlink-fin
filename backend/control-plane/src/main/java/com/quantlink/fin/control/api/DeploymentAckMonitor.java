@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,7 +32,7 @@ public class DeploymentAckMonitor {
             long id = ((Number) row.get("deployment_id")).longValue();
             deployments.markFailed(id, "deployment ACK timeout after "
                 + timeoutSeconds + "s; generation=" + row.get("generation"));
-            log.error("[deployment] ACK timeout deployment=" + id);
+            log.error("[deployment] ACK timeout deployment={}", id, QuantLinkLog.event("fin.control.system.deployment_ack_monitor"));
         }
     }
 }

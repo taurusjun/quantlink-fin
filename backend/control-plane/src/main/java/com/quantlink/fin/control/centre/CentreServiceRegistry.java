@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.centre;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.market.MarketDataBroadcaster;
@@ -73,7 +75,7 @@ public class CentreServiceRegistry {
         WebSocketSession safe = new ConcurrentWebSocketSessionDecorator(session, SEND_TIME_LIMIT_MS, SEND_BUFFER_BYTES);
         links.put(session.getId(), new Link(safe, serviceId, Set.copyOf(chains), nowMs));
         for (String chainId : chains) seen.put(chainId, new Seen(serviceId, nowMs));
-        log.info("[centre-service] {} connected for {} chains", serviceId, chains.size());
+        log.info("[centre-service] {} connected for {} chains", serviceId, chains.size(), QuantLinkLog.event("fin.control.system.centre_service_registry"));
         check(nowMs);
     }
 
@@ -90,7 +92,7 @@ public class CentreServiceRegistry {
     public void closed(WebSocketSession session, long nowMs) {
         Link link = links.remove(session.getId());
         if (link != null) {
-            log.warn("[centre-service] {} disconnected", link.serviceId);
+            log.warn("[centre-service] {} disconnected", link.serviceId, QuantLinkLog.event("fin.control.system.centre_service_registry"));
             check(nowMs);
         }
     }
@@ -153,9 +155,9 @@ public class CentreServiceRegistry {
             if (before != null && before == online) continue;
             if (!online && before != null) {
                 log.error("[centre-service] {} offline for chain {} since {}: confirmed adjustments wait for it",
-                    status.get("serviceId"), chainId, status.get("lastSeenAt"));
+                    status.get("serviceId"), chainId, status.get("lastSeenAt"), QuantLinkLog.event("fin.control.system.centre_service_registry"));
             } else if (online && Boolean.FALSE.equals(before)) {
-                log.info("[centre-service] {} online again for chain {}", status.get("serviceId"), chainId);
+                log.info("[centre-service] {} online again for chain {}", status.get("serviceId"), chainId, QuantLinkLog.event("fin.control.system.centre_service_registry"));
             }
             Map<String, Object> event = new LinkedHashMap<>();
             event.put("type", STATUS_EVENT);
@@ -164,7 +166,7 @@ public class CentreServiceRegistry {
             try {
                 broadcaster.broadcast(JSON.writeValueAsString(event));
             } catch (JsonProcessingException ex) {
-                log.error("[centre-service] status of {} not serialisable", chainId, ex);
+                log.error("[centre-service] status of {} not serialisable", chainId, QuantLinkLog.event("fin.control.system.centre_service_registry"), ex);
             }
         }
     }
@@ -174,7 +176,7 @@ public class CentreServiceRegistry {
             session.sendMessage(new TextMessage(json));
             return true;
         } catch (IOException | RuntimeException ex) {
-            log.warn("[centre-service] send failed: {}", ex.getMessage());
+            log.warn("[centre-service] send failed: {}", ex.getMessage(), QuantLinkLog.event("fin.control.system.centre_service_registry"));
             return false;
         }
     }

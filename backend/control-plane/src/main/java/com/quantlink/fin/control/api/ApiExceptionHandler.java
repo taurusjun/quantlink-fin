@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.config.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -40,7 +42,7 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, Object>> handle(DataAccessException ex, HttpServletRequest request) {
         String requestId = MDC.get(RequestIdFilter.MDC_KEY);
         log.error("[api] {} {} failed on the database: {}", request.getMethod(), request.getRequestURI(),
-            ex.getMostSpecificCause().getMessage(), ex);
+            ex.getMostSpecificCause().getMessage(), QuantLinkLog.event("fin.control.system.api_exception_handler"), ex);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("timestamp", OffsetDateTime.now().toString());
         body.put("status", HttpStatus.INTERNAL_SERVER_ERROR.value());

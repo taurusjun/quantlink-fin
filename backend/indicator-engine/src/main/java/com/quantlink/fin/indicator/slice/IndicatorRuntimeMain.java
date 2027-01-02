@@ -1,18 +1,26 @@
 package com.quantlink.fin.indicator.slice;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
+import com.quantlink.logging.LoggingContext;
 import io.aeron.Aeron;
 
 /** Standalone P3 indicator engine runtime. */
 public final class IndicatorRuntimeMain {
+    private static final Logger log = LoggerFactory.getLogger(IndicatorRuntimeMain.class);
+
     private IndicatorRuntimeMain() {
     }
 
     public static void main(String[] args) throws Exception {
+        LoggingContext.install("indicator-engine");
         try {
             run(args);
         } catch (Throwable ex) {
-            System.err.println("[indicator-engine] fatal at startup: " + ex
-                + "; exiting for systemd restart");
+            log.error("[indicator-engine] fatal at startup: {}; exiting for systemd restart", ex, QuantLinkLog.event("fin.indicator.system.indicator_runtime_main"));
             System.exit(1);
         }
     }
@@ -74,8 +82,7 @@ public final class IndicatorRuntimeMain {
             }
         }));
         runtime.start(feed);
-        System.out.println("[indicator-engine] started engine=" + engineId
-            + " counterparty=" + counterparty + " md=" + mdStream);
+        log.info("[indicator-engine] started engine={} counterparty={} md={}", engineId, counterparty, mdStream, QuantLinkLog.event("fin.indicator.system.indicator_runtime_main"));
         long lastLog = 0;
         long lastPublish = 0;
         try {
@@ -88,12 +95,11 @@ public final class IndicatorRuntimeMain {
                 if (System.currentTimeMillis() - lastLog > 30_000) {
                     lastLog = System.currentTimeMillis();
                     runtime.renew();
-                    System.out.println("[indicator-engine] values=" + runtime.values());
+                    log.info("[indicator-engine] values={}", runtime.values(), QuantLinkLog.event("fin.indicator.system.indicator_runtime_main"));
                 }
             }
         } catch (RuntimeException ex) {
-            System.err.println("[indicator-engine] fatal: " + ex.getMessage()
-                + "; exiting for systemd restart");
+            log.error("[indicator-engine] fatal: {}; exiting for systemd restart", ex.getMessage(), QuantLinkLog.event("fin.indicator.system.indicator_runtime_main"));
             System.exit(1);
         }
     }

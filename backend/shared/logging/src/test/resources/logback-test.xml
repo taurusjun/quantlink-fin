@@ -1,0 +1,8 @@
+<configuration>
+    <property name="LOG_DIR" value="${LOG_DIR:-/tmp/quantlink-logging-test}"/>
+    <property name="LOG_FILE" value="test.log"/>
+    <include resource="com/quantlink/logging/logback-quantlink.xml"/>
+    <root level="INFO">
+        <appender-ref ref="QUANTLINK_FILE"/>
+    </root>
+</configuration>

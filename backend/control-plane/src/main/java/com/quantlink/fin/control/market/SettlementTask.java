@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.ledger.SettlementService;
 import com.quantlink.fin.control.mapper.SettlementPriceMapper;
 import org.slf4j.Logger;
@@ -44,7 +46,7 @@ public class SettlementTask {
             ORDER BY p.account_id
             """, String.class);
         if (accounts.isEmpty()) {
-            log.info("[settlement] no CTP positions for {}", day);
+            log.info("[settlement] no CTP positions for {}", day, QuantLinkLog.event("fin.control.market_data.settlement_task"));
             return;
         }
         Map<String, Double> dayPrices = new LinkedHashMap<>();
@@ -64,7 +66,7 @@ public class SettlementTask {
             try {
                 SettlementService.Result result = settlements.settle(account, tradingDay, dayPrices);
                 log.info("[settlement] account={} day={} positions={} pnl={} margin={}",
-                    account, day, result.positions(), result.totalPnl(), result.margin());
+                    account, day, result.positions(), result.totalPnl(), result.margin(), QuantLinkLog.event("fin.control.market_data.settlement_task"));
             } catch (RuntimeException ex) {
                 throw new IllegalStateException(
                     "settlement failed for " + account + ": " + ex.getMessage(), ex);

@@ -1,5 +1,7 @@
 package com.quantlink.fin.sim;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -163,8 +165,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
             CancelRequestDecoder request = new CancelRequestDecoder()
                 .wrapAndApplyHeader(b, offset, new MessageHeaderDecoder());
             SimOrderUpdate update = exchange.cancel(request.clientOrderId());
-            log.info("[sim-exchange] cancel id=" + request.clientOrderId()
-                + " -> " + update.status());
+            log.info("[sim-exchange] cancel id={} -> {}", request.clientOrderId(), update.status(), QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_gateway"));
             publishUpdate(update);
             processed[0]++;
         }, fragmentLimit);
@@ -206,8 +207,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
                 Files.writeString(updateSequenceFile, Long.toString(sequence),
                     StandardCharsets.UTF_8);
             } catch (IOException ex) {
-                System.err.println("[sim-exchange] update sequence persist failed: "
-                    + ex.getMessage());
+                log.error("[sim-exchange] update sequence persist failed: {}", ex.getMessage(), QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_gateway"));
             }
         }
         return sequence;
@@ -223,7 +223,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
                 }
             }
         } catch (IOException ex) {
-            System.err.println("[sim-exchange] order dedup load failed: " + ex.getMessage());
+            log.error("[sim-exchange] order dedup load failed: {}", ex.getMessage(), QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_gateway"));
         }
     }
 
@@ -235,7 +235,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
                 StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE,
                 java.nio.file.StandardOpenOption.APPEND);
         } catch (IOException ex) {
-            System.err.println("[sim-exchange] order dedup persist failed: " + ex.getMessage());
+            log.error("[sim-exchange] order dedup persist failed: {}", ex.getMessage(), QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_gateway"));
         }
     }
 
@@ -244,7 +244,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         try {
             updateSequence.set(Long.parseLong(Files.readString(updateSequenceFile).trim()));
         } catch (Exception ex) {
-            System.err.println("[sim-exchange] update sequence load failed: " + ex.getMessage());
+            log.error("[sim-exchange] update sequence load failed: {}", ex.getMessage(), QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_gateway"));
         }
     }
 
@@ -312,7 +312,7 @@ public final class SimExchangeAeronGateway implements AutoCloseable {
         Files.move(tmp, snapshotFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
             java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException ex) {
-            log.error("[sim-exchange] snapshot write failed", ex);
+            log.error("[sim-exchange] snapshot write failed", QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_gateway"), ex);
         }
     }
 

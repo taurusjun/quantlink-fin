@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.runtime.order.OrderIntent;
 import com.quantlink.fin.runtime.order.Side;
 import com.quantlink.fin.runtime.order.TimeInForce;
@@ -81,8 +83,7 @@ public final class CloseoutGuard implements AutoCloseable {
                 gateway.submit(intent);
                 submitted++;
             } catch (Exception ex) {
-                log.error("[closeout] local flatten failed strategy=" + strategyId
-                    + " instrument=" + intent.instrumentId() + ": " + ex.getMessage());
+                log.error("[closeout] local flatten failed strategy={} instrument={}: {}", strategyId, intent.instrumentId(), ex.getMessage(), QuantLinkLog.event("fin.runner.system.closeout_guard"));
             }
         }
         return submitted;
@@ -93,7 +94,7 @@ public final class CloseoutGuard implements AutoCloseable {
             try {
                 evaluate(System.currentTimeMillis(), positions.get());
             } catch (Exception ex) {
-                log.error("[closeout] evaluation failed: " + ex.getMessage());
+                log.error("[closeout] evaluation failed: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.system.closeout_guard"));
             }
             try {
                 Thread.sleep(1000);
@@ -120,22 +121,20 @@ public final class CloseoutGuard implements AutoCloseable {
             if (quote == null) {
                 // No scoped quote: never invent a price for a closeout. The
                 // control-plane backstop still owns this case.
-                log.warn("[closeout] no scoped tick, deferring instrument=" + instrument);
+                log.warn("[closeout] no scoped tick, deferring instrument={}", instrument, QuantLinkLog.event("fin.runner.system.closeout_guard"));
                 continue;
             }
             Side side = net > 0 ? Side.SELL : Side.BUY;
             double raw = net > 0 ? quote.bid() : quote.ask();
             if (raw <= 0) {
-                log.warn("[closeout] no book side, deferring instrument=" + instrument);
+                log.warn("[closeout] no book side, deferring instrument={}", instrument, QuantLinkLog.event("fin.runner.system.closeout_guard"));
                 continue;
             }
             double price = gateway.alignPrice(instrument, side, raw);
             pending.add(new OrderIntent(strategyId, instrument, side, price,
                 Math.abs(net), false, TimeInForce.FAK, "CLOSE"));
             fired.add(key);
-            log.warn("[closeout] queued flatten strategy=" + strategyId
-                + " instrument=" + instrument + " qty=" + Math.abs(net)
-                + " side=" + side + " price=" + price);
+            log.warn("[closeout] queued flatten strategy={} instrument={} qty={} side={} price={}", strategyId, instrument, Math.abs(net), side, price, QuantLinkLog.event("fin.runner.system.closeout_guard"));
         }
     }
 

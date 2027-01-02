@@ -1,5 +1,8 @@
 package com.quantlink.fin.aeron;
 
+import com.quantlink.logging.QuantLinkLog;
+
+import com.quantlink.logging.LoggingContext;
 import io.aeron.driver.MediaDriver;
 import io.aeron.driver.ThreadingMode;
 import org.slf4j.Logger;
@@ -33,11 +36,12 @@ public final class AeronMediaDriverMain {
             .threadingMode(ThreadingMode.SHARED)
             .dirDeleteOnStart(true)
             .dirDeleteOnShutdown(true));
-        log.info("[aeron-driver] embedded dir=" + driver.aeronDirectoryName());
+        log.info("[aeron-driver] embedded dir={}", driver.aeronDirectoryName(), QuantLinkLog.event("fin.aeron.transport.aeron_media_driver_main"));
         return driver;
     }
 
     public static void main(String[] args) throws Exception {
+        LoggingContext.install("aeron-driver");
         // Gradle passes the directory as a system property; a shell launch uses --aeron-dir.
         String aeronDir = System.getProperty("qf.aeron.dir", "");
         for (int i = 0; i < args.length; i++) {
@@ -57,8 +61,7 @@ public final class AeronMediaDriverMain {
             .dirDeleteOnStart(false)
             .dirDeleteOnShutdown(false);
         try (MediaDriver driver = MediaDriver.launch(context)) {
-            log.info("[aeron-driver] dir=" + driver.aeronDirectoryName()
-                + " pid=" + ProcessHandle.current().pid());
+            log.info("[aeron-driver] dir={} pid={}", driver.aeronDirectoryName(), ProcessHandle.current().pid(), QuantLinkLog.event("fin.aeron.transport.aeron_media_driver_main"));
             while (!Thread.currentThread().isInterrupted()) {
                 Thread.sleep(1_000);
             }

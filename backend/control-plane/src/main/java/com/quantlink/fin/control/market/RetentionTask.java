@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.mapper.RetentionMapper;
 import com.quantlink.fin.control.mapper.SystemAlertMapper;
 import org.slf4j.Logger;
@@ -47,6 +49,6 @@ public class RetentionTask {
             alerts.resolve("RETENTION_TABLE_SIZE");
         }
         log.info("[retention] indicators={} pnlSnapshots={} reconRuns={} bytes={}",
-            indicators, pnl, recon, bytes);
+            indicators, pnl, recon, bytes, QuantLinkLog.event("fin.control.market_data.retention_task"));
     }
 }

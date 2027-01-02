@@ -51,6 +51,21 @@ Hard rules:
   not grant bypass to administrators. Even if server-side protection is
   temporarily absent, this local rule still applies.
 
+## Java code review — mandatory
+
+`2027-01-02` user rule, applies to every task that adds or modifies Java code:
+
+```text
+Any new or modified Java code MUST be scanned by the java-code-review skill
+(.claude/skills/java-code-review) before commit.
+```
+
+- Run the review against the staged Java diff (`git diff --cached -- '*.java'`).
+- Fix every P0; resolve or explicitly report every P1/P2.
+- Record the verdict with `node .claude/hooks/java-review-gate.mjs approve <APPROVE|COMMENT|REQUEST_CHANGES>` before `git commit`.
+- A `BLOCK` verdict (any P0) MUST NOT be approved or committed; fix and re-review.
+- Any later change to staged Java code invalidates the recorded review and requires a fresh scan.
+
 ## P0 product principle — no compatibility code
 
 `2026-11-09` user decision, applies to all future work:

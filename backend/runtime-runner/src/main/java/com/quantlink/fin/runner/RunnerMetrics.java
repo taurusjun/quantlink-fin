@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -92,7 +94,7 @@ public final class RunnerMetrics {
     }
 
     public void log() {
-        log.info("[metrics] " + snapshot());
+        log.info("[metrics] {}", snapshot(), QuantLinkLog.event("fin.runner.system.runner_metrics"));
     }
 
     private static long percentile(AtomicLongArray values, long count, double p) {

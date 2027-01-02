@@ -1,5 +1,8 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.logging.QuantLinkLog;
+
+import com.quantlink.logging.LoggingContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,6 +43,7 @@ public final class RuntimeRunnerMain {
     private static final Logger log = LoggerFactory.getLogger(RuntimeRunnerMain.class);
 
     public static void main(String[] args) throws Exception {
+        LoggingContext.install("runtime-runner");
         Path configPath = null;
         Long deploymentId = null;
         String instanceId = null;
@@ -57,7 +61,7 @@ public final class RuntimeRunnerMain {
         if (instanceId != null) System.setProperty("qf.instance.id", instanceId);
         if (deploymentId != null) System.setProperty("qf.deployment.id", String.valueOf(deploymentId));
         if (configPath == null && deploymentId == null) {
-            log.error("usage: runtime-runner --deployment-id <id>");
+            log.error("usage: runtime-runner --deployment-id <id>", QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
             System.exit(2);
         }
         RunnerConfig config = deploymentId != null
@@ -101,7 +105,7 @@ public final class RuntimeRunnerMain {
         AeronVenueExecutionPort executionPort = null;
         if (orderGateway instanceof AeronOrderGateway aeronGateway) {
             aeronGateway.setFatalHandler(error -> {
-                log.error("[runner] fatal execution event; halting to protect position book", error);
+                log.error("[runner] fatal execution event; halting to protect position book", QuantLinkLog.event("fin.runner.system.runtime_runner_main"), error);
                 Runtime.getRuntime().halt(70);
             });
             String venueId = config.get("counterpartyId", "");
@@ -145,7 +149,7 @@ public final class RuntimeRunnerMain {
                         lastMetricsPost = now;
                     }
                 } catch (Exception ex) {
-                    log.error("[runner] state refresh failed", ex);
+                    log.error("[runner] state refresh failed", QuantLinkLog.event("fin.runner.system.runtime_runner_main"), ex);
                 }
                 try {
                     Thread.sleep(2000);
@@ -168,7 +172,7 @@ public final class RuntimeRunnerMain {
             // Aeron client threads are already alive at this point, so a thrown
             // exception would leave a half-started runner behind. Exit hard so
             // the agent sees a dead process and reports the real error.
-            log.error("[runner] invalid strategy config: " + ex.getMessage());
+            log.error("[runner] invalid strategy config: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
             System.exit(2);
             return;
         }
@@ -177,11 +181,7 @@ public final class RuntimeRunnerMain {
                 commonConfig, config.orderThrottleMillis()));
         engine.start();
 
-        log.info("[runner] strategy=" + config.strategyId()
-            + " type=" + config.strategyType()
-            + " ors=" + config.orsId()
-            + " controlPlane=" + config.controlPlaneUrl()
-            + " deployment=" + initial.status());
+        log.info("[runner] strategy={} type={} ors={} controlPlane={} deployment={}", config.strategyId(), config.strategyType(), config.orsId(), config.controlPlaneUrl(), initial.status(), QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
 
         Map<String, MarketDataMessage> lastTicks = new ConcurrentHashMap<>();
 
@@ -219,7 +219,7 @@ public final class RuntimeRunnerMain {
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 if (java.nio.file.Files.exists(killFile)) {
-                    log.error("[runner] local kill switch engaged: " + killFile);
+                    log.error("[runner] local kill switch engaged: {}", killFile, QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
                     draining.set(true);
                     drain(orderGateway, lastTicks, config);
                     break;
@@ -246,8 +246,7 @@ public final class RuntimeRunnerMain {
                             configFingerprint.set(next.fingerprint());
                             loadedVersion.set(next.version());
                             pendingVersion.set("");
-                            log.info("[runner] hot-swapped strategy=" + next.strategyId()
-                                + " version=" + next.version());
+                            log.info("[runner] hot-swapped strategy={} version={}", next.strategyId(), next.version(), QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
                         }
                         // Retry visibility every 5s; this also repairs a missed POST
                         // during control-plane restart.
@@ -255,7 +254,7 @@ public final class RuntimeRunnerMain {
                             loadedVersion.get(), pendingVersion.get(),
                             configFingerprint.get(), pendingVersion.get().isBlank() ? "UP" : "PENDING");
                     } catch (Exception ex) {
-                        log.error("[runner] hot reload failed; keeping current strategy", ex);
+                        log.error("[runner] hot reload failed; keeping current strategy", QuantLinkLog.event("fin.runner.system.runtime_runner_main"), ex);
                     }
                 }
                 if (now >= nextPositionRefresh) {
@@ -323,8 +322,7 @@ public final class RuntimeRunnerMain {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception ex) {
-                log.error("[runner] " + Instant.now() + " "
-                    + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+                log.error("[runner] {} {}", Instant.now(), (ex.getMessage() == null ? ex.toString() : ex.getMessage()), QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
         }
@@ -359,8 +357,7 @@ public final class RuntimeRunnerMain {
                     // P0-08: a failed position query is UNKNOWN, not flat. Keep
                     // draining until the deadline instead of exiting with a
                     // possibly naked position.
-                    log.error("[runner] drain state unknown, not flat: "
-                        + unknown.getMessage());
+                    log.error("[runner] drain state unknown, not flat: {}", unknown.getMessage(), QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
                     Thread.sleep(500);
                     continue;
                 }
@@ -374,7 +371,7 @@ public final class RuntimeRunnerMain {
                 }
                 boolean flat = positions.stream().allMatch(position -> position.netQty() == 0);
                 if (flat) {
-                    log.info("[runner] drain complete strategy=" + config.strategyId());
+                    log.info("[runner] drain complete strategy={}", config.strategyId(), QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
                     return;
                 }
                 if (System.currentTimeMillis() - lastOrderAt < 1000) {
@@ -398,9 +395,9 @@ public final class RuntimeRunnerMain {
                 lastOrderAt = System.currentTimeMillis();
                 Thread.sleep(250);
             }
-            log.error("[runner] drain timeout strategy=" + config.strategyId());
+            log.error("[runner] drain timeout strategy={}", config.strategyId(), QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
         } catch (Exception ex) {
-            log.error("[runner] drain failed", ex);
+            log.error("[runner] drain failed", QuantLinkLog.event("fin.runner.system.runtime_runner_main"), ex);
         }
     }
 
@@ -441,7 +438,7 @@ public final class RuntimeRunnerMain {
                 portfolio.replacePosition(position.instrumentId(), position.netQty(), position.avgPrice());
             }
         } catch (Exception ex) {
-            log.error("[runner] position bootstrap failed", ex);
+            log.error("[runner] position bootstrap failed", QuantLinkLog.event("fin.runner.system.runtime_runner_main"), ex);
         }
     }
 
@@ -532,10 +529,10 @@ public final class RuntimeRunnerMain {
                         if (message.startsWith("reconciliation gate is not passed")) {
                             if (!throttled("RECON:" + intent.instrumentId() + ":" + intent.side(),
                                     30_000L)) {
-                                log.warn("[runner] order rejected: {}", message);
+                                log.warn("[runner] order rejected: {}", message, QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
                             }
                         } else {
-                            log.error("[runner] order rejected", ex);
+                            log.error("[runner] order rejected", QuantLinkLog.event("fin.runner.system.runtime_runner_main"), ex);
                         }
                     }
                 }
@@ -549,14 +546,13 @@ public final class RuntimeRunnerMain {
                         try {
                             client.alert(sized, "INACTIVE strategy trigger");
                         } catch (Exception ex) {
-                            log.error("[runner] alert rejected", ex);
+                            log.error("[runner] alert rejected", QuantLinkLog.event("fin.runner.system.runtime_runner_main"), ex);
                         }
                     });
                 }
                 return;
             }
-            log.info("[runner] intent ignored: deployment=" + status
-                + " instrument=" + intent.instrumentId());
+            log.info("[runner] intent ignored: deployment={} instrument={}", status, intent.instrumentId(), QuantLinkLog.event("fin.runner.system.runtime_runner_main"));
         }
 
         private OrderIntent withCommonSize(OrderIntent intent) {

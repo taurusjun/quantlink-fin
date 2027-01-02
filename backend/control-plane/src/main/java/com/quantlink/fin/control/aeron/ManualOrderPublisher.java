@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.sbe.CancelRequestV2Encoder;
@@ -61,7 +63,7 @@ public class ManualOrderPublisher {
     @PostConstruct
     public void start() {
         if (!enabled) {
-            log.info("manual order Aeron bridge disabled");
+            log.info("manual order Aeron bridge disabled", QuantLinkLog.event("fin.control.order.manual_order_publisher"));
             return;
         }
         try {
@@ -74,9 +76,9 @@ public class ManualOrderPublisher {
             cancelPublication = aeron.addPublication(AeronStreams.CHANNEL, AeronStreams.CANCEL_REQUEST);
             buffer = new UnsafeBuffer(new byte[1024]);
             log.info("manual order Aeron bridge enabled: channel={} stream={}",
-                AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST);
+                AeronStreams.CHANNEL, AeronStreams.ORDER_REQUEST, QuantLinkLog.event("fin.control.order.manual_order_publisher"));
         } catch (Exception ex) {
-            log.warn("manual order Aeron bridge unavailable", ex);
+            log.warn("manual order Aeron bridge unavailable", QuantLinkLog.event("fin.control.order.manual_order_publisher"), ex);
         }
     }
 
@@ -111,7 +113,7 @@ public class ManualOrderPublisher {
         }
         RouteInfo route = routeInfo(accountId);
         if (route == null) {
-            log.error("no RUNNING ORS route for account={}", accountId);
+            log.error("no RUNNING ORS route for account={}", accountId, QuantLinkLog.event("fin.control.order.manual_order_publisher"));
             return new Result(false, 0);
         }
         Map<String, Object> order = routeMapper.findOrder(clientOrderId);
@@ -172,7 +174,7 @@ public class ManualOrderPublisher {
         }
         RouteInfo cancelRoute = routeInfo(accountId);
         if (cancelRoute == null) {
-            log.error("no RUNNING ORS route for cancel account={}", accountId);
+            log.error("no RUNNING ORS route for cancel account={}", accountId, QuantLinkLog.event("fin.control.order.manual_order_publisher"));
             return new Result(false, 0);
         }
         CancelRequestV2Encoder encoder = new CancelRequestV2Encoder()
@@ -220,7 +222,7 @@ public class ManualOrderPublisher {
                 String.valueOf(row.get("agent_id")), String.valueOf(row.get("route_id")),
                 ((Number) row.get("fencing_token")).longValue(), venue);
         } catch (RuntimeException ex) {
-            log.error("route lookup failed account={}", accountId, ex);
+            log.error("route lookup failed account={}", accountId, QuantLinkLog.event("fin.control.order.manual_order_publisher"), ex);
             return null;
         }
     }

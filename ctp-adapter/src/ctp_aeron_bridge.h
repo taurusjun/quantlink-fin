@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ctp_log.h"
+
 #include "ctp_order_semantics.h"
 #include "ctp_runtime.h"
 #include "ctp_session.h"
@@ -96,7 +98,8 @@ public:
         // failure instead and let main shut CTP down in the correct order.
         context.errorHandler([this](const std::exception& ex) {
             fatal_.store(true, std::memory_order_relaxed);
-            std::cerr << "[ctp-aeron] media driver error: " << ex.what() << std::endl;
+            qf::log::error("ctp.transport.aeron_media_driver_error",
+                {{"message", "Aeron media driver error"}, {"error", ex.what()}});
         });
         aeron_ = aeron::Aeron::connect(context);
         mdPub_ = findPublication(aeron_->addPublication(mdChannel, mdStream));
@@ -131,8 +134,9 @@ public:
                 })) {
                 metrics_.increment(CounterId::HighRejected);
                 fatal_.store(true, std::memory_order_relaxed);
-                std::cerr << "[ctp-aeron] FATAL high-priority queue full; order report dropped clientOrderId="
-                          << report.clientOrderId << std::endl;
+                qf::log::critical("ctp.transport.order_report_dropped",
+                    {{"message", "high-priority queue full; order report dropped"},
+                     {"client_order_id", report.clientOrderId}});
             }
         });
         session_.setTradeHandler([this](const TradeReport& trade) {
@@ -145,19 +149,23 @@ public:
                 })) {
                 metrics_.increment(CounterId::HighRejected);
                 fatal_.store(true, std::memory_order_relaxed);
-                std::cerr << "[ctp-aeron] FATAL high-priority queue full; trade report dropped clientOrderId="
-                          << trade.clientOrderId << std::endl;
+                qf::log::critical("ctp.transport.trade_report_dropped",
+                    {{"message", "high-priority queue full; trade report dropped"},
+                     {"client_order_id", trade.clientOrderId}});
             }
         });
-        std::cout << "[ctp-aeron] connected dir=" << dir
-                  << " orderStream=" << orderStream
-                  << " updateStream=" << updateStream
-                  << " tradeStream=" << tradeStream
-                  << " accountStream=" << accountStream
-                  << " positionStream=" << positionStream
-                  << " orderSnapshotStream=" << orderSnapshotStream
-                  << " tradeSnapshotStream=" << tradeSnapshotStream
-                  << " sessionStream=" << sessionStream << std::endl;
+        qf::log::info("ctp.transport.aeron_connected", {
+            {"message", "Aeron bridge connected"},
+            {"dir", dir},
+            {"order_stream", orderStream},
+            {"update_stream", updateStream},
+            {"trade_stream", tradeStream},
+            {"account_stream", accountStream},
+            {"position_stream", positionStream},
+            {"order_snapshot_stream", orderSnapshotStream},
+            {"trade_snapshot_stream", tradeSnapshotStream},
+            {"session_stream", sessionStream},
+        });
         publishSession();
     }
 
@@ -235,8 +243,11 @@ public:
             .putSnapshotId(snapshotId)
             .putTradingDay(currentTradingDay())
             .staleAfterMs(5000);
-        std::cerr << "[ctp-aeron] account offer stream=" << accountPub_->streamId()
-                  << " connected=" << accountPub_->isConnected() << std::endl;
+        qf::log::info("ctp.transport.account_offer", {
+            {"message", "account snapshot offer"},
+            {"stream_id", accountPub_->streamId()},
+            {"connected", accountPub_->isConnected()},
+        });
         offer(*accountPub_, buffer, message.encodedLength() + 8);
     }
 
@@ -546,8 +557,10 @@ private:
         if (outbound_.size() >= kMaxOutbound) {
             outboundDropped_.fetch_add(1, std::memory_order_relaxed);
             fatal_.store(true, std::memory_order_relaxed);
-            std::cerr << "[ctp-aeron] FATAL outbound queue full ("
-                      << kMaxOutbound << "); ordering process shutdown" << std::endl;
+            qf::log::critical("ctp.transport.outbound_queue_full", {
+                {"message", "outbound queue full; ordering process shutdown"},
+                {"max_outbound", kMaxOutbound},
+            });
             return;
         }
         std::vector<std::uint8_t> copy(static_cast<std::size_t>(length));
@@ -579,8 +592,8 @@ private:
                 // fail-stop so supervision can restart and reconcile snapshots.
                 outboundDropped_.fetch_add(1, std::memory_order_relaxed);
                 fatal_.store(true, std::memory_order_relaxed);
-                std::cerr << "[ctp-aeron] FATAL execution publication closed; "
-                             "ordering process shutdown" << std::endl;
+                qf::log::critical("ctp.transport.execution_publication_closed",
+                    {{"message", "execution publication closed; ordering process shutdown"}});
                 retry.push_back(std::move(item));
                 while (!pending.empty()) {
                     retry.push_back(std::move(pending.front()));
@@ -652,9 +665,18 @@ private:
             } else {
                 metrics_.increment(CounterId::LateReports);
             }
-            std::cerr << "[ctp-aeron] WARN suppressed order report clientOrderId="
-                      << report.clientOrderId << " status=" << report.status
-                      << " reason=" << suppression << "\n";
+            qf::log::warn("ctp.order.report_suppressed", {
+                {"message", "suppressed order report"},
+                {"client_order_id", report.clientOrderId},
+                {"request_id", report.requestId},
+                {"strategy_id", report.strategyKey},
+                {"account_id", boundAccount_},
+                {"instrument_id", report.instrumentId},
+                {"status", report.status},
+                {"filled_quantity", report.filledQty},
+                {"remaining_quantity", report.remainingQty},
+                {"reason", suppression},
+            });
             return;
         }
         alignas(64) char storage[65536];
@@ -764,7 +786,10 @@ private:
         if (!fileWriter_.submit([path, sequence] {
                 std::string error;
                 if (!atomicWriteFile(path, std::to_string(sequence), &error)) {
-                    std::cerr << "[ctp-aeron] order sequence write failed: " << error << "\n";
+                    qf::log::error("ctp.transport.order_sequence_write_failed",
+                        {{"message", "order sequence write failed"},
+                         {"path", path},
+                         {"error", error}});
                 }
             })) {
             sequenceDirty_.store(true, std::memory_order_relaxed);
@@ -844,8 +869,11 @@ private:
         const auto outbound = outboundDropped_.load(std::memory_order_relaxed);
         const auto marketData = mdDropped_.load(std::memory_order_relaxed);
         if (outbound > 0 || marketData > 0) {
-            std::cerr << "[aeron] dropped outbound=" << outbound
-                      << " marketData=" << marketData << "\n";
+            qf::log::warn("ctp.transport.dropped_frames", {
+                {"message", "outbound or market data dropped"},
+                {"outbound_dropped", outbound},
+                {"market_data_dropped", marketData},
+            });
         }
     }
 };

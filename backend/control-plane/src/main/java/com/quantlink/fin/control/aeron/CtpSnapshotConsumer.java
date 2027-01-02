@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.control.market.CtpSnapshotService;
 import com.quantlink.fin.sbe.CtpOrderSnapshotDecoder;
@@ -105,7 +107,7 @@ public class CtpSnapshotConsumer {
                         trim(decoder.tradingDay())));
             }
         } catch (RuntimeException ex) {
-            System.err.println("[ctp-snapshot] order: " + ex.getMessage());
+            log.warn("[ctp-snapshot] order: {}", ex.getMessage(), QuantLinkLog.event("fin.control.order.ctp_snapshot_consumer"));
         }
     }
 
@@ -126,7 +128,7 @@ public class CtpSnapshotConsumer {
                         decoder.price(), decoder.qty(), trim(decoder.tradingDay())));
             }
         } catch (RuntimeException ex) {
-            System.err.println("[ctp-snapshot] trade: " + ex.getMessage());
+            log.warn("[ctp-snapshot] trade: {}", ex.getMessage(), QuantLinkLog.event("fin.control.order.ctp_snapshot_consumer"));
         }
     }
 

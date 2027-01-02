@@ -1,5 +1,10 @@
 package com.quantlink.fin.runner.panel;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.runtime.panel.center.BandProfile;
 import com.quantlink.fin.runtime.panel.center.CenterBand;
 import com.quantlink.fin.runner.centre.CentreAdjustment;
@@ -63,6 +68,8 @@ import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
  * neither a slow publish nor a burst of quotes moves its minute.</p>
  */
 public final class OptionPanelEngine implements CentreAdjustments.Target {
+    private static final Logger log = LoggerFactory.getLogger(OptionPanelEngine.class);
+
     public static final String FEED_DISCONNECTED = "FEED_DISCONNECTED";
     public static final String REDIS_BOOTSTRAP_FAILED = "REDIS_BOOTSTRAP_FAILED";
     public static final String FUTURES_FEED_LOST = "FUTURES_FEED_LOST";
@@ -403,8 +410,7 @@ public final class OptionPanelEngine implements CentreAdjustments.Target {
         }
         CenterTrack.State state = centerStore.load(chain.spec.underlyingId());
         if (state != null && !chain.center.restore(state, this::ordinal)) {
-            System.out.println("[panel] centre of " + chain.spec.underlyingId()
-                + " not restored: its last update is outside the trading calendar; reseeding");
+            log.warn("[panel] centre of {} not restored: its last update is outside the trading calendar; reseeding", chain.spec.underlyingId(), QuantLinkLog.event("fin.runner.system.option_panel_engine"));
         }
         chain.centerSpreadRef = chain.center.spreadRef();
     }

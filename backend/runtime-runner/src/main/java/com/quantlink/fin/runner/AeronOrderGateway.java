@@ -1,5 +1,8 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.logging.OrderLog;
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,6 +28,7 @@ import io.aeron.Aeron;
 import io.aeron.Publication;
 import io.aeron.Subscription;
 import org.agrona.concurrent.UnsafeBuffer;
+import net.logstash.logback.argument.StructuredArgument;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -192,7 +196,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 throw new IllegalStateException("execution context unavailable and no cache: "
                     + ex.getMessage(), ex);
             }
-            log.warn("[order] execution context cache used; starting in close/cancel-only mode");
+            log.warn("[order] execution context cache used; starting in close/cancel-only mode", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
         String configuredAccount = config.get("accountId", "");
         this.accountId = configuredAccount.isBlank()
@@ -241,7 +245,7 @@ public final class AeronOrderGateway implements OrderGateway {
             try {
                 allocateClientOrderIdBlock();
             } catch (Exception ex) {
-                log.warn("[order] client id block unavailable; cached block required for offline orders");
+                log.warn("[order] client id block unavailable; cached block required for offline orders", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
             }
         }
 
@@ -275,12 +279,9 @@ public final class AeronOrderGateway implements OrderGateway {
             }
         }
         if (!riskLoaded) {
-            log.warn("[order] local risk snapshot unavailable; starting close/cancel-only");
+            log.warn("[order] local risk snapshot unavailable; starting close/cancel-only", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
-        log.info("[order] direct Aeron enabled account=" + accountId
-            + " order=" + orderChannel + ":" + orderStream
-            + " update=" + updateChannel + ":" + updateStream
-            + " trade=" + tradeChannel + ":" + tradeStream + " agent=" + agentId);
+        log.info("[order] direct Aeron enabled account={} order={}:{} update={}:{} trade={}:{} agent={}", accountId, orderChannel, orderStream, updateChannel, updateStream, tradeChannel, tradeStream, agentId, QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
     }
 
     /**
@@ -306,7 +307,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 fatalHandler.accept(ex);
                 return;
             } catch (RuntimeException ex) {
-                log.error("[order] execution listener failed on order update", ex);
+                log.error("[order] execution listener failed on order update", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"), ex);
             }
         }
     }
@@ -319,9 +320,27 @@ public final class AeronOrderGateway implements OrderGateway {
                 fatalHandler.accept(ex);
                 return;
             } catch (RuntimeException ex) {
-                log.error("[order] execution listener failed on trade", ex);
+                log.error("[order] execution listener failed on trade", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"), ex);
             }
         }
+    }
+
+    private StructuredArgument orderEvent(String event, LocalOrder order, Map<String, ?> extra) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("client_order_id", order.id());
+        fields.put("request_id", order.requestId() == null ? "" : order.requestId());
+        fields.put("account_id", accountId);
+        fields.put("strategy_id", strategyId == null ? "" : strategyId);
+        fields.put("instrument_id", order.instrumentId());
+        fields.put("status", order.status());
+        fields.put("side", order.side());
+        fields.put("offset", order.offset());
+        fields.put("price", order.price());
+        fields.put("quantity", order.qty());
+        fields.put("filled_quantity", order.filledQty());
+        fields.put("remaining_quantity", Math.max(0, order.qty() - order.filledQty()));
+        extra.forEach(fields::put);
+        return OrderLog.event(event, fields);
     }
 
     @Override
@@ -381,9 +400,13 @@ public final class AeronOrderGateway implements OrderGateway {
         if ("OPEN".equalsIgnoreCase(intent.offset())) {
             lastOpeningOrderAtMillis = System.currentTimeMillis();
         }
-        orders.put(clientOrderId, new LocalOrder(clientOrderId, intent.instrumentId(),
+        LocalOrder created = new LocalOrder(clientOrderId, intent.instrumentId(),
             intent.side() == Side.BUY ? "B" : "S", intent.offset(), intent.price(),
-            intent.qty(), 0, "NEW", requestId, System.currentTimeMillis()));
+            intent.qty(), 0, "NEW", requestId, System.currentTimeMillis());
+        orders.put(clientOrderId, created);
+        if (log.isDebugEnabled()) {
+            log.debug("order submitted", orderEvent("fin.runner.order.submitted", created, Map.of()));
+        }
         return clientOrderId;
     }
 
@@ -403,14 +426,19 @@ public final class AeronOrderGateway implements OrderGateway {
         long result = cancelPublication.offer(buffer, 0,
             encoder.encodedLength() + MessageHeaderEncoder.ENCODED_LENGTH);
         if (result < 0) {
-            log.error("[order] cancel publish failed id=" + clientOrderId
-                + " result=" + result);
+            log.error("[order] cancel publish failed id={} result={}", clientOrderId, result, QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
             return false;
         }
-        orders.computeIfPresent(clientOrderId, (id, current) ->
-            new LocalOrder(current.id(), current.instrumentId(), current.side(),
+        orders.computeIfPresent(clientOrderId, (id, current) -> {
+            LocalOrder requested = new LocalOrder(current.id(), current.instrumentId(), current.side(),
                 current.offset(), current.price(), current.qty(), current.filledQty(),
-                "CANCEL_REQUESTED", current.requestId(), current.createdAtMillis()));
+                "CANCEL_REQUESTED", current.requestId(), current.createdAtMillis());
+            if (log.isDebugEnabled()) {
+                log.debug("order cancel requested",
+                    orderEvent("fin.runner.order.cancel_requested", requested, Map.of()));
+            }
+            return requested;
+        });
         return true;
     }
 
@@ -700,7 +728,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 throw new IllegalStateException("instrument metadata unavailable and no cache: "
                     + ex.getMessage(), ex);
             }
-            log.warn("[order] instrument cache used: " + instrumentsCache);
+            log.warn("[order] instrument cache used: {}", instrumentsCache, QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
         for (Map<String, Object> row : rows) {
             String id = string(row.get("id"));
@@ -724,7 +752,7 @@ public final class AeronOrderGateway implements OrderGateway {
             writeCache(sessionsCache, rows);
         } catch (Exception ex) {
             rows = readList(sessionsCache);
-            log.warn("[order] session cache used: " + sessionsCache);
+            log.warn("[order] session cache used: {}", sessionsCache, QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
         for (Map<String, Object> row : rows) {
             String instrument = string(row.get("instrument_id"));
@@ -810,7 +838,7 @@ public final class AeronOrderGateway implements OrderGateway {
                     System.currentTimeMillis()));
             }
         } catch (Exception ex) {
-            log.error("[order] open-order seed failed", ex);
+            log.error("[order] open-order seed failed", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"), ex);
         }
     }
 
@@ -825,7 +853,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 Thread.currentThread().interrupt();
                 return;
             } catch (RuntimeException ex) {
-                log.error("[order] event poll failed", ex);
+                log.error("[order] event poll failed", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"), ex);
             }
         }
     }
@@ -839,15 +867,14 @@ public final class AeronOrderGateway implements OrderGateway {
         if (!orderPublication.isConnected()) {
             if (orderPublicationDisconnectedSince == 0) {
                 orderPublicationDisconnectedSince = System.currentTimeMillis();
-                log.error("[order] order publication disconnected; blocking OPEN");
+                log.error("[order] order publication disconnected; blocking OPEN", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
             }
             return;
         }
         if (orderPublicationDisconnectedSince > 0) {
             long outageMs = System.currentTimeMillis() - orderPublicationDisconnectedSince;
             orderPublicationDisconnectedSince = 0;
-            log.error("[order] order publication reconnected after " + outageMs
-                + "ms; cancelling local working orders");
+            log.error("[order] order publication reconnected after {}ms; cancelling local working orders", outageMs, QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
             for (LocalOrder order : new ArrayList<>(orders.values())) {
                 if (!isTerminal(order.status()) && !"CANCEL_REQUESTED".equals(order.status())) {
                     cancel(order.id());
@@ -863,7 +890,7 @@ public final class AeronOrderGateway implements OrderGateway {
         try {
             notifyOrderUpdate(VenueExecutionCodec.toOrderUpdateEnvelope(decoder));
         } catch (RuntimeException ex) {
-            log.warn("[order] invalid venue order-update envelope: " + ex.getMessage());
+            log.warn("[order] invalid venue order-update envelope: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
         long id = decoder.clientOrderId();
         LocalOrder current = orders.get(id);
@@ -888,6 +915,12 @@ public final class AeronOrderGateway implements OrderGateway {
         } else {
             orders.put(id, updated);
         }
+        if (log.isDebugEnabled()) {
+            Map<String, Object> extra = new LinkedHashMap<>();
+            extra.put("order_id", decoder.exchangeOrderId() == null ? "" : decoder.exchangeOrderId());
+            extra.put("reason", reason == null ? "" : reason);
+            log.debug("order update received", orderEvent("fin.runner.order.updated", updated, extra));
+        }
     }
 
     private void onTrade(org.agrona.DirectBuffer data, int offset, int length,
@@ -903,7 +936,7 @@ public final class AeronOrderGateway implements OrderGateway {
         try {
             notifyTrade(VenueExecutionCodec.toTradeEnvelope(trade));
         } catch (RuntimeException ex) {
-            log.warn("[order] invalid venue trade envelope: " + ex.getMessage());
+            log.warn("[order] invalid venue trade envelope: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
         LocalOrder order = orders.get(trade.clientOrderId());
         String strategyKey = trade.strategyKey() == null ? null : trade.strategyKey().trim();
@@ -921,11 +954,18 @@ public final class AeronOrderGateway implements OrderGateway {
         applyPosition(trade.instrumentId(), buy, qty, trade.price());
         tradedQtySinceSnapshot += qty;
         if (order != null) {
-            orders.computeIfPresent(order.id(), (id, current) -> new LocalOrder(
-                current.id(), current.instrumentId(), current.side(), current.offset(),
-                current.price(), current.qty(),
-                Math.min(current.qty(), current.filledQty() + qty),
-                current.status(), current.requestId(), current.createdAtMillis()));
+            LocalOrder filled = new LocalOrder(order.id(), order.instrumentId(), order.side(),
+                order.offset(), order.price(), order.qty(),
+                Math.min(order.qty(), order.filledQty() + qty),
+                order.status(), order.requestId(), order.createdAtMillis());
+            orders.put(order.id(), filled);
+            if (log.isDebugEnabled()) {
+                Map<String, Object> extra = new LinkedHashMap<>();
+                extra.put("trade_id", tradeId == null ? "" : tradeId);
+                extra.put("last_price", trade.price());
+                extra.put("last_quantity", qty);
+                log.debug("order trade received", orderEvent("fin.runner.order.filled", filled, extra));
+            }
         }
     }
 
@@ -966,8 +1006,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 indicatorGate.update(client.indicatorGate(strategyId), System.currentTimeMillis());
             } catch (Exception ex) {
                 // Keep the last verdict; it ages out after riskMaxAgeMillis and opens fail closed.
-                log.error("[risk] indicator gate refresh failed (fail-closed for opens once stale): "
-                    + ex.getMessage());
+                log.error("[risk] indicator gate refresh failed (fail-closed for opens once stale): {}", ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
             }
             try {
                 Map<String, Object> snapshot = client.riskSnapshot();
@@ -975,7 +1014,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 try {
                     publishRiskReport(snapshot);
                 } catch (Exception ex) {
-                    log.warn("[risk] report skipped: " + ex.getMessage());
+                    log.warn("[risk] report skipped: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
                 }
                 try {
                     ControlPlaneClient.DeploymentState state = client.deploymentState();
@@ -989,13 +1028,11 @@ public final class AeronOrderGateway implements OrderGateway {
                 checkpointSeenTrades();
                 lastRiskRefreshMs = System.currentTimeMillis();
                 if (!riskLoaded) {
-                    log.info("[risk] snapshot loaded: positions=" + positions.size()
-                        + " openOrders=" + risk.get("openOrders") + " pnl=" + risk.get("pnl"));
+                    log.info("[risk] snapshot loaded: positions={} openOrders={} pnl={}", positions.size(), risk.get("openOrders"), risk.get("pnl"), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
                 }
                 riskLoaded = true;
             } catch (Exception ex) {
-                log.error("[risk] snapshot refresh failed (fail-closed for opens): "
-                    + ex.getMessage());
+                log.error("[risk] snapshot refresh failed (fail-closed for opens): {}", ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
             }
             try {
                 Thread.sleep(riskRefreshMillis);
@@ -1098,9 +1135,7 @@ public final class AeronOrderGateway implements OrderGateway {
                     LocalPosition local = positions.get(entry.getKey());
                     int localNet = local == null ? 0 : local.netQty();
                     if (localNet != entry.getValue().netQty()) {
-                        log.warn("[risk] position drift instrument=" + entry.getKey()
-                            + " local=" + localNet + " snapshot=" + entry.getValue().netQty()
-                            + " (local book kept)");
+                        log.warn("[risk] position drift instrument={} local={} snapshot={} (local book kept)", entry.getKey(), localNet, entry.getValue().netQty(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
                     }
                 }
             }
@@ -1117,7 +1152,7 @@ public final class AeronOrderGateway implements OrderGateway {
             lastRiskRefreshMs = 0;
         }
         riskLoaded = true;
-        log.warn("[order] cached risk snapshot loaded; OPEN stays fail-closed until refresh");
+        log.warn("[order] cached risk snapshot loaded; OPEN stays fail-closed until refresh", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
     }
 
     private void reconcileOpenOrders() {
@@ -1137,12 +1172,11 @@ public final class AeronOrderGateway implements OrderGateway {
                     && !"CANCEL_REQUESTED".equals(order.status())
                     && now - order.createdAtMillis() > 10_000
                     && !active.contains(order.id())) {
-                    log.warn("[order] open-order drift clientOrderId=" + order.id()
-                        + " status=" + order.status() + " (local book kept)");
+                    log.warn("[order] open-order drift clientOrderId={} status={} (local book kept)", order.id(), order.status(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
                 }
             }
         } catch (Exception ex) {
-            log.error("[order] open-order reconcile failed", ex);
+            log.error("[order] open-order reconcile failed", QuantLinkLog.event("fin.runner.order.aeron_order_gateway"), ex);
         }
     }
 
@@ -1155,7 +1189,7 @@ public final class AeronOrderGateway implements OrderGateway {
             Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (Exception ex) {
-            log.warn("[order] cache write failed " + path + ": " + ex.getMessage());
+            log.warn("[order] cache write failed {}: {}", path, ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
     }
 
@@ -1203,7 +1237,7 @@ public final class AeronOrderGateway implements OrderGateway {
             idBlockSize = longValue(row.get("size"), 0);
             idBlockNext = longValue(row.get("next"), 0);
         } catch (Exception ex) {
-            log.warn("[order] client id block cache load failed: " + ex.getMessage());
+            log.warn("[order] client id block cache load failed: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
     }
 
@@ -1255,10 +1289,9 @@ public final class AeronOrderGateway implements OrderGateway {
             if (!Files.isRegularFile(tradeDedupFile)) return;
             Files.readAllLines(tradeDedupFile, StandardCharsets.UTF_8).stream()
                 .map(String::trim).filter(line -> !line.isBlank()).forEach(seenTrades::add);
-            System.out.println("[order] loaded " + seenTrades.size()
-                + " trade ids from " + tradeDedupFile);
+            log.info("[order] loaded {} trade ids from {}", seenTrades.size(), tradeDedupFile, QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         } catch (Exception ex) {
-            System.err.println("[order] trade dedup load failed: " + ex.getMessage());
+            log.error("[order] trade dedup load failed: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
     }
 
@@ -1279,7 +1312,7 @@ public final class AeronOrderGateway implements OrderGateway {
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             tradeDedupDirty = false;
         } catch (Exception ex) {
-            System.err.println("[order] trade dedup checkpoint failed: " + ex.getMessage());
+            log.error("[order] trade dedup checkpoint failed: {}", ex.getMessage(), QuantLinkLog.event("fin.runner.order.aeron_order_gateway"));
         }
     }
 

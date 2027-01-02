@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 
 /** Shutdown ordering shared by the Aeron consumers. */
@@ -32,7 +34,7 @@ final class AeronWorker {
     static boolean stop(Thread worker, long timeoutMs, Logger log, String component) {
         if (stop(worker, timeoutMs)) return true;
         log.warn("[{}] worker did not stop in {}ms; keeping Aeron resources open",
-            component, timeoutMs);
+            component, timeoutMs, QuantLinkLog.event("fin.control.transport.aeron_worker"));
         return false;
     }
 }

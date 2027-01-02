@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner.volrev;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.aeron.AeronVenueMarketDataPort;
@@ -146,7 +148,7 @@ public final class VolRevRunner {
             underlyings.add(spec.underlying());
             log.info("[volrev] chain {} mode={} expiry={} optionTick={} multipliers={}/{}", spec.underlying(),
                 chain.mode(), spec.optionExpiry(), spec.optionTick(), spec.optionMultiplier(),
-                spec.futuresMultiplier());
+                spec.futuresMultiplier(), QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
         }
         gateway = OrderGatewayFactory.create(config, client);
         if (!(gateway instanceof AeronOrderGateway aeronGateway)) {
@@ -206,7 +208,7 @@ public final class VolRevRunner {
         String centreDir = env("QF_CENTRE_AERON_DIR", config.aeronDir() == null ? "" : config.aeronDir());
         centres = new CentreSubscriber(centreDir, this::onCentreFrame, this::onInstantCurve);
         log.info("[volrev] centre frames from Aeron stream {} in {}", AeronStreams.CENTRE_FRAME,
-            centreDir.isBlank() ? "the default Aeron dir" : centreDir);
+            centreDir.isBlank() ? "the default Aeron dir" : centreDir, QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
         Thread centreThread = daemon("qf-volrev-centre", this::centreLoop);
         Thread stateThread = daemon("qf-volrev-state", this::stateLoop);
         Thread stressThread = daemon("qf-volrev-stress", this::stressLoop);
@@ -262,7 +264,7 @@ public final class VolRevRunner {
                 Thread.currentThread().interrupt();
                 running = false;
             } catch (RuntimeException ex) {
-                log.error("[volrev] strategy event failed", ex);
+                log.error("[volrev] strategy event failed", QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
             }
         }
         latestState.set(engine.snapshot());
@@ -274,7 +276,7 @@ public final class VolRevRunner {
             try {
                 if (centres.poll() == 0) sleep(CENTRE_POLL_MS);
             } catch (RuntimeException ex) {
-                log.error("[volrev] centre frame unreadable", ex);
+                log.error("[volrev] centre frame unreadable", QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
                 sleep(CENTRE_POLL_MS);
             }
         }
@@ -335,7 +337,7 @@ public final class VolRevRunner {
                 return;
             } catch (Exception ex) {
                 // once per outage: the control plane may be down for a while
-                if (!failing) log.error("[volrev] stress request failed; retrying", ex);
+                if (!failing) log.error("[volrev] stress request failed; retrying", QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
                 failing = true;
                 sleep(2_000);
             }
@@ -351,14 +353,14 @@ public final class VolRevRunner {
             try {
                 if (Files.exists(killFile)) {
                     // positions are kept: the kill switch only stops the process's decisions
-                    log.error("[volrev] local kill switch engaged: {}", killFile);
+                    log.error("[volrev] local kill switch engaged: {}", killFile, QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
                     running = false;
                     break;
                 }
                 if (aeronGateway.aeronClosed()) {
                     // no order, update or fill moves any more; the session task starts the strategy
                     // again, and the start reconciles its state file against the venue
-                    log.error("[volrev] the Aeron client is closed (the media driver stopped or timed it out): exiting");
+                    log.error("[volrev] the Aeron client is closed (the media driver stopped or timed it out): exiting", QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
                     System.exit(1);
                 }
                 if (reconcileAt > 0 && now >= reconcileAt) {
@@ -379,7 +381,7 @@ public final class VolRevRunner {
                 while ((alert = alerts.poll()) != null) sendAlert(alert);
                 writeState();
             } catch (Exception ex) {
-                log.error("[volrev] state refresh failed", ex);
+                log.error("[volrev] state refresh failed", QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
             }
             sleep(2_000);
         }
@@ -431,7 +433,7 @@ public final class VolRevRunner {
                 }
             });
         quoteFeed.start(contracts);
-        log.info("[volrev] quotes from the quote service {}: {} contracts of {}", url, contracts.size(), underlyings);
+        log.info("[volrev] quotes from the quote service {}: {} contracts of {}", url, contracts.size(), underlyings, QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
     }
 
     private void offerQuote(String id, OptionQuote quote) {
@@ -498,7 +500,7 @@ public final class VolRevRunner {
         if (!venue.equals(booked)) {
             reconcileBlocked = true;
             String message = "state file " + booked + " differs from the venue " + venue + "; new positions blocked";
-            log.error("[volrev] {}", message);
+            log.error("[volrev] {}", message, QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
             alerts.add(new String[] {"VOLREV_RECONCILE", "", message});
         }
     }
@@ -518,9 +520,9 @@ public final class VolRevRunner {
             loadedVersion = next.version();
             client.reportHotState(config.get("instanceId", "deploy-" + strategyId), strategyId, loadedVersion, "",
                 next.fingerprint(), "UP");
-            log.info("[volrev] hot-loaded version={}", loadedVersion);
+            log.info("[volrev] hot-loaded version={}", loadedVersion, QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
         } catch (Exception ex) {
-            log.error("[volrev] config reload failed; keeping version {}", loadedVersion, ex);
+            log.error("[volrev] config reload failed; keeping version {}", loadedVersion, QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
         }
     }
 
@@ -535,9 +537,9 @@ public final class VolRevRunner {
             if (next.revision() == fetchedControlRevision) return;
             fetchedControlRevision = next.revision();
             events.add(() -> engine.onLegControls(next));
-            log.info("[volrev] leg controls revision {} fetched: {}", next.revision(), next.byInstrument().keySet());
+            log.info("[volrev] leg controls revision {} fetched: {}", next.revision(), next.byInstrument().keySet(), QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
         } catch (Exception ex) {
-            log.error("[volrev] leg controls not fetched; keeping revision {}", fetchedControlRevision, ex);
+            log.error("[volrev] leg controls not fetched; keeping revision {}", fetchedControlRevision, QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
         }
     }
 
@@ -621,21 +623,21 @@ public final class VolRevRunner {
                 double s0 = settlement.preSettlement();
                 anchored.put(underlying, today);
                 events.add(() -> engine.onPoolAnchor(underlying, today, s0));
-                log.info("[volrev] {} pool anchor {} for {}", underlying, s0, today);
+                log.info("[volrev] {} pool anchor {} for {}", underlying, s0, today, QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
             } catch (Exception ex) {
-                log.error("[volrev] previous settlement of {} unavailable", underlying, ex);
+                log.error("[volrev] previous settlement of {} unavailable", underlying, QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
             }
         }
     }
 
     private void sendAlert(String[] alert) {
         String instrument = alert[1] == null || alert[1].isBlank() ? underlyings.get(0) : alert[1];
-        log.warn("[volrev] alert {} {} {}", alert[0], instrument, alert[2]);
+        log.warn("[volrev] alert {} {} {}", alert[0], instrument, alert[2], QuantLinkLog.event("fin.runner.system.vol_rev_runner"));
         try {
             client.alert(new OrderIntent(strategyId, instrument, Side.BUY, 0, 1, true, TimeInForce.DAY),
                 alert[0] + ": " + alert[2]);
         } catch (Exception ex) {
-            log.error("[volrev] alert not delivered: {} {}", alert[0], alert[2], ex);
+            log.error("[volrev] alert not delivered: {} {}", alert[0], alert[2], QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
         }
     }
 
@@ -653,7 +655,7 @@ public final class VolRevRunner {
             JSON.writeValue(tmp.toFile(), state);
             Files.move(tmp, stateFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (Exception ex) {
-            log.error("[volrev] state file not written", ex);
+            log.error("[volrev] state file not written", QuantLinkLog.event("fin.runner.system.vol_rev_runner"), ex);
         }
     }
 

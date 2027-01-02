@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -48,9 +50,9 @@ public class CloseSnapshotScheduler {
             var result = snapshots.capture(new CloseSnapshotService.Request(
                 tradingDay, sessionType, "AUTO:" + tradingDay + ":" + sessionType,
                 "AUTO_CLOSE", now, now));
-            log.info("[close-snapshot] session={} result={}", sessionType, result);
+            log.info("[close-snapshot] session={} result={}", sessionType, result, QuantLinkLog.event("fin.control.market_data.close_snapshot_scheduler"));
         } catch (RuntimeException ex) {
-            log.error("[close-snapshot] session=" + sessionType + " failed", ex);
+            log.error("[close-snapshot] session={} failed", sessionType, QuantLinkLog.event("fin.control.market_data.close_snapshot_scheduler"), ex);
         }
     }
 }

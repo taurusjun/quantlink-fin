@@ -1,5 +1,8 @@
 package com.quantlink.fin.sim;
 
+import com.quantlink.logging.QuantLinkLog;
+
+import com.quantlink.logging.LoggingContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,6 +27,7 @@ public final class SimExchangeAeronMain {
     }
 
     public static void main(String[] args) throws Exception {
+        LoggingContext.install("sim-exchange");
         String aeronDir = "";
         int orderStream = 2120;
         int cancelStream = 2121;
@@ -61,9 +65,7 @@ public final class SimExchangeAeronMain {
                  aeron, exchange, orderStream, cancelStream,
                  updateStream, tradeStream, snapshot, boundAccount,
                  boundAgentId, expectedFencingToken)) {
-            System.out.println("[sim-exchange] order=" + orderStream
-                + " cancel=" + cancelStream + " update=" + updateStream
-                + " trade=" + tradeStream);
+            log.info("[sim-exchange] order={} cancel={} update={} trade={}", orderStream, cancelStream, updateStream, tradeStream, QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_main"));
             while (!Thread.currentThread().isInterrupted()) {
                 gateway.poll(100);
             }
@@ -124,9 +126,9 @@ public final class SimExchangeAeronMain {
                     offset.isBlank() ? "OPEN" : offset);
                 exchange.seedOrder(request, remaining, filled, filled * price);
             }
-            System.out.println("[sim-exchange] seeded account/orders/positions from " + snapshot);
+            log.info("[sim-exchange] seeded account/orders/positions from {}", snapshot, QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_main"));
         } catch (Exception ex) {
-            log.error("[sim-exchange] snapshot seed failed", ex);
+            log.error("[sim-exchange] snapshot seed failed", QuantLinkLog.event("fin.sim.transport.sim_exchange_aeron_main"), ex);
         }
     }
 
