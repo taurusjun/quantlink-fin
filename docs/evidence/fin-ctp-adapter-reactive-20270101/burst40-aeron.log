@@ -1,0 +1,17 @@
+published=40 updates=40 elapsed_ms=0.580724 first20_ms=0.568972 all_ms=0.569844
+--- publisher ---
+--- adapter ---
+[ctp] config loaded: trader=tcp://127.0.0.1:34205 md=tcp://127.0.0.1:34213 broker=9999 investor=000001 production=0 authCode=*** appId=***
+[ctp] mode=simulation (non-trading hours)
+[ctp] login ok, state=3
+[ctp] MD disabled (--no-md)
+[ctp] read-only: no order sent (add --order to send)
+[ctp-aeron] connected dir=/tmp/qf-aeron-burst orderStream=2210 updateStream=2212 tradeStream=2213 accountStream=2007 positionStream=2006 orderSnapshotStream=2008 tradeSnapshotStream=2009 sessionStream=4100
+[ctp] streaming
+[ctp-aeron] account offer stream=2007 connected=0
+[ctp] startup queries ready
+[ctp-aeron] media driver error: MediaDriver has been shutdown
+[ctp] Aeron media driver unavailable; stopping adapter
+[ctp] account balance=1e+06 available=1e+06
+[ctp] metrics order_queue_to_ctp={count=40,avg_us=5.184,max_us=74.209,p99_upper_us=131.072} report_to_aeron={count=40,avg_us=15.193,max_us=35.557,p99_upper_us=65.536} trade_to_aeron={count=0,avg_us=0,max_us=0,p99_upper_us=0} tick_to_aeron={count=0,avg_us=0,max_us=0,p99_upper_us=0} query_roundtrip={count=4,avg_us=2.865,max_us=3.196,p99_upper_us=4.096} event_loop_wait={count=5603,avg_us=1062.44,max_us=5418.87,p99_upper_us=2097.15} event_process={count=44,avg_us=6.748,max_us=30.798,p99_upper_us=32.768} aeron_poll={count=5603,avg_us=5.59,max_us=251.343,p99_upper_us=32.768}
+[ctp] event_queue lowDropped=0 highRejected=0

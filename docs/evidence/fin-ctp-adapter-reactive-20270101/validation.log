@@ -1,0 +1,30 @@
+BUILD_OK
+Aeron C++ build OK: /root/tbtest/fin-ctp-adapter-work/.tools/bin
+built .tools/bin/qf-ctp-aeron
+built .tools/bin/qf-ctp-live
+ctp reactive tests OK
+ctp config/sim test OK
+sim exchange test OK
+[PASS] TC-T027-01 登录/订阅
+[PASS] TC-T027-02 限价成交
+[PASS] TC-T027-03 部分成交
+[PASS] TC-T027-04 FAK/FOK
+[PASS] TC-T027-05 撤单
+[PASS] TC-T027-06 异步延迟 (27ms)
+[PASS] TC-T027-07 拒单
+[PASS] TC-T027-08 断线重连
+[PASS] TC-T027-09 资金/持仓查询
+[PASS] TC-T027-10 固定 seed 可复现
+[PASS] TC-T027-11 5 档盘口扫单
+[PASS] TC-T027-12 u50 CSV 回放
+[PASS] TC-T027-13 SHFE 规则拒单
+[PASS] TC-T027-14 乘数/手续费
+[PASS] TC-T027-15 故障注入断线
+[PASS] TC-T027-16 期权撮合
+[PASS] TC-T027-17 队列成交概率
+[PASS] TC-T027-18 条件单触发
+[PASS] TC-T027-19 保证金计算
+[PASS] TC-T027-20 结算
+ACCEPTANCE PASSED: 20/20
+C++ SBE codec OK
+price sanitizer ok

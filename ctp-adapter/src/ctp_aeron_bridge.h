@@ -1,10 +1,13 @@
 #pragma once
 
+#include "ctp_order_semantics.h"
+#include "ctp_runtime.h"
 #include "ctp_session.h"
 
 #include <Aeron.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -17,6 +20,7 @@
 #include <mutex>
 #include <vector>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -52,6 +56,8 @@ static inline std::uint64_t epochNanos() {
 class CtpAeronBridge {
 public:
     CtpAeronBridge(const std::string& dir, CtpSession& session,
+                   EventQueue& eventQueue, LatencyMetrics& metrics,
+                   AsyncFileWriter& fileWriter,
                    int mdStream = 1001, int orderStream = 2001,
                    int updateStream = 2002, int tradeStream = 2003,
                    int cancelStream = 2004, std::string agentId = "",
@@ -71,7 +77,8 @@ public:
                    int sessionStream = 4100,
                    std::string sessionChannel = "aeron:ipc",
                    std::string orsId = "")
-        : session_(session), agentId_(std::move(agentId)),
+        : session_(session), eventQueue_(eventQueue), metrics_(metrics),
+          fileWriter_(fileWriter), agentId_(std::move(agentId)),
           boundAccount_(std::move(boundAccount)),
           venueId_(std::move(venueId)), environment_(std::move(environment)),
           publicationEpoch_(epochNanos()),
@@ -105,10 +112,47 @@ public:
             aeron_->addPublication(tradeSnapshotChannel, tradeSnapshotStream));
         sessionPub_ = findPublication(aeron_->addPublication(sessionChannel, sessionStream));
 
-        session_.setTickHandler([this](const Tick& tick) { publishTick(tick); });
-        session_.setReportHandler([this](const OrderReport& report) { publishOrder(report); });
-        session_.setTradeHandler([this](const TradeReport& trade) { publishTrade(trade); });
+        session_.setTickHandler([this](const Tick& tick) {
+            if (closing_.load(std::memory_order_acquire)) return;
+            const auto receivedAt = SteadyClock::now();
+            eventQueue_.pushLow([this, tick, receivedAt] {
+                if (closing_.load(std::memory_order_acquire)) return;
+                publishTick(tick);
+                metrics_.observeSince(MetricId::TickToAeron, receivedAt);
+            });
+        });
+        session_.setReportHandler([this](const OrderReport& report) {
+            if (closing_.load(std::memory_order_acquire)) return;
+            const auto receivedAt = SteadyClock::now();
+            if (!eventQueue_.pushHigh([this, report, receivedAt] {
+                    if (closing_.load(std::memory_order_acquire)) return;
+                    publishOrder(report);
+                    metrics_.observeSince(MetricId::ReportToAeron, receivedAt);
+                })) {
+                metrics_.increment(CounterId::HighRejected);
+                fatal_.store(true, std::memory_order_relaxed);
+                std::cerr << "[ctp-aeron] FATAL high-priority queue full; order report dropped clientOrderId="
+                          << report.clientOrderId << std::endl;
+            }
+        });
+        session_.setTradeHandler([this](const TradeReport& trade) {
+            if (closing_.load(std::memory_order_acquire)) return;
+            const auto receivedAt = SteadyClock::now();
+            if (!eventQueue_.pushHigh([this, trade, receivedAt] {
+                    if (closing_.load(std::memory_order_acquire)) return;
+                    publishTrade(trade);
+                    metrics_.observeSince(MetricId::TradeToAeron, receivedAt);
+                })) {
+                metrics_.increment(CounterId::HighRejected);
+                fatal_.store(true, std::memory_order_relaxed);
+                std::cerr << "[ctp-aeron] FATAL high-priority queue full; trade report dropped clientOrderId="
+                          << trade.clientOrderId << std::endl;
+            }
+        });
         std::cout << "[ctp-aeron] connected dir=" << dir
+                  << " orderStream=" << orderStream
+                  << " updateStream=" << updateStream
+                  << " tradeStream=" << tradeStream
                   << " accountStream=" << accountStream
                   << " positionStream=" << positionStream
                   << " orderSnapshotStream=" << orderSnapshotStream
@@ -239,10 +283,11 @@ public:
             std::memset(storage, 0, sizeof(storage));
             aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
             quantlink_fin_sbe::CtpTradeSnapshot message;
+            const auto tradeIdField = fixedField<32>(trade.tradeId);
             message.wrapAndApplyHeader(storage, 0, sizeof(storage))
                 .putAccountId(accountId)
                 .clientOrderId(trade.clientOrderId)
-                .putTradeId(trade.tradeId)
+                .putTradeId(tradeIdField.data())
                 .putInstrumentId(trade.instrumentId)
                 .putExchangeId(trade.exchangeId)
                 .side(trade.side == Side::BUY ? quantlink_fin_sbe::Side::BUY
@@ -256,31 +301,35 @@ public:
         alignas(64) char storage[512];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
+        const auto emptyTradeId = fixedField<32>("");
         quantlink_fin_sbe::CtpTradeSnapshot end;
         end.wrapAndApplyHeader(storage, 0, sizeof(storage))
             .putAccountId(accountId)
             .clientOrderId(0)
-            .putTradeId("")
+            .putTradeId(emptyTradeId.data())
             .timestamp(timestamp);
         offer(*tradeSnapshotPub_, buffer, end.encodedLength() + 8);
     }
 
-    void poll() {
+    int poll() {
         drainOutbound();
         publishSessionIfDue();
         flushSequenceIfDirty();
-        session_.flushOrderMetaIfDirty();
         reportDrops();
-        orderSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
-                              aeron::index_t length, const aeron::Header&) {
+        int processed = 0;
+        processed += orderSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
+                                           aeron::index_t length, const aeron::Header&) {
+            const auto started = SteadyClock::now();
             quantlink_fin_sbe::OrderRequestV2 request;
             request.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset,
                 buffer.capacity());
             handleOrderRequest(request);
+            metrics_.observeSince(MetricId::OrderQueueToCtp, started);
         }, 10);
 
-        cancelSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
-                                aeron::index_t length, const aeron::Header&) {
+        processed += cancelSub_->poll([this](aeron::AtomicBuffer& buffer, aeron::index_t offset,
+                                            aeron::index_t length, const aeron::Header&) {
+            const auto started = SteadyClock::now();
             quantlink_fin_sbe::CancelRequestV2 cancel;
             cancel.wrapAndApplyHeader(reinterpret_cast<char*>(buffer.buffer()), offset, buffer.capacity());
             const std::string cancelVenue = fixed(cancel.counterpartyId(), 32);
@@ -297,10 +346,13 @@ public:
                     : !boundAccount_.empty() && cancelAccount != boundAccount_ ? "ACCOUNT_NOT_BOUND"
                     : "STALE_FENCING_TOKEN";
                 publishOrder(rejected);
-                return;
+            } else {
+                session_.cancelOrder(cancel.clientOrderId());
             }
-            session_.cancelOrder(cancel.clientOrderId());
+            metrics_.observeSince(MetricId::OrderQueueToCtp, started);
         }, 10);
+        if (processed > 0) drainOutbound();
+        return processed;
     }
 
     template <typename Request>
@@ -450,6 +502,14 @@ private:
         return std::string(data, length);
     }
 
+    template <std::size_t N>
+    static std::array<char, N> fixedField(const std::string& value) {
+        std::array<char, N> out{};
+        const std::size_t length = std::min(value.size(), N - 1);
+        std::copy_n(value.data(), length, out.data());
+        return out;
+    }
+
     std::shared_ptr<aeron::Publication> findPublication(std::int64_t id) {
         std::shared_ptr<aeron::Publication> publication;
         while (!(publication = aeron_->findPublication(id))) {
@@ -497,15 +557,22 @@ private:
 
     void drainOutbound() {
         std::lock_guard<std::mutex> lock(outboundMutex_);
-        while (!outbound_.empty()) {
-            Outbound& item = outbound_.front();
-            aeron::AtomicBuffer buffer(item.bytes.data(), item.bytes.size());
-            const long result = item.publication->offer(buffer, 0,
-                static_cast<aeron::index_t>(item.bytes.size()));
-            if (result >= 0L) {
-                outbound_.pop_front();
+        std::deque<Outbound> pending;
+        pending.swap(outbound_);
+        std::deque<Outbound> retry;
+        std::set<aeron::Publication*> blocked;
+        while (!pending.empty()) {
+            Outbound item = std::move(pending.front());
+            pending.pop_front();
+            aeron::Publication* publication = item.publication;
+            if (blocked.count(publication) != 0) {
+                retry.push_back(std::move(item));
                 continue;
             }
+            aeron::AtomicBuffer buffer(item.bytes.data(), item.bytes.size());
+            const long result = publication->offer(buffer, 0,
+                static_cast<aeron::index_t>(item.bytes.size()));
+            if (result >= 0L) continue;
             if (result != aeron::BACK_PRESSURED && result != aeron::NOT_CONNECTED
                 && result != aeron::ADMIN_ACTION) {
                 // Publication closed. Do not silently discard execution state:
@@ -514,10 +581,18 @@ private:
                 fatal_.store(true, std::memory_order_relaxed);
                 std::cerr << "[ctp-aeron] FATAL execution publication closed; "
                              "ordering process shutdown" << std::endl;
+                retry.push_back(std::move(item));
+                while (!pending.empty()) {
+                    retry.push_back(std::move(pending.front()));
+                    pending.pop_front();
+                }
+                outbound_.swap(retry);
                 return;
             }
-            break;
+            blocked.insert(publication);
+            retry.push_back(std::move(item));
         }
+        outbound_.swap(retry);
     }
 
     void publishTick(const Tick& tick) {
@@ -567,8 +642,21 @@ private:
         }
     }
 
-    void publishOrder(const OrderReport& report) {
+    void publishOrder(const OrderReport& reportIn) {
         if (closing_.load(std::memory_order_acquire) || !updatePub_) return;
+        OrderReport report = reportIn;
+        std::string suppression;
+        if (!orderState_.apply(report, &suppression)) {
+            if (suppression.find("duplicate") != std::string::npos) {
+                metrics_.increment(CounterId::DuplicateReports);
+            } else {
+                metrics_.increment(CounterId::LateReports);
+            }
+            std::cerr << "[ctp-aeron] WARN suppressed order report clientOrderId="
+                      << report.clientOrderId << " status=" << report.status
+                      << " reason=" << suppression << "\n";
+            return;
+        }
         alignas(64) char storage[65536];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
@@ -607,12 +695,12 @@ private:
         alignas(64) char storage[65536];
         std::memset(storage, 0, sizeof(storage));
         aeron::AtomicBuffer buffer(reinterpret_cast<std::uint8_t*>(storage), sizeof(storage));
-        std::string tradeId = trade.tradeId.empty()
+        const std::string tradeId = trade.tradeId.empty()
             ? "CTP-" + std::to_string(trade.clientOrderId) : trade.tradeId;
-        if (tradeId.size() > 31) tradeId.resize(31);
+        const auto tradeIdField = fixedField<32>(tradeId);
         quantlink_fin_sbe::TradeV2 message;
         message.wrapAndApplyHeader(storage, 0, sizeof(storage))
-            .putTradeId(tradeId)
+            .putTradeId(tradeIdField.data())
             .clientOrderId(trade.clientOrderId)
             .putInstrumentId(trade.instrumentId)
             .side(trade.side == Side::BUY ? quantlink_fin_sbe::Side::BUY
@@ -672,14 +760,14 @@ private:
         }
         lastSequenceFlush_ = now;
         const std::uint64_t sequence = orderEventSequence_.load(std::memory_order_relaxed);
-        const std::string tmp = std::string(kOrderSequenceFile) + ".tmp";
-        std::ofstream out(tmp, std::ios::trunc);
-        if (out) {
-            out << sequence;
-            out.flush();
-            if (out.good()) {
-                std::rename(tmp.c_str(), kOrderSequenceFile);
-            }
+        const std::string path = kOrderSequenceFile;
+        if (!fileWriter_.submit([path, sequence] {
+                std::string error;
+                if (!atomicWriteFile(path, std::to_string(sequence), &error)) {
+                    std::cerr << "[ctp-aeron] order sequence write failed: " << error << "\n";
+                }
+            })) {
+            sequenceDirty_.store(true, std::memory_order_relaxed);
         }
     }
 
@@ -701,6 +789,10 @@ private:
     }
 
     CtpSession& session_;
+    EventQueue& eventQueue_;
+    LatencyMetrics& metrics_;
+    AsyncFileWriter& fileWriter_;
+    OrderStateTracker orderState_;
     std::atomic<bool> closing_{false};
     std::atomic<bool> fatal_{false};
     std::shared_ptr<aeron::Aeron> aeron_;

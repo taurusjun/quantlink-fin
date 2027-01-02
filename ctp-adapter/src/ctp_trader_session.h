@@ -3,6 +3,8 @@
 #ifdef QF_WITH_CTP
 
 #include "ctp_config.h"
+#include "ctp_order_semantics.h"
+#include "ctp_runtime.h"
 #include "ctp_session.h"
 #include "price_sanitize.h"
 
@@ -22,6 +24,7 @@
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -94,27 +97,33 @@ public:
         if (state_ != SessionState::READY) {
             return false;
         }
+        const auto now = std::chrono::steady_clock::now();
         if (mdReady_) {
-            const auto now = std::chrono::steady_clock::now();
-            // CTP MD fronts can keep the TCP session and subscription alive
-            // while silently stopping OnRtnDepthMarketData. During trading
-            // hours, rebuild the MD session if no tick arrived for 5s.
-            if (tradingTime() && lastMdTickAt_ != std::chrono::steady_clock::time_point{}
-                && now - lastMdTickAt_ > std::chrono::seconds(5)
-                && now - lastMdRebuildAt_ > std::chrono::seconds(10)) {
-                std::cerr << "[ctp] md tick silent for >5s; rebuilding MD session\n";
-                lastMdRebuildAt_ = now;
+            // Only pushed ticks refresh the silence deadline; fallback query
+            // responses are tracked separately and must not mask silence.
+            if (mdSilence_.shouldRebuild(now, std::chrono::seconds(5),
+                                         std::chrono::seconds(10), tradingTime())) {
+                std::cerr << "[ctp] md push tick silent for >5s; rebuilding MD session\n";
+                mdSilence_.onRebuild(now);
                 mdReady_ = false;
                 startMarketData(false);
             }
             return true;
         }
-        const auto now = std::chrono::steady_clock::now();
         if (md_ != nullptr && now - mdStartedAt_ < std::chrono::seconds(30)) {
             return true; // login/subscription still in flight
         }
         startMarketData(false);
         return md_ != nullptr;
+    }
+
+    TimePoint lastMdPushTime() const {
+        const auto ns = mdSilence_.lastPushNs();
+        return ns < 0 ? TimePoint{} : TimePoint(std::chrono::nanoseconds(ns));
+    }
+    TimePoint lastMdQueryResponseTime() const {
+        const auto ns = mdSilence_.lastQueryResponseNs();
+        return ns < 0 ? TimePoint{} : TimePoint(std::chrono::nanoseconds(ns));
     }
 
     bool startMarketData(bool wait) {
@@ -145,7 +154,7 @@ public:
         md_->RegisterFront(const_cast<char*>(config_.frontAddrMd.c_str()));
         md_->Init();
         mdStartedAt_ = std::chrono::steady_clock::now();
-        lastMdTickAt_ = mdStartedAt_;
+        mdSilence_.onSessionStart(mdStartedAt_);
 
         if (!wait) {
             return true;
@@ -162,6 +171,11 @@ public:
         report.requestId = request.requestId;
         report.strategyKey = request.strategyKey;
         report.instrumentId = request.instrumentId;
+        report.deploymentId = request.deploymentId;
+        report.deploymentGeneration = request.deploymentGeneration;
+        report.orderEpoch = request.orderEpoch;
+        report.routeId = request.routeId;
+        report.environment = request.environment;
         if (state_ != SessionState::READY || trader_ == nullptr) {
             report.status = "REJECTED";
             report.reason = "session not ready";
@@ -178,7 +192,7 @@ public:
             copy(field.ExchangeID, request.exchangeId);
         }
         copy(field.OrderRef, orderRef(request.clientOrderId));
-        OrderMeta meta;
+        CtpOrderMeta meta;
         meta.instrumentId = request.instrumentId;
         meta.exchangeId = request.exchangeId;
         meta.requestId = request.requestId;
@@ -188,7 +202,10 @@ public:
         meta.orderEpoch = request.orderEpoch;
         meta.routeId = request.routeId;
         meta.environment = request.environment;
-        orderMeta_[request.clientOrderId] = meta;
+        {
+            std::lock_guard<std::mutex> lock(orderMetaMutex_);
+            orderMeta_[request.clientOrderId] = meta;
+        }
         orderMetaDirty_.store(true, std::memory_order_relaxed);
         field.OrderPriceType = request.market ? THOST_FTDC_OPT_AnyPrice : THOST_FTDC_OPT_LimitPrice;
         field.Direction = request.side == Side::BUY ? THOST_FTDC_D_Buy : THOST_FTDC_D_Sell;
@@ -204,9 +221,10 @@ public:
         field.CombHedgeFlag[0] = THOST_FTDC_HF_Speculation;
         field.LimitPrice = request.market ? 0 : request.price;
         field.VolumeTotalOriginal = request.qty;
-        field.TimeCondition = THOST_FTDC_TC_GFD;
-        field.VolumeCondition = THOST_FTDC_VC_AV;
-        field.MinVolume = 1;
+        const OrderTifMapping tif = mapOrderTimeInForce(request.timeInForce, request.qty);
+        field.TimeCondition = tif.timeCondition;
+        field.VolumeCondition = tif.volumeCondition;
+        field.MinVolume = tif.minVolume;
         field.ContingentCondition = THOST_FTDC_CC_Immediately;
         field.ForceCloseReason = THOST_FTDC_FCC_NotForceClose;
         field.IsAutoSuspend = 0;
@@ -223,10 +241,18 @@ public:
     OrderReport cancelOrder(std::uint64_t clientOrderId) override {
         OrderReport report;
         report.clientOrderId = clientOrderId;
-        auto cancelMeta = orderMeta_.find(clientOrderId);
-        if (cancelMeta != orderMeta_.end()) {
-            report.requestId = cancelMeta->second.requestId;
-            report.strategyKey = cancelMeta->second.strategyKey;
+        CtpOrderMeta metaCopy;
+        bool hasMeta = false;
+        {
+            std::lock_guard<std::mutex> lock(orderMetaMutex_);
+            auto it = orderMeta_.find(clientOrderId);
+            if (it != orderMeta_.end()) {
+                metaCopy = it->second;
+                hasMeta = true;
+            }
+        }
+        if (hasMeta) {
+            applyOrderMeta(&metaCopy, report);
         }
         if (state_ != SessionState::READY || trader_ == nullptr) {
             report.status = "REJECTED";
@@ -239,15 +265,14 @@ public:
         copy(field.InvestorID, config_.investorId);
         copy(field.UserID, config_.investorId);
         copy(field.OrderRef, orderRef(clientOrderId));
-        auto meta = orderMeta_.find(clientOrderId);
-        if (meta != orderMeta_.end()) {
-            copy(field.InstrumentID, meta->second.instrumentId);
-            copy(field.ExchangeID, meta->second.exchangeId);
+        if (hasMeta) {
+            copy(field.InstrumentID, metaCopy.instrumentId);
+            copy(field.ExchangeID, metaCopy.exchangeId);
         }
-        field.FrontID = meta != orderMeta_.end() && meta->second.frontId > 0
-            ? meta->second.frontId : frontId_;
-        field.SessionID = meta != orderMeta_.end() && meta->second.sessionId > 0
-            ? meta->second.sessionId : sessionId_;
+        field.FrontID = hasMeta && metaCopy.frontId > 0
+            ? metaCopy.frontId : frontId_;
+        field.SessionID = hasMeta && metaCopy.sessionId > 0
+            ? metaCopy.sessionId : sessionId_;
         field.ActionFlag = THOST_FTDC_AF_Delete;
         field.RequestID = nextRequestId();
         const int rc = trader_->ReqOrderAction(&field, field.RequestID);
@@ -300,8 +325,13 @@ public:
         }
     }
 
-    void emitDepthTick(const CThostFtdcDepthMarketDataField* tick) {
-        lastMdTickAt_ = std::chrono::steady_clock::now();
+    void emitDepthTick(const CThostFtdcDepthMarketDataField* tick, bool fromPush) {
+        const auto receivedAt = SteadyClock::now();
+        if (fromPush) {
+            mdSilence_.onPush(receivedAt);
+        } else {
+            mdSilence_.onQueryResponse(receivedAt);
+        }
         if (tick == nullptr || !tickHandler_) return;
         Tick snapshot;
         snapshot.instrumentId = tick->InstrumentID;
@@ -498,6 +528,200 @@ public:
         return trades_;
     }
 
+    std::uint64_t queryAccountAsync(AccountQueryCallback callback) override {
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            if (callback) callback(false, AccountSnapshot{}, "session not ready");
+            return 0;
+        }
+        const int reqId = nextRequestId();
+        bool busy = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (hasPendingLocked(PendingKind::ACCOUNT)) {
+                busy = true;
+            } else {
+                PendingQuery pending;
+                pending.kind = PendingKind::ACCOUNT;
+                pending.accountCb = std::move(callback);
+                pendingQueries_.emplace(reqId, std::move(pending));
+                rememberAsyncRequestLocked(reqId);
+            }
+        }
+        if (busy) {
+            if (callback) callback(false, AccountSnapshot{}, "query already in flight");
+            return 0;
+        }
+        CThostFtdcQryTradingAccountField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        const int rc = trader_->ReqQryTradingAccount(&field, reqId);
+        if (rc != 0) {
+            PendingQuery pending;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto it = pendingQueries_.find(reqId);
+                if (it != pendingQueries_.end()) {
+                    pending = std::move(it->second);
+                    pendingQueries_.erase(it);
+                }
+            }
+            if (pending.accountCb) {
+                pending.accountCb(false, AccountSnapshot{},
+                    "ReqQryTradingAccount rc=" + std::to_string(rc));
+            }
+            return 0;
+        }
+        return static_cast<std::uint64_t>(reqId);
+    }
+
+    std::uint64_t queryPositionsAsync(PositionsQueryCallback callback) override {
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            if (callback) callback(false, {}, "session not ready");
+            return 0;
+        }
+        const int reqId = nextRequestId();
+        bool busy = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (hasPendingLocked(PendingKind::POSITIONS)) {
+                busy = true;
+            } else {
+                PendingQuery pending;
+                pending.kind = PendingKind::POSITIONS;
+                pending.positionsCb = std::move(callback);
+                pendingQueries_.emplace(reqId, std::move(pending));
+                rememberAsyncRequestLocked(reqId);
+            }
+        }
+        if (busy) {
+            if (callback) callback(false, {}, "query already in flight");
+            return 0;
+        }
+        CThostFtdcQryInvestorPositionField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        const int rc = trader_->ReqQryInvestorPosition(&field, reqId);
+        if (rc != 0) {
+            PendingQuery pending;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto it = pendingQueries_.find(reqId);
+                if (it != pendingQueries_.end()) {
+                    pending = std::move(it->second);
+                    pendingQueries_.erase(it);
+                }
+            }
+            if (pending.positionsCb) {
+                pending.positionsCb(false, {},
+                    "ReqQryInvestorPosition rc=" + std::to_string(rc));
+            }
+            return 0;
+        }
+        return static_cast<std::uint64_t>(reqId);
+    }
+
+    std::uint64_t queryOrdersAsync(OrdersQueryCallback callback) override {
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            if (callback) callback(false, {}, "session not ready");
+            return 0;
+        }
+        const int reqId = nextRequestId();
+        bool busy = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (hasPendingLocked(PendingKind::ORDERS)) {
+                busy = true;
+            } else {
+                PendingQuery pending;
+                pending.kind = PendingKind::ORDERS;
+                pending.ordersCb = std::move(callback);
+                pendingQueries_.emplace(reqId, std::move(pending));
+                rememberAsyncRequestLocked(reqId);
+            }
+        }
+        if (busy) {
+            if (callback) callback(false, {}, "query already in flight");
+            return 0;
+        }
+        CThostFtdcQryOrderField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        const int rc = trader_->ReqQryOrder(&field, reqId);
+        if (rc != 0) {
+            PendingQuery pending;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto it = pendingQueries_.find(reqId);
+                if (it != pendingQueries_.end()) {
+                    pending = std::move(it->second);
+                    pendingQueries_.erase(it);
+                }
+            }
+            if (pending.ordersCb) {
+                pending.ordersCb(false, {},
+                    "ReqQryOrder rc=" + std::to_string(rc));
+            }
+            return 0;
+        }
+        return static_cast<std::uint64_t>(reqId);
+    }
+
+    std::uint64_t queryTradesAsync(TradesQueryCallback callback) override {
+        if (state_ != SessionState::READY || trader_ == nullptr) {
+            if (callback) callback(false, {}, "session not ready");
+            return 0;
+        }
+        const int reqId = nextRequestId();
+        bool busy = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (hasPendingLocked(PendingKind::TRADES)) {
+                busy = true;
+            } else {
+                PendingQuery pending;
+                pending.kind = PendingKind::TRADES;
+                pending.tradesCb = std::move(callback);
+                pendingQueries_.emplace(reqId, std::move(pending));
+                rememberAsyncRequestLocked(reqId);
+            }
+        }
+        if (busy) {
+            if (callback) callback(false, {}, "query already in flight");
+            return 0;
+        }
+        CThostFtdcQryTradeField field;
+        std::memset(&field, 0, sizeof(field));
+        copy(field.BrokerID, config_.brokerId);
+        copy(field.InvestorID, config_.investorId);
+        const int rc = trader_->ReqQryTrade(&field, reqId);
+        if (rc != 0) {
+            PendingQuery pending;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto it = pendingQueries_.find(reqId);
+                if (it != pendingQueries_.end()) {
+                    pending = std::move(it->second);
+                    pendingQueries_.erase(it);
+                }
+            }
+            if (pending.tradesCb) {
+                pending.tradesCb(false, {},
+                    "ReqQryTrade rc=" + std::to_string(rc));
+            }
+            return 0;
+        }
+        return static_cast<std::uint64_t>(reqId);
+    }
+
+    void cancelQuery(std::uint64_t queryId) override {
+        if (queryId == 0 || queryId > 0x7fffffffULL) return;
+        std::lock_guard<std::mutex> lock(mutex_);
+        pendingQueries_.erase(static_cast<int>(queryId));
+    }
+
     SessionState state() const override {
         return state_.load();
     }
@@ -546,15 +770,7 @@ public:
 
 private:
     static std::string orderStatusText(char status) {
-        switch (status) {
-            case '0': return "FILLED";
-            case '1': return "PARTIAL";
-            case '2': return "PARTIAL";
-            case '3': return "OPEN";
-            case '4': return "CANCELED";
-            case '5': return "CANCELED";
-            default: return "NEW";
-        }
+        return orderStatusToReportStatus(status);
     }
 
     class TraderSpi final : public CThostFtdcTraderSpi {
@@ -653,19 +869,32 @@ private:
                 std::cerr << "[ctp] rsp error request=" << requestId
                           << " id=" << info->ErrorID << " " << info->ErrorMsg << "\n";
             }
+            const std::string error = info == nullptr ? "rsp error"
+                : std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
+            owner_.failPendingQuery(requestId, error);
         }
 
-        void fillMeta(OrderReport& report) {
+        bool fillMeta(OrderReport& report) {
+            std::lock_guard<std::mutex> lock(owner_.orderMetaMutex_);
             auto meta = owner_.orderMeta_.find(report.clientOrderId);
-            if (meta != owner_.orderMeta_.end()) {
-                report.requestId = meta->second.requestId;
-                report.strategyKey = meta->second.strategyKey;
-                report.deploymentId = meta->second.deploymentId;
-                report.deploymentGeneration = meta->second.deploymentGeneration;
-                report.orderEpoch = meta->second.orderEpoch;
-                report.routeId = meta->second.routeId;
-                report.environment = meta->second.environment;
+            if (meta == owner_.orderMeta_.end()) {
+                return false;
             }
+            return applyOrderMeta(&meta->second, report);
+        }
+
+        bool fillTradeMeta(TradeReport& report) {
+            std::lock_guard<std::mutex> lock(owner_.orderMetaMutex_);
+            auto meta = owner_.orderMeta_.find(report.clientOrderId);
+            if (meta == owner_.orderMeta_.end()) {
+                return false;
+            }
+            return applyOrderMeta(&meta->second, report);
+        }
+
+        static void warnUnknownMeta(const char* kind, std::uint64_t clientOrderId) {
+            std::cerr << "[ctp] WARN unknown order meta kind=" << kind
+                      << " clientOrderId=" << clientOrderId << "\n";
         }
 
         void OnRspOrderInsert(CThostFtdcInputOrderField* input, CThostFtdcRspInfoField* info,
@@ -678,7 +907,7 @@ private:
                     report.instrumentId = input->InstrumentID;
                     report.status = "REJECTED";
                     report.reason = std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
-                    fillMeta(report);
+                    if (!fillMeta(report)) warnUnknownMeta("rsp_order_insert", report.clientOrderId);
                     owner_.orderHandler_(report);
                 }
             }
@@ -703,7 +932,7 @@ private:
             report.status = "REJECTED";
             report.reason = info == nullptr ? "exchange rejected"
                 : std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
-            fillMeta(report);
+            if (!fillMeta(report)) warnUnknownMeta("err_rtn_order_insert", report.clientOrderId);
             owner_.orderHandler_(report);
         }
 
@@ -717,7 +946,7 @@ private:
                     report.instrumentId = input->InstrumentID;
                     report.status = "CANCEL_FAILED";
                     report.reason = std::to_string(info->ErrorID) + ":" + info->ErrorMsg;
-                    fillMeta(report);
+                    if (!fillMeta(report)) warnUnknownMeta("rsp_order_action", report.clientOrderId);
                     owner_.orderHandler_(report);
                 }
             }
@@ -727,29 +956,16 @@ private:
             if (order == nullptr) {
                 return;
             }
-            std::cout << "[ctp] order update ref=" << order->OrderRef
-                      << " status=" << order->OrderStatus
-                      << " traded=" << order->VolumeTraded
-                      << "/" << order->VolumeTotal
-                      << " sys=" << order->OrderSysID << "\n";
             if (owner_.orderHandler_) {
                 OrderReport report;
                 report.clientOrderId = std::strtoull(order->OrderRef, nullptr, 10);
                 report.instrumentId = order->InstrumentID;
                 report.orderSysId = order->OrderSysID;
                 report.filledQty = order->VolumeTraded;
-                report.remainingQty = std::max(0, order->VolumeTotal - order->VolumeTraded);
+                report.remainingQty = remainingQtyFromVolumeTotal(order->VolumeTotal);
                 report.avgPrice = order->LimitPrice;
-                fillMeta(report);
-                switch (order->OrderStatus) {
-                    case '0': report.status = "FILLED"; break;
-                    case '1': report.status = "PARTIAL"; break;
-                    case '2': report.status = "PARTIAL"; break;
-                    case '3': report.status = "OPEN"; break;
-                    case '4': report.status = "CANCELED"; break;
-                    case '5': report.status = "CANCELED"; break;
-                    default: report.status = "NEW"; break;
-                }
+                report.status = orderStatusToReportStatus(order->OrderStatus);
+                if (!fillMeta(report)) warnUnknownMeta("rtn_order", report.clientOrderId);
                 owner_.orderHandler_(report);
             }
         }
@@ -762,112 +978,230 @@ private:
                 TradeReport report;
                 report.clientOrderId = std::strtoull(trade->OrderRef, nullptr, 10);
                 report.instrumentId = trade->InstrumentID;
-                report.tradeId = trade->TradeID;
+                report.tradeId = normalizeTradeId(owner_.config_.investorId,
+                    trade->TradingDay, trade->TradeID);
                 report.side = trade->Direction == THOST_FTDC_D_Buy ? Side::BUY : Side::SELL;
                 report.price = trade->Price;
                 report.qty = trade->Volume;
                 report.timestampNanos = liveTradeNanos(trade->TradeTime);
-                auto meta = owner_.orderMeta_.find(report.clientOrderId);
-                if (meta != owner_.orderMeta_.end()) {
-                    report.requestId = meta->second.requestId;
-                    report.strategyKey = meta->second.strategyKey;
-                    report.deploymentId = meta->second.deploymentId;
-                    report.deploymentGeneration = meta->second.deploymentGeneration;
-                    report.orderEpoch = meta->second.orderEpoch;
-                    report.routeId = meta->second.routeId;
-                    report.environment = meta->second.environment;
-                }
+                if (!fillTradeMeta(report)) warnUnknownMeta("rtn_trade", report.clientOrderId);
                 owner_.tradeHandler_(report);
             }
         }
 
         void OnRspQryOrder(CThostFtdcOrderField* order, CThostFtdcRspInfoField* info,
-                           int, bool isLast) override {
-            if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] order query failed: " << info->ErrorID << " "
-                          << info->ErrorMsg << "\n";
-            } else if (order != nullptr) {
+                           int requestId, bool isLast) override {
+            const bool hasError = info != nullptr && info->ErrorID != 0;
+            const std::string errorText = hasError
+                ? std::to_string(info->ErrorID) + ":" + info->ErrorMsg : "";
+            if (hasError) {
+                std::cerr << "[ctp] order query failed: " << errorText << "\n";
+            }
+            OrderSnapshot snapshot;
+            bool hasSnapshot = false;
+            if (!hasError && order != nullptr) {
                 const std::uint64_t clientOrderId =
                     std::strtoull(order->OrderRef, nullptr, 10);
-                auto& meta = owner_.orderMeta_[clientOrderId];
-                if (meta.instrumentId.empty()) meta.instrumentId = order->InstrumentID;
-                if (meta.exchangeId.empty()) meta.exchangeId = order->ExchangeID;
-                if (order->FrontID > 0) meta.frontId = order->FrontID;
-                if (order->SessionID > 0) meta.sessionId = order->SessionID;
-                OrderSnapshot snapshot;
+                {
+                    std::lock_guard<std::mutex> metaLock(owner_.orderMetaMutex_);
+                    auto& meta = owner_.orderMeta_[clientOrderId];
+                    bool changed = false;
+                    if (meta.instrumentId.empty()) {
+                        meta.instrumentId = order->InstrumentID;
+                        changed = true;
+                    }
+                    if (meta.exchangeId.empty()) {
+                        meta.exchangeId = order->ExchangeID;
+                        changed = true;
+                    }
+                    if (order->FrontID > 0 && meta.frontId != order->FrontID) {
+                        meta.frontId = order->FrontID;
+                        changed = true;
+                    }
+                    if (order->SessionID > 0 && meta.sessionId != order->SessionID) {
+                        meta.sessionId = order->SessionID;
+                        changed = true;
+                    }
+                    if (changed) {
+                        owner_.orderMetaDirty_.store(true, std::memory_order_relaxed);
+                    }
+                }
                 snapshot.clientOrderId = clientOrderId;
                 snapshot.instrumentId = order->InstrumentID;
                 snapshot.exchangeId = order->ExchangeID;
                 snapshot.orderSysId = order->OrderSysID;
-                snapshot.status = orderStatusText(order->OrderStatus);
+                snapshot.status = orderStatusToReportStatus(order->OrderStatus);
                 snapshot.price = order->LimitPrice;
-                snapshot.qty = order->VolumeTotal;
+                snapshot.qty = originalQtyFromVolumeTotalOriginal(order->VolumeTotalOriginal);
                 snapshot.filledQty = order->VolumeTraded;
-                snapshot.remainingQty = std::max(0, order->VolumeTotal - order->VolumeTraded);
+                snapshot.remainingQty = remainingQtyFromVolumeTotal(order->VolumeTotal);
                 snapshot.tradingDay = order->TradingDay;
-                std::lock_guard<std::mutex> lock(owner_.mutex_);
-                owner_.orders_.push_back(std::move(snapshot));
-                // requestId/strategyKey remain from the persisted file when
-                // present. The control plane can also attribute by
-                // clientOrderId for orders that predate this adapter process.
+                hasSnapshot = true;
             }
-            if (isLast) {
-                owner_.saveOrderMeta();
-                {
-                    std::lock_guard<std::mutex> lock(owner_.mutex_);
-                    owner_.ordersReady_ = true;
+            PendingQuery completed;
+            bool deliver = false;
+            bool legacy = false;
+            {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                const bool wasAsync = owner_.wasAsyncRequestLocked(requestId);
+                auto it = owner_.pendingQueries_.find(requestId);
+                if (it != owner_.pendingQueries_.end()
+                    && it->second.kind == PendingKind::ORDERS) {
+                    if (hasError) {
+                        completed = std::move(it->second);
+                        completed.failed = true;
+                        completed.error = errorText;
+                        owner_.pendingQueries_.erase(it);
+                        deliver = true;
+                    } else {
+                        if (hasSnapshot) it->second.orders.push_back(std::move(snapshot));
+                        if (isLast) {
+                            completed = std::move(it->second);
+                            owner_.pendingQueries_.erase(it);
+                            deliver = true;
+                        }
+                    }
+                } else if (wasAsync) {
+                    std::cerr << "[ctp] WARN late/duplicate order query response requestId="
+                              << requestId << "\n";
+                } else {
+                    legacy = true;
+                    if (!hasError && hasSnapshot) {
+                        owner_.orders_.push_back(std::move(snapshot));
+                    }
+                    if (isLast) {
+                        owner_.ordersReady_ = true;
+                    }
                 }
+            }
+            if (deliver) owner_.deliverPending(std::move(completed));
+            if (legacy && isLast) {
                 owner_.cv_.notify_all();
-                std::cout << "[ctp] order meta recovered count="
-                          << owner_.orderMeta_.size() << "\n";
+                std::size_t recovered = 0;
+                {
+                    std::lock_guard<std::mutex> metaLock(owner_.orderMetaMutex_);
+                    recovered = owner_.orderMeta_.size();
+                }
+                std::cout << "[ctp] order meta recovered count=" << recovered << "\n";
             }
         }
 
         void OnRspQryTrade(CThostFtdcTradeField* trade, CThostFtdcRspInfoField* info,
-                           int, bool isLast) override {
-            if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] trade query failed: " << info->ErrorID << " "
-                          << info->ErrorMsg << "\n";
-            } else if (trade != nullptr) {
-                TradeSnapshot snapshot;
+                           int requestId, bool isLast) override {
+            const bool hasError = info != nullptr && info->ErrorID != 0;
+            const std::string errorText = hasError
+                ? std::to_string(info->ErrorID) + ":" + info->ErrorMsg : "";
+            if (hasError) {
+                std::cerr << "[ctp] trade query failed: " << errorText << "\n";
+            }
+            TradeSnapshot snapshot;
+            bool hasSnapshot = false;
+            if (!hasError && trade != nullptr) {
                 snapshot.clientOrderId = std::strtoull(trade->OrderRef, nullptr, 10);
-                snapshot.tradeId = trade->TradeID;
+                snapshot.tradeId = normalizeTradeId(owner_.config_.investorId,
+                    trade->TradingDay, trade->TradeID);
                 snapshot.instrumentId = trade->InstrumentID;
                 snapshot.exchangeId = trade->ExchangeID;
                 snapshot.side = trade->Direction == THOST_FTDC_D_Buy ? Side::BUY : Side::SELL;
                 snapshot.price = trade->Price;
                 snapshot.qty = trade->Volume;
                 snapshot.tradingDay = trade->TradingDay;
-                std::lock_guard<std::mutex> lock(owner_.mutex_);
-                owner_.trades_.push_back(std::move(snapshot));
+                hasSnapshot = true;
             }
-            if (isLast) {
+            PendingQuery completed;
+            bool deliver = false;
+            bool legacyIsLast = false;
+            {
                 std::lock_guard<std::mutex> lock(owner_.mutex_);
-                owner_.tradesReady_ = true;
-                owner_.cv_.notify_all();
+                const bool wasAsync = owner_.wasAsyncRequestLocked(requestId);
+                auto it = owner_.pendingQueries_.find(requestId);
+                if (it != owner_.pendingQueries_.end()
+                    && it->second.kind == PendingKind::TRADES) {
+                    if (hasError) {
+                        completed = std::move(it->second);
+                        completed.failed = true;
+                        completed.error = errorText;
+                        owner_.pendingQueries_.erase(it);
+                        deliver = true;
+                    } else {
+                        if (hasSnapshot) it->second.trades.push_back(std::move(snapshot));
+                        if (isLast) {
+                            completed = std::move(it->second);
+                            owner_.pendingQueries_.erase(it);
+                            deliver = true;
+                        }
+                    }
+                } else if (wasAsync) {
+                    std::cerr << "[ctp] WARN late/duplicate trade query response requestId="
+                              << requestId << "\n";
+                } else {
+                    if (!hasError && hasSnapshot) {
+                        owner_.trades_.push_back(std::move(snapshot));
+                    }
+                    if (isLast) {
+                        owner_.tradesReady_ = true;
+                        legacyIsLast = true;
+                    }
+                }
             }
+            if (deliver) owner_.deliverPending(std::move(completed));
+            if (legacyIsLast) owner_.cv_.notify_all();
         }
 
         void OnRspQryTradingAccount(CThostFtdcTradingAccountField* account,
-                                    CThostFtdcRspInfoField* info, int, bool isLast) override {
-            if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] account query failed: " << info->ErrorID << "\n";
-            } else if (account != nullptr) {
-                std::lock_guard<std::mutex> lock(owner_.mutex_);
-                owner_.account_ = AccountSnapshot{
+                                    CThostFtdcRspInfoField* info, int requestId,
+                                    bool isLast) override {
+            const bool hasError = info != nullptr && info->ErrorID != 0;
+            const std::string errorText = hasError
+                ? std::to_string(info->ErrorID) + ":" + info->ErrorMsg : "";
+            if (hasError) {
+                std::cerr << "[ctp] account query failed: " << errorText << "\n";
+            }
+            AccountSnapshot snapshot;
+            bool hasSnapshot = false;
+            if (!hasError && account != nullptr) {
+                snapshot = AccountSnapshot{
                     owner_.config_.investorId,
                     account->Balance,
                     account->Available,
                     account->CurrMargin,
                     account->Commission,
                     account->Deposit,
-                    account->Withdraw
-                };
-                owner_.accountReady_ = true;
+                    account->Withdraw};
+                hasSnapshot = true;
             }
-            if (isLast) {
-                owner_.cv_.notify_all();
+            PendingQuery completed;
+            bool deliver = false;
+            {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                const bool wasAsync = owner_.wasAsyncRequestLocked(requestId);
+                auto it = owner_.pendingQueries_.find(requestId);
+                if (it != owner_.pendingQueries_.end()
+                    && it->second.kind == PendingKind::ACCOUNT) {
+                    if (hasError) {
+                        completed = std::move(it->second);
+                        completed.failed = true;
+                        completed.error = errorText;
+                        owner_.pendingQueries_.erase(it);
+                        deliver = true;
+                    } else {
+                        if (hasSnapshot) it->second.account = snapshot;
+                        if (isLast) {
+                            completed = std::move(it->second);
+                            owner_.pendingQueries_.erase(it);
+                            deliver = true;
+                        }
+                    }
+                } else if (wasAsync) {
+                    std::cerr << "[ctp] WARN late/duplicate account query response requestId="
+                              << requestId << "\n";
+                } else if (hasSnapshot) {
+                    owner_.account_ = snapshot;
+                    owner_.accountReady_ = true;
+                }
             }
+            if (deliver) owner_.deliverPending(std::move(completed));
+            if (isLast) owner_.cv_.notify_all();
         }
 
         void OnRspQryDepthMarketData(CThostFtdcDepthMarketDataField* tick,
@@ -877,7 +1211,7 @@ private:
                           << " " << info->ErrorMsg << "\n";
                 return;
             }
-            owner_.emitDepthTick(tick);
+            owner_.emitDepthTick(tick, false);
         }
 
         void OnRspQryInstrumentCommissionRate(CThostFtdcInstrumentCommissionRateField* rate,
@@ -922,15 +1256,22 @@ private:
         }
 
         void OnRspQryInvestorPosition(CThostFtdcInvestorPositionField* position,
-                                      CThostFtdcRspInfoField* info, int, bool isLast) override {
-            if (info != nullptr && info->ErrorID != 0) {
-                std::cerr << "[ctp] position query failed: " << info->ErrorID << "\n";
-            } else if (position != nullptr && position->Position > 0) {
-                std::lock_guard<std::mutex> lock(owner_.mutex_);
-                PositionSnapshot snapshot;
+                                      CThostFtdcRspInfoField* info, int requestId,
+                                      bool isLast) override {
+            const bool hasError = info != nullptr && info->ErrorID != 0;
+            const std::string errorText = hasError
+                ? std::to_string(info->ErrorID) + ":" + info->ErrorMsg : "";
+            if (hasError) {
+                std::cerr << "[ctp] position query failed: " << errorText << "\n";
+            }
+            PositionSnapshot snapshot;
+            bool hasSnapshot = false;
+            if (!hasError && position != nullptr && position->Position > 0) {
                 snapshot.instrumentId = position->InstrumentID;
-                snapshot.longQty = position->PosiDirection == THOST_FTDC_PD_Long ? position->Position : 0;
-                snapshot.shortQty = position->PosiDirection == THOST_FTDC_PD_Short ? position->Position : 0;
+                snapshot.longQty = position->PosiDirection == THOST_FTDC_PD_Long
+                    ? position->Position : 0;
+                snapshot.shortQty = position->PosiDirection == THOST_FTDC_PD_Short
+                    ? position->Position : 0;
                 double multiplier = 1.0;
                 auto found = owner_.multipliers_.find(position->InstrumentID);
                 if (found != owner_.multipliers_.end()) multiplier = found->second;
@@ -941,18 +1282,55 @@ private:
                 } else {
                     snapshot.shortAvgPrice = snapshot.avgPrice;
                 }
-                snapshot.todayLong = position->PosiDirection == THOST_FTDC_PD_Long ? position->TodayPosition : 0;
-                snapshot.todayShort = position->PosiDirection == THOST_FTDC_PD_Short ? position->TodayPosition : 0;
-                snapshot.yesterdayLong = position->PosiDirection == THOST_FTDC_PD_Long ? position->YdPosition : 0;
-                snapshot.yesterdayShort = position->PosiDirection == THOST_FTDC_PD_Short ? position->YdPosition : 0;
+                snapshot.todayLong = position->PosiDirection == THOST_FTDC_PD_Long
+                    ? position->TodayPosition : 0;
+                snapshot.todayShort = position->PosiDirection == THOST_FTDC_PD_Short
+                    ? position->TodayPosition : 0;
+                snapshot.yesterdayLong = position->PosiDirection == THOST_FTDC_PD_Long
+                    ? position->YdPosition : 0;
+                snapshot.yesterdayShort = position->PosiDirection == THOST_FTDC_PD_Short
+                    ? position->YdPosition : 0;
                 snapshot.settlementPrice = position->SettlementPrice;
-                owner_.positions_.push_back(snapshot);
+                hasSnapshot = true;
             }
-            if (isLast) {
+            PendingQuery completed;
+            bool deliver = false;
+            bool legacyIsLast = false;
+            {
                 std::lock_guard<std::mutex> lock(owner_.mutex_);
-                owner_.positionsReady_ = true;
-                owner_.cv_.notify_all();
+                const bool wasAsync = owner_.wasAsyncRequestLocked(requestId);
+                auto it = owner_.pendingQueries_.find(requestId);
+                if (it != owner_.pendingQueries_.end()
+                    && it->second.kind == PendingKind::POSITIONS) {
+                    if (hasError) {
+                        completed = std::move(it->second);
+                        completed.failed = true;
+                        completed.error = errorText;
+                        owner_.pendingQueries_.erase(it);
+                        deliver = true;
+                    } else {
+                        if (hasSnapshot) it->second.positions.push_back(std::move(snapshot));
+                        if (isLast) {
+                            completed = std::move(it->second);
+                            owner_.pendingQueries_.erase(it);
+                            deliver = true;
+                        }
+                    }
+                } else if (wasAsync) {
+                    std::cerr << "[ctp] WARN late/duplicate position query response requestId="
+                              << requestId << "\n";
+                } else {
+                    if (!hasError && hasSnapshot) {
+                        owner_.positions_.push_back(std::move(snapshot));
+                    }
+                    if (isLast) {
+                        owner_.positionsReady_ = true;
+                        legacyIsLast = true;
+                    }
+                }
             }
+            if (deliver) owner_.deliverPending(std::move(completed));
+            if (legacyIsLast) owner_.cv_.notify_all();
         }
 
     private:
@@ -1012,7 +1390,7 @@ private:
         void OnRtnDepthMarketData(CThostFtdcDepthMarketDataField* tick) override {
             // P0-07: no per-tick stdout; it is a synchronous write on the CTP
             // callback thread. Tick counters are exposed through telemetry.
-            owner_.emitDepthTick(tick);
+            owner_.emitDepthTick(tick, true);
         }
 
     private:
@@ -1068,10 +1446,97 @@ public:
     }
 
 private:
+    enum class PendingKind { ACCOUNT, POSITIONS, ORDERS, TRADES };
+    struct PendingQuery {
+        PendingKind kind{PendingKind::ACCOUNT};
+        CtpSession::AccountQueryCallback accountCb;
+        CtpSession::PositionsQueryCallback positionsCb;
+        CtpSession::OrdersQueryCallback ordersCb;
+        CtpSession::TradesQueryCallback tradesCb;
+        AccountSnapshot account;
+        std::vector<PositionSnapshot> positions;
+        std::vector<OrderSnapshot> orders;
+        std::vector<TradeSnapshot> trades;
+        bool failed{false};
+        std::string error;
+    };
+
+    bool hasPendingLocked(PendingKind kind) const {
+        for (const auto& [id, pending] : pendingQueries_) {
+            (void)id;
+            if (pending.kind == kind) return true;
+        }
+        return false;
+    }
+
+    void rememberAsyncRequestLocked(int requestId) {
+        asyncRequestIds_.insert(requestId);
+        if (asyncRequestIds_.size() > 8192) {
+            asyncRequestIds_.erase(asyncRequestIds_.begin());
+        }
+    }
+
+    bool wasAsyncRequestLocked(int requestId) const {
+        return asyncRequestIds_.count(requestId) != 0;
+    }
+
+    void deliverPending(PendingQuery pending) {
+        const bool ok = !pending.failed;
+        switch (pending.kind) {
+            case PendingKind::ACCOUNT:
+                if (pending.accountCb) {
+                    pending.accountCb(ok, ok ? pending.account : AccountSnapshot{},
+                                      pending.error);
+                }
+                break;
+            case PendingKind::POSITIONS:
+                if (pending.positionsCb) {
+                    pending.positionsCb(ok, ok ? pending.positions
+                                               : std::vector<PositionSnapshot>{},
+                                        pending.error);
+                }
+                break;
+            case PendingKind::ORDERS:
+                if (pending.ordersCb) {
+                    pending.ordersCb(ok, ok ? pending.orders
+                                            : std::vector<OrderSnapshot>{},
+                                     pending.error);
+                }
+                break;
+            case PendingKind::TRADES:
+                if (pending.tradesCb) {
+                    pending.tradesCb(ok, ok ? pending.trades
+                                            : std::vector<TradeSnapshot>{},
+                                     pending.error);
+                }
+                break;
+        }
+    }
+
+    bool failPendingQuery(int requestId, const std::string& error) {
+        PendingQuery pending;
+        bool found = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto it = pendingQueries_.find(requestId);
+            if (it != pendingQueries_.end()) {
+                pending = std::move(it->second);
+                pending.failed = true;
+                pending.error = error;
+                pendingQueries_.erase(it);
+                found = true;
+            }
+        }
+        if (found) deliverPending(std::move(pending));
+        return found;
+    }
+
+    std::map<int, PendingQuery> pendingQueries_;
+    std::set<int> asyncRequestIds_;
+
     std::atomic<bool> mdReady_{false};
     std::chrono::steady_clock::time_point mdStartedAt_{};
-    std::chrono::steady_clock::time_point lastMdTickAt_{};
-    std::chrono::steady_clock::time_point lastMdRebuildAt_{};
+    MarketDataSilenceTracker mdSilence_;
 
     static bool tradingTime() {
         std::time_t now = std::time(nullptr);
@@ -1096,69 +1561,39 @@ private:
     ReportHandler orderHandler_;
     TickHandler tickHandler_;
     TradeHandler tradeHandler_;
-    struct OrderMeta {
-        std::string instrumentId;
-        std::string exchangeId;
-        std::string requestId;
-        std::string strategyKey;
-        int frontId{0};
-        int sessionId{0};
-        // P0-05: echoed on every order update / trade.
-        std::uint64_t deploymentId{0};
-        std::uint64_t deploymentGeneration{0};
-        std::uint64_t orderEpoch{0};
-        std::string routeId;
-        std::string environment{"SHADOW"};
-    };
     static constexpr const char* kOrderMetaFile = "./ctp_order_meta.tsv";
 
     void loadOrderMeta() {
         std::ifstream in(kOrderMetaFile);
         std::string line;
         while (std::getline(in, line)) {
-            std::istringstream row(line);
             std::uint64_t id = 0;
-            OrderMeta meta;
-            if (!(row >> id >> meta.instrumentId >> meta.exchangeId
-                  >> meta.requestId >> meta.strategyKey)) {
-                continue;
-            }
-            // Older files do not contain FrontID/SessionID. Reading them is
-            // optional; the next ReqQryOrder fills them in.
-            row >> meta.frontId >> meta.sessionId;
-            // Older files end here; the deployment context then stays at 0.
-            row >> meta.deploymentId >> meta.deploymentGeneration >> meta.orderEpoch
-                >> meta.routeId >> meta.environment;
+            CtpOrderMeta meta;
+            if (!parseOrderMetaLine(line, id, meta)) continue;
             orderMeta_[id] = std::move(meta);
         }
     }
 
-    /** P0-07: order metadata is flushed from the poll loop, not the callback. */
+    /** Called from the async file writer thread, never from the event loop. */
     void flushOrderMetaIfDirty() override {
         if (!orderMetaDirty_.exchange(false, std::memory_order_relaxed)) return;
-        saveOrderMeta();
-    }
-
-    void saveOrderMeta() const {
-        const std::string tmp = std::string(kOrderMetaFile) + ".tmp";
-        std::ofstream out(tmp, std::ios::trunc);
-        if (!out) return;
-        for (const auto& [id, meta] : orderMeta_) {
-            out << id << ' ' << meta.instrumentId << ' ' << meta.exchangeId << ' '
-                << meta.requestId << ' ' << meta.strategyKey << ' '
-                << meta.frontId << ' ' << meta.sessionId << ' '
-                << meta.deploymentId << ' ' << meta.deploymentGeneration << ' '
-                << meta.orderEpoch << ' ' << meta.routeId << ' '
-                << meta.environment << '\n';
+        std::string content;
+        {
+            std::lock_guard<std::mutex> lock(orderMetaMutex_);
+            for (const auto& [id, meta] : orderMeta_) {
+                content += formatOrderMetaLine(id, meta);
+            }
         }
-        out.flush();
-        if (out.good()) {
-            std::rename(tmp.c_str(), kOrderMetaFile);
+        std::string error;
+        if (!atomicWriteFile(kOrderMetaFile, content, &error)) {
+            orderMetaDirty_.store(true, std::memory_order_relaxed);
+            std::cerr << "[ctp] order meta write failed: " << error << "\n";
         }
     }
 
-    std::map<std::uint64_t, OrderMeta> orderMeta_;
+    std::map<std::uint64_t, CtpOrderMeta> orderMeta_;
     std::atomic<bool> orderMetaDirty_{false};
+    mutable std::mutex orderMetaMutex_;
     mutable std::mutex mutex_;
     std::condition_variable cv_;
 };

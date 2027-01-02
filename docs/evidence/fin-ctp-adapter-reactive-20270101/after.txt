@@ -1,0 +1,18 @@
+mode=reactive
+order_request_avg_ms=0.009
+order_request_max_ms=0.012
+burst20_completion_ms=0.001
+burst40_completion_ms=0.002
+query_send_return_ms=0.000 started=1
+order_request_while_query_ms=0.000
+query_blocking_ms=0.000
+query_account_wait_ms=0.000
+query_positions_wait_ms=0.000
+query_orders_wait_ms=0.000
+query_trades_wait_ms=0.000
+fee_refresh_block_ms=0.000
+order_request_while_fee_refresh_ms=0.000
+fee_worker_completed=true
+tick_callback_to_publish_avg_us=202.128
+tick_callback_to_publish_max_us=367.673
+metrics=order_queue_to_ctp={count=1,avg_us=0.18,max_us=0.18,p99_upper_us=0.256} report_to_aeron={count=0,avg_us=0,max_us=0,p99_upper_us=0} trade_to_aeron={count=0,avg_us=0,max_us=0,p99_upper_us=0} tick_to_aeron={count=0,avg_us=0,max_us=0,p99_upper_us=0} query_roundtrip={count=0,avg_us=0,max_us=0,p99_upper_us=0} event_loop_wait={count=0,avg_us=0,max_us=0,p99_upper_us=0} event_process={count=1,avg_us=0.151,max_us=0.151,p99_upper_us=0.256} aeron_poll={count=0,avg_us=0,max_us=0,p99_upper_us=0}

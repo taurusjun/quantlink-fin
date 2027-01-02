@@ -178,6 +178,15 @@ struct TradeSnapshot {
  */
 class CtpSession {
 public:
+    using AccountQueryCallback =
+        std::function<void(bool ok, const AccountSnapshot& account, const std::string& error)>;
+    using PositionsQueryCallback = std::function<void(
+        bool ok, const std::vector<PositionSnapshot>& positions, const std::string& error)>;
+    using OrdersQueryCallback = std::function<void(
+        bool ok, const std::vector<OrderSnapshot>& orders, const std::string& error)>;
+    using TradesQueryCallback = std::function<void(
+        bool ok, const std::vector<TradeSnapshot>& trades, const std::string& error)>;
+
     virtual void queryDepthMarketData(const std::vector<std::string>&) {}
     virtual std::vector<FeeRateSnapshot> queryFeeRates(const std::vector<std::string>&) {
         return {};
@@ -206,6 +215,25 @@ public:
     virtual std::vector<TradeSnapshot> queryTrades() {
         return {};
     }
+    // Async query API: implementations return the session request id (>0) or 0
+    // when the callback was invoked immediately (or the request failed).
+    virtual std::uint64_t queryAccountAsync(AccountQueryCallback callback) {
+        callback(true, queryAccount(), "");
+        return 0;
+    }
+    virtual std::uint64_t queryPositionsAsync(PositionsQueryCallback callback) {
+        callback(true, queryPositions(), "");
+        return 0;
+    }
+    virtual std::uint64_t queryOrdersAsync(OrdersQueryCallback callback) {
+        callback(true, queryOrders(), "");
+        return 0;
+    }
+    virtual std::uint64_t queryTradesAsync(TradesQueryCallback callback) {
+        callback(true, queryTrades(), "");
+        return 0;
+    }
+    virtual void cancelQuery(std::uint64_t) {}
     /**
      * Venue trading day, from the CTP trader API after login. Empty means the
      * session is not ready to attribute fills/dedup.

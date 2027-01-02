@@ -3,6 +3,27 @@
 This file is persistent project context for coding agents. Do not ask the user
 again for the venue/account facts below; they are already confirmed.
 
+## OpenSpec workflow — mandatory
+
+`2027-01-01` user rule, applies to every task that advances project work
+(code, config, docs, scripts, tests, data):
+
+```text
+Every change must be driven through OpenSpec (propose -> approve/apply -> archive)
+using the openspec CLI. If openspec is not installed, install it before doing
+anything else: npm install -g @fission-ai/openspec (verify with openspec --version).
+Do not bypass OpenSpec for implementation work.
+```
+
+- Before implementation, create/update the OpenSpec change artifacts
+  (proposal, specs, design, tasks) and get the user's approval.
+- Implement only the approved OpenSpec change; when finished, validate and
+  archive it per OpenSpec workflow.
+- If `openspec` is missing, install it first as above; do not skip the workflow.
+- The project is initialized with OpenSpec (`openspec/`, `.claude/`, `.opencode/`).
+- Read-only investigation and answering questions do not change files; they do
+  not need an OpenSpec change.
+
 ## P0 product principle — no compatibility code
 
 `2026-11-09` user decision, applies to all future work:

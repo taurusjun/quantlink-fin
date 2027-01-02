@@ -5,9 +5,9 @@
 ## 先确认发送条件，再解释回报
 
 1. 记录 home-laptop 的 git SHA、实际 Runner 和 qf-ctp-aeron 构建版本、交易日、柜台、合约、交易时段及流号。核对部署版本与测试分支是否一致。
-2. 从 Runner 的 OrderIntent、Aeron 请求到 ReqOrderInsert 逐层记录 timeInForce、TimeCondition、VolumeCondition、MinVolume。当前仓库 [ctp_trader_session.h](../../ctp-adapter/src/ctp_trader_session.h#L207) 为 GFD + AV。若实际仍为 GFD，剩余委托可能留在簿上，**不能把它记作 FAK 测试通过**。先在仿真环境核清并撤净挂单，保留 GFD 对照结果。仅在实际发出的请求已确认是 IOC + AV 时执行 FAK 结论判定。不要根据策略日志中的 FAK 字符串认定柜台收到了 FAK。
-3. 检查 [OnRtnOrder 与委托查询](../../ctp-adapter/src/ctp_trader_session.h#L726)。当前源码将原始状态 1（部成还在队列）、2（部成不在队列）都映射为 PARTIAL，4、5 映射为 CANCELED。若状态 2 之后没有其他终态，Runner 将保留未确认余量和同腿锁。请保存原始序列及最终委托查询结果，不能把所有 PARTIAL 直接视为撤余。核对 VolumeTotalOriginal、VolumeTraded、VolumeTotal 及传出的 remainingQty，尤其当前适配器使用 VolumeTotal 减 VolumeTraded。额度不以 remainingQty 单独判定。
-4. [CTP Aeron 桥](../../ctp-adapter/src/ctp_aeron_bridge.h#L574) 会把 CANCEL_FAILED 编为 REJECTED 并在原因中附加 CANCEL_FAILED:。另查账户、场所、fencing 校验失败的撤单请求是否只给普通 REJECTED，以及同步撤单失败是否有回报。无法区分原单拒绝和撤单拒绝时，记录为阻断问题，不能假设原单已撤。不要用修改账户绑定或绕过风控的方法造拒单。
+2. 从 Runner 的 OrderIntent、Aeron 请求到 ReqOrderInsert 逐层记录 timeInForce、TimeCondition、VolumeCondition、MinVolume。当前 [ctp_trader_session.h](../../ctp-adapter/src/ctp_trader_session.h) 按请求映射：`FAK → IOC + AV + MinVolume=1`，`DAY → GFD + AV + MinVolume=1`，`IOC/FOK → IOC + CV + MinVolume=qty`。若部署版本仍发 GFD，剩余委托可能留在簿上，**不能把它记作 FAK 测试通过**；先在仿真环境核清并撤净挂单。仅在实际发出的请求已确认是 IOC + AV（或 IOC + CV）时执行 FAK 结论判定。不要根据策略日志里的 FAK 字符串认定柜台收到了 FAK。
+3. 检查 [OnRtnOrder 与委托查询](../../ctp-adapter/src/ctp_trader_session.h)。当前源码将原始状态 1（部成还在队列）、2（部成不在队列）都映射为 PARTIAL，4、5 映射为 CANCELED；终态由事件循环中的 OrderStateTracker 粘滞保护。若状态 2 之后没有其他终态，Runner 仍可能保留未确认余量和同腿锁。请保存原始序列及最终委托查询结果，不能把所有 PARTIAL 直接视为撤余。核对 VolumeTotalOriginal、VolumeTraded、VolumeTotal 及传出的 remainingQty：当前适配器将 `VolumeTotal` 直接作为 remainingQty，原始数量使用 `VolumeTotalOriginal`，不再重复减 `VolumeTraded`。额度不以 remainingQty 单独判定。
+4. [CTP Aeron 桥](../../ctp-adapter/src/ctp_aeron_bridge.h) 会把 CANCEL_FAILED 编为 REJECTED 并在原因中附加 CANCEL_FAILED:；已终态订单的迟到 CANCEL_FAILED/重复回报会被 OrderStateTracker 抑制并计数告警，但仍需核对原始报文与 `late_reports`/`duplicate_reports`。另查账户、场所、fencing 校验失败的撤单请求是否只给普通 REJECTED，以及同步撤单失败是否有回报。无法区分原单拒绝和撤单拒绝时，记录为阻断问题，不能假设原单已撤。不要用修改账户绑定或绕过风控的方法造拒单。
 
 ## SimVenue 已验证的范围
 

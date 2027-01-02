@@ -1,0 +1,12 @@
+mode=baseline
+order_request_avg_ms=450.255
+order_request_max_ms=900.525
+burst20_completion_ms=100.053
+burst40_completion_ms=300.155
+query_account_wait_ms=3000.067
+query_positions_wait_ms=5000.068
+query_orders_wait_ms=5000.071
+query_trades_wait_ms=5000.076
+order_request_while_query_ms=3000.067
+fee_refresh_block_ms=2200.118
+tick_callback_to_publish_avg_us=0.040

@@ -1,4 +1,5 @@
 #include "ctp_config.h"
+#include "ctp_runtime.h"
 #include "ctp_session.h"
 #include "sim_exchange.h"
 #include "ctp_aeron_bridge.h"
@@ -8,11 +9,15 @@
 #endif
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -22,23 +27,30 @@
 
 namespace {
 
-void writeHealthFile(const std::string& path, bool loggedIn, const std::string& account,
+std::string localStamp() {
+    std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    char stamp[32];
+    std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S%z", &local);
+    return std::string(stamp);
+}
+
+bool writeHealthFile(const std::string& path, bool loggedIn, const std::string& account,
                      const std::string& lastAccountQuery, const std::string& lastPositionQuery) {
-    if (path.empty()) return;
-    try {
-        std::filesystem::create_directories(std::filesystem::path(path).parent_path());
-        std::ofstream out(path, std::ios::trunc);
-        std::time_t now = std::time(nullptr);
-        char stamp[32];
-        std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S%z", std::localtime(&now));
-        out << "loggedIn=" << (loggedIn ? "true" : "false") << "\n"
-            << "account=" << account << "\n"
-            << "updatedAt=" << stamp << "\n"
-            << "lastAccountQuery=" << lastAccountQuery << "\n"
-            << "lastPositionQuery=" << lastPositionQuery << "\n";
-    } catch (...) {
-        // Health reporting must never break trading.
+    if (path.empty()) return true;
+    std::ostringstream out;
+    out << "loggedIn=" << (loggedIn ? "true" : "false") << "\n"
+        << "account=" << account << "\n"
+        << "updatedAt=" << localStamp() << "\n"
+        << "lastAccountQuery=" << lastAccountQuery << "\n"
+        << "lastPositionQuery=" << lastPositionQuery << "\n";
+    std::string error;
+    if (!qf::atomicWriteFile(path, out.str(), &error)) {
+        std::cerr << "[ctp] health write failed: " << error << "\n";
+        return false;
     }
+    return true;
 }
 
 std::string csvField(const std::string& value) {
@@ -75,6 +87,60 @@ bool containsTime(const std::string& times, const std::string& hhmm) {
         start = end + 1;
     }
     return false;
+}
+
+bool writeFeeFilesAtomic(const std::string& feeOutputDir, const std::string& account,
+                         const std::vector<qf::FeeRateSnapshot>& fees,
+                         const std::vector<qf::MarginRateSnapshot>& margins) {
+    bool ok = true;
+    if (!fees.empty()) {
+        std::ostringstream out;
+        out << "instrument,exchange,fee_money_open,fee_money_close,"
+               "fee_money_close_today,fee_volume_open,fee_volume_close,"
+               "fee_volume_close_today,multiplier,prevSettle\n";
+        for (const auto& fee : fees) {
+            out << csvField(fee.instrumentId) << ','
+                << csvField(fee.exchangeId) << ','
+                << fee.openRatioByMoney << ','
+                << fee.closeRatioByMoney << ','
+                << fee.closeTodayRatioByMoney << ','
+                << fee.openRatioByVolume << ','
+                << fee.closeRatioByVolume << ','
+                << fee.closeTodayRatioByVolume << ",1,0\n";
+        }
+        const std::string path =
+            (std::filesystem::path(feeOutputDir) / (account + "-fees.csv")).string();
+        std::string error;
+        if (!qf::atomicWriteFile(path, out.str(), &error)) {
+            std::cerr << "[ctp] fee refresh write failed " << path << ": " << error << "\n";
+            ok = false;
+        }
+    }
+    if (!margins.empty()) {
+        std::ostringstream out;
+        out << "instrument,exchange,hedge_flag,"
+               "long_margin_ratio_by_money,long_margin_ratio_by_volume,"
+               "short_margin_ratio_by_money,short_margin_ratio_by_volume,"
+               "is_relative\n";
+        for (const auto& margin : margins) {
+            out << csvField(margin.instrumentId) << ','
+                << csvField(margin.exchangeId) << ','
+                << hedgeFlagName(margin.hedgeFlag) << ','
+                << margin.longMarginRatioByMoney << ','
+                << margin.longMarginRatioByVolume << ','
+                << margin.shortMarginRatioByMoney << ','
+                << margin.shortMarginRatioByVolume << ','
+                << (margin.isRelative ? "true" : "false") << '\n';
+        }
+        const std::string path =
+            (std::filesystem::path(feeOutputDir) / (account + "-margins.csv")).string();
+        std::string error;
+        if (!qf::atomicWriteFile(path, out.str(), &error)) {
+            std::cerr << "[ctp] margin refresh write failed " << path << ": " << error << "\n";
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 void usage() {
@@ -242,14 +308,51 @@ int main(int argc, char** argv) {
     if (const char* feeDirEnv = std::getenv("QF_FEE_OUTPUT_DIR")) {
         if (*feeDirEnv != '\0') feeOutputDir = feeDirEnv;
     }
+    long startupTimeoutMs = 10000;
+    if (const char* value = std::getenv("QF_STARTUP_QUERY_TIMEOUT_MS")) {
+        startupTimeoutMs = std::max(1L, std::atol(value));
+    }
+    long queryTimeoutMs = 5000;
+    if (const char* value = std::getenv("QF_QUERY_TIMEOUT_MS")) {
+        queryTimeoutMs = std::max(100L, std::atol(value));
+    }
 
-    // Keep both owners outside the try block so the exception path can stop
-    // CTP callbacks before closing Aeron native resources.
+    qf::EventQueue eventQueue;
+    qf::LatencyMetrics metrics;
+    qf::DeadlineScheduler scheduler;
+    qf::AsyncFileWriter fileWriter;
+    qf::AsyncWorker feeWorker;
     std::unique_ptr<qf::CtpSession> session;
     std::unique_ptr<qf::CtpAeronBridge> bridge;
+    bool shutdownDone = false;
+    auto enqueueHigh = [&](std::function<void()> task) {
+        if (!eventQueue.pushHigh(std::move(task))) {
+            metrics.increment(qf::CounterId::HighRejected);
+            std::cerr << "[ctp] FATAL high-priority event queue full; event dropped\n";
+        }
+    };
     auto shutdown = [&]() {
+        if (shutdownDone) return;
+        shutdownDone = true;
+        if (session) {
+            qf::CtpSession* sessionPtr = session.get();
+            fileWriter.submit([sessionPtr] { sessionPtr->flushOrderMetaIfDirty(); });
+        }
+        feeWorker.close();
         if (session) session->logout();
         if (bridge) bridge->close();
+        fileWriter.close();
+        std::cout << "[ctp] metrics " << metrics.summary() << "\n";
+        std::cout << "[ctp] event_queue lowDropped=" << eventQueue.lowDropped()
+                  << " highRejected=" << eventQueue.highRejected() << "\n";
+    };
+    auto enqueueHealth = [&](bool loggedIn, const std::string& lastAccount,
+                             const std::string& lastPosition) {
+        const std::string path = healthFile;
+        const std::string account = boundAccount;
+        fileWriter.submit([path, loggedIn, account, lastAccount, lastPosition] {
+            writeHealthFile(path, loggedIn, account, lastAccount, lastPosition);
+        });
     };
 
     try {
@@ -277,6 +380,7 @@ int main(int argc, char** argv) {
 #else
             std::cerr << "[ctp] live CTP is not built in this binary. "
                          "Build on Linux with the CTP SDK, or pass --simulate.\n";
+            shutdown();
             return 3;
 #endif
         }
@@ -284,13 +388,14 @@ int main(int argc, char** argv) {
         if (healthFile.empty()) {
             healthFile = "/var/lib/quantlink-fin/health/ors-" + boundAccount + ".health";
         }
-        writeHealthFile(healthFile, false, boundAccount, "", "");
+        enqueueHealth(false, "", "");
         if (!session->login()) {
             std::cerr << "[ctp] login failed\n";
-            writeHealthFile(healthFile, false, boundAccount, "", "");
+            enqueueHealth(false, "", "");
+            shutdown();
             return 4;
         }
-        writeHealthFile(healthFile, true, boundAccount, "", "");
+        enqueueHealth(true, "", "");
         std::cout << "[ctp] login ok, state=" << static_cast<int>(session->state()) << "\n";
 
         if (instruments.empty()) {
@@ -300,7 +405,7 @@ int main(int argc, char** argv) {
             if (!session->subscribe(instruments)) {
                 // Keep the trader/bridge process alive. The MD front can be
                 // rate-limited or still draining a previous session; the main
-                // loop retries its own MD session every 10 seconds.
+                // loop retries its own MD session on a deadline.
                 std::cerr << "[ctp] market-data subscribe failed; will retry\n";
             }
             std::cout << "[ctp] subscribed " << instruments.size() << " instruments\n";
@@ -381,6 +486,7 @@ int main(int argc, char** argv) {
 
         if (!aeronDir.empty()) {
             bridge = std::make_unique<qf::CtpAeronBridge>(aeronDir, *session,
+                eventQueue, metrics, fileWriter,
                 mdStream, orderStream, updateStream, tradeStream, cancelStream,
                 agentId, boundAccount, expectedFencingToken, positionStream, accountStream,
                 orderSnapshotStream, tradeSnapshotStream,
@@ -389,236 +495,513 @@ int main(int argc, char** argv) {
                 positionChannel, accountChannel, orderSnapshotChannel, tradeSnapshotChannel,
                 sessionStream, "aeron:ipc", orsId);
             if (!skipMd && !instruments.empty()) {
-                // Seed the control plane with the venue's last depth snapshot after
-                // a restart/close; live OnRtnDepthMarketData updates follow.
                 session->queryDepthMarketData(instruments);
             }
-            if (!boundAccount.empty()) {
-                bridge->publishPositions(boundAccount, session->queryPositions());
-                bridge->publishAccount(boundAccount, session->queryAccount());
-                bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
-                bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
-            }
         }
+
         std::string lastAccountQueryAt;
         std::string lastPositionQueryAt;
-        if (streamSeconds > 0 || daemonMode) {
-            const long iterations = daemonMode ? 1L << 60 : streamSeconds * 10L;
-            std::cout << "[ctp] streaming" << (daemonMode ? " daemon" : "") << "\n";
-            const char* scheduleEnv = std::getenv("QF_QUERY_SCHEDULE_FILE");
-            std::string scheduleFile = scheduleEnv == nullptr
-                ? "/var/lib/quantlink-fin/ctp-query-schedule.conf" : scheduleEnv;
-            bool queryEnabled = true;
-            std::string dayClose = "15:00";
-            std::string nightClose = "02:30";
-            std::string lastTrigger;
-            std::string lastFeeTrigger;
-            auto loadSchedule = [&]() {
-                std::ifstream input(scheduleFile);
-                if (!input) return;
-                std::string line;
-                while (std::getline(input, line)) {
-                    auto pos = line.find('=');
-                    if (pos == std::string::npos) continue;
-                    std::string key = line.substr(0, pos);
-                    std::string value = line.substr(pos + 1);
-                    if (key == "enabled") queryEnabled = value != "false" && value != "0";
-                    if (key == "dayClose") dayClose = value;
-                    if (key == "nightClose") nightClose = value;
-                    if (key == "feeRefreshTimes") feeRefreshTimes = value;
+        bool queryEnabled = true;
+        std::string dayClose = "15:00";
+        std::string nightClose = "02:30";
+        std::string lastTrigger;
+        std::string lastFeeTrigger;
+        const char* scheduleEnv = std::getenv("QF_QUERY_SCHEDULE_FILE");
+        const std::string scheduleFile = scheduleEnv == nullptr
+            ? "/var/lib/quantlink-fin/ctp-query-schedule.conf" : scheduleEnv;
+        auto loadSchedule = [&]() {
+            std::ifstream input(scheduleFile);
+            if (!input) return;
+            std::string line;
+            while (std::getline(input, line)) {
+                auto pos = line.find('=');
+                if (pos == std::string::npos) continue;
+                std::string key = line.substr(0, pos);
+                std::string value = line.substr(pos + 1);
+                if (key == "enabled") queryEnabled = value != "false" && value != "0";
+                if (key == "dayClose") dayClose = value;
+                if (key == "nightClose") nightClose = value;
+                if (key == "feeRefreshTimes") feeRefreshTimes = value;
+            }
+        };
+        loadSchedule();
+
+        qf::AsyncQueryScheduler queryScheduler(std::chrono::milliseconds(1100),
+                                               std::chrono::milliseconds(queryTimeoutMs));
+        std::uint64_t nextQueryToken = 1;
+        std::deque<qf::QueryKind> startupQueue;
+        std::deque<qf::QueryKind> runtimeQueryQueue;
+        std::array<bool, 4> startupRequired{false, false, false, false};
+        std::array<bool, 4> startupDone{false, false, false, false};
+        std::array<bool, 4> startupOk{false, false, false, false};
+        bool startupActive = false;
+        bool startupFailed = false;
+        qf::TimePoint startupDeadline = qf::TimePoint::max();
+        std::atomic<bool> feeRefreshInFlight{false};
+        qf::AccountSnapshot latestAccount;
+        bool haveAccount = false;
+        std::vector<qf::PositionSnapshot> latestPositions;
+        bool havePositions = false;
+
+        auto noteStartupResult = [&](qf::QueryKind kind, bool ok) {
+            const auto index = static_cast<std::size_t>(kind);
+            if (!startupActive || !startupRequired[index] || startupDone[index]) return;
+            startupDone[index] = true;
+            startupOk[index] = ok;
+            if (!ok) startupFailed = true;
+        };
+
+        auto startQuery = [&](qf::QueryKind kind) -> bool {
+            const auto now = qf::SteadyClock::now();
+            if (!queryScheduler.canStart(kind, now)) return false;
+            if (feeRefreshInFlight.load(std::memory_order_relaxed)) return false;
+            const std::uint64_t token = nextQueryToken++;
+            const auto startedAt = now;
+            std::uint64_t sessionRequestId = 0;
+            switch (kind) {
+                case qf::QueryKind::Account:
+                    sessionRequestId = session->queryAccountAsync(
+                        [&, token, startedAt](bool ok, const qf::AccountSnapshot& data,
+                                              const std::string& error) {
+                            enqueueHigh([&, token, startedAt, ok, data, error] {
+                                if (!queryScheduler.finish(qf::QueryKind::Account, token)) return;
+                                metrics.observeSince(qf::MetricId::QueryRoundTrip, startedAt);
+                                if (!ok) {
+                                    metrics.increment(qf::CounterId::QueryErrors);
+                                    std::cerr << "[ctp] WARN query failed kind=account error="
+                                              << error << "\n";
+                                    noteStartupResult(qf::QueryKind::Account, false);
+                                    return;
+                                }
+                                latestAccount = data;
+                                haveAccount = true;
+                                lastAccountQueryAt = localStamp();
+                                noteStartupResult(qf::QueryKind::Account, true);
+                                if (bridge) bridge->publishAccount(boundAccount, data);
+                            });
+                        });
+                    break;
+                case qf::QueryKind::Positions:
+                    sessionRequestId = session->queryPositionsAsync(
+                        [&, token, startedAt](bool ok,
+                                              const std::vector<qf::PositionSnapshot>& data,
+                                              const std::string& error) {
+                            enqueueHigh([&, token, startedAt, ok, data, error] {
+                                if (!queryScheduler.finish(qf::QueryKind::Positions, token)) return;
+                                metrics.observeSince(qf::MetricId::QueryRoundTrip, startedAt);
+                                if (!ok) {
+                                    metrics.increment(qf::CounterId::QueryErrors);
+                                    std::cerr << "[ctp] WARN query failed kind=positions error="
+                                              << error << "\n";
+                                    noteStartupResult(qf::QueryKind::Positions, false);
+                                    return;
+                                }
+                                latestPositions = data;
+                                havePositions = true;
+                                lastPositionQueryAt = localStamp();
+                                noteStartupResult(qf::QueryKind::Positions, true);
+                                if (bridge) bridge->publishPositions(boundAccount, data);
+                            });
+                        });
+                    break;
+                case qf::QueryKind::Orders:
+                    sessionRequestId = session->queryOrdersAsync(
+                        [&, token, startedAt](bool ok,
+                                              const std::vector<qf::OrderSnapshot>& data,
+                                              const std::string& error) {
+                            enqueueHigh([&, token, startedAt, ok, data, error] {
+                                if (!queryScheduler.finish(qf::QueryKind::Orders, token)) return;
+                                metrics.observeSince(qf::MetricId::QueryRoundTrip, startedAt);
+                                if (!ok) {
+                                    metrics.increment(qf::CounterId::QueryErrors);
+                                    std::cerr << "[ctp] WARN query failed kind=orders error="
+                                              << error << "\n";
+                                    noteStartupResult(qf::QueryKind::Orders, false);
+                                    return;
+                                }
+                                noteStartupResult(qf::QueryKind::Orders, true);
+                                if (bridge) {
+                                    bridge->publishOrderSnapshot(
+                                        boundAccount, data, qf::epochNanos());
+                                }
+                            });
+                        });
+                    break;
+                case qf::QueryKind::Trades:
+                    sessionRequestId = session->queryTradesAsync(
+                        [&, token, startedAt](bool ok,
+                                              const std::vector<qf::TradeSnapshot>& data,
+                                              const std::string& error) {
+                            enqueueHigh([&, token, startedAt, ok, data, error] {
+                                if (!queryScheduler.finish(qf::QueryKind::Trades, token)) return;
+                                metrics.observeSince(qf::MetricId::QueryRoundTrip, startedAt);
+                                if (!ok) {
+                                    metrics.increment(qf::CounterId::QueryErrors);
+                                    std::cerr << "[ctp] WARN query failed kind=trades error="
+                                              << error << "\n";
+                                    noteStartupResult(qf::QueryKind::Trades, false);
+                                    return;
+                                }
+                                noteStartupResult(qf::QueryKind::Trades, true);
+                                if (bridge) {
+                                    bridge->publishTradeSnapshot(
+                                        boundAccount, data, qf::epochNanos());
+                                }
+                            });
+                        });
+                    break;
+                default:
+                    return false;
+            }
+            if (!queryScheduler.tryStart(kind, token, sessionRequestId, startedAt)) {
+                std::cerr << "[ctp] WARN failed to register async query kind="
+                          << qf::queryKindName(kind) << "\n";
+                if (sessionRequestId > 0) session->cancelQuery(sessionRequestId);
+                return false;
+            }
+            return true;
+        };
+
+        auto enqueueRuntimeQueryBatch = [&]() {
+            if (!bridge || boundAccount.empty() || startupActive) return;
+            const qf::QueryKind kinds[] = {
+                qf::QueryKind::Account, qf::QueryKind::Positions,
+                qf::QueryKind::Orders, qf::QueryKind::Trades};
+            for (auto kind : kinds) {
+                if (queryScheduler.isActive(kind)) continue;
+                if (std::find(runtimeQueryQueue.begin(), runtimeQueryQueue.end(), kind)
+                    == runtimeQueryQueue.end()) {
+                    runtimeQueryQueue.push_back(kind);
                 }
-            };
-            auto publishQuery = [&]() {
-                if (!bridge || boundAccount.empty()) return;
-                std::cerr << "[ctp] publishQuery account=" << boundAccount << std::endl;
-                std::time_t now = std::time(nullptr);
-                char stamp[32];
-                std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S%z", std::localtime(&now));
-                lastPositionQueryAt = stamp;
-                lastAccountQueryAt = stamp;
-                // Publish account first. A slow/failed position/order query must
-                // not prevent the equity snapshot that gates risk acceptance.
-                try {
-                    const auto account = session->queryAccount();
-                    std::cerr << "[ctp] account snapshot account=" << boundAccount
-                              << " balance=" << account.balance << std::endl;
-                    bridge->publishAccount(boundAccount, account);
-                } catch (const std::exception& ex) {
-                    std::cerr << "[ctp] account query failed: " << ex.what() << "\n";
+            }
+        };
+        auto launchStartupQueries = [&]() {
+            while (!startupQueue.empty()) {
+                const auto kind = startupQueue.front();
+                if (!startQuery(kind)) break;
+                startupQueue.pop_front();
+            }
+        };
+        auto launchRuntimeQueries = [&]() {
+            while (!runtimeQueryQueue.empty()) {
+                const auto kind = runtimeQueryQueue.front();
+                if (queryScheduler.isActive(kind)) {
+                    runtimeQueryQueue.pop_front();
+                    continue;
                 }
+                if (!startQuery(kind)) break;
+                runtimeQueryQueue.pop_front();
+            }
+        };
+        auto triggerFeeRefresh = [&]() -> bool {
+            if (boundAccount.empty() || instruments.empty() || startupActive) return false;
+            for (std::size_t i = 0; i < static_cast<std::size_t>(qf::QueryKind::Count); ++i) {
+                if (queryScheduler.isActive(static_cast<qf::QueryKind>(i))) return false;
+            }
+            if (feeRefreshInFlight.exchange(true)) return false;
+            const auto instrumentsCopy = instruments;
+            const auto account = boundAccount;
+            const auto outputDir = feeOutputDir;
+            const bool submitted = feeWorker.submit([&, instrumentsCopy, account, outputDir] {
                 try {
-                    bridge->publishPositions(boundAccount, session->queryPositions());
-                } catch (const std::exception& ex) {
-                    std::cerr << "[ctp] position query failed: " << ex.what() << "\n";
-                }
-                try {
-                    bridge->publishOrderSnapshot(boundAccount, session->queryOrders(), qf::epochNanos());
-                } catch (const std::exception& ex) {
-                    std::cerr << "[ctp] order query failed: " << ex.what() << "\n";
-                }
-                try {
-                    bridge->publishTradeSnapshot(boundAccount, session->queryTrades(), qf::epochNanos());
-                } catch (const std::exception& ex) {
-                    std::cerr << "[ctp] trade query failed: " << ex.what() << "\n";
-                }
-            };
-            // The CTP adapter is the only process holding the live login. At
-            // fee-refresh time it writes authoritative snapshots for the
-            // management plane; no second CTP login is ever created.
-            auto refreshFees = [&]() {
-                if (boundAccount.empty() || instruments.empty()) return;
-                try {
-                    std::filesystem::create_directories(feeOutputDir);
-                    const auto fees = session->queryFeeRates(instruments);
-                    const auto margins = session->queryMarginRates(instruments);
+                    const auto fees = session->queryFeeRates(instrumentsCopy);
+                    const auto margins = session->queryMarginRates(instrumentsCopy);
                     if (fees.empty() && margins.empty()) {
                         std::cerr << "[ctp] fee refresh returned no rows\n";
-                        return;
+                    } else {
+                        fileWriter.submit([outputDir, account, fees, margins] {
+                            writeFeeFilesAtomic(outputDir, account, fees, margins);
+                        });
                     }
-                    auto writeAtomic = [&](const std::string& suffix,
-                                           const std::string& header,
-                                           const auto& rows,
-                                           auto writeRow) {
-                        std::filesystem::path out =
-                            std::filesystem::path(feeOutputDir) / (boundAccount + suffix);
-                        std::filesystem::path tmp = out;
-                        tmp += ".tmp";
-                        std::ofstream file(tmp, std::ios::trunc);
-                        file << header;
-                        for (const auto& row : rows) writeRow(file, row);
-                        file.flush();
-                        file.close();
-                        if (!file) {
-                            std::cerr << "[ctp] fee refresh write failed " << tmp << "\n";
-                            return false;
-                        }
-                        std::error_code ec;
-                        std::filesystem::rename(tmp, out, ec);
-                        if (ec) {
-                            std::cerr << "[ctp] fee refresh rename failed " << out
-                                      << ": " << ec.message() << "\n";
-                            return false;
-                        }
-                        return true;
-                    };
-                    if (!fees.empty()) {
-                        writeAtomic("-fees.csv",
-                            "instrument,exchange,fee_money_open,fee_money_close,"
-                            "fee_money_close_today,fee_volume_open,fee_volume_close,"
-                            "fee_volume_close_today,multiplier,prevSettle\n",
-                            fees, [](std::ofstream& out, const qf::FeeRateSnapshot& fee) {
-                                out << csvField(fee.instrumentId) << ','
-                                    << csvField(fee.exchangeId) << ','
-                                    << fee.openRatioByMoney << ','
-                                    << fee.closeRatioByMoney << ','
-                                    << fee.closeTodayRatioByMoney << ','
-                                    << fee.openRatioByVolume << ','
-                                    << fee.closeRatioByVolume << ','
-                                    << fee.closeTodayRatioByVolume << ",1,0\n";
-                            });
-                    }
-                    if (!margins.empty()) {
-                        writeAtomic("-margins.csv",
-                            "instrument,exchange,hedge_flag,"
-                            "long_margin_ratio_by_money,long_margin_ratio_by_volume,"
-                            "short_margin_ratio_by_money,short_margin_ratio_by_volume,"
-                            "is_relative\n",
-                            margins, [](std::ofstream& out, const qf::MarginRateSnapshot& margin) {
-                                out << csvField(margin.instrumentId) << ','
-                                    << csvField(margin.exchangeId) << ','
-                                    << csvField(hedgeFlagName(margin.hedgeFlag)) << ','
-                                    << margin.longMarginRatioByMoney << ','
-                                    << margin.longMarginRatioByVolume << ','
-                                    << margin.shortMarginRatioByMoney << ','
-                                    << margin.shortMarginRatioByVolume << ','
-                                    << (margin.isRelative ? "true" : "false") << '\n';
-                            });
-                    }
-                    std::cout << "[ctp] fee refresh account=" << boundAccount
+                    std::cout << "[ctp] fee refresh account=" << account
                               << " fees=" << fees.size()
                               << " margins=" << margins.size() << std::endl;
                 } catch (const std::exception& ex) {
                     std::cerr << "[ctp] fee refresh failed: " << ex.what() << "\n";
                 }
-            };
+                feeRefreshInFlight.store(false, std::memory_order_relaxed);
+            });
+            if (!submitted) {
+                feeRefreshInFlight.store(false, std::memory_order_relaxed);
+                return false;
+            }
+            return true;
+        };
+
+        if (bridge && !boundAccount.empty()) {
+            for (int i = 0; i < 4; ++i) startupRequired[static_cast<std::size_t>(i)] = true;
+            startupActive = true;
+            startupQueue = {qf::QueryKind::Account, qf::QueryKind::Positions,
+                            qf::QueryKind::Orders, qf::QueryKind::Trades};
+            startupDeadline = qf::SteadyClock::now()
+                + std::chrono::milliseconds(startupTimeoutMs);
+        }
+
+        scheduler.scheduleEvery("health", std::chrono::seconds(1), [&] {
+            const std::string path = healthFile;
+            const std::string account = boundAccount;
+            const bool loggedIn = session && session->state() == qf::SessionState::READY;
+            fileWriter.submit([path, loggedIn, account, lastAccountQueryAt, lastPositionQueryAt] {
+                writeHealthFile(path, loggedIn, account, lastAccountQueryAt,
+                                lastPositionQueryAt);
+            });
+        });
+        scheduler.scheduleEvery("load_schedule", std::chrono::seconds(30), [&] {
             loadSchedule();
-            auto nextMdQuery = std::chrono::steady_clock::now()
-                + std::chrono::seconds(std::max(1, mdQueryIntervalSeconds));
-            for (long i = 0; i < iterations; i++) {
+        });
+        scheduler.scheduleEvery("order_meta_flush", std::chrono::seconds(1), [&] {
+            qf::CtpSession* sessionPtr = session.get();
+            if (sessionPtr == nullptr) return;
+            fileWriter.submit([sessionPtr] { sessionPtr->flushOrderMetaIfDirty(); });
+        });
+        if (!skipMd) {
+            scheduler.scheduleEvery("md_watchdog", std::chrono::seconds(5), [&] {
+                if (session && !session->ensureMarketData()) {
+                    std::cerr << "[ctp] market-data reconnect failed\n";
+                }
+            });
+        }
+        if (!skipMd && mdQueryIntervalSeconds > 0) {
+            scheduler.scheduleEvery("md_query", std::chrono::seconds(
+                std::max(1, mdQueryIntervalSeconds)), [&] {
+                if (session && !instruments.empty()) session->queryDepthMarketData(instruments);
+            });
+        }
+        if (positionIntervalSeconds > 0) {
+            scheduler.scheduleEvery("position_query", std::chrono::seconds(
+                std::max(1, positionIntervalSeconds)), [&] {
+                enqueueRuntimeQueryBatch();
+            });
+        }
+        scheduler.scheduleEvery("runtime_checks", std::chrono::seconds(1), [&] {
+            if (startupActive) return;
+            if (session && session->state() == qf::SessionState::READY) {
+                fileWriter.submit([&] {
+                    std::error_code ec;
+                    const auto request =
+                        std::filesystem::path(feeOutputDir) / "refresh.request";
+                    if (std::filesystem::exists(request, ec)) {
+                        std::filesystem::remove(request, ec);
+                        enqueueHigh([&] { feeRefreshNow = true; });
+                    }
+                });
+            }
+            std::time_t now = std::time(nullptr);
+            std::tm local{};
+            localtime_r(&now, &local);
+            char hhmm[6];
+            char day[9];
+            std::strftime(hhmm, sizeof(hhmm), "%H:%M", &local);
+            std::strftime(day, sizeof(day), "%Y%m%d", &local);
+            const std::string feeKey = std::string(day) + ":" + hhmm;
+            if (feeRefreshNow
+                || (containsTime(feeRefreshTimes, hhmm) && feeKey != lastFeeTrigger)) {
+                if (triggerFeeRefresh()) {
+                    lastFeeTrigger = feeKey;
+                    feeRefreshNow = false;
+                    std::cout << "[ctp] fee refresh " << hhmm << std::endl;
+                }
+            }
+            if (queryEnabled) {
+                const std::string key = std::string(day) + ":" + hhmm;
+                if ((hhmm == dayClose || hhmm == nightClose) && key != lastTrigger) {
+                    lastTrigger = key;
+                    std::cout << "[ctp] close query " << hhmm << std::endl;
+                    enqueueRuntimeQueryBatch();
+                }
+            }
+        });
+
+        const bool runLoop = startupActive || streamSeconds > 0 || daemonMode;
+        if (runLoop) {
+            std::cout << "[ctp] streaming" << (daemonMode ? " daemon" : "") << "\n";
+            const auto streamDeadline = (streamSeconds > 0 && !daemonMode)
+                ? qf::SteadyClock::now() + std::chrono::seconds(streamSeconds)
+                : qf::TimePoint::max();
+            while (true) {
+                const auto loopNow = qf::SteadyClock::now();
                 if (bridge && bridge->fatal()) {
                     std::cerr << "[ctp] Aeron media driver unavailable; stopping adapter\n";
                     break;
                 }
-                if (bridge) bridge->poll();
-                session->poll();
-                if (!skipMd && i % 100 == 0 && !session->ensureMarketData()) {
-                    std::cerr << "[ctp] market-data reconnect failed\n";
+                if (startupActive && loopNow >= startupDeadline) {
+                    std::cerr << "[ctp] FATAL startup query timeout after "
+                              << startupTimeoutMs << "ms; refusing to become ready\n";
+                    startupFailed = true;
+                    break;
                 }
-                if (!skipMd && !instruments.empty() && mdQueryIntervalSeconds > 0
-                    && std::chrono::steady_clock::now() >= nextMdQuery) {
-                    // CTP MD push can silently stop while the trader session is
-                    // still READY (SimNow front disconnect 4097). Re-query through
-                    // the existing trader session; never create a second login.
-                    session->queryDepthMarketData(instruments);
-                    nextMdQuery = std::chrono::steady_clock::now()
-                        + std::chrono::seconds(std::max(1, mdQueryIntervalSeconds));
+                if (startupFailed) {
+                    std::cerr << "[ctp] startup query failed; fail-closed\n";
+                    break;
                 }
-                if (i % 10 == 0) {
-                    writeHealthFile(healthFile, session->state() == qf::SessionState::READY,
-                        boundAccount, lastAccountQueryAt, lastPositionQueryAt);
+                if (!startupActive && !daemonMode && streamSeconds > 0
+                    && loopNow >= streamDeadline) {
+                    break;
                 }
-                if (i % 300 == 0) loadSchedule();
-                if (bridge && !boundAccount.empty() && positionIntervalSeconds > 0
-                    && i > 0 && i % (positionIntervalSeconds * 10L) == 0) {
-                    publishQuery();
+                if (!startupActive && !daemonMode && streamSeconds <= 0) break;
+
+                if (bridge) {
+                    const auto pollStart = qf::SteadyClock::now();
+                    qf::drainWithBudget([&] { return bridge->poll(); },
+                                        std::chrono::microseconds(2000));
+                    metrics.observeSince(qf::MetricId::AerPoll, pollStart);
                 }
-                if (i % 10 == 0) {
-                    std::error_code requestError;
-                    auto request = std::filesystem::path(feeOutputDir) / "refresh.request";
-                    if (std::filesystem::exists(request, requestError)) {
-                        std::filesystem::remove(request, requestError);
-                        feeRefreshNow = true;
+                if (session) session->poll();
+
+                launchStartupQueries();
+                launchRuntimeQueries();
+
+                qf::EventQueue::Event event;
+                const auto highDeadline = qf::SteadyClock::now()
+                    + std::chrono::milliseconds(2);
+                int highCount = 0;
+                while (highCount < 512 && eventQueue.popHigh(event)) {
+                    const auto eventStart = qf::SteadyClock::now();
+                    try {
+                        if (event) event();
+                    } catch (const std::exception& ex) {
+                        std::cerr << "[ctp] event error: " << ex.what() << "\n";
+                    } catch (...) {
+                        std::cerr << "[ctp] event error: unknown\n";
                     }
-                    std::time_t now = std::time(nullptr);
-                    std::tm local = *std::localtime(&now);
-                    char hhmm[6];
-                    char day[9];
-                    std::strftime(hhmm, sizeof(hhmm), "%H:%M", &local);
-                    std::strftime(day, sizeof(day), "%Y%m%d", &local);
-                    std::string feeKey = std::string(day) + ":" + hhmm;
-                    if (feeRefreshNow
-                        || (containsTime(feeRefreshTimes, hhmm) && feeKey != lastFeeTrigger)) {
-                        lastFeeTrigger = feeKey;
-                        feeRefreshNow = false;
-                        std::cout << "[ctp] fee refresh " << hhmm << std::endl;
-                        refreshFees();
-                    }
-                }
-                if (queryEnabled && i % 10 == 0) {
-                    std::time_t now = std::time(nullptr);
-                    std::tm local = *std::localtime(&now);
-                    char hhmm[6];
-                    char day[9];
-                    std::strftime(hhmm, sizeof(hhmm), "%H:%M", &local);
-                    std::strftime(day, sizeof(day), "%Y%m%d", &local);
-                    std::string key = std::string(day) + ":" + hhmm;
-                    if ((hhmm == dayClose || hhmm == nightClose) && key != lastTrigger) {
-                        lastTrigger = key;
-                        std::cout << "[ctp] close query " << hhmm << std::endl;
-                        publishQuery();
+                    metrics.observeSince(qf::MetricId::EventProcess, eventStart);
+                    event = nullptr;
+                    ++highCount;
+                    if ((highCount & 31) == 0
+                        && qf::SteadyClock::now() >= highDeadline) {
+                        break;
                     }
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+                scheduler.runDue(qf::SteadyClock::now());
+                launchStartupQueries();
+                launchRuntimeQueries();
+
+                if (eventQueue.highSize() == 0) {
+                    const auto lowDeadline = qf::SteadyClock::now()
+                        + std::chrono::milliseconds(2);
+                    int lowCount = 0;
+                    while (lowCount < 64 && eventQueue.popLow(event)) {
+                        const auto eventStart = qf::SteadyClock::now();
+                        try {
+                            if (event) event();
+                        } catch (const std::exception& ex) {
+                            std::cerr << "[ctp] event error: " << ex.what() << "\n";
+                        } catch (...) {
+                            std::cerr << "[ctp] event error: unknown\n";
+                        }
+                        metrics.observeSince(qf::MetricId::EventProcess, eventStart);
+                        event = nullptr;
+                        ++lowCount;
+                        if ((lowCount & 15) == 0
+                            && qf::SteadyClock::now() >= lowDeadline) {
+                            break;
+                        }
+                    }
+                }
+
+                const auto expireNow = qf::SteadyClock::now();
+                for (const auto& expired : queryScheduler.expire(expireNow)) {
+                    if (expired.sessionRequestId > 0) {
+                        session->cancelQuery(expired.sessionRequestId);
+                    }
+                    metrics.increment(qf::CounterId::QueryTimeouts);
+                    std::cerr << "[ctp] WARN query timeout kind="
+                              << qf::queryKindName(expired.kind)
+                              << " requestId=" << expired.sessionRequestId
+                              << " discarded\n";
+                    const auto index = static_cast<std::size_t>(expired.kind);
+                    if (startupActive && startupRequired[index] && !startupDone[index]) {
+                        startupFailed = true;
+                    }
+                }
+
+                if (startupActive && !startupFailed) {
+                    bool allDone = true;
+                    bool allOk = true;
+                    for (std::size_t i = 0; i < startupRequired.size(); ++i) {
+                        if (!startupRequired[i]) continue;
+                        allDone = allDone && startupDone[i];
+                        allOk = allOk && startupOk[i];
+                    }
+                    if (allDone) {
+                        startupActive = false;
+                        if (!allOk) startupFailed = true;
+                        else std::cout << "[ctp] startup queries ready\n";
+                    }
+                }
+                if (startupFailed) break;
+
+                const auto after = qf::SteadyClock::now();
+                if (!startupActive && !daemonMode && streamSeconds > 0
+                    && after >= streamDeadline) {
+                    break;
+                }
+                if (!startupActive && !daemonMode && streamSeconds <= 0) break;
+
+                qf::TimePoint wakeAt = scheduler.nextDeadline();
+                const auto queryDeadline = queryScheduler.nextDeadline();
+                if (queryDeadline < wakeAt) wakeAt = queryDeadline;
+                if (!startupQueue.empty() || !runtimeQueryQueue.empty()) {
+                    if (!feeRefreshInFlight.load(std::memory_order_relaxed)) {
+                        const auto lastStart = queryScheduler.lastStart();
+                        if (lastStart == qf::TimePoint::max()) {
+                            wakeAt = std::min(wakeAt, after);
+                        } else {
+                            const auto launchAt = lastStart + queryScheduler.minInterval();
+                            if (launchAt < wakeAt) wakeAt = launchAt;
+                        }
+                    }
+                }
+                if (startupActive && startupDeadline < wakeAt) wakeAt = startupDeadline;
+                if (bridge || simulate) {
+                    const auto idleCap = after + std::chrono::milliseconds(1);
+                    if (idleCap < wakeAt) wakeAt = idleCap;
+                }
+                if (wakeAt < after) wakeAt = after;
+                if (wakeAt > after) {
+                    const auto waitStart = qf::SteadyClock::now();
+                    eventQueue.waitUntil(wakeAt);
+                    metrics.observeSince(qf::MetricId::EventLoopWait, waitStart);
+                } else {
+                    eventQueue.waitUntil(after);
+                }
+            }
+            if (startupFailed) {
+                shutdown();
+                return 6;
             }
         }
 
-        const auto account = session->queryAccount();
-        std::cout << "[ctp] account balance=" << account.balance
-                  << " available=" << account.available << "\n";
-        for (const auto& position : session->queryPositions()) {
-            std::cout << "[ctp] position " << position.instrumentId
-                      << " long=" << position.longQty
-                      << " short=" << position.shortQty << "\n";
+        if (simulate) {
+            // Default async methods in CtpSession are synchronous for the
+            // simulation sessions; this keeps CLI summary output available.
+            session->queryAccountAsync([&](bool ok, const qf::AccountSnapshot& account,
+                                           const std::string&) {
+                if (ok) {
+                    latestAccount = account;
+                    haveAccount = true;
+                }
+            });
+            session->queryPositionsAsync([&](bool ok,
+                                            const std::vector<qf::PositionSnapshot>& positions,
+                                            const std::string&) {
+                if (ok) {
+                    latestPositions = positions;
+                    havePositions = true;
+                }
+            });
+        }
+        if (haveAccount) {
+            std::cout << "[ctp] account balance=" << latestAccount.balance
+                      << " available=" << latestAccount.available << "\n";
+        }
+        if (havePositions) {
+            for (const auto& position : latestPositions) {
+                std::cout << "[ctp] position " << position.instrumentId
+                          << " long=" << position.longQty
+                          << " short=" << position.shortQty << "\n";
+            }
         }
 
         shutdown();
