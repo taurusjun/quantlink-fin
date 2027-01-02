@@ -265,6 +265,8 @@ public:
     void configure(std::string service, std::string instanceName = {}, std::string filePath = {}) {
         std::lock_guard<std::mutex> lock(mutex_);
         service_ = service.empty() ? "ctp-adapter" : std::move(service);
+        deployEnv_ = detail::env_value("QF_DEPLOY_ENV");
+        if (deployEnv_.empty()) deployEnv_ = "unknown";
         const std::string envInstance = detail::env_value("QF_LOG_INSTANCE");
         if (instanceName.empty()) instanceName = envInstance;
         instance_ = instanceName.empty() ? detail::host_name() : std::move(instanceName);
@@ -334,10 +336,12 @@ private:
     std::string format(Level level, std::string_view event, std::initializer_list<Field> fields) {
         std::string service;
         std::string instance;
+        std::string deployEnv;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             service = context_value(service_, "ctp-adapter");
             instance = context_value(instance_, "unknown");
+            deployEnv = context_value(deployEnv_, "unknown");
         }
         bool hasMessage = false;
         bool hasType = false;
@@ -346,7 +350,8 @@ private:
             hasType = hasType || field.key == "type";
         }
         std::ostringstream json;
-        json << "{\"schema_version\":\"1\",\"ts\":\"" << detail::now_iso8601()
+        json << "{\"schema_version\":\"1\",\"deploy_env\":\"" << detail::json_escape(deployEnv)
+             << "\",\"ts\":\"" << detail::now_iso8601()
              << "\",\"level\":\"" << detail::level_name(level)
              << "\",\"service\":\"" << detail::json_escape(service)
              << "\",\"instance\":\"" << detail::json_escape(instance)
@@ -436,6 +441,7 @@ private:
     bool fileInitialized_{false};
     std::string service_{"ctp-adapter"};
     std::string instance_;
+    std::string deployEnv_{"unknown"};
     std::string filePath_;
     std::ofstream file_;
     std::atomic<int> level_{static_cast<int>(Level::Info)};
@@ -445,6 +451,8 @@ private:
 };
 
 inline Logger& logger() { return Logger::instance(); }
+
+inline std::string deploy_environment() { return detail::env_value("QF_DEPLOY_ENV"); }
 
 inline void init(std::string service, std::string instance = {}, std::string filePath = {}) {
     logger().configure(std::move(service), std::move(instance), std::move(filePath));

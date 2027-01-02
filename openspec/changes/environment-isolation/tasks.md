@@ -9,8 +9,8 @@
 
 ## 2. C++ 日志与启动校验
 
-- [ ] 2.1 ctp_log_test 增加 deploy_env 断言并确认 RED
-- [ ] 2.2 实现 ctp_log deploy_env 字段与 main 启动校验
+- [x] 2.1 ctp_log_test 增加 deploy_env 断言并确认 RED
+- [x] 2.2 实现 ctp_log deploy_env 字段与 main 启动校验
 - [ ] 2.3 190 构建并运行 ctp_log_test/ctp_reactive_test
 
 ## 3. 脚本、配置、服务与 nginx 环境化

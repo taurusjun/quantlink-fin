@@ -157,6 +157,15 @@ void usage() {
 
 int main(int argc, char** argv) {
     qf::log::init("ctp-adapter");
+    const std::string deployEnv = qf::log::deploy_environment();
+    if (deployEnv != "shadow" && deployEnv != "prod" && deployEnv != "test") {
+        qf::log::error("ctp.system.invalid_deploy_env", {
+            {"message", "QF_DEPLOY_ENV must be shadow|prod|test"},
+            {"value", deployEnv.empty() ? "<missing>" : deployEnv},
+        });
+        qf::log::flush();
+        return 2;
+    }
     std::string configPath;
     bool simulate = false;
     bool placeOrderEnabled = false;
