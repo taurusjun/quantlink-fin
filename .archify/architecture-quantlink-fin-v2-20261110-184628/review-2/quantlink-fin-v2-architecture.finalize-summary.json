@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/candidate.json",
+    "sha256": "8c1a33e613dad779fa29cb24aac9eb6331449610bd7d43a71054eb772bf6d986",
+    "bytes": 12187
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/quantlink-fin-v2-architecture.html",
+    "sha256": "d1987159c32d3b768594732280531464c130a0ecae5469a55476c72290ffbee7",
+    "bytes": 859705
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/review-2/quantlink-fin-v2-architecture.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/review-2/quantlink-fin-v2-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/review-2/quantlink-fin-v2-architecture.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2804,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedBends": 2,
+      "routesOverSuggestedStretch": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "from": "aeron",
+            "to": "control",
+            "label": "异步消费 · WS 源",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "bends": 4,
+          "stretch": 2.328
+        },
+        {
+          "relationship": {
+            "from": "control",
+            "to": "ch",
+            "label": "遥测",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "bends": 3,
+          "stretch": 1
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "aeron → control needs 4 bends: move node aeron or control so they share a row or column with matching centers, or sit diagonally with a clear corner.",
+      "control → ch needs 3 bends: move node control or ch so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/candidate.json",
+    "sha256": "10ab465c7aa1633c2e60abfd5b25ec69c79f6bfd51bf74274f4f04bf91eec584",
+    "bytes": 8633
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/quantlink-fin-v2-hotpath.html",
+    "sha256": "081f0bbef0617646535405febefdba36edd5b0ae061bfb034a37c21b34422d4d",
+    "bytes": 845182
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/review-final2/quantlink-fin-v2-hotpath.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/review-final2/quantlink-fin-v2-hotpath.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/dataflow-v2-hotpath-20261110-184628/review-final2/quantlink-fin-v2-hotpath.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2069,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedStretch": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "id": "fill-runner",
+            "from": "order_lane",
+            "to": "runner",
+            "label": "回报 → 本地风控",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "bends": 2,
+          "stretch": 1.391
+        }
+      ],
+      "truncated": false
+    },
+    "repair": "Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings."
+  }
+}

@@ -1,0 +1,422 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "sequence",
+  "quality": "showcase",
+  "startedAt": "2026-11-10T11:26:11.693Z",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+    "sha256": "3314ace891fda0a70ae0e18e9ceed6f8d8aa6d7274672d682d251e52693b2f7e",
+    "bytes": 9215
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+    "sha256": "e32b9c2601cb05e578108c9b4765ea6ddd28f384f26d3f86866e38181982395c",
+    "bytes": 852897
+  },
+  "stages": {
+    "validate": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": null,
+      "command": [
+        "/Users/wangjun/.nvm/versions/node/v22.22.3/bin/node",
+        "/Users/wangjun/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "sequence",
+        "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+        "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/wangjun/PG/quantlink-fin",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "deliver",
+        "receiptId": "0d89b037-b65b-43ae-84b4-6743772ccf6b",
+        "stage": "check",
+        "type": "sequence",
+        "input": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+        "output": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+        "error": "Final artifact check failed; the previous artifact was preserved.",
+        "diagnostics": [
+          {
+            "code": "composition/desktop-readability",
+            "severity": "error",
+            "message": "Final artifact failed composition/desktop-readability.",
+            "subject": {
+              "check": "composition"
+            },
+            "evidence": {
+              "owner": {
+                "kind": "edge",
+                "id": "created",
+                "from": "control",
+                "to": "trader"
+              },
+              "viewportWidth": 1440,
+              "viewportHeight": 900,
+              "availableDiagramWidth": 930,
+              "budgetBasis": "legacy-930",
+              "readerContract": "declared-wide-v1",
+              "requestedTargetPx": null,
+              "requestedTargetMet": null,
+              "budgetLimit": "legacy",
+              "viewBoxWidth": 1320,
+              "scale": 0.7045454545454546,
+              "text": "重复部署同一策略 → generation+1；版本变更前有持仓需先平仓或 carry=true",
+              "detail": "edge",
+              "sourceFontPx": 7,
+              "projectedFontPx": 4.931818181818182,
+              "minimumProjectedFontPx": 6
+            },
+            "supportedFixes": [
+              "Preserve the semantic text and any supplied coordinates, routes, sides, channels, and labels. Compactly reflow automatic spacing and empty corridors so the complete viewBox width is at most 1085px (current 1320px; 7px source text at 930px desktop budget). If supplied geometry fixes that width, use a renderer-supported semantic text-size setting or renderer-level fix instead. Position-only label controls cannot repair its projection."
+            ]
+          }
+        ],
+        "provenance": "failed",
+        "checker": {
+          "ok": false,
+          "file": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+          "artifact": {
+            "sha256": "b10aaf4123561fac009fb43efaa817fa941e76f8ea0fa1dcb8ebf1e1e7473384",
+            "bytes": 852119
+          },
+          "checks": [
+            {
+              "name": "single_svg",
+              "ok": true,
+              "details": [
+                "found 1 <svg> block(s)"
+              ]
+            },
+            {
+              "name": "finite_svg",
+              "ok": true,
+              "details": []
+            },
+            {
+              "name": "orthogonal_arrows",
+              "ok": true,
+              "details": []
+            },
+            {
+              "name": "label_route_clearance",
+              "ok": true,
+              "details": []
+            },
+            {
+              "name": "relationship_crossings",
+              "ok": true,
+              "details": []
+            },
+            {
+              "name": "relationship_corridors",
+              "ok": true,
+              "details": []
+            },
+            {
+              "name": "container_border_runs",
+              "ok": true,
+              "details": []
+            },
+            {
+              "name": "route_rhythm",
+              "ok": true,
+              "details": []
+            },
+            {
+              "name": "legend_clearance",
+              "ok": true,
+              "details": []
+            }
+          ],
+          "composition": {
+            "schemaVersion": 1,
+            "profile": "showcase",
+            "status": "fail",
+            "summary": {
+              "errors": 1,
+              "warnings": 1
+            },
+            "metrics": {
+              "properCrossings": 0,
+              "resolvedCrossovers": 0,
+              "ambiguousCorridors": 0,
+              "arrowheadCollisions": 0,
+              "containerBorderRuns": 0,
+              "labelRouteClearanceIssues": 0,
+              "labelCanvasOverflowIssues": 0,
+              "minLabelRouteClearance": 8,
+              "desktopReadabilityIssues": 1,
+              "viewportHeightIssues": 1,
+              "minProjectedNodeTextPx": 4.931818181818182,
+              "maxBends": 0,
+              "routesOverSuggestedBends": 0,
+              "maxStretch": 1,
+              "routesOverSuggestedStretch": 0,
+              "minSegmentPx": 194.6,
+              "minInteriorSegmentPx": null,
+              "shortSegmentCount": 0,
+              "shortEndpointSegmentCount": 0,
+              "shortInteriorSegmentCount": 0,
+              "microSegmentCount": 0
+            },
+            "suggestedLimits": {
+              "bendsPerRelationship": 2,
+              "stretch": 1.35,
+              "segmentPx": 16,
+              "microSegmentPx": 8
+            },
+            "routeReview": {
+              "crossings": [],
+              "detours": []
+            },
+            "leadingSpace": {
+              "measured": false,
+              "reviewSuggested": false
+            },
+            "sequenceColumnSpace": {
+              "measured": true,
+              "columnFit": "spread",
+              "participantCount": 6,
+              "occupiedRight": 1280,
+              "viewBoxLeft": 0,
+              "canvasWidth": 1320,
+              "emptyRightPx": 40,
+              "emptyRightRatio": 0.03,
+              "typicalParticipantWidth": 175,
+              "reviewSuggested": false
+            },
+            "sequenceNoteBorders": [
+              {
+                "code": "sequence/note-segment-border",
+                "reviewSuggested": true,
+                "message": "Note on message \"deploymentId · generation=1 · INACTIVE\" ends at y=313, crossing its segment bottom y=300. Review the note and neighbouring phase boundaries together; keep the full note and message order.",
+                "subject": {
+                  "diagramType": "sequence",
+                  "path": "/messages/4/note"
+                },
+                "evidence": {
+                  "note": {
+                    "x": 168.5,
+                    "y": 293,
+                    "width": 237.16000000000008,
+                    "height": 19.75
+                  },
+                  "lines": 2,
+                  "messageY": 282,
+                  "segment": {
+                    "path": "/segments/0/to",
+                    "from": 158,
+                    "to": 300
+                  },
+                  "requiredTo": 317
+                },
+                "supportedFixes": []
+              },
+              {
+                "code": "sequence/note-segment-border",
+                "reviewSuggested": true,
+                "message": "Note on message \"ACTIVE\" ends at y=805, crossing its segment bottom y=792. Review the note and neighbouring phase boundaries together; keep the full note and message order.",
+                "subject": {
+                  "diagramType": "sequence",
+                  "path": "/messages/17/note"
+                },
+                "evidence": {
+                  "note": {
+                    "x": 377.1,
+                    "y": 785,
+                    "width": 228.89999999999998,
+                    "height": 19.75
+                  },
+                  "lines": 2,
+                  "messageY": 774,
+                  "segment": {
+                    "path": "/segments/2/to",
+                    "from": 670,
+                    "to": 792
+                  },
+                  "requiredTo": 809
+                },
+                "supportedFixes": []
+              },
+              {
+                "code": "sequence/note-segment-border",
+                "reviewSuggested": true,
+                "message": "Note on message \"PENDING → 热加载 → UP\" ends at y=959, crossing its segment bottom y=948. Set /segments/3/to to 963 to keep the full note inside.",
+                "subject": {
+                  "diagramType": "sequence",
+                  "path": "/messages/21/note"
+                },
+                "evidence": {
+                  "note": {
+                    "x": 377.1,
+                    "y": 939,
+                    "width": 202.0200000000001,
+                    "height": 19.75
+                  },
+                  "lines": 2,
+                  "messageY": 928,
+                  "segment": {
+                    "path": "/segments/3/to",
+                    "from": 805,
+                    "to": 948
+                  },
+                  "requiredTo": 963
+                },
+                "supportedFixes": [
+                  "set /segments/3/to to 963"
+                ]
+              }
+            ],
+            "desktopReadability": {
+              "budgetBasis": "legacy-930",
+              "readerContract": "declared-wide-v1",
+              "availableDiagramWidth": 930,
+              "actualBudgetPx": 930,
+              "limit": "legacy",
+              "requestedTargetPx": null,
+              "requestedTargetMet": null,
+              "hardFloorPx": 6,
+              "hardFloorMet": false,
+              "minimumOwner": {
+                "kind": "edge",
+                "id": "created",
+                "from": "control",
+                "to": "trader"
+              },
+              "minimumSourceTextPx": 7,
+              "minimumProjectedTextPx": 4.931818181818182,
+              "semanticTextCount": 40
+            },
+            "issues": [
+              {
+                "severity": "error",
+                "code": "composition/desktop-readability",
+                "owner": {
+                  "kind": "edge",
+                  "id": "created",
+                  "from": "control",
+                  "to": "trader"
+                },
+                "viewportWidth": 1440,
+                "viewportHeight": 900,
+                "availableDiagramWidth": 930,
+                "budgetBasis": "legacy-930",
+                "readerContract": "declared-wide-v1",
+                "requestedTargetPx": null,
+                "requestedTargetMet": null,
+                "budgetLimit": "legacy",
+                "viewBoxWidth": 1320,
+                "scale": 0.7045454545454546,
+                "text": "重复部署同一策略 → generation+1；版本变更前有持仓需先平仓或 carry=true",
+                "detail": "edge",
+                "sourceFontPx": 7,
+                "projectedFontPx": 4.931818181818182,
+                "minimumProjectedFontPx": 6
+              },
+              {
+                "severity": "warning",
+                "code": "composition/viewport-height",
+                "readerFit": null,
+                "viewBoxWidth": 1320,
+                "viewBoxHeight": 1120,
+                "viewportWidth": 1440,
+                "viewportHeight": 900,
+                "ratio": 1.18,
+                "wideRatio": 1.55,
+                "svgWidthPx": 1346,
+                "svgHeightPx": 1142,
+                "fixedChromePx": 126,
+                "pageHeightPx": 1268,
+                "overflowPx": 368,
+                "detail": "[composition/viewport-height] Preserve every node, relationship, and label. This 1320x1120 canvas (ratio 1.18) declares no intrinsic-height fit and is below the 1.55 wide ratio, so the desktop Reader can neither narrow it nor accept vertical scroll: it renders 1142px tall at the full 1346px width and the page reaches 1268px before cards against 900px, a certain visual-check failure. Either compact vertical spacing so meta.viewBox height is at most 851 at this width, or spread content sideways so the width is at least 1736 at this height; for architecture and readable-v2 workflow, omitting meta.viewBox lets the renderer size the canvas and declare the fit."
+              }
+            ]
+          }
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      },
+      "execution": "embedded-in-deliver"
+    },
+    "deliver": {
+      "status": "not-run",
+      "execution": "blocked-by-validate"
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "composition/desktop-readability",
+      "severity": "error",
+      "message": "Final artifact failed composition/desktop-readability.",
+      "subject": {
+        "check": "composition"
+      },
+      "evidence": {
+        "owner": {
+          "kind": "edge",
+          "id": "created",
+          "from": "control",
+          "to": "trader"
+        },
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "availableDiagramWidth": 930,
+        "budgetBasis": "legacy-930",
+        "readerContract": "declared-wide-v1",
+        "requestedTargetPx": null,
+        "requestedTargetMet": null,
+        "budgetLimit": "legacy",
+        "viewBoxWidth": 1320,
+        "scale": 0.7045454545454546,
+        "text": "重复部署同一策略 → generation+1；版本变更前有持仓需先平仓或 carry=true",
+        "detail": "edge",
+        "sourceFontPx": 7,
+        "projectedFontPx": 4.931818181818182,
+        "minimumProjectedFontPx": 6
+      },
+      "supportedFixes": [
+        "Preserve the semantic text and any supplied coordinates, routes, sides, channels, and labels. Compactly reflow automatic spacing and empty corridors so the complete viewBox width is at most 1085px (current 1320px; 7px source text at 930px desktop budget). If supplied geometry fixes that width, use a renderer-supported semantic text-size setting or renderer-level fix instead. Position-only label controls cannot repair its projection."
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-5/quantlink-fin-v2-deploy-sequence.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-5/quantlink-fin-v2-deploy-sequence.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "validate",
+  "finishedAt": "2026-11-10T11:26:12.162Z",
+  "durationMs": 468,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

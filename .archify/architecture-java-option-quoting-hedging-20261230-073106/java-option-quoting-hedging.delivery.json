@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "e3b2d851-6ec5-4791-8203-00a66c735130",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Volumes/DevDisk/git/quantlink-legacy/quantlink-fin/.archify/architecture-java-option-quoting-hedging-20261230-073106/candidate.json",
+  "output": "/Volumes/DevDisk/git/quantlink-legacy/quantlink-fin/.archify/architecture-java-option-quoting-hedging-20261230-073106/java-option-quoting-hedging.html",
+  "specification": {
+    "sha256": "f635c311537b0efdb8b1cbb1254389c32af86ceecfb7fb360ad26620400e10fc",
+    "bytes": 6280
+  },
+  "artifact": {
+    "sha256": "407b00fc566e6d816cb83c619235ff405407d7947afc3db8e9217e743b17a193",
+    "bytes": 843445
+  }
+}

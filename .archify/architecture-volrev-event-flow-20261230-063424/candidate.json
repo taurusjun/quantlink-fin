@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "VolRev 事件驱动设计逻辑",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/architecture-volrev-event-flow-20261230-063424/volrev-event-flow.html",
+    "repository": {
+      "url": "git@github.com:taurusjun/quantlink-fin.git",
+      "link_mode": "local-only",
+      "revision": "ca5523efa1dedcbe745b494023045d3fc112489e"
+    }
+  },
+  "components": [
+    {
+      "id": "md",
+      "type": "messagebus",
+      "label": "Aeron 行情 1001",
+      "sublabel": "期货 / 期权 tick",
+      "pos": [20, 40],
+      "size": [160, 64],
+      "sources": [
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 9, "end_line": 12 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 30, "end_line": 36 }
+      ]
+    },
+    {
+      "id": "centre",
+      "type": "backend",
+      "label": "Centre 服务（独立进程）",
+      "sublabel": "整分钟 EWMA/带宽 · 即时 C 合并",
+      "pos": [280, 40],
+      "size": [230, 88],
+      "sources": [
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 15, "end_line": 17 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 53, "end_line": 61 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 163, "end_line": 169 }
+      ]
+    },
+    {
+      "id": "timer",
+      "type": "backend",
+      "label": "Timer / 时钟任务",
+      "sublabel": "时效 · 超时 · 快照",
+      "pos": [620, 40],
+      "size": [220, 64],
+      "sources": [
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 37 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 144, "end_line": 169 }
+      ]
+    },
+    {
+      "id": "router",
+      "type": "backend",
+      "label": "事件路由",
+      "sublabel": "按标的/合约依赖分发",
+      "pos": [40, 230],
+      "size": [170, 74],
+      "sources": [
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 9, "end_line": 13 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 28 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 87, "end_line": 116 }
+      ]
+    },
+    {
+      "id": "partitions",
+      "type": "backend",
+      "label": "链分区 worker",
+      "sublabel": "固定 worker · 单写者 · 版本化重评",
+      "pos": [280, 200],
+      "size": [220, 90],
+      "sources": [
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 41, "end_line": 49 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 62, "end_line": 76 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 91, "end_line": 116 }
+      ]
+    },
+    {
+      "id": "risk",
+      "type": "backend",
+      "label": "统一执行风控",
+      "sublabel": "版本复核 · 三层额度 · 3140 FAK",
+      "pos": [680, 200],
+      "size": [240, 90],
+      "sources": [
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 20, "end_line": 21 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 171, "end_line": 186 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 198, "end_line": 215 }
+      ]
+    },
+    {
+      "id": "exec",
+      "type": "backend",
+      "label": "在途/成交核对",
+      "sublabel": "3142+3143 对齐 · 释放 · 回原链",
+      "pos": [280, 360],
+      "size": [220, 74],
+      "sources": [
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 22, "end_line": 23 },
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 118, "end_line": 142 }
+      ]
+    },
+    {
+      "id": "ors",
+      "type": "external",
+      "label": "本账户 ORS",
+      "sublabel": "3140 / 3142 / 3143",
+      "pos": [1000, 200],
+      "size": [170, 90],
+      "sources": [
+        { "path": "docs/reviews/volrev-event-flow.md", "line": 18, "end_line": 23 }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Runner 策略进程（固定分区 · 单写者）",
+      "wraps": ["router", "partitions", "risk", "exec"]
+    }
+  ],
+  "connections": [
+    { "id": "md-centre", "from": "md", "to": "centre", "label": "行情", "fromSide": "right", "toSide": "left" },
+    { "id": "md-router", "from": "md", "to": "router", "label": "tick", "fromSide": "bottom", "toSide": "top" },
+    { "id": "centre-partitions", "from": "centre", "to": "partitions", "label": "1101 模型帧", "fromSide": "bottom", "toSide": "top" },
+    { "id": "timer-centre", "from": "timer", "to": "centre", "label": "周期任务", "fromSide": "left", "toSide": "right" },
+    { "id": "timer-risk", "from": "timer", "to": "risk", "label": "时效/超时", "fromSide": "bottom", "toSide": "top" },
+    { "id": "router-partitions", "from": "router", "to": "partitions", "label": "路由", "fromSide": "right", "toSide": "left" },
+    { "id": "partitions-risk", "from": "partitions", "to": "risk", "label": "交易意图", "variant": "emphasis", "fromSide": "right", "toSide": "left" },
+    { "id": "risk-ors", "from": "risk", "to": "ors", "label": "3140 FAK", "variant": "emphasis", "fromSide": "right", "toSide": "left" },
+    { "id": "ors-exec", "from": "ors", "to": "exec", "label": "3142 / 3143", "fromSide": "bottom", "toSide": "bottom", "via": [[1085, 470], [390, 470]] },
+    { "id": "exec-partitions", "from": "exec", "to": "partitions", "label": "回原链", "fromSide": "top", "toSide": "bottom" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "事件入口（§6）",
+      "items": [
+        "Tick：行情直达链分区，只用最新有效模型",
+        "ORS：3142 状态 + 3143 成交先对齐，再回原链",
+        "Timer：整分钟/5 分钟模型、时效、超时、1s 发布/5s 快照，不扫全机会"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "版本、对冲与额度",
+      "items": [
+        "跳空/成交对冲：D > 0.8 手取 floor(|D|+0.5)，减险优先",
+        "发送前复核版本；失效意图作废重评，不重复消费穿越",
+        "写 Aeron 前按订单 ID 预占单腿/链/策略/账户；终态+成交对齐才释放"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "计算与性能",
+      "items": [
+        "Centre 独立进程：分钟 EWMA/带宽 + 即时 C 异步合并（20–50ms 窗口）",
+        "策略不等待拟合/HTTP/DB；数值变化才重评，心跳不触发",
+        "目标预算 tick→决策 P99 < 5ms、决策→Aeron P99 < 1ms（工程预算，未实测）"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "范围（评审稿）",
+      "items": [
+        "仅删除 300 秒报价年龄门槛已实现；其余为拟改造设计",
+        "回放、面板与人工偏移回执等次要路径未在图中展开"
+      ]
+    }
+  ]
+}

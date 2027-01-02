@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Java OptionQuoting / SimpleHedging 运行路径",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/architecture-java-option-quoting-hedging-20261230-073106/java-option-quoting-hedging.html",
+    "repository": {
+      "url": "git@github.com:taurusjun/quantlink-fin.git",
+      "link_mode": "local-only",
+      "revision": "ca5523efa1dedcbe745b494023045d3fc112489e"
+    }
+  },
+  "components": [
+    {
+      "id": "md",
+      "type": "messagebus",
+      "label": "MarketDataProvider",
+      "sublabel": "RuntimeRunnerMain 拉取 ticks()",
+      "pos": [20, 60],
+      "size": [180, 64],
+      "sources": [
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/MarketDataProvider.java", "line": 5, "end_line": 9 },
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java", "line": 285, "end_line": 291 }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "RuntimeRunnerMain",
+      "sublabel": "主循环 tick · 单策略部署",
+      "pos": [250, 55],
+      "size": [240, 74],
+      "sources": [
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/RuntimeRunnerMain.java", "line": 160, "end_line": 178 },
+        { "path": "backend/runtime-runner/src/main/java/com/quantlink/fin/runner/StrategyFactory.java", "line": 20, "end_line": 28 }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "RuntimeEngine",
+      "sublabel": "逐 tick 调 strategy.onMarketData",
+      "pos": [540, 50],
+      "size": [250, 80],
+      "sources": [
+        { "path": "backend/runtime/src/main/java/com/quantlink/fin/runtime/engine/RuntimeEngine.java", "line": 64, "end_line": 78 },
+        { "path": "backend/runtime/src/main/java/com/quantlink/fin/runtime/strategy/Strategy.java", "line": 5, "end_line": 18 }
+      ]
+    },
+    {
+      "id": "oq",
+      "type": "backend",
+      "label": "OptionQuotingStrategy",
+      "sublabel": "期权：理论价/skew → 双边报价",
+      "pos": [60, 260],
+      "size": [300, 90],
+      "sources": [
+        { "path": "backend/runtime/src/main/java/com/quantlink/fin/runtime/strategy/OptionQuotingStrategy.java", "line": 44, "end_line": 74 }
+      ]
+    },
+    {
+      "id": "context",
+      "type": "backend",
+      "label": "StrategyContext",
+      "sublabel": "marketData · Portfolio · OrderSink",
+      "pos": [430, 260],
+      "size": [260, 90],
+      "sources": [
+        { "path": "backend/runtime/src/main/java/com/quantlink/fin/runtime/strategy/StrategyContext.java", "line": 11, "end_line": 47 }
+      ]
+    },
+    {
+      "id": "sh",
+      "type": "backend",
+      "label": "SimpleHedgingStrategy",
+      "sublabel": "期货 tick：netDelta 超阈值 → 对冲",
+      "pos": [760, 260],
+      "size": [300, 90],
+      "sources": [
+        { "path": "backend/runtime/src/main/java/com/quantlink/fin/runtime/strategy/SimpleHedgingStrategy.java", "line": 38, "end_line": 53 }
+      ]
+    },
+    {
+      "id": "sink",
+      "type": "messagebus",
+      "label": "OrderSink / 下单出口",
+      "sublabel": "OrderIntent(DAY) → 网关",
+      "pos": [430, 430],
+      "size": [260, 70],
+      "sources": [
+        { "path": "backend/runtime/src/main/java/com/quantlink/fin/runtime/strategy/StrategyContext.java", "line": 42, "end_line": 47 }
+      ]
+    }
+  ],
+  "connections": [
+    { "id": "md-runner", "from": "md", "to": "runner", "label": "tick", "fromSide": "right", "toSide": "left" },
+    { "id": "runner-engine", "from": "runner", "to": "engine", "label": "行情", "fromSide": "right", "toSide": "left" },
+    { "id": "engine-context", "from": "engine", "to": "context", "label": "context", "fromSide": "bottom", "toSide": "top" },
+    { "id": "engine-oq", "from": "engine", "to": "oq", "label": "onMarketData", "fromSide": "left", "toSide": "top" },
+    { "id": "engine-sh", "from": "engine", "to": "sh", "label": "onMarketData", "fromSide": "bottom", "toSide": "top" },
+    { "id": "oq-context", "from": "oq", "to": "context", "label": "使用", "fromSide": "right", "toSide": "left" },
+    { "id": "sh-context", "from": "sh", "to": "context", "label": "使用", "fromSide": "left", "toSide": "right" },
+    { "id": "context-sink", "from": "context", "to": "sink", "label": "下单", "fromSide": "bottom", "toSide": "top" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "OptionQuotingStrategy（runtime 包）",
+      "items": [
+        "读 context.marketData(underlyingId) 的最新价，OptionPricing.price 算理论价",
+        "按 netPos × positionSkewTicks 偏移，quoteWidthTicks 生成 bid/ask 并对齐 tickSize",
+        "bid<ask 且与 lastBid/lastAsk 不同才发单；netPos 在 ±maxPosition 内分别 BUY/SELL 1 手 DAY 单"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "SimpleHedgingStrategy（runtime 包）",
+      "items": [
+        "只处理 hedgeInstrumentId 的行情，其他合约 tick 直接返回",
+        "Portfolio.netDelta(deltas) 超过 deltaThreshold 才对冲",
+        "qty = min(maxOrderQty, ceil(|Δ|))；Δ>0 卖出（买一价），Δ<0 买入（卖一价），DAY 单"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "OptionManager 对应关系",
+      "items": [
+        "runtime 包没有 OptionManager；两个策略都实现 Strategy，由 RuntimeEngine 逐个回调 onMarketData",
+        "StrategyFactory 每个 runner 部署只创建一种策略（option_quoting / simple_hedging）",
+        "OptionManager 只在 runner.volrev 包：每条链一个，持有 legs 里的 volrev.OptionQuotingStrategy + HedgingStrategy（同名不同包）",
+        "公司 C++ OptionManager 是进程级单例；其 OptionQuotingStrategy + SimpleHedgingStrategy 是外部独立 ExecutionStrategy，不在 OptionManager 内"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "范围",
+      "items": [
+        "按当前 Java 代码绘制；未展开 RuntimeEngine 的指标计算、风控快照和 Aeron 网关细节",
+        "volrev 的策略组是另一套包内实现，不是这里的 runtime.OptionQuotingStrategy/SimpleHedgingStrategy"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "sequence",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+    "sha256": "e61dcb9c18e7e6e7cbac6cf3a76ab33466742eb8b9445a4ac954f55c56b87442",
+    "bytes": 8942
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+    "sha256": "fe3afc1e8c6a48b1c861be3634f88e29b4d9940ddeddd7fac616609bf3eef671",
+    "bytes": 852453
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-final2/quantlink-fin-v2-deploy-sequence.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-final2/quantlink-fin-v2-deploy-sequence.finalize-summary.json",
+    "browserCheckReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-final2/quantlink-fin-v2-deploy-sequence.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2178,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

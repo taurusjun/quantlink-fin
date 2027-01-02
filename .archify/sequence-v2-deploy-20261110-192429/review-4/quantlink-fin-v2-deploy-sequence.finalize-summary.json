@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "sequence",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+    "sha256": "d158c8c5db23967c22aa15c54d3c36fe883f96c4a3754b8fba38c918781c9bb7",
+    "bytes": 9215
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+    "sha256": "e32b9c2601cb05e578108c9b4765ea6ddd28f384f26d3f86866e38181982395c",
+    "bytes": 852897
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "layout/constraint",
+      "severity": "error",
+      "message": "Message \"PENDING → 热加载 → UP\" sits outside the readable timeline — keep y between 160 and 927.",
+      "subject": {
+        "diagramType": "sequence"
+      }
+    },
+    {
+      "code": "layout/constraint",
+      "severity": "error",
+      "message": "Sequence content ends at y=961, leaving no room for the legend below it — set meta.viewBox[1] to at least 1059 or omit meta.viewBox so the canvas grows.",
+      "subject": {
+        "diagramType": "sequence"
+      }
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 2,
+    "shown": 2,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-4/quantlink-fin-v2-deploy-sequence.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-4/quantlink-fin-v2-deploy-sequence.finalize-summary.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 309,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+    "constraint": "Preserve unaffected semantics and geometry; apply each diagnostic's supportedFixes, or the fix its message names, and do not replace the whole candidate.",
+    "then": "finalize-once"
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/candidate.json",
+    "sha256": "53fc82595b4819fe5b5c399148f46f48813769d73f09ffe47e841fc8ee42562e",
+    "bytes": 13506
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/quantlink-fin-v2-architecture.html",
+    "sha256": "cd984d2239212857ddd034249279e4eee2551e60c0b80b25cf38a22bcd4a5fe2",
+    "bytes": 863463
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "artifact/orthogonal-arrows",
+      "severity": "error",
+      "message": "path 7 segment 1: expected an orthogonal segment or an explicitly authored direct straight route; <path data-edge-from=\"ors\" data-edge-to=\"aeron\" data-edge-label=\"行情 1100 / 1110\" data-edge-key=\"6\" data-composition-points=\"1080,207;1205,282;960,282;1015,339\" d=\"M 1080 207 L 1198.1400565942997 277.8840339565798 Q 1205 282 1197 282 L 968 282 Q 960 282 965.5549533906648 287.75695169577983 L 1015 339\" class=\"a-default\" data-animate=\"edge\" style=\"--step:6\" stroke-width=\"1.5\" marker-end=\"url(#arrowhead)\"/>",
+      "subject": {
+        "check": "orthogonal_arrows"
+      },
+      "evidence": {
+        "details": [
+          "path 7 segment 1: expected an orthogonal segment or an explicitly authored direct straight route; <path data-edge-from=\"ors\" data-edge-to=\"aeron\" data-edge-label=\"行情 1100 / 1110\" data-edge-key=\"6\" data-composition-points=\"1080,207;1205,282;960,282;1015,339\" d=\"M 1080 207 L 1198.1400565942997 277.8840339565798 Q 1205 282 1197 282 L 968 282 Q 960 282 965.5549533906648 287.75695169577983 L 1015 339\" class=\"a-default\" data-animate=\"edge\" style=\"--step:6\" stroke-width=\"1.5\" marker-end=\"url(#arrowhead)\"/>",
+          "path 7 segment 3: expected an orthogonal segment or an explicitly authored direct straight route; <path data-edge-from=\"ors\" data-edge-to=\"aeron\" data-edge-label=\"行情 1100 / 1110\" data-edge-key=\"6\" data-composition-points=\"1080,207;1205,282;960,282;1015,339\" d=\"M 1080 207 L 1198.1400565942997 277.8840339565798 Q 1205 282 1197 282 L 968 282 Q 960 282 965.5549533906648 287.75695169577983 L 1015 339\" class=\"a-default\" data-animate=\"edge\" style=\"--step:6\" stroke-width=\"1.5\" marker-end=\"url(#arrowhead)\"/>",
+          "path 8 segment 1: expected an orthogonal segment or an explicitly authored direct straight route; <path data-edge-from=\"aeron\" data-edge-to=\"ors\" data-edge-label=\"报单 2100\" data-edge-key=\"7\" data-composition-points=\"1015,339;900,255;1150,255;1080,207\" d=\"M 1015 339 L 906.460158072782 259.7187241575103 Q 900 255 908 255 L 1142 255 Q 1150 255 1143.4021691852322 250.47577315558777 L 1080 207\" class=\"a-emphasis\" data-animate=\"edge\" style=\"--step:7\" stroke-width=\"1.8\" marker-end=\"url(#arrowhead-emphasis)\"/>",
+          "path 8 segment 3: expected an orthogonal segment or an explicitly authored direct straight route; <path data-edge-from=\"aeron\" data-edge-to=\"ors\" data-edge-label=\"报单 2100\" data-edge-key=\"7\" data-composition-points=\"1015,339;900,255;1150,255;1080,207\" d=\"M 1015 339 L 906.460158072782 259.7187241575103 Q 900 255 908 255 L 1142 255 Q 1150 255 1143.4021691852322 250.47577315558777 L 1080 207\" class=\"a-emphasis\" data-animate=\"edge\" style=\"--step:7\" stroke-width=\"1.8\" marker-end=\"url(#arrowhead-emphasis)\"/>"
+        ]
+      },
+      "supportedFixes": [
+        "use renderer-supported orthogonal routing controls"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/review-7/quantlink-fin-v2-architecture.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/review-7/quantlink-fin-v2-architecture.finalize-summary.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 453,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "/Users/wangjun/PG/quantlink-fin/.archify/architecture-quantlink-fin-v2-20261110-184628/candidate.json",
+    "constraint": "Preserve unaffected semantics and geometry; apply each diagnostic's supportedFixes, or the fix its message names, and do not replace the whole candidate.",
+    "then": "finalize-once"
+  }
+}

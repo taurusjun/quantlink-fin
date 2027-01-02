@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "sequence",
+  "quality": "showcase",
+  "startedAt": "2026-11-10T11:27:08.779Z",
+  "specification": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+    "sha256": "9127b1bf372fe5be32e9eac604e529c2ac6240c5c51803310ff016876bafc8f5",
+    "bytes": 9017
+  },
+  "artifact": {
+    "path": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+    "sha256": "f650adcd08ab5624a182cf98a4fb4b342eade50a8fd72b0cb27d22c48a5a891a",
+    "bytes": 852375
+  },
+  "stages": {
+    "validate": {
+      "status": "not-run",
+      "execution": "embedded-in-deliver"
+    },
+    "deliver": {
+      "status": "fail",
+      "exitCode": 0,
+      "durationMs": 379,
+      "command": [
+        "/Users/wangjun/.nvm/versions/node/v22.22.3/bin/node",
+        "/Users/wangjun/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "sequence",
+        "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+        "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/wangjun/PG/quantlink-fin",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "c2daea9b-9d6a-4ffd-8c5c-3e74eea3eda1",
+        "ok": true,
+        "command": "deliver",
+        "type": "sequence",
+        "input": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/candidate.json",
+        "output": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/quantlink-fin-v2-deploy-sequence.html",
+        "specification": {
+          "sha256": "9127b1bf372fe5be32e9eac604e529c2ac6240c5c51803310ff016876bafc8f5",
+          "bytes": 9017
+        },
+        "artifact": {
+          "sha256": "f650adcd08ab5624a182cf98a4fb4b342eade50a8fd72b0cb27d22c48a5a891a",
+          "bytes": 852375
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 1,
+          "compositionIssues": [
+            {
+              "severity": "warning",
+              "code": "composition/viewport-height",
+              "readerFit": null,
+              "viewBoxWidth": 1040,
+              "viewBoxHeight": 1060,
+              "viewportWidth": 1440,
+              "viewportHeight": 900,
+              "ratio": 0.98,
+              "wideRatio": 1.55,
+              "svgWidthPx": 1346,
+              "svgHeightPx": 1372,
+              "fixedChromePx": 126,
+              "pageHeightPx": 1498,
+              "overflowPx": 598,
+              "detail": "[composition/viewport-height] Preserve every node, relationship, and label. This 1040x1060 canvas (ratio 0.98) declares no intrinsic-height fit and is below the 1.55 wide ratio, so the desktop Reader can neither narrow it nor accept vertical scroll: it renders 1372px tall at the full 1346px width and the page reaches 1498px before cards against 900px, a certain visual-check failure. Either compact vertical spacing so meta.viewBox height is at most 670 at this width, or spread content sideways so the width is at least 1643 at this height; for architecture and readable-v2 workflow, omitting meta.viewBox lets the renderer size the canvas and declare the fit."
+            }
+          ]
+        },
+        "evidence": {
+          "verified": true,
+          "repository": "https://github.com/taurusjun/quantlink-fin",
+          "revision": "0c9aace9173dd2364975e81b804b6a36521d308f",
+          "references": 8
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "composition/viewport-height",
+      "severity": "error",
+      "message": "Showcase delivery reported composition/viewport-height; zero warnings are required.",
+      "subject": {
+        "stage": "deliver",
+        "check": "composition"
+      },
+      "evidence": {
+        "reportedSeverity": "warning",
+        "readerFit": null,
+        "viewBoxWidth": 1040,
+        "viewBoxHeight": 1060,
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "ratio": 0.98,
+        "wideRatio": 1.55,
+        "svgWidthPx": 1346,
+        "svgHeightPx": 1372,
+        "fixedChromePx": 126,
+        "pageHeightPx": 1498,
+        "overflowPx": 598
+      },
+      "supportedFixes": [
+        "Preserve every node, relationship, and label. This 1040x1060 canvas (ratio 0.98) declares no intrinsic-height fit and is below the 1.55 wide ratio, so the desktop Reader can neither narrow it nor accept vertical scroll: it renders 1372px tall at the full 1346px width and the page reaches 1498px before cards against 900px, a certain visual-check failure. Either compact vertical spacing so meta.viewBox height is at most 670 at this width, or spread content sideways so the width is at least 1643 at this height; for architecture and readable-v2 workflow, omitting meta.viewBox lets the renderer size the canvas and declare the fit."
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-6/quantlink-fin-v2-deploy-sequence.finalize.json",
+    "summaryReceipt": "/Users/wangjun/PG/quantlink-fin/.archify/sequence-v2-deploy-20261110-192429/review-6/quantlink-fin-v2-deploy-sequence.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "deliver",
+  "finishedAt": "2026-11-10T11:27:09.209Z",
+  "durationMs": 429,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-10T10:49:12.522Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "4df121d2-1a01-4c17-b19a-119988274c1d",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Volumes/DevDisk/git/quantlink-legacy/quantlink-fin/.archify/architecture-volrev-event-flow-20261230-063424/candidate.json",
+  "output": "/Volumes/DevDisk/git/quantlink-legacy/quantlink-fin/.archify/architecture-volrev-event-flow-20261230-063424/volrev-event-flow.html",
+  "specification": {
+    "sha256": "fab5146d44f6f454ec8f0bbe652cbc896549946ac39aa19a5e7d70a2b51e93fe",
+    "bytes": 6776
+  },
+  "artifact": {
+    "sha256": "993156eabf8c994849ca29900333ded263377b84318c4dedd71849ddb10ac2b5",
+    "bytes": 847230
+  }
+}
