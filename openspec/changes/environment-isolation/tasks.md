@@ -27,8 +27,8 @@
 
 ## 5. 清理脚本保护
 
-- [ ] 5.1 编写 guard 测试（沙箱删除、prod 哨兵、prod 拒绝、错配 abort）
-- [ ] 5.2 实现 tools/ops/delete-deployment-env.sh 并运行测试
+- [x] 5.1 编写 guard 测试（沙箱删除、prod 哨兵、prod 拒绝、错配 abort）
+- [x] 5.2 实现 tools/ops/delete-deployment-env.sh 并运行测试
 
 ## 6. E2E 隔离测试
 

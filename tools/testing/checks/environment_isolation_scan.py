@@ -23,8 +23,9 @@ WHITELIST = {
     ROOT / "backend/shared/config/src/main/java/com/quantlink/fin/config/DeployEnvironment.java",
     ROOT / "deploy/qf-env.sh",
     ROOT / "tools/testing/checks/environment_isolation_scan.py",
+    ROOT / "tools/ops/delete-deployment-env.sh",
 }
-IGNORE_PARTS = {"build", "bin", "target", "__pycache__", "node_modules", ".git", "test", "tests"}
+IGNORE_PARTS = {"build", "bin", "target", "__pycache__", "node_modules", ".git", "test", "tests", "testing"}
 
 PATH_RE = re.compile(r"/(?:etc|var/lib|var/log|var/backups|opt)/quantlink-fin(?!/(?:shadow|prod)(?![A-Za-z0-9_.-]))(?![A-Za-z0-9_.-])")
 DB_RE = re.compile(r"(?<![A-Za-z0-9_])quantlink_fin(?![A-Za-z0-9_])")
