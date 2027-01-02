@@ -1,5 +1,10 @@
 package com.quantlink.fin.runner.centre;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,6 +30,8 @@ import java.util.function.Supplier;
  * <p>{@link #tick} runs on the adjustment thread; the listener callbacks on the HTTP client's.</p>
  */
 public final class CentreAdjustLink implements WebSocket.Listener {
+    private static final Logger log = LoggerFactory.getLogger(CentreAdjustLink.class);
+
     /** Opens the socket: fetches a ticket and dials; completes exceptionally when it cannot. */
     public interface Dialer {
         CompletableFuture<WebSocket> dial(WebSocket.Listener listener);
@@ -91,7 +98,7 @@ public final class CentreAdjustLink implements WebSocket.Listener {
             partial.setLength(0);
             sending = CompletableFuture.completedFuture(null);
             nextBeatMs = System.currentTimeMillis() + HEARTBEAT_MS;
-            if (downWarned) System.out.println("[centre] control plane link up again");
+            if (downWarned) log.info("[centre] control plane link up again", QuantLinkLog.event("fin.runner.system.centre_adjust_link"));
             downWarned = false;
             send(message("hello"));
         }
@@ -130,7 +137,7 @@ public final class CentreAdjustLink implements WebSocket.Listener {
         try {
             body = JSON.readTree(text);
         } catch (JsonProcessingException ex) {
-            System.out.println("[centre] control plane message unreadable: " + ex.getOriginalMessage());
+            log.warn("[centre] control plane message unreadable: {}", ex.getOriginalMessage(), QuantLinkLog.event("fin.runner.system.centre_adjust_link"));
             return;
         }
         switch (body.path("type").asText("")) {
@@ -153,8 +160,7 @@ public final class CentreAdjustLink implements WebSocket.Listener {
         failures++;
         nextDialMs = nowMs + wait;
         if (!downWarned) {
-            System.out.println("[centre] control plane link " + why + "; adjustments in force stay, "
-                + "dialling again every few seconds");
+            log.info("[centre] control plane link {}; adjustments in force stay, dialling again every few seconds", why, QuantLinkLog.event("fin.runner.system.centre_adjust_link"));
             downWarned = true;
         }
     }

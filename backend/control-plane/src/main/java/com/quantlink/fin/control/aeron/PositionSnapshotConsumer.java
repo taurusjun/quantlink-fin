@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.market.WsJson;
 
 import org.slf4j.Logger;
@@ -128,7 +130,7 @@ public class PositionSnapshotConsumer {
             }
         } catch (RuntimeException ex) {
             if (fragmentError.allow()) {
-                log.error("[position-snapshot] fragment failed (throttled)", ex);
+                log.error("[position-snapshot] fragment failed (throttled)", QuantLinkLog.event("fin.control.transport.position_snapshot_consumer"), ex);
             }
         }
     }
@@ -140,7 +142,7 @@ public class PositionSnapshotConsumer {
         long previous = lastSnapshotTs.getOrDefault(account, 0L);
         if (newest > 0 && newest < previous) {
             log.warn("[position-snapshot] ignoring stale snapshot account={} ts={} last={}",
-                account, newest, previous);
+                account, newest, previous, QuantLinkLog.event("fin.control.transport.position_snapshot_consumer"));
             return;
         }
         if (newest > 0) lastSnapshotTs.put(account, newest);

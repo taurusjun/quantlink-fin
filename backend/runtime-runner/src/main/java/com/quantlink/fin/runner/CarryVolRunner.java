@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.runtime.carry.CarryCurveModel;
 import com.quantlink.fin.runtime.carry.CarryCurveModel.Band;
@@ -122,12 +124,7 @@ public final class CarryVolRunner {
                 runner.loadedVersion, "", config.fingerprint(), "UP");
             runner.mode = runner.client.deploymentState().status();
             runner.startStateThread();
-            log.info("[carry] strategy=" + config.strategyId()
-                + " product=" + runner.carry.product()
-                + " expiries=" + runner.carry.expiries().size()
-                + " autoQuote=" + runner.carry.autoQuote()
-                + " ors=" + config.orsId()
-                + " deployment=" + runner.mode);
+            log.info("[carry] strategy={} product={} expiries={} autoQuote={} ors={} deployment={}", config.strategyId(), runner.carry.product(), runner.carry.expiries().size(), runner.carry.autoQuote(), config.orsId(), runner.mode, QuantLinkLog.event("fin.runner.system.carry_vol_runner"));
             runner.loop();
         } finally {
             runner.draining.set(true);
@@ -156,7 +153,7 @@ public final class CarryVolRunner {
         if (stateThread != null) stateThread.interrupt();
         long deadline = System.currentTimeMillis() + drainTimeoutMillis;
         long lastOrderAt = 0;
-        log.info("[carry] drain start strategy=" + config.strategyId());
+        log.info("[carry] drain start strategy={}", config.strategyId(), QuantLinkLog.event("fin.runner.system.carry_vol_runner"));
         try {
             while (System.currentTimeMillis() < deadline) {
                 List<Map<String, Object>> open = orderGateway.openOrders();
@@ -168,7 +165,7 @@ public final class CarryVolRunner {
                 List<ControlPlaneClient.Position> positions = orderGateway.positions();
                 boolean flat = positions.stream().allMatch(position -> position.netQty() == 0);
                 if (flat) {
-                    log.info("[carry] drain complete strategy=" + config.strategyId());
+                    log.info("[carry] drain complete strategy={}", config.strategyId(), QuantLinkLog.event("fin.runner.system.carry_vol_runner"));
                     return;
                 }
                 if (System.currentTimeMillis() - lastOrderAt < 1000) {
@@ -190,11 +187,11 @@ public final class CarryVolRunner {
                 lastOrderAt = System.currentTimeMillis();
                 Thread.sleep(250);
             }
-            log.error("[carry] drain timeout strategy=" + config.strategyId());
+            log.error("[carry] drain timeout strategy={}", config.strategyId(), QuantLinkLog.event("fin.runner.system.carry_vol_runner"));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         } catch (Exception ex) {
-            log.error("[carry] drain failed", ex);
+            log.error("[carry] drain failed", QuantLinkLog.event("fin.runner.system.carry_vol_runner"), ex);
         } finally {
             drainDone.countDown();
         }
@@ -235,7 +232,7 @@ public final class CarryVolRunner {
                         client.runnerMetrics(metrics.snapshot());
                     }
                 } catch (Exception ex) {
-                    log.error("[carry] state refresh failed", ex);
+                    log.error("[carry] state refresh failed", QuantLinkLog.event("fin.runner.system.carry_vol_runner"), ex);
                 }
                 try {
                     Thread.sleep(STATE_INTERVAL_MS);
@@ -257,7 +254,7 @@ public final class CarryVolRunner {
         while (!Thread.currentThread().isInterrupted() && !draining.get()) {
             try {
                 if (Files.exists(killFile)) {
-                    log.error("[carry] local kill switch engaged: " + killFile);
+                    log.error("[carry] local kill switch engaged: {}", killFile, QuantLinkLog.event("fin.runner.system.carry_vol_runner"));
                     drainOnShutdown();
                     break;
                 }
@@ -289,7 +286,7 @@ public final class CarryVolRunner {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception ex) {
-                log.error("[carry] " + Instant.now() + " " + ex);
+                log.error("[carry] {} {}", Instant.now(), ex, QuantLinkLog.event("fin.runner.system.carry_vol_runner"));
                 Thread.sleep(Math.max(500, config.pollMillis()));
             }
         }
@@ -500,10 +497,9 @@ public final class CarryVolRunner {
             if (!sameParams) loadInstruments();
             client.reportHotState(instanceId, config.strategyId(), loadedVersion, "",
                 next.fingerprint(), "UP");
-            log.info("[carry] hot-loaded version=" + loadedVersion
-                + " product=" + parsed.product());
+            log.info("[carry] hot-loaded version={} product={}", loadedVersion, parsed.product(), QuantLinkLog.event("fin.runner.system.carry_vol_runner"));
         } catch (Exception ex) {
-            log.error("[carry] hot reload failed; keeping current parameters", ex);
+            log.error("[carry] hot reload failed; keeping current parameters", QuantLinkLog.event("fin.runner.system.carry_vol_runner"), ex);
         }
     }
 
@@ -642,7 +638,7 @@ public final class CarryVolRunner {
                             + " <= buyCap=" + contract.buyCap()
                             : "bid=" + contract.bid() + " >= sellFloor=" + contract.sellFloor()));
                 } catch (Exception ex) {
-                    log.error("[carry] alert rejected", ex);
+                    log.error("[carry] alert rejected", QuantLinkLog.event("fin.runner.system.carry_vol_runner"), ex);
                 }
             }
         }
@@ -704,7 +700,7 @@ public final class CarryVolRunner {
         Long previous = lastWarnAt.get(key);
         if (previous != null && now - previous < 30_000) return;
         lastWarnAt.put(key, now);
-        log.warn("[carry] " + message);
+        log.warn("[carry] {}", message, QuantLinkLog.event("fin.runner.system.carry_vol_runner"));
     }
 
     private static double number(Object value) {

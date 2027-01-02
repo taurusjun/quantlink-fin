@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.mapper.CarryDeskMapper;
 import com.quantlink.fin.control.mapper.StrategyCenterMapper;
@@ -115,7 +117,7 @@ public class CarryStateController {
             if (now - lastCalendarWarnAt >= SAMPLE_INTERVAL_MS) {
                 lastCalendarWarnAt = now;
                 log.warn("[carry-state] trading day unavailable; IV samples skipped strategyId={} reason={}",
-                    strategyId, ex.toString());
+                    strategyId, ex.toString(), QuantLinkLog.event("fin.control.system.carry_state_controller"));
             }
             return null;
         }

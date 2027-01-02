@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.indicator;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,6 +20,6 @@ public class IndicatorProducerWatchdog {
     @Scheduled(fixedDelay = 5_000, initialDelay = 10_000)
     public void sweep() {
         int lost = service.sweepExpiredProducers();
-        if (lost > 0) log.warn("[indicator] marked {} producer(s) PRODUCER_LOST", lost);
+        if (lost > 0) log.warn("[indicator] marked {} producer(s) PRODUCER_LOST", lost, QuantLinkLog.event("fin.control.system.indicator_producer_watchdog"));
     }
 }

@@ -1,5 +1,8 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.logging.OrderLog;
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,6 +28,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -146,9 +150,7 @@ public class AeronOrderUpdateConsumer {
             worker = new Thread(this::run, "qf-order-updates");
             worker.setDaemon(true);
             worker.start();
-            log.info("[order-update] connected to the media driver at "
-                + (aeronDir == null || aeronDir.isBlank() ? "(default dir)" : aeronDir)
-                + ": " + updateSubscriptions.size() + " update / " + tradeSubscriptions.size() + " trade streams");
+            log.info("[order-update] connected to the media driver at {}: {} update / {} trade streams", (aeronDir == null || aeronDir.isBlank() ? "(default dir)" : aeronDir), updateSubscriptions.size(), tradeSubscriptions.size(), QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
             return true;
         } catch (Exception ex) {
             orderSubscriptions.forEach(Subscription::close);
@@ -159,9 +161,7 @@ public class AeronOrderUpdateConsumer {
             tradeSubscriptions.clear();
             if (aeron != null) aeron.close();
             aeron = null;
-            log.error("[order-update] no media driver at "
-                + (aeronDir == null || aeronDir.isBlank() ? "(default dir)" : aeronDir)
-                + ", orders and fills are not recorded; retrying every 10s: " + ex.getMessage());
+            log.error("[order-update] no media driver at {}, orders and fills are not recorded; retrying every 10s: {}", (aeronDir == null || aeronDir.isBlank() ? "(default dir)" : aeronDir), ex.getMessage(), QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
             return false;
         }
     }
@@ -176,8 +176,7 @@ public class AeronOrderUpdateConsumer {
                         applyOrderRequest(new OrderRequestV2Decoder()
                             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder()));
                     } catch (RuntimeException ex) {
-                        System.err.println("[order-request] failed; queued for retry: "
-                            + ex.getMessage());
+                        log.error("[order-request] failed; queued for retry: {}", ex.getMessage(), QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
                         if (pendingOrderRequests.size() < 1000) pendingOrderRequests.add(raw);
                         recordFailure("ORDER_REQUEST", clientOrderId(raw), raw, ex);
                     }
@@ -212,10 +211,14 @@ public class AeronOrderUpdateConsumer {
                                 decoder.requestId(), decoder.timestamp(), decoder.sequence(),
                                 exchangeOrderId));
                     }
-                    emitOrder(decoder.clientOrderId(), status, reason);
+                    Map<String, Object> updatedOrder = emitOrder(decoder.clientOrderId(), status, reason);
+                    if (updatedOrder != null) {
+                        logOrderLifecycle("fin.control.order.updated", updatedOrder, decoder.clientOrderId(),
+                            status, decoder.filledQty(), reason);
+                    }
                     broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-update\"}");
                 } catch (RuntimeException ex) {
-                    System.err.println("[order-update] failed; queued for retry: " + ex.getMessage());
+                    log.error("[order-update] failed; queued for retry: {}", ex.getMessage(), QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
                     // Keep the update in memory until the DB accepts it. The
                     // durable replay path remains the final recovery net.
                     if (ex instanceof RuntimeException) {
@@ -243,7 +246,7 @@ public class AeronOrderUpdateConsumer {
                             ? "B" : "S",
                         decoder.price(), decoder.qty(), decoder.requestId(), decoder.accountId());
                 } catch (RuntimeException ex) {
-                    System.err.println("[trade] failed; queued for retry: " + ex.getMessage());
+                    log.error("[trade] failed; queued for retry: {}", ex.getMessage(), QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
                     try {
                         TradeV2Decoder decoder = new TradeV2Decoder()
                             .wrapAndApplyHeader(buffer, offset, new MessageHeaderDecoder());
@@ -284,7 +287,7 @@ public class AeronOrderUpdateConsumer {
                     Long.toString(request.clientOrderId()));
             } catch (RuntimeException ex) {
                 if (pendingOrderRequests.size() < 1000) pendingOrderRequests.add(raw);
-                System.err.println("[order-request] retry failed: " + ex.getMessage());
+                log.error("[order-request] retry failed: {}", ex.getMessage(), QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
                 break;
             }
         }
@@ -298,7 +301,7 @@ public class AeronOrderUpdateConsumer {
                     orders.resolveConsumerFailure("ORDER_UPDATE", Long.toString(entry.getKey()));
                 }
             } catch (RuntimeException ex) {
-                System.err.println("[order-update] retry failed: " + ex.getMessage());
+                log.error("[order-update] retry failed: {}", ex.getMessage(), QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
                 break;
             }
         }
@@ -324,7 +327,7 @@ public class AeronOrderUpdateConsumer {
                     orders.resolveConsumerFailure("TRADE", trade.tradeId());
                 } catch (RuntimeException ex) {
                     entry.getValue().add(trade);
-                    System.err.println("[trade] retry failed: " + ex.getMessage());
+                    log.error("[trade] retry failed: {}", ex.getMessage(), QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
                     break;
                 }
             }
@@ -410,7 +413,7 @@ public class AeronOrderUpdateConsumer {
                     subscription.streamId(), position);
             }
         } catch (Exception ex) {
-            log.error("[aeron] checkpoint failed", ex);
+            log.error("[aeron] checkpoint failed", QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"), ex);
         }
     }
 
@@ -434,8 +437,7 @@ public class AeronOrderUpdateConsumer {
         }
         Map<String, Object> route = orders.findRunningRoute(accountId);
         if (route == null) {
-            log.error("[order-request] no RUNNING ORS for account " + accountId
-                + " clientOrderId=" + clientOrderId);
+            log.error("[order-request] no RUNNING ORS for account {} clientOrderId={}", accountId, clientOrderId, QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"));
             return;
         }
         String strategyId = normalizeStrategyId(strategyKey);
@@ -459,7 +461,11 @@ public class AeronOrderUpdateConsumer {
                 strategyId == null ? "" : strategyId, "{}", requestId);
         }
         replayPending(clientOrderId);
-        emitOrder(clientOrderId, "NEW", "");
+        Map<String, Object> insertedOrder = emitOrder(clientOrderId, "NEW", "");
+        if (insertedOrder != null) {
+            logOrderLifecycle("fin.control.order.accepted", insertedOrder, clientOrderId,
+                "NEW", 0, null);
+        }
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"order-request\"}");
     }
 
@@ -507,17 +513,37 @@ public class AeronOrderUpdateConsumer {
             alerts.raise(name, "P1", message, clientOrderId,
                 "/runbooks/system-alerts#orders");
         } catch (RuntimeException ex) {
-            log.error("[order] alert raise failed: " + name + " " + message, ex);
+            log.error("[order] alert raise failed: {} {}", name, message, QuantLinkLog.event("fin.control.order.aeron_order_update_consumer"), ex);
         }
     }
 
     private static long number(Object value) {
         return value instanceof Number number ? number.longValue() : 0;
     }
+    private static void logOrderLifecycle(String event, Map<String, Object> order, long clientOrderId,
+                                          String status, int filledQty, String reason) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("client_order_id", clientOrderId);
+        fields.put("request_id", order.get("request_id") == null ? "" : String.valueOf(order.get("request_id")));
+        fields.put("account_id", order.get("account_id") == null ? "" : String.valueOf(order.get("account_id")));
+        fields.put("strategy_id", order.get("strategy_id") == null ? "" : String.valueOf(order.get("strategy_id")));
+        fields.put("instrument_id", order.get("instrument_id") == null ? "" : String.valueOf(order.get("instrument_id")));
+        fields.put("status", status == null ? "" : status);
+        fields.put("side", order.get("side") == null ? "" : String.valueOf(order.get("side")));
+        fields.put("offset", order.get("offset_flag") == null ? "" : String.valueOf(order.get("offset_flag")));
+        fields.put("price", order.get("price") == null ? 0 : order.get("price"));
+        Object qty = order.get("qty");
+        fields.put("quantity", qty == null ? 0 : qty);
+        fields.put("filled_quantity", filledQty);
+        fields.put("remaining_quantity", qty instanceof Number n ? Math.max(0, n.intValue() - filledQty) : 0);
+        fields.put("reason", reason == null ? "" : reason);
+        log.info(event, OrderLog.event(event, fields));
+    }
 
-    private void emitOrder(long clientOrderId, String status, String reason) {
+
+    private Map<String, Object> emitOrder(long clientOrderId, String status, String reason) {
         Map<String, Object> order = orders.findOrder(clientOrderId);
-        if (order == null) return;
+        if (order == null) return null;
         String side = String.valueOf(order.get("side"));
         String instrument = String.valueOf(order.get("instrument_id"));
         telemetry.write(new TelemetryEvent.OrderEvent(java.time.Instant.now(), clientOrderId,
@@ -525,6 +551,7 @@ public class AeronOrderUpdateConsumer {
             ((Number) order.getOrDefault("price", 0)).doubleValue(),
             ((Number) order.getOrDefault("qty", 0)).intValue(),
             0, reason == null ? "" : reason, "aeron"));
+        return order;
     }
 
     private void replayPending(long clientOrderId) {
@@ -558,6 +585,13 @@ public class AeronOrderUpdateConsumer {
         if (!executionLedger.applyTrade(tradeId, clientOrderId, tradeInstrument,
             tradeSide, tradePrice, tradeQty, tradeRequestId, accountId)) {
             return;
+        }
+        Map<String, Object> tradedOrder = orders.findOrder(clientOrderId);
+        if (tradedOrder != null) {
+            int filledQty = tradedOrder.get("filled_qty") instanceof Number number
+                ? number.intValue() : 0;
+            logOrderLifecycle("fin.control.order.trade", tradedOrder, clientOrderId,
+                String.valueOf(tradedOrder.get("status")), filledQty, null);
         }
         broadcaster.broadcast("{\"type\":\"strategy-view\",\"reason\":\"trade\"}");
     }

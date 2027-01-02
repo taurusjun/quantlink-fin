@@ -1,5 +1,10 @@
 package com.quantlink.fin.control.market;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.mapper.PositionSnapshotMapper;
 import com.quantlink.fin.control.mapper.SettlementPriceMapper;
 import org.springframework.stereotype.Service;
@@ -10,6 +15,8 @@ import java.util.List;
 /** One transaction for the complete CTP position snapshot replacement. */
 @Service
 public class PositionSnapshotService {
+    private static final Logger log = LoggerFactory.getLogger(PositionSnapshotService.class);
+
     public record Row(String instrumentId, int longQty, int shortQty, int todayLong,
                       int todayShort, int yesterdayLong, int yesterdayShort, double avgPrice,
                       double longAvgPrice, double shortAvgPrice, double settlementPrice,
@@ -36,8 +43,7 @@ public class PositionSnapshotService {
                 snapshotTimestampNanos / 1_000_000_000L,
                 snapshotTimestampNanos % 1_000_000_000L);
             if (latestTrade != null && snapshot.isBefore(latestTrade)) {
-                System.err.println("[position-snapshot] ignoring snapshot older than fill account="
-                    + accountId + " snapshot=" + snapshot + " trade=" + latestTrade);
+                log.warn("[position-snapshot] ignoring snapshot older than fill account={} snapshot={} trade={}", accountId, snapshot, latestTrade, QuantLinkLog.event("fin.control.account.position_snapshot_service"));
                 return;
             }
         }

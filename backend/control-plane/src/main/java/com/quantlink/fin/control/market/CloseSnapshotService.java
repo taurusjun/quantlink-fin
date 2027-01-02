@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.mapper.CloseSnapshotMapper;
 import org.slf4j.Logger;
@@ -257,7 +259,7 @@ public class CloseSnapshotService {
             writeBaselines(runId, cutoff, source);
         }
         log.info("close snapshot run={} day={} session={} status={} snapshots={} issues={}",
-            runId, tradingDay, sessionType, status, snapshotCount, issues.size());
+            runId, tradingDay, sessionType, status, snapshotCount, issues.size(), QuantLinkLog.event("fin.control.market_data.close_snapshot_service"));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("runId", runId);
         result.put("tradingDay", tradingDay.toString());

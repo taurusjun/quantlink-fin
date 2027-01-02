@@ -1,5 +1,7 @@
 package com.quantlink.fin.venue;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -210,7 +212,7 @@ public final class SimVenueGateway implements AutoCloseable {
                 .source(com.quantlink.fin.sbe.DataSource.SIM);
             long result = positionSnapshots.offer(buffer, 0, encoder.encodedLength());
             if (result < 0) {
-                log.warn("[sim-venue] position snapshot offer failed: {}", result);
+                log.warn("[sim-venue] position snapshot offer failed: {}", result, QuantLinkLog.event("fin.venue.system.sim_venue_gateway"));
                 return;
             }
         }
@@ -261,7 +263,7 @@ public final class SimVenueGateway implements AutoCloseable {
         long result = sessionSnapshots.offer(buffer, 0, encoder.encodedLength());
         // a status broadcast: no reader is normal (nothing on pc117 reads it), not a failure
         if (result < 0 && result != Publication.NOT_CONNECTED) {
-            log.warn("[sim-venue] session snapshot offer failed: {}", result);
+            log.warn("[sim-venue] session snapshot offer failed: {}", result, QuantLinkLog.event("fin.venue.system.sim_venue_gateway"));
         }
     }
 
@@ -483,7 +485,7 @@ public final class SimVenueGateway implements AutoCloseable {
                 + "}";
             Files.writeString(config.healthFile(), json, java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException ex) {
-            log.error("[sim-venue] health write failed", ex);
+            log.error("[sim-venue] health write failed", QuantLinkLog.event("fin.venue.system.sim_venue_gateway"), ex);
         }
     }
 
@@ -519,7 +521,7 @@ public final class SimVenueGateway implements AutoCloseable {
         } catch (IOException ex) {
             persistenceErrors++;
             lastPersistenceError = ex.getMessage() == null ? "persistence failed" : ex.getMessage();
-            log.error("[sim-venue] persistence failed: " + lastPersistenceError);
+            log.error("[sim-venue] persistence failed: {}", lastPersistenceError, QuantLinkLog.event("fin.venue.system.sim_venue_gateway"));
         }
     }
 
@@ -528,8 +530,7 @@ public final class SimVenueGateway implements AutoCloseable {
         while (publication.offer(src, 0, length) < 0) {
             if (System.nanoTime() >= deadline) {
                 backpressureEvents++;
-                log.error("[sim-venue] publication backpressure: "
-                    + publication.channel() + " stream=" + publication.streamId());
+                log.error("[sim-venue] publication backpressure: {} stream={}", publication.channel(), publication.streamId(), QuantLinkLog.event("fin.venue.system.sim_venue_gateway"));
                 return;
             }
             idle.idle();

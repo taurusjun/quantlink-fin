@@ -46,7 +46,8 @@ PRODUCTION_MODE = 1
 
 ## 观测
 
-- 使用单调时钟记录：`order_queue_to_ctp`、`report_to_aeron`、`trade_to_aeron`、`tick_to_aeron`、`query_roundtrip`、`event_loop_wait`、`event_process`、`aeron_poll` 的 count/avg/max/p99 上界；计数器包含 `low_dropped`、`high_rejected`、`query_timeouts`、`query_errors`、`incomplete_queries`、`late_reports`、`duplicate_reports`、`unknown_orders`。退出时输出 `[ctp] metrics ...` 与 `[ctp] event_queue lowDropped=... highRejected=...`；关键失败/超时/迟到/队列满均输出告警。
+- 日志统一经 `ctp-adapter/src/ctp_log.h` 输出单行 JSONL（schema_version=1、UTC 毫秒、service/instance/host/pid/thread/type/event/message 及结构化字段，敏感键脱敏为 `***`）；默认写 stderr，设置 `QF_LOG_FILE` 时同时写滚动文件（100MB×5），`QF_LOG_INSTANCE` 可覆盖实例名。
+- 使用单调时钟记录：`order_queue_to_ctp`、`report_to_aeron`、`trade_to_aeron`、`tick_to_aeron`、`query_roundtrip`、`event_loop_wait`、`event_process`、`aeron_poll` 的 count/avg/max/p99 上界；计数器包含 `low_dropped`、`high_rejected`、`query_timeouts`、`query_errors`、`incomplete_queries`、`late_reports`、`duplicate_reports`、`unknown_orders`。退出时输出 `ctp.system.metrics` 与 `ctp.system.event_queue` JSONL 事件；关键失败/超时/迟到/队列满均输出告警事件。
 - 单测：`ctp-adapter/test/ctp_reactive_test.cpp` 覆盖事件优先级/有界丢弃/并发入队、deadline 调度、20 笔突发预算内消费、异步查询状态机（完整/错误/部分/超时/不阻塞）、writer 非阻塞与原子写、MD 静默判定、TIF、`VolumeTotal`、终态粘滞、tradeId 与订单元数据；`ctp-adapter/test/ctp_reactive_benchmark.cpp` 提供改造前后同口径基线对比。
 
 ## 当前状态
@@ -98,6 +99,10 @@ bash tools/run_ctp_sim.sh
 g++ -std=c++17 -O2 -pthread -I ctp-adapter/src \
   ctp-adapter/test/ctp_reactive_test.cpp -o .tools/bin/ctp_reactive_test
 ./.tools/bin/ctp_reactive_test
+# C++ JSONL logger test
+g++ -std=c++17 -O2 -pthread -I ctp-adapter/src \
+  ctp-adapter/test/ctp_log_test.cpp -o .tools/bin/ctp_log_test
+./.tools/bin/ctp_log_test
 ```
 
 完整构建与既有测试：

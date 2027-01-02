@@ -1,3 +1,4 @@
+#include "ctp_log.h"
 #include "sim_exchange.h"
 #include "u50_replay.h"
 
@@ -13,6 +14,7 @@
 using namespace qf;
 
 int main(int argc, char** argv) {
+    qf::log::init("sim-exchange-runner");
     int seconds = 3600;
     int intervalMs = 100;
     int orderInterval = 5;
@@ -53,12 +55,20 @@ int main(int argc, char** argv) {
     config.latencyP99Ms = 15;
     SimulatedExchangeSession session(config);
     session.setReportHandler([](const OrderReport& report) {
-        std::cout << "[sim] report " << report.clientOrderId << " " << report.status
-                  << " filled=" << report.filledQty << " remaining=" << report.remainingQty
-                  << " avg=" << report.avgPrice << " reason=" << report.reason << std::endl;
+        qf::log::info("ctp.order.report", {
+            {"message", "simulated order report"},
+            {"client_order_id", report.clientOrderId},
+            {"instrument_id", report.instrumentId},
+            {"status", report.status},
+            {"filled_quantity", report.filledQty},
+            {"remaining_quantity", report.remainingQty},
+            {"avg_price", report.avgPrice},
+            {"reason", report.reason},
+        });
     });
     if (!session.login() || !session.subscribe({instrument})) {
-        std::cerr << "sim login/subscribe failed\n";
+        qf::log::error("ctp.session.login_failed",
+            {{"message", "simulated login or subscribe failed"}});
         return 1;
     }
 
@@ -66,8 +76,11 @@ int main(int argc, char** argv) {
     if (!replayPath.empty()) {
         auto stats = U50CsvReplay::Stats{};
         replay = U50CsvReplay::load(replayPath, {instrument}, 100000, &stats);
-        std::cout << "[sim] replay rows=" << stats.rows << " loaded=" << replay.size()
-                  << " malformed=" << stats.malformed << std::endl;
+        qf::log::info("ctp.md.replay_loaded", {
+            {"message", "replay loaded"},
+            {"rows", stats.rows},
+            {"loaded", replay.size()},
+            {"malformed", stats.malformed}});
     }
 
     std::mt19937_64 rng(seed);
@@ -101,11 +114,15 @@ int main(int argc, char** argv) {
         }
         session.feedTick(tick);
         if (emitTicks) {
-            std::cout << "[sim] tick " << tick.instrumentId
-                      << " last=" << tick.lastPrice
-                      << " bid=" << tick.bidPrice << " ask=" << tick.askPrice
-                      << " bidQty=" << tick.bidQty << " askQty=" << tick.askQty
-                      << " volume=" << tick.volume << std::endl;
+            qf::log::info("ctp.md.tick", {
+                {"message", "simulated tick"},
+                {"instrument_id", tick.instrumentId},
+                {"last_price", tick.lastPrice},
+                {"bid_price", tick.bidPrice},
+                {"ask_price", tick.askPrice},
+                {"bid_quantity", tick.bidQty},
+                {"ask_quantity", tick.askQty},
+                {"volume", tick.volume}});
         }
         ticks++;
 
@@ -127,20 +144,29 @@ int main(int argc, char** argv) {
         if (now >= nextStats) {
             auto account = session.queryAccount();
             auto positions = session.queryPositions();
-            std::cout << "[sim] t=" << std::chrono::duration_cast<std::chrono::seconds>(now - start).count()
-                      << "s ticks=" << ticks << " orders=" << orders
-                      << " balance=" << account.balance
-                      << " available=" << account.available
-                      << " margin=" << account.margin
-                      << " positions=" << positions.size() << std::endl;
+            qf::log::info("ctp.system.stats", {
+                {"message", "simulation stats"},
+                {"seconds", std::chrono::duration_cast<std::chrono::seconds>(now - start).count()},
+                {"ticks", ticks},
+                {"orders", orders},
+                {"balance", account.balance},
+                {"available", account.available},
+                {"margin", account.margin},
+                {"positions", positions.size()}});
             nextStats = now + std::chrono::seconds(10);
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(intervalMs));
     }
 
     auto account = session.queryAccount();
-    std::cout << "[sim] done seconds=" << seconds << " ticks=" << ticks << " orders=" << orders
-              << " balance=" << account.balance << " available=" << account.available
-              << " margin=" << account.margin << " fees=" << account.commission << std::endl;
+    qf::log::info("ctp.system.done", {
+        {"message", "simulation done"},
+        {"seconds", seconds},
+        {"ticks", ticks},
+        {"orders", orders},
+        {"balance", account.balance},
+        {"available", account.available},
+        {"margin", account.margin},
+        {"fees", account.commission}});
     return 0;
 }

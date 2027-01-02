@@ -1,5 +1,8 @@
 package com.quantlink.fin.venue;
 
+import com.quantlink.logging.QuantLinkLog;
+
+import com.quantlink.logging.LoggingContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,6 +38,7 @@ public final class SimVenueMain {
     }
 
     public static void main(String[] args) throws Exception {
+        LoggingContext.install("sim-venue");
         String aeronDir = "";
         String venueId = "SIMVENUE";
         String accountId = "SIMVENUE-001";
@@ -143,21 +147,16 @@ public final class SimVenueMain {
              SimVenueMarketDataGenerator marketData = quoteService ? null
                  : new SimVenueMarketDataGenerator(aeron, mdChannel, mdStream, mdInstruments, venueId, "SHADOW");
              QuoteCenterFeed feed = quoteService ? LiveQuotes.subscribe(gateway, underlyings) : null) {
-            log.info("[sim-venue] id=" + venueId + " account=" + accountId
-                + " order=" + orderChannel + ":" + orderStream
-                + " update=" + updateChannel + ":" + updateStream
-                + " md=" + mdChannel + ":" + mdStream
-                + " position=" + positionStream
-                + " account=" + accountStream
-                + (quoteService ? " quotes=quote-service " + underlyings : " mdInstruments=" + mdInstruments.size())
-                + " match=" + matchRule
-                + " recovered=" + (recovered != null ? recovered.sequence() : 0));
+            String quoteSource = quoteService
+                ? " quotes=quote-service " + underlyings
+                : " mdInstruments=" + mdInstruments.size();
+            log.info("[sim-venue] id={} account={} order={}:{} update={}:{} md={}:{} position={} account={}{} match={} recovered={}", venueId, accountId, orderChannel, orderStream, updateChannel, updateStream, mdChannel, mdStream, positionStream, accountStream, quoteSource, matchRule, (recovered != null ? recovered.sequence() : 0), QuantLinkLog.event("fin.venue.system.sim_venue_main"));
             while (!Thread.currentThread().isInterrupted()) {
                 if (aeron.isClosed()) {
                     // the media driver stopped or timed this client out (a long pause of the
                     // process): no order arrives any more. Every event is already in the journal;
                     // the session task starts the venue again and it recovers from there
-                    log.error("[sim-venue] the Aeron client is closed (the media driver stopped or timed it out): exiting");
+                    log.error("[sim-venue] the Aeron client is closed (the media driver stopped or timed it out): exiting", QuantLinkLog.event("fin.venue.system.sim_venue_main"));
                     System.exit(1);
                 }
                 gateway.poll(100);

@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.mapper.AccountSnapshotMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,7 +40,7 @@ public class AccountSnapshotService {
         double unrealized = unrealized(accountId);
         if (!Double.isFinite(unrealized) || Math.abs(unrealized) > maxAbsUnrealized) {
             log.error("[account-pnl] rejected outlier account={} unrealized={} limit={}",
-                accountId, unrealized, maxAbsUnrealized);
+                accountId, unrealized, maxAbsUnrealized, QuantLinkLog.event("fin.control.market_data.account_snapshot_service"));
             return;
         }
         String tradingDay = calendar.tradingDayForNow().toString();

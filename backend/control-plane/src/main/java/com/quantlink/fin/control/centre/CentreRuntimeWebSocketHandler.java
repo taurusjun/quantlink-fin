@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.centre;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.api.CentreAdjustmentController;
@@ -92,7 +94,7 @@ public class CentreRuntimeWebSocketHandler extends TextWebSocketHandler {
     }
 
     private static void refuse(WebSocketSession session, String why) throws IOException {
-        log.warn("[centre-service] session {} refused: {}", session.getId(), why);
+        log.warn("[centre-service] session {} refused: {}", session.getId(), why, QuantLinkLog.event("fin.control.system.centre_runtime_web_socket_handler"));
         session.close(CloseStatus.POLICY_VIOLATION.withReason(why));
     }
 }

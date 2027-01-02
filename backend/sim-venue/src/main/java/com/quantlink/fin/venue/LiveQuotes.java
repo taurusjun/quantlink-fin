@@ -1,5 +1,7 @@
 package com.quantlink.fin.venue;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.runtime.panel.OptionQuote;
 import com.quantlink.fin.runtime.quote.QuoteCenterFeed;
 import com.quantlink.fin.runtime.quote.QuoteCenterMessageParser;
@@ -53,7 +55,7 @@ final class LiveQuotes {
                 }
             });
         feed.start(contracts);
-        log.info("[sim-venue] quotes from the quote service {}: {} contracts of {}", url, contracts.size(), underlyings);
+        log.info("[sim-venue] quotes from the quote service {}: {} contracts of {}", url, contracts.size(), underlyings, QuantLinkLog.event("fin.venue.system.live_quotes"));
         return feed;
     }
 

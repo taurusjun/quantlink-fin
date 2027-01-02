@@ -1,5 +1,11 @@
 package com.quantlink.fin.runner.panel;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
+import com.quantlink.logging.LoggingContext;
 import com.quantlink.fin.aeron.AeronStreams;
 import com.quantlink.fin.runner.centre.CentreAdjustLink;
 import com.quantlink.fin.runner.centre.CentreAdjustmentFiles;
@@ -71,6 +77,8 @@ import com.quantlink.fin.runtime.quote.RedisSnapshotClient;
  * publishes; every price and vol is computed here, in the runtime.</p>
  */
 public final class OptionPanelMain {
+    private static final Logger log = LoggerFactory.getLogger(OptionPanelMain.class);
+
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     /**
@@ -293,24 +301,24 @@ public final class OptionPanelMain {
         if (!settings.hasInstrumentMaster()) return null;
         try {
             InstrumentMaster loaded = InstrumentMaster.load(Path.of(settings.instrumentMaster()));
-            System.out.println("[panel] instrument master " + settings.instrumentMaster()
-                + " covers " + loaded.products() + " products");
+            log.info("[panel] instrument master {} covers {} products", settings.instrumentMaster(), loaded.products(), QuantLinkLog.event("fin.runner.system.option_panel_main"));
             return loaded;
         } catch (Exception ex) {
             // Without it the panel still runs on the calendar rule; say so once.
-            System.out.println("[panel] instrument master unreadable (" + describe(ex)
-                + "); expiry falls back to the calendar rule");
+            log.warn("[panel] instrument master unreadable ({}); expiry falls back to the calendar rule", describe(ex), QuantLinkLog.event("fin.runner.system.option_panel_main"));
             return null;
         }
     }
 
     /** The display panel. */
     public static void main(String[] args) throws Exception {
+        LoggingContext.install("option-panel");
         start(Role.PANEL);
     }
 
     /** Starts this program in {@code role}; the centre service's entry point calls it with {@link Role#CENTRE}. */
     public static void start(Role role) throws Exception {
+        LoggingContext.install(role == Role.CENTRE ? "centre-service" : "option-panel");
         Settings settings = Settings.fromEnvironment(role);
         // Exactly one quote source. A host with its own CTP adapter reads that
         // adapter over Aeron and needs neither a quote cache nor the remote feed;
@@ -349,9 +357,8 @@ public final class OptionPanelMain {
         Pipeline pipeline = build(redis);
         AtomicReference<Pipeline> running = new AtomicReference<>(pipeline);
         boolean centreRole = settings.role() == Role.CENTRE;
-        System.out.println("[panel] role " + settings.role() + ", centre frames on Aeron stream "
-            + AeronStreams.CENTRE_FRAME + " in " + (settings.centreAeronDir().isBlank() ? "the default Aeron dir"
-                : settings.centreAeronDir()));
+        log.info("[panel] role {}, centre frames on Aeron stream {} in {}", settings.role(), AeronStreams.CENTRE_FRAME, (settings.centreAeronDir().isBlank() ? "the default Aeron dir"
+                : settings.centreAeronDir()), QuantLinkLog.event("fin.runner.system.option_panel_main"));
         if (centreRole) {
             // a stopped process keeps the minutes of centre since its last block save
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -405,14 +412,13 @@ public final class OptionPanelMain {
                         // the process is stopping
                     }
                 });
-            System.out.println("[centre] service id " + settings.centreServiceId()
-                + ": adjustments pushed by the control plane, receipts and heartbeats sent back");
+            log.info("[centre] service id {}: adjustments pushed by the control plane, receipts and heartbeats sent back", settings.centreServiceId(), QuantLinkLog.event("fin.runner.system.option_panel_main"));
             adjustThread.scheduleWithFixedDelay(() -> {
                 try {
                     link.tick(System.currentTimeMillis());
                     adjustments.flush(running.get().engine);
                 } catch (RuntimeException ex) {
-                    System.out.println("[centre] adjustment link failed: " + describe(ex));
+                    log.warn("[centre] adjustment link failed: {}", describe(ex), QuantLinkLog.event("fin.runner.system.option_panel_main"));
                 }
             }, 0, ADJUST_TICK_MS, TimeUnit.MILLISECONDS);
         } else {
@@ -427,7 +433,7 @@ public final class OptionPanelMain {
                         // drain: a frame per chain per minute
                     }
                 } catch (RuntimeException ex) {
-                    System.out.println("[panel] centre frame unreadable: " + describe(ex));
+                    log.warn("[panel] centre frame unreadable: {}", describe(ex), QuantLinkLog.event("fin.runner.system.option_panel_main"));
                 }
             }, 0, CENTRE_POLL_MS, TimeUnit.MILLISECONDS);
         }
@@ -502,7 +508,7 @@ public final class OptionPanelMain {
             engine.runCenter(now);
         } catch (RuntimeException ex) {
             // a failed minute must not end the centre's thread; the next one runs as usual
-            System.out.println("[centre] centre frame failed: " + describe(ex));
+            log.warn("[centre] centre frame failed: {}", describe(ex), QuantLinkLog.event("fin.runner.system.option_panel_main"));
         }
         publishFrames(engine, publisher, seq, adjustments);
     }
@@ -518,7 +524,7 @@ public final class OptionPanelMain {
         }
         if (unsent > 0) {
             // no reader yet, or one stalled; the next minute republishes the same centres
-            System.out.println("[centre] " + unsent + " centre frames not delivered (no reader connected?)");
+            log.warn("[centre] {} centre frames not delivered (no reader connected?)", unsent, QuantLinkLog.event("fin.runner.system.option_panel_main"));
         }
     }
 
@@ -707,8 +713,7 @@ public final class OptionPanelMain {
             OptionPanelEngine.ChainSpec spec = new OptionPanelEngine.ChainSpec(
                 underlyingId, new LinkedHashMap<>(found), expiry, phases, settings.feedLossMs(),
                 optionTick(underlyingId, ticks));
-            System.out.println("[panel] chain " + underlyingId + " options " + found.size()
-                + " expiry " + expiry + " phases " + phases.size() + " (instrument master)");
+            log.info("[panel] chain {} options {} expiry {} phases {} (instrument master)", underlyingId, found.size(), expiry, phases.size(), QuantLinkLog.event("fin.runner.system.option_panel_main"));
             return new Chain(spec);
         }
         return null;
@@ -738,13 +743,11 @@ public final class OptionPanelMain {
             // the next engine restores every chain it keeps from the store
             current.engine.saveCenters();
             Pipeline next = build(redis);
-            System.out.println("[panel] chain set changed; now " + next.contracts.size()
-                + " subscriptions, was " + current.contracts.size());
+            log.info("[panel] chain set changed; now {} subscriptions, was {}", next.contracts.size(), current.contracts.size(), QuantLinkLog.event("fin.runner.system.option_panel_main"));
             current.close();
             return next;
         } catch (Exception ex) {
-            System.out.println("[panel] chain refresh failed, keeping the current chains: "
-                + describe(ex));
+            log.warn("[panel] chain refresh failed, keeping the current chains: {}", describe(ex), QuantLinkLog.event("fin.runner.system.option_panel_main"));
             return current;
         }
     }
@@ -885,8 +888,7 @@ public final class OptionPanelMain {
                 draft.spec().underlyingId(), draft.spec().terms(), draft.expiry(), phases,
                 settings.feedLossMs(), optionTick(draft.spec().underlyingId(), ticks));
             out.add(new Chain(spec));
-            System.out.println("[panel] chain " + spec.underlyingId() + " options "
-                + spec.terms().size() + " expiry " + spec.expiryDate() + " phases " + phases.size());
+            log.info("[panel] chain {} options {} expiry {} phases {}", spec.underlyingId(), spec.terms().size(), spec.expiryDate(), phases.size(), QuantLinkLog.event("fin.runner.system.option_panel_main"));
         }
         if (out.isEmpty()) {
             throw new IOException("no chain with both futures and live options in the snapshot: "
@@ -977,13 +979,12 @@ public final class OptionPanelMain {
                 LocalDate quotedOn = quotedDay(freshestByUnderlying.get(underlyingId));
                 if (freshest != null && quotedOn != null
                     && quotedOn.isBefore(freshest.minusDays(ABANDONED_AFTER_DAYS))) {
-                    System.out.println("[panel] " + underlyingId + " last quoted " + quotedOn
-                        + ", the market moved to " + freshest + "; skipped");
+                    log.warn("[panel] {} last quoted {}, the market moved to {}; skipped", underlyingId, quotedOn, freshest, QuantLinkLog.event("fin.runner.system.option_panel_main"));
                     continue;
                 }
                 LocalDate expiry = expiryOf.expiry(product, month);
                 if (expiry.isBefore(today)) {
-                    System.out.println("[panel] " + underlyingId + " options expired " + expiry);
+                    log.warn("[panel] {} options expired {}", underlyingId, expiry, QuantLinkLog.event("fin.runner.system.option_panel_main"));
                     continue;
                 }
                 out.add(new ChainSpec(new OptionPanelEngine.ChainSpec(underlyingId,
@@ -1059,8 +1060,7 @@ public final class OptionPanelMain {
     private static double optionTick(String underlyingId, Map<String, Double> ticks) {
         Double tick = ticks.get(underlyingId.toLowerCase(Locale.ROOT));
         if (tick == null) {
-            System.out.println("[panel] no option tick_size for " + underlyingId
-                + " in the instruments table; its centre stays off");
+            log.warn("[panel] no option tick_size for {} in the instruments table; its centre stays off", underlyingId, QuantLinkLog.event("fin.runner.system.option_panel_main"));
             return Double.NaN;
         }
         return tick;

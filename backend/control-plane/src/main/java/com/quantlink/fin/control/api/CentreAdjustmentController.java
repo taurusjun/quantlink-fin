@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.centre.CentreServiceRegistry;
@@ -291,7 +293,7 @@ public class CentreAdjustmentController {
         int reached = services.push(chainId, json(message));
         if (reached == 0) {
             log.warn("[centre-adjust] no centre service connected for {}; revision {} waits for one to connect",
-                chainId, row.get("revision"));
+                chainId, row.get("revision"), QuantLinkLog.event("fin.control.system.centre_adjustment_controller"));
         }
     }
 

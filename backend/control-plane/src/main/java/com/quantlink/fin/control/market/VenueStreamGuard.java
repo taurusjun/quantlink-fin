@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -70,7 +72,7 @@ public class VenueStreamGuard {
             }
         }
         checked = true;
-        log.info("[venue-streams] validated running ORS writers={}", rows.size());
+        log.info("[venue-streams] validated running ORS writers={}", rows.size(), QuantLinkLog.event("fin.control.market_data.venue_stream_guard"));
     }
 
     public boolean checked() {

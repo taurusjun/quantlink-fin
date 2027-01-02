@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.api;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.mapper.LegControlMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,14 +40,14 @@ public class LegControlAckMonitor {
             String instrumentId = String.valueOf(row.get("instrument_id"));
             String message = "control revision " + row.get("revision") + " of " + instrumentId
                 + " not applied within " + timeoutSeconds + "s";
-            log.error("[leg-control] {} {}", strategyId, message);
+            log.error("[leg-control] {} {}", strategyId, message, QuantLinkLog.event("fin.control.system.leg_control_ack_monitor"));
             Object orsId = row.get("ors_id");
             if (orsId == null) continue; // the strategy never reported: there is no ORS to file the alert under
             try {
                 alerts.create(new StrategyAlertController.CreateRequest(strategyId, String.valueOf(orsId),
                     instrumentId, "", 0, 0, message, "LEG_CONTROL_TIMEOUT"));
             } catch (RuntimeException ex) {
-                log.error("[leg-control] timeout alert not stored: {}", ex.getMessage());
+                log.error("[leg-control] timeout alert not stored: {}", ex.getMessage(), QuantLinkLog.event("fin.control.system.leg_control_ack_monitor"));
             }
         }
     }

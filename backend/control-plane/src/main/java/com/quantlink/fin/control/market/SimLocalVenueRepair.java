@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.quantlink.fin.control.aeron.ManualOrderPublisher;
@@ -88,7 +90,7 @@ public class SimLocalVenueRepair {
                     orders.updateOrderStatus(entry.getKey(), "REJECTED", null);
                     missingAtVenueSince.remove(entry.getKey());
                     log.warn("[simlocal-repair] local order missing at venue id={} -> REJECTED",
-                        entry.getKey());
+                        entry.getKey(), QuantLinkLog.event("fin.control.market_data.sim_local_venue_repair"));
                 }
             }
             for (Map.Entry<Long, JsonNode> entry : venueOrders.entrySet()) {
@@ -104,13 +106,13 @@ public class SimLocalVenueRepair {
                         order.path("instrumentId").asText(""));
                     missingLocallySince.remove(entry.getKey());
                     log.warn("[simlocal-repair] venue order missing locally id={} -> cancel sent",
-                        entry.getKey());
+                        entry.getKey(), QuantLinkLog.event("fin.control.market_data.sim_local_venue_repair"));
                 }
             }
             missingAtVenueSince.keySet().removeIf(id -> !local.containsKey(id));
             missingLocallySince.keySet().removeIf(id -> !venueOrders.containsKey(id));
         } catch (Exception ex) {
-            log.warn("[simlocal-repair] failed: " + ex.getMessage());
+            log.warn("[simlocal-repair] failed: {}", ex.getMessage(), QuantLinkLog.event("fin.control.market_data.sim_local_venue_repair"));
         }
     }
 

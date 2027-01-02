@@ -133,3 +133,11 @@ bash tools/build_ctp_live.sh
 - 前端任务必须提交截图基线并在 CI 比对。
 - 数据库测试必须使用影子库，不得污染开发库/生产库。
 - 交易相关代码禁止在热路径使用阻塞 IO、日志格式化、动态分配。
+
+## 日志
+
+Java 服务与 C++ `ctp-adapter` 统一输出 JSONL 日志（统一信封、UTC 时间、事件分类、脱敏与滚动文件）。详见 [docs/observability/logging.md](docs/observability/logging.md)。
+
+```bash
+python3 tools/quality/logging_scan.py
+```

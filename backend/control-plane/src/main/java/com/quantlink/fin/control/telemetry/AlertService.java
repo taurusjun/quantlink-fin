@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.telemetry;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.market.WsJson;
 
 import org.slf4j.Logger;
@@ -55,7 +57,7 @@ public class AlertService {
                     systemAlerts.resolve(alert.name());
                 }
             } catch (RuntimeException ex) {
-                log.error("[alert] persist failed", ex);
+                log.error("[alert] persist failed", QuantLinkLog.event("fin.control.system.alert_service"), ex);
             }
             broadcaster.broadcast(WsJson.event("alert", WsJson.fields(
                 "name", alert.name(), "state", alert.state(),

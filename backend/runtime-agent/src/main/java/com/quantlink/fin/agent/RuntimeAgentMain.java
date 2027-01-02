@@ -1,5 +1,8 @@
 package com.quantlink.fin.agent;
 
+import com.quantlink.logging.QuantLinkLog;
+
+import com.quantlink.logging.LoggingContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -9,6 +12,7 @@ public final class RuntimeAgentMain {
     private static final Logger log = LoggerFactory.getLogger(RuntimeAgentMain.class);
 
     public static void main(String[] args) throws Exception {
+        LoggingContext.install("runtime-agent");
         Path configPath = Path.of("runtime-agent.properties");
         for (int i = 0; i < args.length; i++) {
             if ("--config".equals(args[i]) && i + 1 < args.length) {
@@ -21,16 +25,14 @@ public final class RuntimeAgentMain {
         OrsProcessManager ors = new OrsProcessManager(config.ors(), logDir);
         if (config.ors().autostart() && config.ors().configured()) {
             OrsProcessManager.Snapshot started = ors.start();
-            log.info("[agent] autostart ORS " + started.orsId()
-                + " status=" + started.status() + " pid=" + started.pid());
+            log.info("[agent] autostart ORS {} status={} pid={}", started.orsId(), started.status(), started.pid(), QuantLinkLog.event("fin.agent.system.runtime_agent_main"));
         }
         AgentServer server = new AgentServer(config, processes, ors);
         server.start();
         HeartbeatClient heartbeat = new HeartbeatClient(config, processes, ors);
         heartbeat.start();
-        log.info("[agent] listening on http://" + config.host() + ":" + server.port());
-        log.info("[agent] instances=" + config.instances().keySet()
-            + " controlPlane=" + (config.controlPlaneUrl().isBlank() ? "<disabled>" : config.controlPlaneUrl()));
+        log.info("[agent] listening on http://{}:{}", config.host(), server.port(), QuantLinkLog.event("fin.agent.system.runtime_agent_main"));
+        log.info("[agent] instances={} controlPlane={}", config.instances().keySet(), (config.controlPlaneUrl().isBlank() ? "<disabled>" : config.controlPlaneUrl()), QuantLinkLog.event("fin.agent.system.runtime_agent_main"));
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             heartbeat.close();

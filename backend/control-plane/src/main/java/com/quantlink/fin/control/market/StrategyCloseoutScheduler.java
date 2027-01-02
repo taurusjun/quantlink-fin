@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -88,8 +90,7 @@ public class StrategyCloseoutScheduler {
                                 Map.of("strategyId", strategyId), null);
                         } catch (Exception ex) {
                             handled.remove(key);
-                            log.error("[closeout] flatten failed " + strategyId
-                                + ": " + ex.getMessage());
+                            log.error("[closeout] flatten failed {}: {}", strategyId, ex.getMessage(), QuantLinkLog.event("fin.control.market_data.strategy_closeout_scheduler"));
                         }
                         // P0-06/P2-03: keep scanning the remaining strategies.
                         // Returning here let one strategy block every later

@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.aeron;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.market.WsJson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,7 +56,7 @@ public class AccountSnapshotConsumer {
                 AeronStreams.GUOSHENG_ACCOUNT_SNAPSHOT);
             simVenueSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
                 AeronStreams.SIMVENUE_ACCOUNT_SNAPSHOT);
-            log.info("[account-snapshot] subscribed streams=2007,2015,2018");
+            log.info("[account-snapshot] subscribed streams=2007,2015,2018", QuantLinkLog.event("fin.control.transport.account_snapshot_consumer"));
             running = true;
             worker = new Thread(this::run, "qf-account-snapshots");
             worker.setDaemon(true);
@@ -101,7 +103,7 @@ public class AccountSnapshotConsumer {
                 "commission", decoder.commission(), "deposit", decoder.deposit(),
                 "withdraw", decoder.withdraw(), "asOf", asOf, "source", "COUNTER")));
         } catch (RuntimeException ex) {
-            System.err.println("[account-snapshot] " + ex.getMessage());
+            log.warn("[account-snapshot] {}", ex.getMessage(), QuantLinkLog.event("fin.control.account.account_snapshot_consumer"));
         }
     }
 

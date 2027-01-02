@@ -1,5 +1,7 @@
 package com.quantlink.fin.agent;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -94,7 +96,7 @@ public final class ProcessManager implements AutoCloseable {
             managed.status = "UP";
             managed.startedAt = Instant.now();
             managed.error = "";
-            log.warn("[proc] adopted existing runner id=" + id + " pid=" + orphan);
+            log.warn("[proc] adopted existing runner id={} pid={}", id, orphan, QuantLinkLog.event("fin.agent.system.process_manager"));
             return snapshot(managed);
         }
         if (localKillEngaged()) {
@@ -146,8 +148,7 @@ public final class ProcessManager implements AutoCloseable {
                 // SIGTERM starts the runner's local drain (cancel -> flatten ->
                 // flat confirmation). Do not force-kill while it is still flat.
                 if (!process.waitFor(stopTimeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)) {
-                    log.error("[agent] process " + id + " did not drain within "
-                        + stopTimeoutSeconds + "s; force killing");
+                    log.error("[agent] process {} did not drain within {}s; force killing", id, stopTimeoutSeconds, QuantLinkLog.event("fin.agent.system.process_manager"));
                     process.destroyForcibly();
                 }
             } catch (InterruptedException ex) {

@@ -1,5 +1,10 @@
 package com.quantlink.fin.runner.centre;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.quantlink.logging.QuantLinkLog;
+
 import io.aeron.Aeron;
 
 /**
@@ -9,6 +14,8 @@ import io.aeron.Aeron;
  * frame and judge it by its age (docs/architecture/33 §4.3).
  */
 abstract class CentreLink implements AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(CentreLink.class);
+
     /** Waits this long for a driver at connect; the caller's thread is the one that waits. */
     private static final long DRIVER_TIMEOUT_MS = 2_000;
     private static final long RETRY_MS = 5_000;
@@ -45,14 +52,12 @@ abstract class CentreLink implements AutoCloseable {
             if (!aeronDir.isBlank()) context.aeronDirectoryName(aeronDir);
             aeron = Aeron.connect(context);
             open(aeron);
-            if (warned) System.out.println("[centre] " + name + " connected to the media driver again");
+            if (warned) log.info("[centre] {} connected to the media driver again", name, QuantLinkLog.event("fin.runner.transport.centre_link"));
             warned = false;
             return true;
         } catch (RuntimeException ex) {
             if (!warned) {
-                System.out.println("[centre] " + name + ": no media driver in "
-                    + (aeronDir.isBlank() ? "the default Aeron dir" : aeronDir) + " (" + ex.getMessage()
-                    + "); retrying every " + RETRY_MS / 1000 + " s");
+                log.warn("[centre] {}: no media driver in {} ({}); retrying every {} s", name, (aeronDir.isBlank() ? "the default Aeron dir" : aeronDir), ex.getMessage(), RETRY_MS / 1000, QuantLinkLog.event("fin.runner.transport.centre_link"));
                 warned = true;
             }
             reset();

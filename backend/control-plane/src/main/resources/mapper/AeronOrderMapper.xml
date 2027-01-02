@@ -81,7 +81,7 @@
 
     <select id="findOrder" resultType="java.util.Map">
         SELECT o.account_id, o.instrument_id, o.side, o.offset_flag, o.strategy_id, o.request_id,
-               o.price, o.qty, o.trading_day, o.book_id, o.counterparty_id, o.exchange,
+               o.price, o.qty, o.filled_qty, o.trading_day, o.book_id, o.counterparty_id, o.exchange,
                o.status, o.fencing_token, o.deployment_id, o.deployment_generation,
                o.order_epoch, b.book_type
         FROM orders o

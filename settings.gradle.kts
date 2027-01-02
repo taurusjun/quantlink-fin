@@ -16,6 +16,7 @@ dependencyResolutionManagement {
 
 include(
     ":backend:shared:sbe",
+    ":backend:shared:logging",
     ":backend:shared:domain",
     ":backend:shared:aeron",
     ":backend:shared:config",

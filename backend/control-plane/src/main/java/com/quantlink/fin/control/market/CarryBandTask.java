@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.market;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.mapper.CarryDeskMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,7 +47,7 @@ public class CarryBandTask {
             run();
         } catch (RuntimeException ex) {
             // The next tick retries; a failed band update must never be served as fresh.
-            log.error("[carry-band] update failed: {}", ex.toString());
+            log.error("[carry-band] update failed: {}", ex.toString(), QuantLinkLog.event("fin.control.market_data.carry_band_task"));
         }
     }
 

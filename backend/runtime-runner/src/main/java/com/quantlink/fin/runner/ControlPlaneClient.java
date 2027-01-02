@@ -1,5 +1,7 @@
 package com.quantlink.fin.runner;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.Instant;
@@ -251,7 +253,7 @@ public final class ControlPlaneClient {
         try {
             post("/api/v1/telemetry/runner", mapper.writeValueAsString(body));
         } catch (Exception ex) {
-            log.error("[metrics] telemetry post failed", ex);
+            log.error("[metrics] telemetry post failed", QuantLinkLog.event("fin.runner.system.control_plane_client"), ex);
         }
     }
 
@@ -260,7 +262,7 @@ public final class ControlPlaneClient {
             post("/api/v1/strategy-runtime/risk-report",
                 mapper.writeValueAsString(report));
         } catch (Exception ex) {
-            log.error("[risk] report post failed", ex);
+            log.error("[risk] report post failed", QuantLinkLog.event("fin.runner.system.control_plane_client"), ex);
         }
     }
 
@@ -325,7 +327,7 @@ public final class ControlPlaneClient {
         try {
             post("/api/v1/strategy/carry-state", json);
         } catch (Exception ex) {
-            log.error("[carry] state publish failed: {}", ex.toString());
+            log.error("[carry] state publish failed: {}", ex.toString(), QuantLinkLog.event("fin.runner.system.control_plane_client"));
         }
     }
 
@@ -366,9 +368,9 @@ public final class ControlPlaneClient {
         try {
             HttpResponse<String> response = post("/api/v1/strategy-runtime/leg-controls/ack", json);
             if (response.statusCode() >= 200 && response.statusCode() < 300) return true;
-            log.error("[volrev] leg-control receipt HTTP {}: {}", response.statusCode(), response.body());
+            log.error("[volrev] leg-control receipt HTTP {}: {}", response.statusCode(), response.body(), QuantLinkLog.event("fin.runner.system.control_plane_client"));
         } catch (Exception ex) {
-            log.error("[volrev] leg-control receipt failed: {}", ex.toString());
+            log.error("[volrev] leg-control receipt failed: {}", ex.toString(), QuantLinkLog.event("fin.runner.system.control_plane_client"));
         }
         return false;
     }
@@ -379,7 +381,7 @@ public final class ControlPlaneClient {
             HttpResponse<String> response = post("/api/v1/option-panel/state", json);
             return response.statusCode() >= 200 && response.statusCode() < 300;
         } catch (Exception ex) {
-            log.error("[panel] state publish failed: {}", ex.toString());
+            log.error("[panel] state publish failed: {}", ex.toString(), QuantLinkLog.event("fin.runner.system.control_plane_client"));
             return false;
         }
     }

@@ -1,5 +1,7 @@
 package com.quantlink.fin.control.ledger;
 
+import com.quantlink.logging.QuantLinkLog;
+
 import com.quantlink.fin.control.mapper.AeronOrderMapper;
 import com.quantlink.fin.control.mapper.InstrumentMarginMapper;
 import com.quantlink.fin.control.market.BookPositionService;
@@ -128,7 +130,7 @@ public class ExecutionLedgerService {
         int venueSide = "B".equals(side) ? intValue(venue.get("short_qty")) : intValue(venue.get("long_qty"));
         if (venueSide < qty) return;
         log.info("[trade] seeding ledger from venue account={} instrument={} side={} ledger={} venue={}",
-            accountId, instrumentId, side, ledgerSide, venueSide);
+            accountId, instrumentId, side, ledgerSide, venueSide, QuantLinkLog.event("fin.control.system.execution_ledger_service"));
         orders.upsertPositionLedger(accountId, instrumentId,
             intValue(venue.get("long_qty")), intValue(venue.get("short_qty")),
             intValue(venue.get("today_long")), intValue(venue.get("today_short")),
@@ -246,8 +248,7 @@ public class ExecutionLedgerService {
             if (rate == null) {
                 // Do not silently invent a margin rate. Keep the last known
                 // margin until the venue/account margin configuration exists.
-                System.err.println("[margin] rate missing; keeping previous margin account="
-                    + accountId + " instrument=" + instrument);
+                log.warn("[margin] rate missing; keeping previous margin account={} instrument={}", accountId, instrument, QuantLinkLog.event("fin.control.account.execution_ledger_service"));
                 return;
             }
             Double multiplier = orders.findMultiplier(instrument);
@@ -258,8 +259,7 @@ public class ExecutionLedgerService {
             double mark = instrument.equals(pricedInstrument) ? price
                 : number(position.get("avg_price"));
             if (mark <= 0) {
-                System.err.println("[margin] no mark price; keeping previous margin account="
-                    + accountId + " instrument=" + instrument);
+                log.warn("[margin] no mark price; keeping previous margin account={} instrument={}", accountId, instrument, QuantLinkLog.event("fin.control.account.execution_ledger_service"));
                 return;
             }
             double longAvg = number(position.get("long_avg_price"));
@@ -290,7 +290,7 @@ public class ExecutionLedgerService {
             String key = accountId + "|" + instrumentId;
             if (missingFeeWarned.add(key)) {
                 log.warn("[fee] configuration missing, booking fee=0 account={} instrument={}",
-                    accountId, instrumentId);
+                    accountId, instrumentId, QuantLinkLog.event("fin.control.system.execution_ledger_service"));
             }
             return 0;
         }
@@ -337,9 +337,9 @@ public class ExecutionLedgerService {
             orders.insertUnassignedTrade(tradeId, clientOrderId, account, counterparty,
                 exchange, instrumentId, side, price, qty, "AERON");
             log.warn("[trade] recorded UNASSIGNED trade={} order={} account={} instrument={}",
-                tradeId, clientOrderId, account, instrumentId);
+                tradeId, clientOrderId, account, instrumentId, QuantLinkLog.event("fin.control.system.execution_ledger_service"));
         } catch (RuntimeException ex) {
-            log.error("[trade] UNASSIGNED insert failed trade={}: {}", tradeId, ex.getMessage());
+            log.error("[trade] UNASSIGNED insert failed trade={}: {}", tradeId, ex.getMessage(), QuantLinkLog.event("fin.control.system.execution_ledger_service"));
             recordDeadLetter(tradeId, clientOrderId, account, instrumentId, side, price, qty,
                 "", "UNASSIGNED_INSERT_FAILED", 1);
         }
@@ -356,10 +356,10 @@ public class ExecutionLedgerService {
             orders.insertTradeDlq(tradeId, clientOrderId, accountId, instrumentId, side,
                 price, qty, requestId, reason, attempts);
             log.error("[trade] dead-lettered trade={} reason={} attempts={}",
-                tradeId, reason, attempts);
+                tradeId, reason, attempts, QuantLinkLog.event("fin.control.system.execution_ledger_service"));
         } catch (RuntimeException ex) {
             log.error("[trade] DLQ insert failed trade={} reason={}: {}",
-                tradeId, reason, ex.getMessage());
+                tradeId, reason, ex.getMessage(), QuantLinkLog.event("fin.control.system.execution_ledger_service"));
         }
     }
 

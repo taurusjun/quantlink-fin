@@ -1,4 +1,5 @@
 #include "ctp_config.h"
+#include "ctp_log.h"
 #include "ctp_trader_session.h"
 
 #include <filesystem>
@@ -29,6 +30,7 @@ std::string csvField(const std::string& value) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    qf::log::init("ctp-fee-refresh");
     std::string configPath;
     std::string feeOut;
     std::string marginOut;
@@ -49,7 +51,8 @@ int main(int argc, char** argv) {
             usage();
             return 0;
         } else {
-            std::cerr << "unknown argument: " << arg << "\n";
+            qf::log::error("ctp.system.invalid_argument", {
+                {"message", "unknown argument"}, {"argument", arg}});
             usage();
             return 2;
         }
@@ -67,7 +70,8 @@ int main(int argc, char** argv) {
         auto config = qf::CtpConfig::load(configPath);
         qf::CtpLiveSession session(std::move(config));
         if (!session.login()) {
-            std::cerr << "[fee-refresh] CTP login failed\n";
+            qf::log::error("ctp.session.login_failed",
+                {{"message", "CTP login failed"}});
             return 1;
         }
         const auto fees = session.queryFeeRates(instruments);
@@ -106,11 +110,14 @@ int main(int argc, char** argv) {
             }
         }
         session.logout();
-        std::cout << "[fee-refresh] fees=" << fees.size()
-                  << " margins=" << margins.size() << "\n";
+        qf::log::info("ctp.system.fee_refresh", {
+            {"message", "fee refresh completed"},
+            {"fees", fees.size()},
+            {"margins", margins.size()}});
         return fees.empty() ? 1 : 0;
     } catch (const std::exception& ex) {
-        std::cerr << "[fee-refresh] " << ex.what() << "\n";
+        qf::log::error("ctp.system.fee_refresh_failed", {
+            {"message", "fee refresh failed"}, {"error", ex.what()}});
         return 1;
     }
 }
