@@ -44,6 +44,13 @@ fin Java 服务与 C++ `ctp-adapter` 统一输出单行 JSONL，字段、时间�
 - 环境变量：`LOG_DIR`（默认 `/var/log/quantlink-fin`）、`LOG_FILE`（按服务默认名）、`LOG_LEVEL`（默认 `INFO`）、`QF_LOG_INSTANCE`。
 - HTTP 请求链路保留 `requestId` MDC，`CommonFieldsJsonProvider` 自动输出为 `request_id`。
 
+
+### 框架日志与多模块配置约束
+
+- `CommonFieldsJsonProvider` 会为没有结构化事件的框架日志补齐 `event=fin.system.framework`、`type=system`。
+- 库模块（如 `backend/shared/logging`、`backend/shared/aeron`）不得在 classpath 根目录携带 `logback.xml`；仅服务模块保留自己的 Logback 配置，避免 Spring Boot 启动时误加载依赖 jar 中的配置。
+- 190 控制面当前通过 systemd drop-in 将 stdout/stderr 转 journald，日志文件由 Logback 文件 appender 写入 `/var/log/quantlink-fin/control-plane.log`，避免双重追加。
+
 ## C++ ctp-adapter
 
 - 统一 logger：`ctp-adapter/src/ctp_log.h`（仅标准库，header-only）。

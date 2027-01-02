@@ -100,6 +100,33 @@ class LogEnvelopeTest {
         assertEquals("42", node.path("order_id").asText());
     }
 
+
+    @Test
+    void frameworkLogsGetDefaultEventAndType() throws Exception {
+        Path directory = Files.createTempDirectory("quantlink-logging-framework-test");
+        System.setProperty("LOG_DIR", directory.toString());
+
+        LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+        context.reset();
+        JoranConfigurator configurator = new JoranConfigurator();
+        configurator.setContext(context);
+        configurator.doConfigure(getClass().getResource("/logback-test.xml"));
+
+        try {
+            LoggingContext.install("test-service", "test-instance");
+            context.getLogger("org.springframework.boot").info("framework message");
+        } finally {
+            context.stop();
+            System.clearProperty("LOG_DIR");
+        }
+
+        JsonNode node = new ObjectMapper().readTree(
+            Files.readAllLines(directory.resolve("test.log")).get(0));
+        assertEquals("fin.system.framework", node.path("event").asText());
+        assertEquals("system", node.path("type").asText());
+        assertEquals("framework message", node.path("message").asText());
+    }
+
     @Test
     void classifiesByDottedSegmentNotJustComponentPrefix() {
         // fasttrade/simvenue events must not fall through to system

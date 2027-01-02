@@ -1,9 +1,0 @@
-<configuration>
-    <property name="LOG_DIR" value="${LOG_DIR:-/var/log/quantlink-fin}"/>
-    <property name="LOG_FILE" value="${LOG_FILE:-quantlink-fin.log}"/>
-    <include resource="com/quantlink/logging/logback-quantlink.xml"/>
-    <root level="${LOG_LEVEL:-INFO}">
-        <appender-ref ref="QUANTLINK_STDOUT"/>
-        <appender-ref ref="QUANTLINK_FILE"/>
-    </root>
-</configuration>

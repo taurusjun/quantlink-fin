@@ -1,6 +1,7 @@
 package com.quantlink.logging;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import net.logstash.logback.argument.StructuredArgument;
 import net.logstash.logback.composite.AbstractJsonProvider;
 import org.slf4j.MDC;
 import tools.jackson.core.JsonGenerator;
@@ -18,6 +19,24 @@ public final class CommonFieldsJsonProvider extends AbstractJsonProvider<ILoggin
         if (requestId != null && !requestId.isBlank()) {
             generator.writeStringProperty("request_id", requestId);
         }
+        if (!hasStructuredField(event, "event")) {
+            generator.writeStringProperty("event", "fin.system.framework");
+        }
+        if (!hasStructuredField(event, "type")) {
+            generator.writeStringProperty("type", "system");
+        }
+    }
+
+    private static boolean hasStructuredField(ILoggingEvent event, String key) {
+        final Object[] arguments = event.getArgumentArray();
+        if (arguments == null) return false;
+        for (Object argument : arguments) {
+            if (argument instanceof StructuredArgument structured
+                && structured.toString().contains(key + "=")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String value(String key) {

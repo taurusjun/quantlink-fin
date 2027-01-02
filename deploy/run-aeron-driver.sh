@@ -26,5 +26,6 @@ JAVA="${JAVA:-java}"
 AERON_JVM=(--add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED
            --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED)
 LIBS="${QF_PANEL_LIBS:-$ROOT/backend/runtime-runner/build/install/runtime-runner/lib/*}"
+export LOG_FILE="${LOG_FILE:-aeron-driver.log}"
 
 exec "$JAVA" "${AERON_JVM[@]}" -cp "$LIBS" com.quantlink.fin.aeron.AeronMediaDriverMain --aeron-dir "$QF_AERON_DIR"
