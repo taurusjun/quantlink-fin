@@ -200,9 +200,15 @@ def live_checks(env_name: str) -> bool:
         ok &= record(f"PostgreSQL database {expected_db}", pg.returncode == 0 and pg.stdout.strip() == "1",
                      pg.stderr.strip()[-300:])
     if shutil.which("clickhouse-client"):
-        ch = subprocess.run(["clickhouse-client", "--query",
-                             f"SELECT count() FROM system.databases WHERE name='{expected_db}'"],
-                            capture_output=True, text=True, timeout=15)
+        ch_user = values.get("QF_CLICKHOUSE_USER", "")
+        ch_password = values.get("QF_CLICKHOUSE_PASSWORD", "")
+        ch_args = ["clickhouse-client", "--query",
+                   f"SELECT count() FROM system.databases WHERE name='{expected_db}'"]
+        if ch_user:
+            ch_args[1:1] = ["--user", ch_user]
+        if ch_password:
+            ch_args[1:1] = ["--password", ch_password]
+        ch = subprocess.run(ch_args, capture_output=True, text=True, timeout=15)
         ok &= record(f"ClickHouse database {expected_db}", ch.returncode == 0 and ch.stdout.strip() == "1",
                      ch.stderr.strip()[-300:])
     return ok

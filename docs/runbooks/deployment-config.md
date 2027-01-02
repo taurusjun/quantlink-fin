@@ -302,3 +302,19 @@ schtasks /create /tn "quantlink_control_plane" /f /tr "\"<仓库目录>\deploy\r
 | pc117 | 8080 | 控制面 |
 | 243 | 18081 / 18082 | 控制面（调试 / 生产） |
 | 10.21.77.240 | 9379 / 11201 | Redis / 行情服务（内网） |
+
+## 环境隔离（shadow / prod）
+
+- `QF_DEPLOY_ENV` 必须显式为 `shadow` 或 `prod`（测试隔离运行使用 `test`，仅临时根目录与 `quantlink_fin_test_*` 数据库）；缺失或跨环境配置时所有服务与脚本 fail-closed。
+- 目录根：
+  - 配置/密钥/模板：`/etc/quantlink-fin/<env>/`
+  - 运行数据/Aeron/健康/archive：`/var/lib/quantlink-fin/<env>/`
+  - 日志：`/var/log/quantlink-fin/<env>/`
+  - 程序/脚本/前端/更新包：`/opt/quantlink-fin/<env>/`
+  - 备份/旧版归档：`/var/backups/quantlink-fin/<env>/`
+- 数据库：PostgreSQL `quantlink_fin_<env>` + 角色 `quantlink_<env>`；ClickHouse `quantlink_fin_<env>` + 用户 `quantlink_<env>`；应用启动校验库名/账号与环境一致。
+- systemd：`quantlink-fin-<env>-*.service`；cron：`/etc/cron.d/quantlink-fin-<env>`；nginx：`/etc/nginx/conf.d/quantlink-fin-<env>*.conf`。
+- 190 shadow 迁移（2027-01-02）：全部旧平铺文件已移入 `shadow` 根，旧单位/nginx 配置归档到 `/var/backups/quantlink-fin/shadow/legacy-*`；旧预算/回滚备份位于 `/root/backups/env-isolation-20270102-123500/`。
+- 外部 Redis 行情缓存仍为只读共享依赖，fin 不写入 Redis。
+- 删除 shadow 使用 `tools/ops/delete-deployment-env.sh --env shadow --dry-run`（默认仅 shadow；prod 需要 `--force-prod` 与交互确认）；真实删除会停止 shadow 单位、删除 shadow 配置/日志/数据/程序、清理匹配的 `quantlink_fin_shadow*` 数据库与 ClickHouse 库。
+- E2E：`python3 tools/testing/environment_isolation_e2e.py --env shadow`。

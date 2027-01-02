@@ -38,7 +38,7 @@
 
 ## 7. 190 shadow 迁移与验收
 
-- [ ] 7.1 备份并停止旧 shadow 服务，创建 shadow 角色/DB/CH
-- [ ] 7.2 迁移根目录、配置、密钥、服务、cron、nginx 为 shadow 命名
-- [ ] 7.3 启动新 shadow 链路并执行 E2E、API/Agent/ORS/日志/干跑验证
+- [x] 7.1 备份并停止旧 shadow 服务，创建 shadow 角色/DB/CH
+- [x] 7.2 迁移根目录、配置、密钥、服务、cron、nginx 为 shadow 命名
+- [x] 7.3 启动新 shadow 链路并执行 E2E、API/Agent/ORS/日志/干跑验证
 - [ ] 7.4 更新证据与 runbook，提交 PR

@@ -127,7 +127,7 @@ print_plan() {
   echo "remove systemd units: ${ROOT_PREFIX}/etc/systemd/system/${UNIT_PREFIX}*"
   echo "remove cron: ${ROOT_PREFIX}/etc/cron.d/${CRON_NAME}"
   echo "remove nginx configs: ${ROOT_PREFIX}/etc/nginx/conf.d/quantlink-fin-$ENV_NAME*.conf"
-  echo "PostgreSQL database: $DB_NAME (role $ROLE_NAME)"
+  echo "PostgreSQL databases: $DB_NAME* (role $ROLE_NAME)"
   echo "ClickHouse database: $DB_NAME"
 }
 
@@ -186,13 +186,23 @@ done
 
 if [[ "$SKIP_DB" != "1" ]]; then
   if command -v sudo >/dev/null 2>&1 && sudo -n -u postgres true >/dev/null 2>&1; then
-    sudo -n -u postgres dropdb --if-exists "$DB_NAME"
+    mapfile -t pg_dbs < <(sudo -n -u postgres psql -tAc "SELECT datname FROM pg_database WHERE datname = '$DB_NAME' OR datname LIKE '${DB_NAME}_%' ORDER BY datname")
+    for db in "${pg_dbs[@]}"; do
+      [[ "$db" == "$DB_NAME" || "$db" == "${DB_NAME}_"* ]] || die "refusing unexpected database: $db"
+      sudo -n -u postgres dropdb --if-exists "$db"
+      echo "dropped PostgreSQL database $db"
+    done
     sudo -n -u postgres psql -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS \"$ROLE_NAME\";" >/dev/null
   else
-    dropdb --if-exists "$DB_NAME"
+    mapfile -t pg_dbs < <(psql -tAc "SELECT datname FROM pg_database WHERE datname = '$DB_NAME' OR datname LIKE '${DB_NAME}_%' ORDER BY datname")
+    for db in "${pg_dbs[@]}"; do
+      [[ "$db" == "$DB_NAME" || "$db" == "${DB_NAME}_"* ]] || die "refusing unexpected database: $db"
+      dropdb --if-exists "$db"
+      echo "dropped PostgreSQL database $db"
+    done
     psql -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS \"$ROLE_NAME\";" >/dev/null
   fi
-  echo "dropped PostgreSQL database $DB_NAME and role $ROLE_NAME"
+  echo "dropped PostgreSQL databases matching $DB_NAME* and role $ROLE_NAME"
   if command -v clickhouse-client >/dev/null 2>&1; then
     clickhouse-client --query "DROP DATABASE IF EXISTS \`$DB_NAME\`"
     echo "dropped ClickHouse database $DB_NAME"

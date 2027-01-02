@@ -19,7 +19,7 @@ NAME="$1"; shift
 ACCOUNT="$1"; shift
 TEMPLATE="$1"; shift
 
-OUT_DIR=${QF_OPT_ROOT}/run
+OUT_DIR=${QF_DATA_ROOT}/run
 OUT="$OUT_DIR/ors-${NAME}.cfg"
 mkdir -p "$OUT_DIR"
 

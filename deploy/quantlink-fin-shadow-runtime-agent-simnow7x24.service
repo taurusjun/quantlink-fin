@@ -5,6 +5,7 @@ Wants=quantlink-fin-shadow-control.service
 
 [Service]
 EnvironmentFile=/etc/quantlink-fin/shadow/deploy.env
+EnvironmentFile=/etc/quantlink-fin/shadow/control.env
 Type=simple
 User=quantlink
 Group=quantlink
