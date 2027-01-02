@@ -588,6 +588,18 @@ int main(int argc, char** argv) {
             if (!ok) startupFailed = true;
         };
 
+        auto retryOrFailStartup = [&](qf::QueryKind kind, const std::string& error) {
+            const auto index = static_cast<std::size_t>(kind);
+            const bool transient = error.find("rc=-2") != std::string::npos
+                || error.find("rc=-3") != std::string::npos
+                || error.find("session not ready") != std::string::npos;
+            if (startupActive && startupRequired[index] && !startupDone[index] && transient) {
+                startupQueue.push_back(kind);
+                return;
+            }
+            noteStartupResult(kind, false);
+        };
+
         auto startQuery = [&](qf::QueryKind kind) -> bool {
             const auto now = qf::SteadyClock::now();
             if (!queryScheduler.canStart(kind, now)) return false;
@@ -608,7 +620,7 @@ int main(int argc, char** argv) {
                                     qf::log::warn("ctp.query.failed", {
                                         {"message", "account query failed"},
                                         {"kind", "account"}, {"error", error}});
-                                    noteStartupResult(qf::QueryKind::Account, false);
+                                    retryOrFailStartup(qf::QueryKind::Account, error);
                                     return;
                                 }
                                 latestAccount = data;
@@ -632,7 +644,7 @@ int main(int argc, char** argv) {
                                     qf::log::warn("ctp.query.failed", {
                                         {"message", "positions query failed"},
                                         {"kind", "positions"}, {"error", error}});
-                                    noteStartupResult(qf::QueryKind::Positions, false);
+                                    retryOrFailStartup(qf::QueryKind::Positions, error);
                                     return;
                                 }
                                 latestPositions = data;
@@ -656,7 +668,7 @@ int main(int argc, char** argv) {
                                     qf::log::warn("ctp.query.failed", {
                                         {"message", "orders query failed"},
                                         {"kind", "orders"}, {"error", error}});
-                                    noteStartupResult(qf::QueryKind::Orders, false);
+                                    retryOrFailStartup(qf::QueryKind::Orders, error);
                                     return;
                                 }
                                 noteStartupResult(qf::QueryKind::Orders, true);
@@ -680,7 +692,7 @@ int main(int argc, char** argv) {
                                     qf::log::warn("ctp.query.failed", {
                                         {"message", "trades query failed"},
                                         {"kind", "trades"}, {"error", error}});
-                                    noteStartupResult(qf::QueryKind::Trades, false);
+                                    retryOrFailStartup(qf::QueryKind::Trades, error);
                                     return;
                                 }
                                 noteStartupResult(qf::QueryKind::Trades, true);
