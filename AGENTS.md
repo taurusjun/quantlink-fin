@@ -151,6 +151,7 @@ the block at the end of the final report. Do not stop to ask whether to continue
 ```text
 SimVenue     SIMVENUE-001   （SimLocal 已退役，不再使用）
 SimNow       TEST-001
+SimNow7x24   TEST-7X24      （可选 7x24 测试源，与 SimNow 互斥运行）
 SimGuosheng   TEST-GUOSHENG
 ```
 
@@ -181,6 +182,27 @@ front trader:   tcp://182.254.243.31:30001
 front market:   tcp://182.254.243.31:30011
 APP_ID:         simnow_client_test
 ```
+
+### SimNow7x24（可选 7x24 测试源）
+
+```text
+venue_id:       SIMNOW7X24
+account_id:     TEST-7X24
+adapter:        CTP
+agent:          agent-simnow7x24-01
+ors:            ors-simnow7x24-test-7x24
+BrokerID:       9999
+InvestorID:     142266
+front trader:   tcp://182.254.243.31:40001
+front market:   tcp://182.254.243.31:40011
+APP_ID:         simnow_client_test
+streams:        order 2130 / cancel 2131 / update 2132 / trade 2133 / md 1120 / position 2019 / account 2020 / order snapshot 2021 / trade snapshot 2022 / session 4130
+```
+
+SimNow and SimNow7x24 share the same SimNow CTP test account credentials, so
+**only one of `SIMNOW` and `SIMNOW7X24` may run at a time**; stop the other
+Agent/ORS before starting either. SimNow7x24 is an optional test source and
+does not provide settlement.
 
 ### SimGuosheng / 国盛期货仿真评测
 

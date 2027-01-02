@@ -31,6 +31,7 @@ public class AccountSnapshotConsumer {
     private Subscription subscription;
     private Subscription guoshengSubscription;
     private Subscription simVenueSubscription;
+    private Subscription simnow7x24Subscription;
     private Thread worker;
     private volatile boolean running;
 
@@ -56,7 +57,9 @@ public class AccountSnapshotConsumer {
                 AeronStreams.GUOSHENG_ACCOUNT_SNAPSHOT);
             simVenueSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
                 AeronStreams.SIMVENUE_ACCOUNT_SNAPSHOT);
-            log.info("[account-snapshot] subscribed streams=2007,2015,2018", QuantLinkLog.event("fin.control.transport.account_snapshot_consumer"));
+            simnow7x24Subscription = aeron.addSubscription(AeronStreams.CHANNEL,
+                AeronStreams.SIMNOW7X24_ACCOUNT_SNAPSHOT);
+            log.info("[account-snapshot] subscribed streams=2007,2015,2018,2020", QuantLinkLog.event("fin.control.transport.account_snapshot_consumer"));
             running = true;
             worker = new Thread(this::run, "qf-account-snapshots");
             worker.setDaemon(true);
@@ -71,6 +74,7 @@ public class AccountSnapshotConsumer {
             subscription.poll(this::onSnapshot, 10);
             guoshengSubscription.poll(this::onSnapshot, 10);
             simVenueSubscription.poll(this::onSnapshot, 10);
+            simnow7x24Subscription.poll(this::onSnapshot, 10);
             try {
                 Thread.sleep(5);
             } catch (InterruptedException ex) {
@@ -120,6 +124,7 @@ public class AccountSnapshotConsumer {
         if (subscription != null) subscription.close();
         if (guoshengSubscription != null) guoshengSubscription.close();
         if (simVenueSubscription != null) simVenueSubscription.close();
+        if (simnow7x24Subscription != null) simnow7x24Subscription.close();
         if (aeron != null) aeron.close();
     }
 }
