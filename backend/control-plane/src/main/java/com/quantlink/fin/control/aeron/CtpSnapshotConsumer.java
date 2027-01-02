@@ -39,6 +39,8 @@ public class CtpSnapshotConsumer {
     private Subscription tradeSubscription;
     private Subscription guoshengOrderSubscription;
     private Subscription guoshengTradeSubscription;
+    private Subscription simnow7x24OrderSubscription;
+    private Subscription simnow7x24TradeSubscription;
     private Thread worker;
     private volatile boolean running;
 
@@ -65,6 +67,10 @@ public class CtpSnapshotConsumer {
                 AeronStreams.CHANNEL, AeronStreams.GUOSHENG_ORDER_SNAPSHOT);
             guoshengTradeSubscription = aeron.addSubscription(
                 AeronStreams.CHANNEL, AeronStreams.GUOSHENG_TRADE_SNAPSHOT);
+            simnow7x24OrderSubscription = aeron.addSubscription(
+                AeronStreams.CHANNEL, AeronStreams.SIMNOW7X24_ORDER_SNAPSHOT);
+            simnow7x24TradeSubscription = aeron.addSubscription(
+                AeronStreams.CHANNEL, AeronStreams.SIMNOW7X24_TRADE_SNAPSHOT);
             running = true;
             worker = new Thread(this::run, "qf-ctp-snapshots");
             worker.setDaemon(true);
@@ -80,6 +86,8 @@ public class CtpSnapshotConsumer {
             guoshengOrderSubscription.poll(this::onOrder, 10);
             tradeSubscription.poll(this::onTrade, 10);
             guoshengTradeSubscription.poll(this::onTrade, 10);
+            simnow7x24OrderSubscription.poll(this::onOrder, 10);
+            simnow7x24TradeSubscription.poll(this::onTrade, 10);
             try {
                 Thread.sleep(5);
             } catch (InterruptedException ex) {
@@ -158,6 +166,8 @@ public class CtpSnapshotConsumer {
         if (tradeSubscription != null) tradeSubscription.close();
         if (guoshengOrderSubscription != null) guoshengOrderSubscription.close();
         if (guoshengTradeSubscription != null) guoshengTradeSubscription.close();
+        if (simnow7x24OrderSubscription != null) simnow7x24OrderSubscription.close();
+        if (simnow7x24TradeSubscription != null) simnow7x24TradeSubscription.close();
         if (aeron != null) aeron.close();
     }
 }

@@ -43,6 +43,7 @@ public class PositionSnapshotConsumer {
     private Subscription ctpSubscription;
     private Subscription guoshengSubscription;
     private Subscription simVenueSubscription;
+    private Subscription simnow7x24Subscription;
     private Thread worker;
     private final ThrottledLog fragmentError = new ThrottledLog(5000);
     private volatile boolean running;
@@ -70,6 +71,8 @@ public class PositionSnapshotConsumer {
                 AeronStreams.GUOSHENG_POSITION_SNAPSHOT);
             simVenueSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
                 AeronStreams.SIMVENUE_POSITION_SNAPSHOT);
+            simnow7x24Subscription = aeron.addSubscription(AeronStreams.CHANNEL,
+                AeronStreams.SIMNOW7X24_POSITION_SNAPSHOT);
             running = true;
             worker = new Thread(this::run, "qf-position-snapshots");
             worker.setDaemon(true);
@@ -86,6 +89,8 @@ public class PositionSnapshotConsumer {
             guoshengSubscription.poll((buffer, offset, length, header) ->
                 handle(buffer, offset, length), 10);
             simVenueSubscription.poll((buffer, offset, length, header) ->
+                handle(buffer, offset, length), 10);
+            simnow7x24Subscription.poll((buffer, offset, length, header) ->
                 handle(buffer, offset, length), 10);
             try {
                 Thread.sleep(5);
@@ -162,6 +167,7 @@ public class PositionSnapshotConsumer {
         if (ctpSubscription != null) ctpSubscription.close();
         if (guoshengSubscription != null) guoshengSubscription.close();
         if (simVenueSubscription != null) simVenueSubscription.close();
+        if (simnow7x24Subscription != null) simnow7x24Subscription.close();
         if (aeron != null) aeron.close();
     }
 }

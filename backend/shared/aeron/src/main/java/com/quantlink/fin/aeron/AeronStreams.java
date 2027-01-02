@@ -20,6 +20,10 @@ public final class AeronStreams {
     public static final int ACCOUNT_SNAPSHOT = 2007;
     public static final int CTP_ORDER_SNAPSHOT = 2008;
     public static final int CTP_TRADE_SNAPSHOT = 2009;
+    public static final int SIMNOW7X24_POSITION_SNAPSHOT = 2019;
+    public static final int SIMNOW7X24_ACCOUNT_SNAPSHOT = 2020;
+    public static final int SIMNOW7X24_ORDER_SNAPSHOT = 2021;
+    public static final int SIMNOW7X24_TRADE_SNAPSHOT = 2022;
     public static final int STRATEGY_PNL = 2010;
     public static final int STRATEGY_POSITION = 2011;
     public static final int INDICATOR = 2012;

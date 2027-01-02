@@ -34,7 +34,7 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 | `/opt/quantlink-fin/tools/` | root | 日历、备份、归档等工具 | `tools/` |
 | `/etc/quantlink-fin/control.env` | root:quantlink 0640 | 控制面环境变量 | `deploy/control.env.example` |
 | `/etc/quantlink-fin/panel.env` | root:quantlink 0640 | 中枢服务与面板共用的环境变量 | `deploy/panel.env.example` |
-| `/etc/quantlink-fin/runtime-agent-{simnow,guosheng,simvenue}.properties` | quantlink 0600 | RuntimeAgent | `deploy/runtime-agent-*.properties.example` |
+| `/etc/quantlink-fin/runtime-agent-{simnow,simnow7x24,guosheng,simvenue}.properties` | quantlink 0600 | RuntimeAgent | `deploy/runtime-agent-*.properties.example` |
 | `/etc/quantlink-fin/sim-venue.env` | root:quantlink 0640 | SimVenue | `deploy/sim-venue.env.example` |
 | `/etc/quantlink-fin/db-backup.env` | root 0600 | 数据库备份 | — |
 | `/etc/quantlink-fin/trading_days.txt` | quantlink 0644 | 交易日历 | `tools/trading_calendar/` |
@@ -285,6 +285,7 @@ schtasks /create /tn "quantlink_control_plane" /f /tr "\"<仓库目录>\deploy\r
 | `tools/db/migrate-t070-strategy-chain-pnl.sql` | `strategy_leg_control_state.pnl`：策略回报的每条链当期 PnL（即时 C 与中间价两种口径） | t067 |
 | `tools/db/migrate-option-fill-iv.sql` | 成交时 IV 表 `option_fill_iv`；缺这张表时成交列表和成交提醒报错 | — |
 | `tools/db/migrate-t071-broker-test.sql` | broker 接入测试监控三张表 `broker_test_*`；删除旧版的 `risk_thresholds`、`risk_metric_events` | — |
+| `tools/db/migrate-t072-simnow7x24.sql` | 可选 SimNow7x24 测试源：venue/account/agent/ORS/streams 及账户风险配置 | — |
 | `tools/db/seed-option-tick.sql` | 每条链补一行期权的 `tick_size` | 换月后新链再跑一次 |
 
 完整的迁移列表由 `tools/db/apply-v2-migrations.sh` 维护。
