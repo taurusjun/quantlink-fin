@@ -103,3 +103,10 @@ adapter SHALL 使用单调时钟记录订单请求入队到 CTP 发送、CTP 回
 #### Scenario: 延迟与积压观测
 - **WHEN** adapter 处理订单、回报、行情和查询
 - **THEN** 各段耗时与队列深度被记录，可比较改动前后 p99 并识别查询超时或积压
+
+### Requirement: 启动查询瞬时流控重试
+启动门禁查询遇到 CTP 瞬时流控错误（`ReqQry... rc=-2`、`rc=-3`）或会话尚未就绪时，ADAPTER SHALL 在 `QF_STARTUP_QUERY_TIMEOUT_MS` 内按查询间隔重试并保持 fail-closed；MUST NOT 因单次瞬时流控错误立即退出。
+
+#### Scenario: 登录后首次账户查询返回 rc=-2
+- **WHEN** 登录流程刚完成且 CTP 查询流控返回 `ReqQryTradingAccount rc=-2`
+- **THEN** adapter 重新将账户查询入队，等待查询间隔后重试；在超时前成功则继续启动，超时则失败退出
