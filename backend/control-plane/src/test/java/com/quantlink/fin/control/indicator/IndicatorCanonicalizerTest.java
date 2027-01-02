@@ -22,7 +22,7 @@ class IndicatorCanonicalizerTest {
         assertNotEquals(base.indicatorId(),
             IndicatorCanonicalizer.ema("SIMNOW", "SHFE", "au2612", "1m", 21).indicatorId());
         assertNotEquals(base.indicatorId(),
-            IndicatorCanonicalizer.ema("SIMSHENGLI", "SHFE", "au2612", "1m", 13).indicatorId());
+            IndicatorCanonicalizer.ema("SIMGUOSHENG", "SHFE", "au2612", "1m", 13).indicatorId());
     }
 
     @Test

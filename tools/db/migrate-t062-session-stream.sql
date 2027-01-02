@@ -9,7 +9,7 @@ ALTER TABLE ors_instances
 UPDATE ors_instances SET session_stream = 4100
 WHERE ors_id = 'ors-simnow-test-001' AND session_stream = 0;
 UPDATE ors_instances SET session_stream = 4110
-WHERE ors_id = 'ors-shengli-test-shengli' AND session_stream = 0;
+WHERE ors_id = 'ors-guosheng-test-guosheng' AND session_stream = 0;
 UPDATE ors_instances SET session_stream = 4120
 WHERE ors_id = 'ors-simvenue-001' AND session_stream = 0;
 

@@ -592,7 +592,7 @@ STRATEGY E2E-CLOSE-A/B: passed=false（测试残留）
   marketAgeMs=28
   agent-simvenue-01 status=OFFLINE last_heartbeat=2026-11-09T19:45:29
   ors-simvenue-001 status=RUNNING pid=0 updated_at=2026-11-08T16:06:04
-  ors-shengli status=HALTED error="ORS exited 3 times; manual release/activate required"
+  ors-guosheng status=HALTED error="ORS exited 3 times; manual release/activate required"
 
 SimVenue health.json:
   connected=true, positions=3, tradesFilled=5, lastEventAgeMs=142006

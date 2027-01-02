@@ -136,7 +136,7 @@ the block at the end of the final report. Do not stop to ask whether to continue
 ```text
 SimVenue     SIMVENUE-001   （SimLocal 已退役，不再使用）
 SimNow       TEST-001
-SimShengli   TEST-SHENGLI
+SimGuosheng   TEST-GUOSHENG
 ```
 
 ### SimVenue（SimLocal 已退役）
@@ -167,14 +167,14 @@ front market:   tcp://182.254.243.31:30011
 APP_ID:         simnow_client_test
 ```
 
-### SimShengli / 国盛期货仿真评测
+### SimGuosheng / 国盛期货仿真评测
 
 ```text
-venue_id:       SIMSHENGLI
-account_id:     TEST-SHENGLI
+venue_id:       SIMGUOSHENG
+account_id:     TEST-GUOSHENG
 adapter:        CTP
-agent:          agent-shengli-01
-ors:            ors-shengli-test-shengli
+agent:          agent-guosheng-01
+ors:            ors-guosheng-test-guosheng
 BrokerID:       88888
 InvestorID:     99000943
 front trader:   tcp://222.71.253.5:34205
@@ -182,10 +182,10 @@ front market:   tcp://222.71.253.5:34213
 PRODUCTION_MODE: 0   (评测前置必须为 0，否则 4040 握手失败)
 APP_ID:         quantlink_trader_1.0
 session:        day session only (night front is closed)
-gateway config: /etc/quantlink-fin/ctp/ors_server_shengli.cfg
+gateway config: /etc/quantlink-fin/ctp/ors_server_guosheng.cfg
 ```
 
-SimShengli is a **day-session-only** venue; its night front is closed. Do not
+SimGuosheng is a **day-session-only** venue; its night front is closed. Do not
 start it at night for validation.
 
 CTP secrets are being moved to the local encrypted store:
@@ -197,8 +197,8 @@ CTP secrets are being moved to the local encrypted store:
 /etc/quantlink-fin/ctp/*.cfg.tpl     root:quantlink 0640
 ```
 
-`tools/security/ctp_secrets.py` imports/renders them. The SimShengli agent uses
-`deploy/run-ors-secure.sh` to render `/opt/quantlink-fin/run/ors-shengli.cfg`
+`tools/security/ctp_secrets.py` imports/renders them. The SimGuosheng agent uses
+`deploy/run-ors-secure.sh` to render `/opt/quantlink-fin/run/ors-guosheng.cfg`
 before starting ORS. Plaintext `.cfg` remains only as a fallback until day-session
 validation. Do not commit or echo secrets.
 
@@ -211,7 +211,7 @@ validation. Do not commit or echo secrets.
 - SimLocal and SimNow must never share an account.
 - `agent-simvenue-01` only hosts `ors-simvenue-001`.
 - `agent-simnow-01` only hosts `ors-simnow-test-001`.
-- `agent-shengli-01` only hosts `ors-shengli-test-shengli`.
+- `agent-guosheng-01` only hosts `ors-guosheng-test-guosheng`.
 - Strategies must run on the same host as their ORS.
 - Do not ask the user to re-state these mappings.
 

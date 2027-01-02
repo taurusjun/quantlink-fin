@@ -17,24 +17,24 @@
 | 3 | 6.1 监测记录/错误提示记录日志截图 | 请将软件中"**审计日志**"中记录的监测日志和错误日志，进行展示截图 |
 | 4 | 测试总结报告 | 原有表单结构请勿修改，只需按照要求填写即可，请按照表单原有格式进行恢复 |
 
-另外客户方要求：**文档中柜台一律只能写"CTP仿真"**（与内部命名无关），所有截图中的 simshengli/盛立/国盛期货仿真字样都必须消除。
+另外客户方要求：**文档中柜台一律只能写"CTP仿真"**（与内部命名无关），所有截图中的 simguosheng/国盛/国盛期货仿真字样都必须消除。
 
 ## 2. 本机已完成的修改（随本分支提交）
 
 ### 2.1 文档 v2（report/系统测试报告（程序化）-190实测-CTP仿真-v2.docx）
 
-- 全文 `SimShengli / SIMSHENGLI / 国盛期货仿真 / 盛立柜台` → `CTP仿真`；测试信息"测试柜台"、系统说明、测试环境、测试总结报告表格均已改写
-- "交易信息系统名称"勾选框：`□ CTP ☑盛立` → `☑ CTP □盛立`
+- 全文 `SimGuosheng / SIMGUOSHENG / 国盛期货仿真 / 国盛柜台` → `CTP仿真`；测试信息"测试柜台"、系统说明、测试环境、测试总结报告表格均已改写
+- "交易信息系统名称"勾选框：`□ CTP ☑国盛` → `☑ CTP □国盛`
 - 批注4（表单结构恢复）：测试总结报告"测试结果"11 行与"测试结论"单元格中塞入的长篇"说明：通过（2026-12-25 实测）……"已全部删除，恢复样例模板的原有格式（单元格内仅 `☑通过 □不通过`，对比样例 PDF 第 11 页）
 - 5 条审核批注保留在文档中（Word 批注），供审核员复核对照；v1 原件同目录备份
-- **待办**：文档内嵌 10 张截图（image1~10，执行拓扑/驾驶舱/订单页/手工单校验/审计日志）均为旧 UI 截图，含旧柜台名"国盛期货仿真""盛立测试账户"或内部柜台 ID `SIMSHENGLI`，需按第 4 节重测后**重拍替换**
+- **待办**：文档内嵌 10 张截图（image1~10，执行拓扑/驾驶舱/订单页/手工单校验/审计日志）均为旧 UI 截图，含旧柜台名"国盛期货仿真""国盛测试账户"或内部柜台 ID `SIMGUOSHENG`，需按第 4 节重测后**重拍替换**
 
 ### 2.2 系统侧（已通过 190 控制面 API 生效）
 
-- 柜台显示名：`SIMSHENGLI` 的 name 已由"国盛期货仿真"改为 **`CTP仿真`**（`PUT /api/v1/exchanges/SIMSHENGLI`）
-- 账户显示名："盛立测试账户" → **`CTP仿真测试账户`**（`POST /api/v1/accounts/config`）
+- 柜台显示名：`SIMGUOSHENG` 的 name 已由"国盛期货仿真"改为 **`CTP仿真`**（`PUT /api/v1/exchanges/SIMGUOSHENG`）
+- 账户显示名："国盛测试账户" → **`CTP仿真测试账户`**（`POST /api/v1/accounts/config`）
 - 生效范围：执行拓扑"柜台"列、柜台与账户页、交易驾驶舱、执行上下文（`/api/v1/execution/contexts` 已验证显示 CTP仿真/CTP仿真测试账户）
-- **注意**：订单行"来源/柜台"列与手工单弹窗中显示的是柜台**内部 ID** `SIMSHENGLI`（`OrdersV2.tsx` 渲染 `source · venue`），属于内部命名，客户方已认可"内部命名无所谓"；如审核员介意，需要改前端渲染 venue 显示名（代码改动，另立任务）
+- **注意**：订单行"来源/柜台"列与手工单弹窗中显示的是柜台**内部 ID** `SIMGUOSHENG`（`OrdersV2.tsx` 渲染 `source · venue`），属于内部命名，客户方已认可"内部命名无所谓"；如审核员介意，需要改前端渲染 venue 显示名（代码改动，另立任务）
 
 ## 3. 190 当前运行状态（2026-12-28 上午观察）
 
@@ -42,10 +42,10 @@
 |---|---|
 | 控制面 HTTP | ✅ `https://101.43.54.190:8443`（basic auth `test_admin:test`，凭据来源 `deploy/quantlink-fin-*.sh`；自签证书加 `-k`） |
 | SSH | ❌ 本机（pc117 网络）直连 190:22 与跳板 243:22022 均 TCP 通但 SSH banner 被重置（DPI 拦截）；243 的 RDP 3389 开放 |
-| ORS `ors-shengli-test-shengli` | RUNNING，但 **`login_status=NOT_LOGGED_IN`**（上午持续重试，`login_at` 每几分钟刷新、`error` 为空）。柜台前置 `222.71.253.5:34205/34213` 从外网 TCP 可达，12-25（周五）登录正常。**需 SSH 上 190 看 ORS/CTP adapter 日志定位**（候选原因：柜台侧限制会话/流控，或 adapter 需要重启重新认证） |
+| ORS `ors-guosheng-test-guosheng` | RUNNING，但 **`login_status=NOT_LOGGED_IN`**（上午持续重试，`login_at` 每几分钟刷新、`error` 为空）。柜台前置 `222.71.253.5:34205/34213` 从外网 TCP 可达，12-25（周五）登录正常。**需 SSH 上 190 看 ORS/CTP adapter 日志定位**（候选原因：柜台侧限制会话/流控，或 adapter 需要重启重新认证） |
 | 对账闸门 | ❌ VENUE 对账未通过：`ctpDay=2026-12-25 localCount=9 localQty=11 vs ctpCount=14 ctpQty=16` → **禁止开仓**。差异来自 12-25 14:34 订单 `900000001032`（卖平今 6 手，PARTIAL 成交 5）的成交回报本地只落了部分。ORS 重新登录柜台后做全量委托/成交/持仓查询应自愈；若仍不通过，重启 ORS 让其重查，不要手改数据库 |
 | 测试单 `900000001033` | 11:25 提交"卖平今 1 手 ag2702 @14400"，被拒 `session not ready`（ORS 未登录柜台），恰好证明 4.2 的柜台会话依赖；ORS 恢复登录后此单可重发 |
-| 持仓 | TEST-SHENGLI 有 ag2702 昨仓 1 手（均价 13900，12-25 柜台成交、本地未同步的部分）——正是做"平今仓位不足"柜台拒单的素材 |
+| 持仓 | TEST-GUOSHENG 有 ag2702 昨仓 1 手（均价 13900，12-25 柜台成交、本地未同步的部分）——正是做"平今仓位不足"柜台拒单的素材 |
 
 ## 4. 待办重测清单（按批注逐条）
 
@@ -54,7 +54,7 @@
 ### 4.1 涨跌停板价格报单拦截（批注1）
 
 1. 回注柜台真实行情保持风控行情时效（柜台行情稀疏，超过 5 秒会被"行情已过期"拦截干扰）：
-   `POST /api/v1/market/ticks`，body 带最新一笔柜台行情 + `counterpartyId=SIMSHENGLI, exchange=SHFE`
+   `POST /api/v1/market/ticks`，body 带最新一笔柜台行情 + `counterpartyId=SIMGUOSHENG, exchange=SHFE`
 2. 提交超出涨跌停板的报单（如 ag2702 买开 @30000、@8000，实际涨跌停约 14452±10%）：
    `POST /api/v1/manual/orders`
 3. 预期：客户端主动拦截，理由含 `价格偏离最新价超过 5%`（系统价格带校验严于交易所 ±10% 涨跌停板，超出涨跌停板的报单必然被拦截）
@@ -63,7 +63,7 @@
 ### 4.2 CTP 柜台返回错误（批注2 前半）
 
 1. ORS 登录后，对仅有昨仓（1 手）的账户提交 `卖平今 1 手`（offset=CLOSE_TODAY）：客户端"今昨合计可平"校验通过，但柜台按"平今仓位不足"拒单
-2. 拒单错误信息落库：`GET /api/v1/orders/page?accountId=TEST-SHENGLI&limit=5` 看 `error_msg`（周五报告样例为 `50:CTP:平今仓位不足`）
+2. 拒单错误信息落库：`GET /api/v1/orders/page?accountId=TEST-GUOSHENG&limit=5` 看 `error_msg`（周五报告样例为 `50:CTP:平今仓位不足`）
 3. 证据：订单详情/ORS 日志截图（红框标 CTP 错误码）
 
 ### 4.3 交易所返回错误（批注2 后半）
@@ -74,10 +74,10 @@
 
 ### 4.4 报单/撤单笔数阈值设置及预警（批注0）
 
-- ⚠️ **190 部署版（0.1.0）还没有这项功能，先部署更新 190，再做本项**。它是 broker 测试专用的监控，默认关闭，与日常系统告警分开：迁移、启用（控制面设 `QF_BROKER_TEST_ACCOUNT=TEST-SHENGLI`）和测完关闭的步骤见 `docs/runbooks/broker-test.md`，接口 `GET /api/v1/broker-test`、`PUT /api/v1/broker-test/rules/{metric}`、`GET /api/v1/broker-test/alerts`
+- ⚠️ **190 部署版（0.1.0）还没有这项功能，先部署更新 190，再做本项**。它是 broker 测试专用的监控，默认关闭，与日常系统告警分开：迁移、启用（控制面设 `QF_BROKER_TEST_ACCOUNT=TEST-GUOSHENG`）和测完关闭的步骤见 `docs/runbooks/broker-test.md`，接口 `GET /api/v1/broker-test`、`PUT /api/v1/broker-test/rules/{metric}`、`GET /api/v1/broker-test/alerts`
 - 部署后：设 `ORDER_COUNT` 阈值=2、`CANCEL_COUNT` 阈值=1（窗口如 60s），连续报单/撤单触发预警
 - 预期：“接入测试 → Broker 测试监控”页出现预警（"60 秒内 N 笔 ≥ 阈值 M 笔"）和提示音，“预警记录”里留下触发与解除时间；**只预警不拦截**（与账户限额的"拦截"区分开）。预警只在这个页面出现，触发时要保持页面打开
-- 若短期无法部署：降级用账户限额演示拦截（`PUT /api/v1/account-risk-limits/TEST-SHENGLI` `max_open_orders=2` 后第 3 笔被拒），但 v1 已这么做被批注"不满足测试要求"，**建议以部署新功能为准**
+- 若短期无法部署：降级用账户限额演示拦截（`PUT /api/v1/account-risk-limits/TEST-GUOSHENG` `max_open_orders=2` 后第 3 笔被拒），但 v1 已这么做被批注"不满足测试要求"，**建议以部署新功能为准**
 - 测试完成后恢复限额（`max_open_orders=100` 等原值，见脚本注释）
 
 ### 4.5 审计日志展示（批注3）
@@ -102,7 +102,7 @@
 
 ## 6. 风险与注意事项
 
-- 不要修改 `venues.id`、ORS 绑定、`TEST-SHENGLI` 等内部标识（会破坏 ORS 绑定与历史数据关联）
+- 不要修改 `venues.id`、ORS 绑定、`TEST-GUOSHENG` 等内部标识（会破坏 ORS 绑定与历史数据关联）
 - 对账差异禁止手工改库；优先触发 ORS 全量查询（重新登录/重启 ORS）
 - 测试完成后恢复账户风控限额原值，撤掉测试挂单（应急页全撤）
 - 190 上任何部署/重启动作请在非交易时段（15:00 后）进行

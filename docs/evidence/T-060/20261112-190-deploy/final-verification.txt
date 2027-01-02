@@ -10,7 +10,7 @@ schema:
   indicator tables: 18
   indicator_operator: EMA/1 ACTIVE
   position_channel/position_stream present on ors_instances
-  position streams: SIMNOW 2006, SIMSHENGLI 2013, SIMVENUE 0
+  position streams: SIMNOW 2006, SIMGUOSHENG 2013, SIMVENUE 0
 
 market data:
   SIMNOW quote: 836.16 (Aeron)

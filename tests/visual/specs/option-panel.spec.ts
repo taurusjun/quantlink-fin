@@ -946,7 +946,7 @@ test('broker test monitoring has its own page and stays out of the daily shell',
   await page.goto('/broker-test')
   await expect(page.getByTestId('broker-test-page')).toContainText('未启用', { timeout: 30000 })
   await expect(page.getByRole('link', { name: 'Broker 测试监控' })).toHaveCount(0)
-  status = { enabled: true, accountId: 'TEST-SHENGLI', rules: [rule] }
+  status = { enabled: true, accountId: 'TEST-GUOSHENG', rules: [rule] }
   await page.reload()
   await expect(page.getByRole('link', { name: 'Broker 测试监控' })).toBeVisible({ timeout: 30000 })
   alerts.push({ id: 1, metric: 'ORDER_COUNT', threshold: 5, windowSeconds: 60, firedCount: 6, peakCount: 6,

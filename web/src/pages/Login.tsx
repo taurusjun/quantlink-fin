@@ -215,7 +215,7 @@ export default function Login() {
           </Typography>
           <Divider orientation="vertical" flexItem sx={{ borderColor: 'rgba(255,255,255,0.08)' }} />
           <Typography variant="caption" sx={{ color: 'rgba(230,233,239,0.42)' }}>
-            CTP · 盛立 / SIM
+            CTP · 国盛 / SIM
           </Typography>
         </Stack>
       </Box>

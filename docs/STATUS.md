@@ -117,7 +117,7 @@
 | T-016 手工交易 | DOING | API、审计、RBAC、Aeron 桥 | 经 Runtime 风控、Web 页面、全撤/平仓 |
 | T-018 驾驶舱 | DONE | 持仓/订单 API、ECharts 波动率图、CTP 行情 ticker | 期权链真实期权 tick 待接 |
 | T-019 管理页 | DONE | 策略/部署/监控/手工/审计 | 编辑/回滚可增强 |
-| T-020 CTP Adapter | DONE | SimNow 登录/MD/报单/成交/撤单/持仓；222 前置当前不可用 | 盛立正式前置恢复后复测 |
+| T-020 CTP Adapter | DONE | SimNow 登录/MD/报单/成交/撤单/持仓；222 前置当前不可用 | 国盛正式前置恢复后复测 |
 | T-022 对账 | BLOCKED | 本地一致性门禁、对账 API | 场所级对账待 CTP 交易时段 |
 | T-023 Electron | DONE | 启动、多窗口、托盘/快捷键、通知、布局恢复、截图 | — |
 | T-024 更新服务器 | DONE | 发布/回滚/迁移、离线只读、断线下单禁止 | — |

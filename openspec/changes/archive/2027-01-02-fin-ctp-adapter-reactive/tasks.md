@@ -33,5 +33,5 @@
 
 - [x] 5.1 在 190 上同步代码并按 `tools/build_aeron_cpp.sh`、`tools/build_ctp_aeron.sh`（及 `tools/build_ctp_live.sh`）构建 `qf-ctp-aeron`；验证：构建成功且相关单测全部通过（记录命令+结果）。
 - [x] 5.2 更新 `ctp-adapter/README.md` 和相关 runbook 中关于主循环/查询/文件写入行为变化的说明；验证：文档描述与实现一致、无旧 100ms 轮询描述残留。
-- [ ] 5.3 在 190 做 SimNow 日盘验证：20/40 笔订单突发、查询与报单同时发生、回报/成交顺序与延迟打点；验证：查询不增加报单延迟、订单/回报不丢失、目标延迟指标被记录，结果写入交接记录。 — BLOCKED: 190 当前周末/假期且 SimNow/Shengli 账户已被现有进程占用，需交易日协调后补测（见 docs/evidence/fin-ctp-adapter-reactive-20270101/report.md）
+- [ ] 5.3 在 190 做 SimNow 日盘验证：20/40 笔订单突发、查询与报单同时发生、回报/成交顺序与延迟打点；验证：查询不增加报单延迟、订单/回报不丢失、目标延迟指标被记录，结果写入交接记录。 — BLOCKED: 190 当前周末/假期且 SimNow/Guosheng 账户已被现有进程占用，需交易日协调后补测（见 docs/evidence/fin-ctp-adapter-reactive-20270101/report.md）
 - [x] 5.4 对照打点基线核对改造前后延迟与吞吐，确认没有回归并记录遗留问题；验证：基线/改造后指标对比表完成，未解决项列入最终报告。

@@ -16,7 +16,7 @@ broker 接入测试要求演示“报单、撤单、重复报单、成交笔数�
 ## 步骤
 
 1. 执行迁移 `tools/db/migrate-t071-broker-test.sql`。
-2. `control.env` 里设 `QF_BROKER_TEST_ACCOUNT=<测试账户>`（例如 `TEST-SHENGLI`），重启控制面。
+2. `control.env` 里设 `QF_BROKER_TEST_ACCOUNT=<测试账户>`（例如 `TEST-GUOSHENG`），重启控制面。
    日志出现 `[broker-test] order-frequency monitoring is ON` 即已启用。
 3. 打开“接入测试 → Broker 测试监控”，按 broker 给的测试用例设置时间窗和阈值，**测试期间保持页面打开**：
    预警和提示音只出现在这个页面。

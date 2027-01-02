@@ -22,7 +22,7 @@
           "ors",
           "simvenue",
           "venue",
-          "venue_shengli"
+          "venue_guosheng"
         ],
         "note": "行情与报单都只经 Aeron，方向相反；控制面不在 tick / 订单同步路径上"
       },
@@ -346,10 +346,10 @@
       ]
     },
     {
-      "id": "venue_shengli",
+      "id": "venue_guosheng",
       "type": "external",
       "label": "国盛仿真",
-      "sublabel": "TEST-SHENGLI · BrokerID 88888",
+      "sublabel": "TEST-GUOSHENG · BrokerID 88888",
       "tag": "CTP · 日盘",
       "pos": [
         1330,
@@ -361,7 +361,7 @@
       ],
       "sources": [
         {
-          "path": "deploy/runtime-agent-shengli.properties.example",
+          "path": "deploy/runtime-agent-guosheng.properties.example",
           "line": 1,
           "end_line": 12
         }
@@ -499,7 +499,7 @@
     },
     {
       "from": "ors",
-      "to": "venue_shengli",
+      "to": "venue_guosheng",
       "label": "CTP 2110",
       "variant": "emphasis",
       "fromSide": "right",

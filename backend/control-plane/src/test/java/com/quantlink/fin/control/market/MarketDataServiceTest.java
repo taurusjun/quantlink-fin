@@ -15,10 +15,10 @@ class MarketDataServiceTest {
     @Test
     void scopedTicksDoNotBleedAcrossCounterparties() {
         service.accept(tick("au2612", 100.0), "SIMVENUE", "SHFE");
-        service.accept(tick("au2612", 200.0), "SIMSHENGLI", "SHFE");
+        service.accept(tick("au2612", 200.0), "SIMGUOSHENG", "SHFE");
 
         assertEquals(100.0, service.tick("SIMVENUE", "SHFE", "au2612").lastPrice());
-        assertEquals(200.0, service.tick("SIMSHENGLI", "SHFE", "au2612").lastPrice());
+        assertEquals(200.0, service.tick("SIMGUOSHENG", "SHFE", "au2612").lastPrice());
         assertNull(service.tick("SIMNOW", "SHFE", "au2612"));
     }
 
@@ -35,9 +35,9 @@ class MarketDataServiceTest {
             new double[]{sentinel, sentinel, sentinel, sentinel, sentinel},
             new int[]{0, 0, 0, 0, 0});
 
-        service.accept(raw, "SIMSHENGLI", "SHFE");
+        service.accept(raw, "SIMGUOSHENG", "SHFE");
 
-        MarketDataService.Tick stored = service.tick("SIMSHENGLI", "SHFE", "ag2612");
+        MarketDataService.Tick stored = service.tick("SIMGUOSHENG", "SHFE", "ag2612");
         assertEquals(0.0, stored.lastPrice());
         assertEquals(37352.0, stored.bidPrice());
         assertEquals(0.0, stored.askPrice());
@@ -70,9 +70,9 @@ class MarketDataServiceTest {
             "au2701", sentinel, sentinel, sentinel, 0, 0,
             System.currentTimeMillis(), "aeron", sentinel);
 
-        service.accept(raw, "SIMSHENGLI", "SHFE");
+        service.accept(raw, "SIMGUOSHENG", "SHFE");
 
-        assertNull(service.tick("SIMSHENGLI", "SHFE", "au2701"));
+        assertNull(service.tick("SIMGUOSHENG", "SHFE", "au2701"));
     }
 
     private static MarketDataService.Tick tick(String instrument, double price) {

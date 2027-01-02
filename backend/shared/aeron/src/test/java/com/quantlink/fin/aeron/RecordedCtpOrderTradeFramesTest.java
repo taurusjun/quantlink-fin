@@ -80,9 +80,9 @@ class RecordedCtpOrderTradeFramesTest {
         assertTrue(orderFrames >= 2, "expected CTP order updates from both venues");
         assertTrue(tradeFrames >= 1, "expected at least one CTP trade");
         assertTrue(orderVenues.contains("SIMNOW"), "missing SimNow order frame");
-        assertTrue(orderVenues.contains("SIMSHENGLI"), "missing SimShengli order frame");
+        assertTrue(orderVenues.contains("SIMGUOSHENG"), "missing SimGuosheng order frame");
         assertEquals("SIMNOW", accounts.get("TEST-001"));
-        assertEquals("SIMSHENGLI", accounts.get("TEST-SHENGLI"));
-        assertTrue(tradeVenues.contains("SIMNOW") || tradeVenues.contains("SIMSHENGLI"));
+        assertEquals("SIMGUOSHENG", accounts.get("TEST-GUOSHENG"));
+        assertTrue(tradeVenues.contains("SIMNOW") || tradeVenues.contains("SIMGUOSHENG"));
     }
 }

@@ -27,7 +27,7 @@ public class AccountSnapshotConsumer {
     private final String aeronDir;
     private Aeron aeron;
     private Subscription subscription;
-    private Subscription shengliSubscription;
+    private Subscription guoshengSubscription;
     private Subscription simVenueSubscription;
     private Thread worker;
     private volatile boolean running;
@@ -50,8 +50,8 @@ public class AccountSnapshotConsumer {
             if (aeronDir != null && !aeronDir.isBlank()) context.aeronDirectoryName(aeronDir);
             aeron = Aeron.connect(context);
             subscription = aeron.addSubscription(AeronStreams.CHANNEL, AeronStreams.ACCOUNT_SNAPSHOT);
-            shengliSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
-                AeronStreams.SHENGLI_ACCOUNT_SNAPSHOT);
+            guoshengSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
+                AeronStreams.GUOSHENG_ACCOUNT_SNAPSHOT);
             simVenueSubscription = aeron.addSubscription(AeronStreams.CHANNEL,
                 AeronStreams.SIMVENUE_ACCOUNT_SNAPSHOT);
             log.info("[account-snapshot] subscribed streams=2007,2015,2018");
@@ -67,7 +67,7 @@ public class AccountSnapshotConsumer {
     private void run() {
         while (running) {
             subscription.poll(this::onSnapshot, 10);
-            shengliSubscription.poll(this::onSnapshot, 10);
+            guoshengSubscription.poll(this::onSnapshot, 10);
             simVenueSubscription.poll(this::onSnapshot, 10);
             try {
                 Thread.sleep(5);
@@ -116,7 +116,7 @@ public class AccountSnapshotConsumer {
         running = false;
         if (!AeronWorker.stop(worker, 5000, log, "account-snapshot")) return;
         if (subscription != null) subscription.close();
-        if (shengliSubscription != null) shengliSubscription.close();
+        if (guoshengSubscription != null) guoshengSubscription.close();
         if (simVenueSubscription != null) simVenueSubscription.close();
         if (aeron != null) aeron.close();
     }

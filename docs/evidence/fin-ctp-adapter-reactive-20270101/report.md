@@ -81,9 +81,9 @@ startup queries ready
 
 未能执行真实 SimNow 日盘验收，原因是外部条件而非代码阻塞：
 
-1. 190 当前时间 `2027-01-02 14:56 +08` 为周末/新年假期，非交易日，SimNow/SimShengli 日盘不可用。
-2. 190 上已有两个运行中的旧 `qf-ctp-aeron` 进程分别占用 SimNow `TEST-001` 和 SimShengli
-   `TEST-SHENGLI` 账户（`/opt/quantlink-fin/ctp-adapter/qf-ctp-aeron`）。按 `1 account = 1 agent = 1 ORS`
+1. 190 当前时间 `2027-01-02 14:56 +08` 为周末/新年假期，非交易日，SimNow/SimGuosheng 日盘不可用。
+2. 190 上已有两个运行中的旧 `qf-ctp-aeron` 进程分别占用 SimNow `TEST-001` 和 SimGuosheng
+   `TEST-GUOSHENG` 账户（`/opt/quantlink-fin/ctp-adapter/qf-ctp-aeron`）。按 `1 account = 1 agent = 1 ORS`
    规则，未停止现有进程、也未用同账户启动第二个登录。
 
 后续在交易日执行（先协调停掉或换独立测试账户，避免互踢）：
@@ -98,7 +98,7 @@ startup queries ready
 
 ## 遗留问题 / 风险
 
-1. SimNow/Shengli 日盘实测待交易日执行（上述外部阻塞）；当前只完成模拟交易所 + 真实 Aeron IPC 压测和单测。
+1. SimNow/Guosheng 日盘实测待交易日执行（上述外部阻塞）；当前只完成模拟交易所 + 真实 Aeron IPC 压测和单测。
 2. 启动查询门禁按 CTP 频率限制串行发起 4 类查询，默认约 3.3s 完成；`QF_STARTUP_QUERY_TIMEOUT_MS`
    默认 10s，可按实际柜台响应调整。
 3. 交易时段健康检查/写入频率与订单序列文件写入已移到 writer；`orderMeta_` flush 默认每秒一次，退出时补一次。

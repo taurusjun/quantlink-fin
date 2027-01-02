@@ -17,7 +17,7 @@
 | venueId | accountId | orsId | adapter | DB 约束 |
 |---|---|---|---|---|
 | SIMNOW | TEST-001 | ors-simnow-test-001 | CTP_CPP | `account.venue_id = SIMNOW` |
-| SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP_CPP | `account.venue_id = SIMSHENGLI` |
+| SIMGUOSHENG | TEST-GUOSHENG | ors-guosheng-test-guosheng | CTP_CPP | `account.venue_id = SIMGUOSHENG` |
 | SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM_JAVA | `account.venue_id = SIMVENUE` |
 
 不变量：
@@ -35,7 +35,7 @@ SimVenue --account  = SIMVENUE-001
 | venueId | MD | order | cancel | update | trade | position |
 |---|---:|---:|---:|---:|---:|---:|
 | SIMNOW | 1100 | 2100 | 2101 | 2102 | 2103 | 2006 |
-| SIMSHENGLI | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 |
+| SIMGUOSHENG | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 |
 | SIMVENUE | 1001 | 3140 | 3141 | 3142 | 3143 | 2014 |
 
 规则：
@@ -43,14 +43,14 @@ SimVenue --account  = SIMVENUE-001
 ```text
 同一 (channel, stream, writerRole) 只能一个 writer
 MD reader 可共享，但必须按 venueId scope
-position 2006 拆分完成前只允许一个 CTP 写；Shengli 用 2013，2007 是 account snapshot
+position 2006 拆分完成前只允许一个 CTP 写；Guosheng 用 2013，2007 是 account snapshot
 replay 发布只允许 9001-9999
 ```
 
 已知 P0：
 
 ```text
-迁移前 SimNow/Shengli 共用 position 2006
+迁移前 SimNow/Guosheng 共用 position 2006
 SimVenue MD 1001 是模拟行情，不是 CTP 行情
 ```
 

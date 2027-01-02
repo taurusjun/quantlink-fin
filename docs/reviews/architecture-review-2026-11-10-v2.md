@@ -303,7 +303,7 @@ sequence 改成“启动时读一次 + 内存自增 + 定期异步落盘”；or
 ## 附：本次评审未覆盖
 
 - 前端 UI 正确性、视觉与交互（只核对了数据获取方式）。
-- CTP 柜台真实回报时序、SimNow/SimShengli 实盘联调结果。
+- CTP 柜台真实回报时序、SimNow/SimGuosheng 实盘联调结果。
 - 性能压测数据（文档中的 4.3~4.9ms 因 P1-13 的口径问题不能直接采信）。
 
 ---
@@ -371,7 +371,7 @@ sequence 改成“启动时读一次 + 内存自增 + 定期异步落盘”；or
 | `ExecutionLedgerServiceTest`（含缺手续费=0、缺订单进 UNASSIGNED） | 3 例通过 |
 | control-plane / runtime / runtime-runner / runtime-agent 模块测试 | 通过 |
 
-顺带修掉两个建库阻塞：`schema-shadow.sql` 现在 seed 三个受支持柜台（SIMVENUE/SIMNOW/SIMSHENGLI），`t037/t046` 删除了已退役的 SIMLOCAL 行（否则 `counterparty_exchange` 外键直接失败）。
+顺带修掉两个建库阻塞：`schema-shadow.sql` 现在 seed 三个受支持柜台（SIMVENUE/SIMNOW/SIMGUOSHENG），`t037/t046` 删除了已退役的 SIMLOCAL 行（否则 `counterparty_exchange` 外键直接失败）。
 
 ### 第三批（收尾）
 

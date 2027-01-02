@@ -184,7 +184,7 @@ quantlink-fin-control                  active
 quantlink-fin-aeron-archive            active
 quantlink-fin-archive-recorder         active
 quantlink-fin-runtime-agent-simnow     active
-quantlink-fin-runtime-agent-shengli    active
+quantlink-fin-runtime-agent-guosheng    active
 quantlink-fin-runtime-agent-simvenue   active
 quantlink-fin-sim-venue                active
 ```

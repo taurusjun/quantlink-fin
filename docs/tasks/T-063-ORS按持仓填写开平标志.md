@@ -54,5 +54,5 @@ SELL 对称，看今多/昨多
 ## 5. 验收
 
 - SimVenue：今仓 1 手 + 昨仓 1 手，各平一手，分别落成 CloseToday / Close。
-- 上期所合约策略只报 `CLOSE`，在 SimShengli 日盘平今成功。
+- 上期所合约策略只报 `CLOSE`，在 SimGuosheng 日盘平今成功。
 - 撤单后预扣回补，再次报单标志正确。

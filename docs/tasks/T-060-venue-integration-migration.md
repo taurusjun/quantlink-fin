@@ -93,7 +93,7 @@ ORS 显式配置优先于 descriptor 默认值
 | venueId | accountId | orsId | adapter | MD | order | cancel | update | trade | position | 状态 |
 |---|---|---|---:|---:|---:|---:|---:|---:|---|
 | SIMNOW | TEST-001 | ors-simnow-test-001 | CTP_CPP | 1100 | 2100 | 2101 | 2102 | 2103 | 2006 | RUNNING |
-| SIMSHENGLI | TEST-SHENGLI | ors-shengli-test-shengli | CTP_CPP | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 | HALTED |
+| SIMGUOSHENG | TEST-GUOSHENG | ors-guosheng-test-guosheng | CTP_CPP | 1110 | 2110 | 2111 | 2112 | 2113 | 2013 | HALTED |
 | SIMVENUE | SIMVENUE-001 | ors-simvenue-001 | SIM_JAVA | 1001 | 3140 | 3141 | 3142 | 3143 | pos=2014 acct=2018 | RUNNING |
 
 这是当前基线，不是建议值。迁移任务必须先读这张表，再改配置；不能反过来按文档批量重排。
@@ -101,12 +101,12 @@ ORS 显式配置优先于 descriptor 默认值
 ### 2.3 已发现的真实冲突
 
 ```text
-1. SIMNOW 与 SIMSHENGLI 都写 position_stream=2006 / aeron:ipc
+1. SIMNOW 与 SIMGUOSHENG 都写 position_stream=2006 / aeron:ipc
    两个 CTP 同时启动时，position 会交叉归因。
-   解决：拆为 2006(SIMNOW) / 2013(SIMSHENGLI)；2007 是 account snapshot，不可占用。
+   解决：拆为 2006(SIMNOW) / 2013(SIMGUOSHENG)；2007 是 account snapshot，不可占用。
    在拆分完成前，只允许一个 CTP 写 2006。
 
-2. SimVenue 的 MD=1001 是模拟行情；SimNow MD=1100，Shengli MD=1110
+2. SimVenue 的 MD=1001 是模拟行情；SimNow MD=1100，Guosheng MD=1110
    T-059 里“1001 live”只能证明 SimVenue/回放链路，不能证明 CTP 行情。
    IndicatorEngine 必须绑定 (venueId, mdChannel, mdStream)，不能写死 1001。
 
@@ -151,7 +151,7 @@ ORS 显式配置优先于 descriptor 默认值
 ### 2.5 必须做的迁移
 
 1. 给 `ors_instances` 增加 `position_channel` / `position_stream`（以及必要的 `writer_role` 校验视图）。
-2. 把 SimNow / Shengli 的 position stream 拆开，先在 DB 和 adapter 参数中双写，确认唯一 writer 后再切 consumer。
+2. 把 SimNow / Guosheng 的 position stream 拆开，先在 DB 和 adapter 参数中双写，确认唯一 writer 后再切 consumer。
 3. 所有 adapter 启动时上报实际 `(channel, stream)`，与 DB 行比对；不一致拒绝启动。
 4. `MarketDataAeronConsumer` / `IndicatorEngine` 从 ORS 读 `(md_channel, md_stream)`，不再写死 1001。
 5. `archive-replay` 的发布目标统一改到 9001-9999；确认现有 2102/2103 引用是只读还是发布，未确认前保持关闭。
@@ -190,7 +190,7 @@ WHERE o.venue_id <> a.venue_id;
 所有 active ORS 的 DB 行 = adapter 实际参数
 同一 (channel, stream, writerRole) 无重复 writer
 两个 CTP 同时运行不交叉 position
-SimVenue/SimNow/Shengli 的 MD 订阅各自正确
+SimVenue/SimNow/Guosheng 的 MD 订阅各自正确
 replay 发布不落 live stream
 交易核心无字面量 1001/2100/3140 分支
 ```
@@ -258,7 +258,7 @@ replay 发布不落 live stream
 ### B Stream/ORS 迁移
 
 - [ ] 读取现有 3 个 ORS 行，不按 venueType 重排
-- [ ] position 拆分：SimNow 2006 / Shengli 2013（2007 是 account snapshot）
+- [ ] position 拆分：SimNow 2006 / Guosheng 2013（2007 是 account snapshot）
 - [ ] 双订阅旧/新 position stream
 - [ ] 迁移 ORS 行并校验 adapter 参数一致性
 - [ ] 在途订单/回报处理

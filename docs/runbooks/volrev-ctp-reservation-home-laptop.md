@@ -1,6 +1,6 @@
 # home-laptop 交接 · VolRev 在途额度与 CTP 仿真回报
 
-**状态：SimVenue PASS；CTP 柜台回报路径 2026-12-29 日盘已验证（挂单/撤单/CANCEL_FAILED/异步拒绝/平仓释放 PASS；FAK 发送层硬编码 GFD 待修，见[测试报告](../evidence/volrev-ctp-simtest-20261229/20261229-ctp-simtest-report.md)）；Runner-in-loop 矩阵行待复测。** 仅使用仿真环境，不接生产。首选 SimNow / TEST-001，按实际部署核实 Agent 和 ORS 绑定。若用 SimShengli / TEST-SHENGLI，仅在日盘测试。不要启动同账户的第二个 Agent 或 ORS。不要上传密码、令牌、完整账号或未脱敏报文。
+**状态：SimVenue PASS；CTP 柜台回报路径 2026-12-29 日盘已验证（挂单/撤单/CANCEL_FAILED/异步拒绝/平仓释放 PASS；FAK 发送层硬编码 GFD 待修，见[测试报告](../evidence/volrev-ctp-simtest-20261229/20261229-ctp-simtest-report.md)）；Runner-in-loop 矩阵行待复测。** 仅使用仿真环境，不接生产。首选 SimNow / TEST-001，按实际部署核实 Agent 和 ORS 绑定。若用 SimGuosheng / TEST-GUOSHENG，仅在日盘测试。不要启动同账户的第二个 Agent 或 ORS。不要上传密码、令牌、完整账号或未脱敏报文。
 
 ## 先确认发送条件，再解释回报
 

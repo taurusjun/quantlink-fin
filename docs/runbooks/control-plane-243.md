@@ -280,13 +280,13 @@ git clone <gitea 上的 quantlink-fin> /opt/quantlink-fin
 #   scp root@<190>:/opt/quantlink-fin/ctp-adapter/qf-ctp-aeron /opt/quantlink-fin/ctp-adapter/
 #   CTP SDK 已在本仓库 third_party/ctp/linux，用 deploy/install-ctp-sdk.sh 安装
 # 2) 账号与前置：写进本地加密库（不要在命令行或文件里留明文）
-python3 tools/security/ctp_secrets.py --key ... --file ... set   --account TEST-SHENGLI --investor-id <ID> --broker-id <ID>   --front-market 'tcp://222.71.253.5:33213;tcp://112.64.226.101:33213'
+python3 tools/security/ctp_secrets.py --key ... --file ... set   --account TEST-GUOSHENG --investor-id <ID> --broker-id <ID>   --front-market 'tcp://222.71.253.5:33213;tcp://112.64.226.101:33213'
 # 3) 启动适配器（与 190 相同的参数形态）
-#    --aeron-dir /var/lib/quantlink-fin/aeron --venue-id SIMSHENGLI --md-stream 1110
+#    --aeron-dir /var/lib/quantlink-fin/aeron --venue-id SIMGUOSHENG --md-stream 1110
 # 4) 启动面板（Aeron 模式）
 QF_PANEL_AERON_DIR=/var/lib/quantlink-fin/aeron
 QF_PANEL_AERON_STREAM=1110
-QF_PANEL_AERON_VENUE=SIMSHENGLI
+QF_PANEL_AERON_VENUE=SIMGUOSHENG
 QF_PANEL_CONTROL_PLANE=http://<243 的 Windows IP>:18081
 ```
 

@@ -83,8 +83,8 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://101.43.54.190:8443/health
 
 ## 4. 在 190 上部署（按顺序，每步都有验收）
 
-> 下面命令都在 **190** 上执行。`ADAPTER_STREAM` 按 190 实际：SIMSHENGLI `1110`，
-> SIMNOW `1100`；`ADAPTER_VENUE` 对应 `SIMSHENGLI` / `SIMNOW`。
+> 下面命令都在 **190** 上执行。`ADAPTER_STREAM` 按 190 实际：SIMGUOSHENG `1110`，
+> SIMNOW `1100`；`ADAPTER_VENUE` 对应 `SIMGUOSHENG` / `SIMNOW`。
 
 ### 4.1 清点现状（不要跳过）
 
@@ -145,7 +145,7 @@ curl -s http://127.0.0.1:18081/api/v1/health
 QF_PANEL_AERON_DIR=/var/lib/quantlink-fin/aeron
 QF_PANEL_AERON_CHANNEL=aeron:ipc
 QF_PANEL_AERON_STREAM=1110            # 必须等于 adapter 的 --md-stream
-QF_PANEL_AERON_VENUE=SIMSHENGLI       # 必须等于 adapter 的 --venue-id
+QF_PANEL_AERON_VENUE=SIMGUOSHENG       # 必须等于 adapter 的 --venue-id
 QF_CONTROL_PLANE_URL=http://127.0.0.1:18081
 QF_CONTROL_PLANE_USER=...
 QF_CONTROL_PLANE_PASSWORD=...

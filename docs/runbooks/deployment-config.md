@@ -34,7 +34,7 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 | `/opt/quantlink-fin/tools/` | root | 日历、备份、归档等工具 | `tools/` |
 | `/etc/quantlink-fin/control.env` | root:quantlink 0640 | 控制面环境变量 | `deploy/control.env.example` |
 | `/etc/quantlink-fin/panel.env` | root:quantlink 0640 | 中枢服务与面板共用的环境变量 | `deploy/panel.env.example` |
-| `/etc/quantlink-fin/runtime-agent-{simnow,shengli,simvenue}.properties` | quantlink 0600 | RuntimeAgent | `deploy/runtime-agent-*.properties.example` |
+| `/etc/quantlink-fin/runtime-agent-{simnow,guosheng,simvenue}.properties` | quantlink 0600 | RuntimeAgent | `deploy/runtime-agent-*.properties.example` |
 | `/etc/quantlink-fin/sim-venue.env` | root:quantlink 0640 | SimVenue | `deploy/sim-venue.env.example` |
 | `/etc/quantlink-fin/db-backup.env` | root 0600 | 数据库备份 | — |
 | `/etc/quantlink-fin/trading_days.txt` | quantlink 0644 | 交易日历 | `tools/trading_calendar/` |
@@ -55,7 +55,7 @@ quantlink-fin 在各台机器上的**部署配置**都集中在这里：目录�
 |---|---|---|
 | `QF_CONTROL_PLANE_URL` | `http://127.0.0.1:18081` | 本机控制面 |
 | `QF_PANEL_AERON_DIR` | `/var/lib/quantlink-fin/aeron` | 有这项就走 Aeron |
-| `QF_PANEL_AERON_STREAM` | SIMSHENGLI `1110` / SIMNOW `1100` | 等于 agent 的 `--md-stream` |
+| `QF_PANEL_AERON_STREAM` | SIMGUOSHENG `1110` / SIMNOW `1100` | 等于 agent 的 `--md-stream` |
 | `QF_PANEL_AERON_VENUE` | agent 的 `--venue-id` | 留空收全部 |
 | `QF_PANEL_INSTRUMENT_MASTER` | 合约主数据导出路径 | 到期日来源，见 `option-panel-expiry-data.md` |
 | `QF_PANEL_PRODUCTS` | `ag,au,al` | 只能列 adapter 订阅过的品种 |
@@ -183,7 +183,7 @@ ls -l --time-style=+%F\ %T /var/log/quantlink-fin/{trading_calendar_check,fee_re
 ### 4.1 CTP agent 启动器
 
 `deploy/quantlink-fin-trading-start.sh` 通过 `QF_AGENT_START_CMD` 调一个非 systemd 的
-启动器，参数是 `simnow` 或 `shengli`。190 上没有这个启动器，所以 agent 的定时启动保持
+启动器，参数是 `simnow` 或 `guosheng`。190 上没有这个启动器，所以 agent 的定时启动保持
 注释。提供启动器后，去掉 `deploy/cron/quantlink-fin.cron` 末尾两行的注释并重新安装。
 
 ---

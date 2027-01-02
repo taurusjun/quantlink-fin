@@ -60,7 +60,7 @@ wait_fresh_file() {
     if [ -s "$file" ]; then
       local mtime
       mtime="$(stat -c %Y "$file" 2>/dev/null || echo 0)"
-      # SimNow and Shengli write the two snapshots independently. A 3-minute
+      # SimNow and Guosheng write the two snapshots independently. A 3-minute
       # window prevents the second account from being rejected while still
       # refusing yesterday's stale files.
       if [ "$mtime" -ge "$((START_EPOCH - 180))" ]; then
@@ -111,5 +111,5 @@ refresh_account() {
 mkdir -p "$FEE_DIR"
 failed=0
 refresh_account simnow TEST-001 || failed=1
-refresh_account shengli TEST-SHENGLI || failed=1
+refresh_account guosheng TEST-GUOSHENG || failed=1
 exit "$failed"

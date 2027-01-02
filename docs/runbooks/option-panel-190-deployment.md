@@ -28,7 +28,7 @@ quote-center WS `11201`，都是内网地址）。因此 190 必须改用**自�
 | 合约发现 | Redis `SCAN` 按品种前缀 | **改读控制面 `/api/v1/instruments`** |
 | Aeron 目录 | — | `QF_PANEL_AERON_DIR=/var/lib/quantlink-fin/aeron` |
 | Aeron 通道 | — | `QF_PANEL_AERON_CHANNEL=aeron:ipc`（同机才用 ipc） |
-| Aeron 流 | — | **与 agent 的 `--md-stream` 一致**：SIMSHENGLI `1110`、SIMNOW `1100`（`1001` 是 SimVenue 的流，不是 CTP 的） |
+| Aeron 流 | — | **与 agent 的 `--md-stream` 一致**：SIMGUOSHENG `1110`、SIMNOW `1100`（`1001` 是 SimVenue 的流，不是 CTP 的） |
 | 控制面地址 | `http://127.0.0.1:8080` | `http://127.0.0.1:18081`（190 上的端口） |
 | 数据库 | 便携 PG `127.0.0.1:55432/qf_panel_e2e` | 190 本机 PG，库名按 190 实际 |
 | 到期日来源 | 日历推算（非 SHFE 不准） | **`QF_PANEL_INSTRUMENT_MASTER`** 指向 `tbinstrument_info` 导出 |
@@ -48,10 +48,10 @@ quote-center WS `11201`，都是内网地址）。因此 190 必须改用**自�
 QF_PANEL_AERON_DIR=/var/lib/quantlink-fin/aeron
 QF_PANEL_AERON_CHANNEL=aeron:ipc
 # 流号必须等于 agent 启动参数里的 --md-stream（见 runtime-agent-*.properties）
-#   SIMSHENGLI：1110    SIMNOW：1100
+#   SIMGUOSHENG：1110    SIMNOW：1100
 QF_PANEL_AERON_STREAM=1110
 # venue 必须等于 agent 的 --venue-id；留空收全部
-QF_PANEL_AERON_VENUE=SIMSHENGLI
+QF_PANEL_AERON_VENUE=SIMGUOSHENG
 
 # --- 控制面：190 自己的 18081 ---
 QF_CONTROL_PLANE_URL=http://127.0.0.1:18081
@@ -99,8 +99,8 @@ QF_CENTRE_EMBEDDED_DRIVER=false
 面板只订阅，不驱动 CTP。190 上需要有：
 
 ```text
-ctp-adapter（SIMSHENGLI 或 SIMNOW）
-  └─ 发布 SBE MarketDataV2 到自己的 --md-stream（SIMSHENGLI 1110 / SIMNOW 1100）
+ctp-adapter（SIMGUOSHENG 或 SIMNOW）
+  └─ 发布 SBE MarketDataV2 到自己的 --md-stream（SIMGUOSHENG 1110 / SIMNOW 1100）
 ```
 
 启动参数里的行情流号必须与 `QF_PANEL_AERON_STREAM` 一致。检查：
@@ -120,8 +120,8 @@ ls /var/lib/quantlink-fin/aeron/*.cnc
 几百个期权合约不要手写，按合约清单生成（与面板建链用的是同一份清单）。
 `ag2612` 这种旧的近月合约在换月后要去掉，否则 adapter 会继续订阅已经到期的代码。
 
-SimShengli 的 CTP 配置见 `AGENTS.md`：`PRODUCTION_MODE=0`、日盘时段、
-gateway 配置 `/etc/quantlink-fin/ctp/ors_server_shengli.cfg`。
+SimGuosheng 的 CTP 配置见 `AGENTS.md`：`PRODUCTION_MODE=0`、日盘时段、
+gateway 配置 `/etc/quantlink-fin/ctp/ors_server_guosheng.cfg`。
 
 ### 3.2 控制面要能返回合约清单
 
@@ -159,11 +159,11 @@ S=/opt/quantlink-fin/tools/security/ctp_secrets.py
 K="--key /etc/quantlink-fin/secrets/ctp.key --file /etc/quantlink-fin/secrets/ctp.enc"
 
 # 改行情前置（CTP 多个行情前置用分号分隔）
-$S $K set --account TEST-SHENGLI --investor-id <InvestorID>     --front-market 'tcp://222.71.253.5:33213;tcp://112.64.226.101:33213'
+$S $K set --account TEST-GUOSHENG --investor-id <InvestorID>     --front-market 'tcp://222.71.253.5:33213;tcp://112.64.226.101:33213'
 
 # 改密码：从 stdin 读，不进 argv，也不进 shell 历史
 read -rsp 'password: ' P; printf '%s
-' "$P" | $S $K set --account TEST-SHENGLI --password-stdin
+' "$P" | $S $K set --account TEST-GUOSHENG --password-stdin
 
 # 核对（只显示 investor/broker/有无密码/前置地址，不打印密码）
 $S $K list

@@ -95,14 +95,14 @@ then continue. Only true external blocks or exhaustion of this ledger end a turn
 - [x] T-030-43 策略 PnL 快照与 WebSocket 推送
 - [x] T-030-46 Pair 真实双腿 E2E
 - [x] T-030-47 SimNow 账户定时查询（CTP adapter 30s，`account_pnl_snapshot` 持续更新）
-- [x] T-030-48 费率/保证金刷新（SimNow + 盛立均已验收）：
+- [x] T-030-48 费率/保证金刷新（SimNow + 国盛均已验收）：
   已改为复用 Agent 现有 CTP 会话生成快照，systemd 只做导入，不再另开 CTP 登录；
   CTP 查询按 1.1 秒流控串行，记录 `ReqQry...` 返回码。
   2026-11-11 02:35 timer 自动导入 SimNow；08:34 双账户导入成功：
-  TEST-001 au2612 / ag2612，TEST-SHENGLI au2612 / ag2612 均已更新。
+  TEST-001 au2612 / ag2612，TEST-GUOSHENG au2612 / ag2612 均已更新。
   新增 `fee_money_open/close/close_today` 与 `fee_volume_*` 列，
   `ExecutionLedgerService` 按 offset 取费；乘数由合约主数据补齐。
-  盛立 ORS 已于 08:10 恢复 `LOGGED_IN`，不再跳过。
+  国盛 ORS 已于 08:10 恢复 `LOGGED_IN`，不再跳过。
 - [ ] T-030-44 驾驶舱完全数据驱动（组合层仍 2 秒轮询；T-018 图表/数据龄未完整）
 - [ ] T-030-45 SimNow 资金流水/preBalance 与非零出入金验收
 
@@ -277,17 +277,17 @@ P0/P1/P2 全部问题已进入 anti-stop 未完成任务表，不再只修前 5 
   - 账户列表/详情 `equity/available/margin` 只读最新 `account_pnl_snapshot`；无快照显示 N/A，不再用 `accounts.balance` 冒充
   - 显示 snapshot source/as_of/stale
   - SimVenue/SimLocal 已通过 `AccountSnapshotPublisher` 每秒发布柜台快照；实测四账户均有 COUNTER 快照：
-    `SIMLOCAL-001 9,823,010.49`、`SIMVENUE-001 9,999,998.16`、`TEST-001 22,579,969.04`、`TEST-SHENGLI 951,444.92`
+    `SIMLOCAL-001 9,823,010.49`、`SIMVENUE-001 9,999,998.16`、`TEST-001 22,579,969.04`、`TEST-GUOSHENG 951,444.92`
   - 模拟柜台当前为现金账户模型：`margin=0, available=equity`
 - [x] P0-03 账户 PnL 字段分离：
   - `cash` 不再写 available；新增 `available/margin/pre_close_equity` 列
-  - 修复 Shengli 余额为 0 的根因：
+  - 修复 Guosheng 余额为 0 的根因：
     - `accounts.balance/available/margin` 自 11-07 后未随 CTP 快照更新
     - `account_pnl_snapshot.cash` 被 SQL 硬编码为 0
     - 组合查询把 `p.cash` 当作 available
   - 修复：账户快照落库后同步更新 `accounts`；`cash=balance`；组合查询 available 取 `account_snapshots.available`
-  - 手工回填并重启 Shengli CTP 适配器触发查询，15:59:22 新快照：
-    `TEST-SHENGLI balance/equity=721314.92 available=212623.92 margin=508661.00 cash=721314.92`
+  - 手工回填并重启 Guosheng CTP 适配器触发查询，15:59:22 新快照：
+    `TEST-GUOSHENG balance/equity=721314.92 available=212623.92 margin=508661.00 cash=721314.92`
   - 仍未做：AccountRegister 资金流水与非零出入金 E2E
 - [x] 统一任务调度管理 P1：
   - `scheduled_jobs` / `scheduled_job_runs` + `migrate-t052-scheduled-jobs.sql`

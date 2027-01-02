@@ -13,14 +13,14 @@ SET password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, active = TRUE;
 INSERT INTO runtime_agents (agent_id, display_name, hostname, endpoint, status)
 VALUES
     ('agent-simnow-01', 'SimNow CTP Agent', 'shadow-agent', '127.0.0.1:19001', 'REGISTERED'),
-    ('agent-shengli-01', 'SimShengli CTP Agent', 'shadow-agent', '127.0.0.1:19002', 'REGISTERED'),
+    ('agent-guosheng-01', 'SimGuosheng CTP Agent', 'shadow-agent', '127.0.0.1:19002', 'REGISTERED'),
     ('agent-simvenue-01', 'SimVenue Agent', 'shadow-agent', '127.0.0.1:19003', 'REGISTERED')
 ON CONFLICT (agent_id) DO NOTHING;
 
 INSERT INTO accounts (id, name, broker, balance, available, margin, account_type, venue_id)
 VALUES
     ('TEST-001', 'SimNow 测试账户', 'SIMNOW', 1000000, 800000, 200000, 'TRADING', 'SIMNOW'),
-    ('TEST-SHENGLI', '盛立测试账户', 'SIMSHENGLI', 1000000, 800000, 200000, 'TRADING', 'SIMSHENGLI'),
+    ('TEST-GUOSHENG', '国盛测试账户', 'SIMGUOSHENG', 1000000, 800000, 200000, 'TRADING', 'SIMGUOSHENG'),
     ('SIMVENUE-001', 'SimVenue 模拟账户', 'SIMVENUE', 1000000, 800000, 200000, 'TRADING', 'SIMVENUE')
 ON CONFLICT (id) DO UPDATE SET venue_id = EXCLUDED.venue_id;
 

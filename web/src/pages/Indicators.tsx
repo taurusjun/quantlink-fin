@@ -555,7 +555,7 @@ export default function Indicators() {
             <TextField size="small" select label="柜台" value={form.counterpartyId}
               disabled={Boolean(editing)}
               onChange={(e) => setForm({ ...form, counterpartyId: e.target.value })}>
-              {['SIMNOW', 'SIMSHENGLI', 'SIMVENUE'].map((venue) => (
+              {['SIMNOW', 'SIMGUOSHENG', 'SIMVENUE'].map((venue) => (
                 <MenuItem key={venue} value={venue}>{venue}</MenuItem>
               ))}
             </TextField>

@@ -2,7 +2,7 @@
 "meta":{"title":"策略组内各模块的联系（vol_reversion）","locale":"zh-CN","output":"structure.html","quality_profile":"showcase"},
 "layout":{"mode":"grid"},
 "components":[
-{"id":"md","type":"external","icon":"download","label":"行情端","sublabel":"CTP adapter / SimVenue","row":0,"col":0,"detail":"把柜台行情编码后发到 Aeron 行情流。流号按场所：SimVenue 1001、SimNow 1100、盛立 1110。pc117 没有 adapter，中枢服务和策略各自直连行情服务。"},
+{"id":"md","type":"external","icon":"download","label":"行情端","sublabel":"CTP adapter / SimVenue","row":0,"col":0,"detail":"把柜台行情编码后发到 Aeron 行情流。流号按场所：SimVenue 1001、SimNow 1100、国盛 1110。pc117 没有 adapter，中枢服务和策略各自直连行情服务。"},
 {"id":"centre","type":"backend","icon":"brain","label":"中枢服务","sublabel":"独立进程，唯一计算中枢","row":0,"col":1,"detail":"CentreServiceMain。每分钟拟合并做 EWMA，得到中枢和带宽参数；另外拟合即时 C 曲线供估值。"},
 {"id":"cp","type":"frontend","icon":"edit","label":"控制面 / 页面","sublabel":"只配置和展示","row":0,"col":2},
 {"id":"engine","type":"messagebus","icon":"queue","label":"事件队列与引擎","sublabel":"VolRevEngine，单线程","row":1,"col":0,"detail":"行情、中枢帧、委托回报、成交、定时器都在这里排队，由一个策略线程依次处理。"},
