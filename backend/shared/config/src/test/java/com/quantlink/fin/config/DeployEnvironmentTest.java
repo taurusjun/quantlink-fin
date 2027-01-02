@@ -69,6 +69,22 @@ class DeployEnvironmentTest {
     }
 
     @Test
+    void validatesEnvironmentOwnedAccounts() {
+        DeployEnvironment shadow = DeployEnvironment.fromEnv(Map.of("QF_DEPLOY_ENV", "shadow"));
+        shadow.validatePgUser("quantlink_shadow");
+        shadow.validateClickHouseUser("quantlink_shadow");
+        assertThrows(IllegalArgumentException.class, () -> shadow.validatePgUser("quantlink_prod"));
+        assertThrows(IllegalArgumentException.class, () -> shadow.validateClickHouseUser("default"));
+        DeployEnvironment prod = DeployEnvironment.fromEnv(Map.of("QF_DEPLOY_ENV", "prod"));
+        prod.validatePgUser("quantlink_prod");
+        prod.validateClickHouseUser("quantlink_prod");
+        assertThrows(IllegalArgumentException.class, () -> prod.validatePgUser("quantlink_shadow"));
+        DeployEnvironment test = DeployEnvironment.fromEnv(testEnv());
+        test.validatePgUser("qf_test_user");
+        test.validateClickHouseUser("default");
+    }
+
+    @Test
     void shadowValidatesLogDirectoryInsideEnvironmentRoot() {
         DeployEnvironment env = DeployEnvironment.fromEnv(Map.of("QF_DEPLOY_ENV", "shadow"));
         env.validateLogDir("/var/log/quantlink-fin/shadow");

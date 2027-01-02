@@ -1,5 +1,7 @@
 package com.quantlink.fin.telemetry;
 
+import com.quantlink.fin.config.DeployEnvironment;
+
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -35,6 +37,9 @@ public final class ClickHouseTelemetrySink implements TelemetrySink {
             if (user == null || user.isBlank()) {
                 throw new IllegalArgumentException("user is required");
             }
+            DeployEnvironment environment = DeployEnvironment.current();
+            environment.validateClickHouseDb(database);
+            environment.validateClickHouseUser(user);
             if (timeout == null) {
                 timeout = Duration.ofSeconds(3);
             }

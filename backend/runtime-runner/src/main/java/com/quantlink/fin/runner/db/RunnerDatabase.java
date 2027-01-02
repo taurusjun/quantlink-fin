@@ -38,6 +38,7 @@ public final class RunnerDatabase {
         String url = requiredEnv("QF_DB_URL", "QF_PG_URL");
         deployEnvironment.validateDatabaseUrl(url);
         String user = requiredEnv("QF_DB_USER", "QF_PG_USER");
+        deployEnvironment.validatePgUser(user);
         String password = env("QF_DB_PASSWORD", "QF_PG_PASSWORD", "");
         PooledDataSource dataSource = new PooledDataSource(
             "org.postgresql.Driver", url, user, password);

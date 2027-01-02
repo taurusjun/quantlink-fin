@@ -142,6 +142,29 @@ public final class DeployEnvironment {
         validateDatabaseName("ClickHouse", database);
     }
 
+    public void validatePgUser(String user) {
+        validateAccountName("PostgreSQL", user);
+    }
+
+    public void validateClickHouseUser(String user) {
+        validateAccountName("ClickHouse", user);
+    }
+
+    private void validateAccountName(String system, String user) {
+        if (user == null || user.isBlank()) {
+            throw new IllegalArgumentException(system + " user is required for " + id);
+        }
+        if ("test".equals(id)) {
+            return;
+        }
+        String expected = "quantlink_" + id;
+        if (!expected.equals(user.trim())) {
+            throw new IllegalArgumentException(
+                system + " user " + user + " does not match " + ENV_VAR + "=" + id
+                    + " (expected " + expected + ")");
+        }
+    }
+
     public void validateLogDir(String logDir) {
         if (logDir == null || logDir.isBlank()) {
             throw new IllegalArgumentException("LOG_DIR is required for " + id);

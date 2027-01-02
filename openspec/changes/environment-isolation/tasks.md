@@ -21,9 +21,9 @@
 
 ## 4. PostgreSQL/ClickHouse 隔离
 
-- [ ] 4.1 增加 DB/CH 错配测试和 ClickHouse 构造校验
-- [ ] 4.2 更新 SQL/init/backup 脚本为按环境参数化
-- [ ] 4.3 运行 Java/DB 测试
+- [x] 4.1 增加 DB/CH 错配测试和 ClickHouse 构造校验
+- [x] 4.2 更新 SQL/init/backup 脚本为按环境参数化
+- [x] 4.3 运行 Java/DB 测试
 
 ## 5. 清理脚本保护
 

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClickHouseTelemetrySinkTest {
@@ -31,7 +32,7 @@ class ClickHouseTelemetrySinkTest {
         try {
             int port = server.getAddress().getPort();
             ClickHouseTelemetrySink sink = new ClickHouseTelemetrySink(new ClickHouseTelemetrySink.Config(
-                "127.0.0.1", port, "quantlink_fin", "default", "", Duration.ofSeconds(2)));
+                "127.0.0.1", port, "quantlink_fin_test_sink", "default", "", Duration.ofSeconds(2)));
             sink.write(new TelemetryEvent.MarketDataTick(
                 Instant.parse("2026-11-06T09:00:00Z"), "au2612", 918.42, 10, 5000,
                 false, 918.40, 3, 918.44, 4, "test"));
@@ -48,5 +49,15 @@ class ClickHouseTelemetrySinkTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void rejectsMissingOrUnsafeDatabaseAndUser() {
+        assertThrows(IllegalArgumentException.class, () -> new ClickHouseTelemetrySink.Config(
+            "127.0.0.1", 8123, "", "default", "", Duration.ofSeconds(1)));
+        assertThrows(IllegalArgumentException.class, () -> new ClickHouseTelemetrySink.Config(
+            "127.0.0.1", 8123, "quantlink_fin", "default", "", Duration.ofSeconds(1)));
+        assertThrows(IllegalArgumentException.class, () -> new ClickHouseTelemetrySink.Config(
+            "127.0.0.1", 8123, "quantlink_fin_test_sink", "", "", Duration.ofSeconds(1)));
     }
 }

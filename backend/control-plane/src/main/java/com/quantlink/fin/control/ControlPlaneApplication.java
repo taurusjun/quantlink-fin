@@ -13,7 +13,9 @@ public class ControlPlaneApplication {
         LoggingContext.install("control-plane");
         DeployEnvironment deployEnvironment = DeployEnvironment.current();
         deployEnvironment.validateDatabaseUrl(System.getenv("QF_PG_URL"));
+        deployEnvironment.validatePgUser(System.getenv("QF_PG_USER"));
         deployEnvironment.validateClickHouseDb(System.getenv("QF_CLICKHOUSE_DB"));
+        deployEnvironment.validateClickHouseUser(System.getenv("QF_CLICKHOUSE_USER"));
         deployEnvironment.validateLogDir(System.getenv("LOG_DIR"));
         SpringApplication.run(ControlPlaneApplication.class, args);
     }
